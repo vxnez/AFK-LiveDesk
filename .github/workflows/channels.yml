@@ -73,6 +73,9 @@ jobs:
       # El crate de escritorio valida sus `externalBin` al compilar (tauri-build los
       # incrusta como recursos). Los sidecars reales solo se construyen en los jobs de
       # release; para la validación ligera basta que existan (los tests no los ejecutan).
+      # `packages/server/vendor` (piper.exe + voces, ~97 MB) tampoco vive en git: los
+      # instaladores se empaquetan en máquina con los assets reales; aquí se crea vacío
+      # solo para que tauri-build resuelva la ruta de recursos durante `cargo test`.
       - name: Placeholder Tauri sidecars (tests only)
         if: matrix.os == 'windows-latest'
         shell: pwsh
@@ -81,6 +84,7 @@ jobs:
           foreach ($bin in "tiklive-server", "tiklive-native") {
             [IO.File]::WriteAllBytes("apps/tauri-desktop/src-tauri/binaries/$bin-x86_64-pc-windows-msvc.exe", [byte[]]@())
           }
+          New-Item -ItemType Directory -Force packages/server/vendor | Out-Null
 
       - name: Cargo tests
         if: matrix.os == 'windows-latest'
@@ -115,6 +119,19 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      # El vendor de TTS (piper.exe + espeak-ng-data + voz es_MX-claude-high, ~97 MB) no
+      # vive en Git; se restaura desde la pre-release de activos `vendor-assets` para que
+      # el instalador salga con TTS completo, igual que en las builds locales.
+      - name: Restore TTS vendor assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download vendor-assets -R ${{ github.repository }} -p tiklive-vendor-assets.zip
+          New-Item -ItemType Directory -Force packages/server/vendor | Out-Null
+          Expand-Archive -Path tiklive-vendor-assets.zip -DestinationPath packages/server/vendor -Force
+          Remove-Item tiklive-vendor-assets.zip
 
       - name: Build Tauri sidecars
         run: bun run tauri:sidecars
@@ -167,6 +184,19 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      # El vendor de TTS (piper.exe + espeak-ng-data + voz es_MX-claude-high, ~97 MB) no
+      # vive en Git; se restaura desde la pre-release de activos `vendor-assets` para que
+      # el instalador salga con TTS completo, igual que en las builds locales.
+      - name: Restore TTS vendor assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download vendor-assets -R ${{ github.repository }} -p tiklive-vendor-assets.zip
+          New-Item -ItemType Directory -Force packages/server/vendor | Out-Null
+          Expand-Archive -Path tiklive-vendor-assets.zip -DestinationPath packages/server/vendor -Force
+          Remove-Item tiklive-vendor-assets.zip
 
       - name: Build Tauri sidecars
         run: bun run tauri:sidecars
