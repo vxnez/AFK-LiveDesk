@@ -121,7 +121,7 @@ jobs:
           prerelease: false
           generate_release_notes: true
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('stable-{0}', github.run_number) }}
-          release_name: ${{ startsWith(github.ref, 'refs/tags/') && format('Release {0}', github.ref_name) || format('Stable Build #{0}', github.run_number) }}
+          release_name: "${{ startsWith(github.ref, 'refs/tags/') && format('Release {0}', github.ref_name) || format('Stable Build #{0}', github.run_number) }}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -170,6 +170,6 @@ jobs:
           prerelease: true
           generate_release_notes: true
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('canary-{0}', github.run_number) }}
-          release_name: ${{ startsWith(github.ref, 'refs/tags/') && format('Canary {0}', github.ref_name) || format('Canary Build #{0}', github.run_number) }}
+          release_name: "${{ startsWith(github.ref, 'refs/tags/') && format('Canary {0}', github.ref_name) || format('Canary Build #{0}', github.run_number) }}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
