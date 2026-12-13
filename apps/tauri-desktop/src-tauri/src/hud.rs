@@ -110,6 +110,22 @@ pub fn hud_get_position(app: AppHandle) -> HudPosition {
     }
 }
 
+/// Starts a native OS drag of the overlay window.
+///
+/// The previous JS loop moved the window on every `mousemove` while mixing WebView2's
+/// unreliable `screenX/screenY` with logical coordinates, which flickered and lagged on
+/// scaled displays. A native drag needs no IPC while moving, and the window-event handler
+/// already persists the resulting position when the drag ends.
+#[tauri::command]
+pub async fn hud_start_drag(app: AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window(HUD_WINDOW_LABEL)
+        .ok_or_else(|| "the HUD window is not open".to_string())?;
+    window
+        .start_dragging()
+        .map_err(|e| format!("could not start the native HUD drag: {e}"))
+}
+
 /// Sets whether the HUD overlay window has click-through enabled.
 #[tauri::command]
 pub async fn hud_set_click_through(app: AppHandle, click_through: bool) -> Result<(), String> {

@@ -48,6 +48,22 @@ describe("sanitizeTtsNickname", () => {
     expect(sanitizeTtsNickname("", "user.name")).toBe("username");
     expect(sanitizeTtsNickname("ツ彡", "★★")).toBe("Alguien");
   });
+
+  it("caps long digit runs to the first three digits", () => {
+    expect(sanitizeTtsNickname("Benjamin Kennedy1257378")).toBe("Benjamin Kennedy125");
+    expect(sanitizeTtsNickname("Ana123456789 Luis987")).toBe("Ana123 Luis987");
+    // Short runs (years, model numbers) stay readable as they are.
+    expect(sanitizeTtsNickname("User 2026")).toBe("User 2026");
+    expect(sanitizeTtsNickname("User 12345")).toBe("User 123");
+  });
+
+  it("collapses repeated letters so the name is not spelled out", () => {
+    expect(sanitizeTtsNickname("holaaaaaaa")).toBe("holaa");
+    expect(sanitizeTtsNickname("NOOOO")).toBe("NOO");
+    expect(sanitizeTtsNickname("Juannnnn")).toBe("Juann");
+    // Natural double letters survive.
+    expect(sanitizeTtsNickname("Emma Ana")).toBe("Emma Ana");
+  });
 });
 
 describe("sanitizeTtsMentions", () => {
@@ -77,5 +93,10 @@ describe("sanitizeTtsMessage", () => {
     expect(sanitizeTtsMessage("Ana ❤️ dice: ¡qué bonito!")).toBe("Ana dice: ¡qué bonito!");
     expect(sanitizeTtsMessage("hola_mundo ★★")).toBe("hola mundo");
     expect(sanitizeTtsMessage("★★★")).toBe("");
+  });
+
+  it("collapses repeated letters in the body", () => {
+    expect(sanitizeTtsMessage("holaaaaaaa @ᴠᴀᴀɴ!!")).toBe("holaa vaan!");
+    expect(sanitizeTtsMessage("NOOOO, gracias por el regalo!")).toBe("NOO, gracias por el regalo!");
   });
 });

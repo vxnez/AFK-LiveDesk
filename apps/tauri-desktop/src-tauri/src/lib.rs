@@ -208,6 +208,7 @@ pub fn run() {
             hud::hud_toggle,
             hud::hud_set_position,
             hud::hud_get_position,
+            hud::hud_start_drag,
             hud::hud_set_click_through,
             hud::hud_get_click_through,
             hud::hud_set_opacity,
@@ -718,12 +719,13 @@ mod tests {
     const LIB_SOURCE: &str = include_str!("lib.rs");
 
     /// Every HUD command the dashboard and the overlay may call.
-    const HUD_COMMANDS: [&str; 24] = [
+    const HUD_COMMANDS: [&str; 25] = [
         "hud_show",
         "hud_hide",
         "hud_toggle",
         "hud_set_position",
         "hud_get_position",
+        "hud_start_drag",
         "hud_set_click_through",
         "hud_get_click_through",
         "hud_set_opacity",

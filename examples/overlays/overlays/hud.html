@@ -257,7 +257,7 @@
         margin: 0;
         padding: 0;
         display: flex;
-        flex-direction: column-reverse; /* Newest at bottom */
+        flex-direction: column; /* Newest at the bottom, appended and pinned by followFeedBottom */
       }
 
       .feed-item {
@@ -729,6 +729,7 @@
       const btnClickThrough = $("btnClickThrough");
       const btnClose = $("btnClose");
       const feedList = $("feedList");
+      const feedContainer = $("feedContainer");
       const feedEmpty = $("feedEmpty");
       const viewerBar = $("viewerBar");
       const customHost = $("hudCustom");
@@ -1001,15 +1002,43 @@
         return li;
       }
 
+      // ---- Feed auto-scroll ----
+      // The feed follows the newest message while it is at the bottom. Scrolling up to read
+      // history releases the pin, and coming back down re-engages it (classic chat behaviour).
+      let feedPinned = true;
+      const FEED_PIN_THRESHOLD_PX = 48;
+
+      function isFeedAtBottom() {
+        return (
+          feedContainer.scrollHeight - feedContainer.scrollTop - feedContainer.clientHeight <=
+          FEED_PIN_THRESHOLD_PX
+        );
+      }
+
+      feedContainer.addEventListener(
+        "scroll",
+        () => {
+          feedPinned = isFeedAtBottom();
+        },
+        { passive: true },
+      );
+
+      function followFeedBottom(force = false) {
+        if (!force && !feedPinned) return;
+        feedPinned = true;
+        feedContainer.scrollTop = feedContainer.scrollHeight;
+      }
+
       function addFeedItem(event) {
         const li = renderFeedItem(event);
-        feedList.insertBefore(li, feedList.firstChild);
+        feedList.appendChild(li);
 
-        // Limit feed items
+        // Limit feed items (oldest first in the DOM)
         while (feedList.children.length > state.maxFeedItems) {
-          feedList.lastElementChild?.remove();
+          feedList.firstElementChild?.remove();
         }
         feedEmpty.hidden = true;
+        followFeedBottom();
       }
 
       function addFeedItems(events) {
@@ -1030,12 +1059,13 @@
         feedList.replaceChildren();
         for (const event of state.feed) {
           if (!eventAllowed(event.type)) continue;
-          feedList.insertBefore(renderFeedItem(event), feedList.firstChild);
+          feedList.appendChild(renderFeedItem(event));
         }
         while (feedList.children.length > state.maxFeedItems) {
-          feedList.lastElementChild?.remove();
+          feedList.firstElementChild?.remove();
         }
         feedEmpty.hidden = feedList.children.length > 0;
+        followFeedBottom(true);
       }
 
       // ---- Configuration (owned by the desktop shell) ----
@@ -1310,36 +1340,63 @@
       });
 
       // ---- Drag to move window ----
+      // Preferred path: ask the shell to start a native OS drag (`hud_start_drag`). The JS
+      // loop below used to send `hud_set_position` on every `mousemove`, mixing WebView2's
+      // unreliable `screenX/screenY` with logical window coordinates — that flickered and
+      // lagged on scaled displays. JS remains only as fallback (plain browser or a shell
+      // without the command), now throttled to one IPC per animation frame.
+      function beginJsDrag(startEvent) {
+        state.dragState = { x: startEvent.screenX, y: startEvent.screenY, frame: 0, event: startEvent };
+        document.addEventListener("mousemove", onDragMove);
+        document.addEventListener("mouseup", onDragEnd);
+      }
+
       dragHandle.addEventListener("mousedown", (e) => {
         if (e.button !== 0) return;
         if (e.target.closest(".hud-drag-btn")) return; // Don't drag when clicking buttons
-        state.dragState = { startX: e.screenX, startY: e.screenY };
-        document.addEventListener("mousemove", onDragMove);
-        document.addEventListener("mouseup", onDragEnd);
         e.preventDefault();
+        if (window.__tikliveTauri?.invoke && !state.nativeDragUnavailable) {
+          window.__tikliveTauri.invoke("hud_start_drag").catch(() => {
+            state.nativeDragUnavailable = true;
+            hudNotice("El arrastre nativo falló; se usa el arrastre clásico.", "error");
+            beginJsDrag(e);
+          });
+        } else {
+          beginJsDrag(e);
+        }
       });
 
       function onDragMove(e) {
         if (!state.dragState) return;
-        const dx = e.screenX - state.dragState.startX;
-        const dy = e.screenY - state.dragState.startY;
-        if (window.__tikliveTauri?.invoke) {
-          window.__tikliveTauri
-            .invoke("hud_set_position", {
-              x: (window.screenX || 0) + dx,
-              y: (window.screenY || 0) + dy,
-              width: window.outerWidth,
-              height: window.outerHeight,
-            })
-            .catch(() => {
-              state.moveFailed = true;
-            });
-        }
-        state.dragState.startX = e.screenX;
-        state.dragState.startY = e.screenY;
+        state.dragState.event = e;
+        if (state.dragState.frame) return;
+        state.dragState.frame = requestAnimationFrame(() => {
+          const drag = state.dragState;
+          if (!drag) return;
+          drag.frame = 0;
+          const move = drag.event;
+          const dx = move.screenX - drag.x;
+          const dy = move.screenY - drag.y;
+          drag.x = move.screenX;
+          drag.y = move.screenY;
+          if (dx === 0 && dy === 0) return;
+          if (window.__tikliveTauri?.invoke) {
+            window.__tikliveTauri
+              .invoke("hud_set_position", {
+                x: (window.screenX || 0) + dx,
+                y: (window.screenY || 0) + dy,
+                width: window.outerWidth,
+                height: window.outerHeight,
+              })
+              .catch(() => {
+                state.moveFailed = true;
+              });
+          }
+        });
       }
 
       function onDragEnd() {
+        if (state.dragState?.frame) cancelAnimationFrame(state.dragState.frame);
         state.dragState = null;
         document.removeEventListener("mousemove", onDragMove);
         document.removeEventListener("mouseup", onDragEnd);
@@ -1350,38 +1407,60 @@
       }
 
       // ---- Resize handle ----
-      resizeHandle.addEventListener("mousedown", (e) => {
+      // The anchor position is read once from the shell (`hud_get_position`, logical pixels —
+      // the same space `hud_set_position` expects). Sending `window.screenX` per event was a
+      // second source of drift: any wrong anchor jumped the window while resizing.
+      resizeHandle.addEventListener("mousedown", async (e) => {
         if (e.button !== 0) return;
+        e.preventDefault();
+        let anchor = { x: window.screenX || 0, y: window.screenY || 0 };
+        if (window.__tikliveTauri?.invoke) {
+          anchor = await window.__tikliveTauri
+            .invoke("hud_get_position")
+            .then((pos) => ({ x: pos.x, y: pos.y }))
+            .catch(() => anchor);
+        }
         state.resizeState = {
           startX: e.clientX,
           startY: e.clientY,
           startW: window.outerWidth,
           startH: window.outerHeight,
+          anchorX: anchor.x,
+          anchorY: anchor.y,
+          frame: 0,
+          event: null,
         };
         document.addEventListener("mousemove", onResizeMove);
         document.addEventListener("mouseup", onResizeEnd);
-        e.preventDefault();
       });
 
       function onResizeMove(e) {
         if (!state.resizeState) return;
-        const newW = Math.max(320, state.resizeState.startW + (e.clientX - state.resizeState.startX));
-        const newH = Math.max(400, state.resizeState.startH + (e.clientY - state.resizeState.startY));
-        if (window.__tikliveTauri?.invoke) {
-          window.__tikliveTauri
-            .invoke("hud_set_position", {
-              x: window.screenX || 0,
-              y: window.screenY || 0,
-              width: newW,
-              height: newH,
-            })
-            .catch(() => {
-              state.resizeFailed = true;
-            });
-        }
+        state.resizeState.event = e;
+        if (state.resizeState.frame) return;
+        state.resizeState.frame = requestAnimationFrame(() => {
+          const resize = state.resizeState;
+          if (!resize?.event) return;
+          resize.frame = 0;
+          const newW = Math.max(320, resize.startW + (resize.event.clientX - resize.startX));
+          const newH = Math.max(400, resize.startH + (resize.event.clientY - resize.startY));
+          if (window.__tikliveTauri?.invoke) {
+            window.__tikliveTauri
+              .invoke("hud_set_position", {
+                x: resize.anchorX,
+                y: resize.anchorY,
+                width: newW,
+                height: newH,
+              })
+              .catch(() => {
+                state.resizeFailed = true;
+              });
+          }
+        });
       }
 
       function onResizeEnd() {
+        if (state.resizeState?.frame) cancelAnimationFrame(state.resizeState.frame);
         state.resizeState = null;
         document.removeEventListener("mousemove", onResizeMove);
         document.removeEventListener("mouseup", onResizeEnd);

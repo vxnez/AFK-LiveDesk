@@ -93,9 +93,26 @@ const normalizeSpoken = (text: string): string =>
 /** Collapses runs of whitespace and trims. */
 const collapse = (text: string): string => text.replace(/\s+/gu, " ").trim();
 
+/**
+ * Long numeric tails (the `1257378` TikTok appends to display names) are read digit by digit and
+ * turn a greeting into a phone number. Runs of five digits or more keep only their first three;
+ * short runs — years, "2026", "K1ng" — stay untouched so real names keep reading naturally.
+ */
+const LONG_DIGIT_RUN = /\d{5,}/gu;
+const capDigitRuns = (text: string): string => text.replace(LONG_DIGIT_RUN, (run) => run.slice(0, 3));
+
+/**
+ * Expressive letter repetition (`holaaaaaaa`, `NOOOO`) makes the synthesizer drag each letter out.
+ * Three or more of the same letter collapse to two, which Piper reads as a natural, slightly
+ * stretched vowel instead of a stutter. Letters only: `!!!` is sentence punctuation and is
+ * handled separately by the message sanitizer.
+ */
+const LETTER_SPAM = new RegExp(`([${LETTERS}])\\1{2,}`, "giu");
+const collapseLetterSpam = (text: string): string => text.replace(LETTER_SPAM, "$1$1");
+
 /** Only the readable characters of a name, with single spaces. Empty when nothing is left. */
 const speakableNickname = (text: string): string =>
-  collapse((normalizeSpoken(text).match(NICKNAME_CHARS) ?? []).join(""));
+  collapseLetterSpam(capDigitRuns(collapse((normalizeSpoken(text).match(NICKNAME_CHARS) ?? []).join(""))));
 
 /** A name that never leaves the synthesizer without anything to say. */
 const mentioned = (token: string): string => {
@@ -114,9 +131,11 @@ const MENTION = /(?<![\p{L}\p{N}_])@([^\s@]+)/gu;
 /**
  * The `{nickname}` value for a speak step. Stylised Unicode letters are normalized to readable
  * Latin, emoji and decorative symbols are omitted, and only letters, digits and single spaces
- * remain. When nothing is left (a nickname made only of symbols/emoji, or a handle in another
- * script), it falls back to the sanitized username and then to "Alguien", so the sentence never
- * starts with a bare " dice:" and the synthesizer never receives numbers or code points.
+ * remain. Long numeric tails are capped to three digits and runs of repeated letters are
+ * collapsed so the name reads like a person, not like a spam filter. When nothing is left (a
+ * nickname made only of symbols/emoji, or a handle in another script), it falls back to the
+ * sanitized username and then to "Alguien", so the sentence never starts with a bare " dice:" and
+ * the synthesizer never receives numbers or code points.
  */
 export const sanitizeTtsNickname = (nickname: string, fallbackUsername = ""): string =>
   speakableNickname(nickname) || speakableNickname(fallbackUsername) || "Alguien";
@@ -136,11 +155,12 @@ export const sanitizeTtsMentions = (text: string): string => {
 /**
  * The text of a speak step. Applies the nickname/mention normalization to the whole sentence,
  * drops emoji and decorative symbols, keeps basic punctuation and collapses repeated marks
- * (`!!!` → `!`). The result is deterministic so a rule's `{comment}` is read exactly like the
- * sender's nickname and any `@mention` inside it.
+ * (`!!!` → `!`) and letter spam (`holaaaaaaa` → `holaa`). The result is deterministic so a rule's
+ * `{comment}` is read exactly like the sender's nickname and any `@mention` inside it.
  */
 export const sanitizeTtsMessage = (text: string): string =>
   collapse((sanitizeTtsMentions(text).replace(DECORATIVE_ASCII, " ").match(MESSAGE_CHARS) ?? []).join(""))
+    .replace(LETTER_SPAM, "$1$1")
     .replace(/([.,!?;:])\1+/gu, "$1")
     .replace(/¿{2,}/gu, "¿")
     .replace(/¡{2,}/gu, "¡");

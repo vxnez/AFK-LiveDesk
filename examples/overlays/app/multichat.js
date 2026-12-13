@@ -2567,9 +2567,11 @@
   };
 
   // Same rule as `sanitizeTtsNickname` in @tiklive/contracts: letters with Spanish
-  // accents, digits, emoji and single spaces. Keep both copies in sync.
+  // accents, digits, emoji and single spaces; runs of 5+ digits cap to their first three,
+  // and 3+ repeated letters collapse to two (`holaaaaaaa` → `holaa`). Keep both copies in sync.
   const TTS_EMOJI = String.raw`(?:\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|[\uFE0E\uFE0F])?(?:\u200D\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|[\uFE0E\uFE0F])?)*|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3)`;
   const TTS_SPEAKABLE = new RegExp(`(?:${TTS_EMOJI})|[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9\\s]`, "gu");
+  const TTS_LETTER_SPAM = /([A-Za-zÁÉÍÓÚÜÑáéíóúüñ])\1{2,}/giu;
   function sanitizeTtsNickname(nickname, fallbackUsername = "") {
     const clean = (text) =>
       (
@@ -2578,6 +2580,8 @@
           ?.join("") ?? ""
       )
         .replace(/\s+/g, " ")
+        .replace(/\d{5,}/g, (run) => run.slice(0, 3))
+        .replace(TTS_LETTER_SPAM, "$1$1")
         .trim();
     return clean(nickname) || clean(fallbackUsername) || "Alguien";
   }
