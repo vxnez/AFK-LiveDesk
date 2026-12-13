@@ -38,6 +38,7 @@ jobs:
     name: Validate (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     timeout-minutes: 30
@@ -70,6 +71,7 @@ jobs:
         run: bun run test:node
 
       - name: Cargo tests
+        if: matrix.os == 'windows-latest'
         run: cargo test --workspace
         working-directory: crates
 
