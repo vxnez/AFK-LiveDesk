@@ -70,6 +70,18 @@ jobs:
       - name: Tests (Node)
         run: bun run test:node
 
+      # El crate de escritorio valida sus `externalBin` al compilar (tauri-build los
+      # incrusta como recursos). Los sidecars reales solo se construyen en los jobs de
+      # release; para la validación ligera basta que existan (los tests no los ejecutan).
+      - name: Placeholder Tauri sidecars (tests only)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force apps/tauri-desktop/src-tauri/binaries | Out-Null
+          foreach ($bin in "tiklive-server", "tiklive-native") {
+            [IO.File]::WriteAllBytes("apps/tauri-desktop/src-tauri/binaries/$bin-x86_64-pc-windows-msvc.exe", [byte[]]@())
+          }
+
       - name: Cargo tests
         if: matrix.os == 'windows-latest'
         run: cargo test --workspace
