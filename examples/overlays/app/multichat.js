@@ -6535,6 +6535,10 @@
   const HUD_CODE_TABS = ["html", "css", "js"];
   let hudConfig = null;
   let hudHelpersPromise = null;
+  // Valores de geometría con los que se rellenó el formulario por última vez. Sirve para
+  // distinguir un campo editado a mano de uno que solo quedó desactualizado porque el
+  // usuario redimensionó la ventana del HUD desde el propio overlay o desde Windows.
+  let hudGeometryBaseline = {};
 
   function hudInvoke(command, args) {
     if (!IS_DESKTOP_APP)
@@ -6582,6 +6586,12 @@
     $("hud-y").value = String(Math.round(config.y));
     $("hud-width").value = String(Math.round(config.width));
     $("hud-height").value = String(Math.round(config.height));
+    hudGeometryBaseline = {
+      x: $("hud-x").value,
+      y: $("hud-y").value,
+      width: $("hud-width").value,
+      height: $("hud-height").value,
+    };
     $("hud-opacity").value = String(config.opacity);
     updateHudOpacityLabel(config.opacity);
     for (const key of HUD_FILTER_KEYS) {
@@ -6663,8 +6673,41 @@
     }
   }
 
+  // Antes de guardar, las casillas de geometría que el usuario no tocó desde el último
+  // llenado reciben el valor real del shell: si la ventana del HUD se movió o redimensionó
+  // a mano, «Actualizar configuración» conserva ese ancho y alto personalizados en lugar de
+  // sobrescribirlos con los números viejos del formulario.
+  async function syncUntouchedGeometry() {
+    let live = null;
+    try {
+      live = await hudInvoke("hud_get_config");
+    } catch (error) {
+      console.warn("No se pudo leer la configuración viva del HUD", error);
+      return;
+    }
+    if (!live) return;
+    hudConfig = live;
+    const fields = [
+      ["hud-x", "x"],
+      ["hud-y", "y"],
+      ["hud-width", "width"],
+      ["hud-height", "height"],
+    ];
+    for (const [id, key] of fields) {
+      const input = $(id);
+      if (!input) continue;
+      const baseline = hudGeometryBaseline[key];
+      if (baseline === undefined || input.value !== baseline) continue;
+      const value = Math.round(Number(live[key]));
+      if (!Number.isFinite(value)) continue;
+      input.value = String(value);
+      hudGeometryBaseline[key] = input.value;
+    }
+  }
+
   async function saveHudConfig(button) {
     try {
+      await syncUntouchedGeometry();
       await hudInvoke("hud_save_config", { settings: readHudForm() });
       $("hud-status").textContent = "Configuración del HUD guardada y aplicada al overlay.";
       toast("Configuración del HUD actualizada.", "ok");

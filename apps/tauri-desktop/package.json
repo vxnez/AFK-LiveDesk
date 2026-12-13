@@ -1,6 +1,6 @@
 {
   "name": "@tiklive/tauri-desktop",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Tauri v2 desktop shell for tiklive: Bun server sidecar, system tray and native soundboard shortcuts",
   "type": "module",
