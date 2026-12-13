@@ -29,7 +29,7 @@ permissions:
 env:
   NODE_VERSION: "22"
   BUN_VERSION: "1.4.3"
-  RUST_VERSION: "1.82"
+  RUST_VERSION: "stable" # el Cargo.lock usa crates edition-2024; 1.82 no los parsea
 
 jobs:
   # Always-on, lightweight CI. Runs on every push to canary/main and on release tags,
