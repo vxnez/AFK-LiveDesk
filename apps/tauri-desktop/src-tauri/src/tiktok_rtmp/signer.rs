@@ -1,0 +1,517 @@
+// Local request signer for the TikTok webcast endpoints.
+//
+// Loads webmssdk.js into an isolated QuickJS context (rquickjs) with the minimal
+// browser shims the SDK expects, then produces the X-Bogus and X-Gnarly tokens.
+// There is no external signing service, no login endpoint and no headless browser:
+// the JavaScript runs in-process, the context is created lazily per signing call
+// and dropped immediately after the tokens exist, and the QuickJS heap is hard
+// capped so the module stays inside the 25 MB memory budget.
+//
+// The SDK asset itself is TikTok proprietary code and is not committed here. The
+// loader resolves it in this order:
+//   1. the file named by TIKLIVE_WEBMSSDK_PATH,
+//   2. webmssdk.js next to the running executable,
+//   3. src-tauri/src/tiktok_rtmp/vendor/webmssdk.js (development checkout).
+// The first successful read is cached for the life of the process.
+//
+// Never log the SDK source or anything derived from cookies. The signer is pure:
+// it only turns (url, user_agent) into tokens.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use std::time::Instant;
+
+use rquickjs::CaughtError;
+use rquickjs::Function;
+use serde::Serialize;
+use thiserror::Error;
+
+/// Hard cap for the embedded QuickJS heap (16 MB), keeping the signer far below the
+/// 25 MB footprint target even while a full webmssdk.js build is loaded.
+const JS_MEMORY_LIMIT: usize = 16 * 1024 * 1024;
+/// Ask the collector to run once the heap grows past this threshold.
+const JS_GC_THRESHOLD: usize = 6 * 1024 * 1024;
+
+/// Environment variable pointing at a webmssdk.js file.
+pub const SDK_ENV_VAR: &str = "TIKLIVE_WEBMSSDK_PATH";
+/// File name looked up next to the executable and inside the vendor directory.
+pub const SDK_FILE_NAME: &str = "webmssdk.js";
+
+/// Errors produced by the signer. Serializeable so Tauri commands (Phase 3) can
+/// return them directly; the Display text is safe to show, it never contains
+/// cookies, tokens or SDK contents.
+#[derive(Debug, Error, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SignerError {
+    #[error("webmssdk.js was not found. Checked: {checked}")]
+    SdkNotFound { checked: String },
+    #[error("could not read the webmssdk.js at {path}")]
+    SdkRead { path: String },
+    #[error("javascript failed while signing: {reason}")]
+    Js { reason: String },
+    #[error("the signer returned an unreadable result")]
+    BadResult,
+    #[error("the SDK produced neither X-Bogus nor X-Gnarly")]
+    NoTokens,
+}
+
+/// One HTTP header produced by the signer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SignerHeader {
+    pub name: String,
+    pub value: String,
+}
+
+/// A signed request: the URL with X-Bogus appended to its query string plus the
+/// headers to attach. Fields use camelCase on the wire for the Tauri frontend.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignedRequest {
+    /// Original URL with `X-Bogus=<token>` appended when the SDK provided one.
+    pub url: String,
+    /// Signature headers (`X-Bogus`, `X-Gnarly` when present).
+    pub headers: Vec<SignerHeader>,
+    /// Wall-clock time of the signing call, for the < 50 ms budget in Phase 1 tests.
+    pub elapsed_ms: u128,
+}
+
+impl SignedRequest {
+    /// Value of a signature header, if the SDK produced it.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|header| header.name.eq_ignore_ascii_case(name))
+            .map(|header| header.value.as_str())
+    }
+}
+
+/// Whether a real webmssdk.js can be resolved from this process right now.
+pub fn is_sdk_available() -> bool {
+    sdk_source().is_ok()
+}
+
+/// Absolute-ish list of locations the loader tries, in order. Used for errors.
+fn candidate_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(from_env) = std::env::var_os(SDK_ENV_VAR) {
+        let path = PathBuf::from(&from_env);
+        if !path.as_os_str().is_empty() {
+            paths.push(path);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            paths.push(dir.join(SDK_FILE_NAME));
+        }
+    }
+    paths.push(PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/tiktok_rtmp/vendor/webmssdk.js"
+    )));
+    paths
+}
+
+static SDK_SOURCE: OnceLock<Result<String, SignerError>> = OnceLock::new();
+
+/// Resolves and caches the SDK source (file contents). A failed lookup is also
+/// cached so the filesystem is probed once; set the environment variable before
+/// the app starts to point at a relocated asset.
+fn sdk_source() -> Result<&'static str, SignerError> {
+    let cached = SDK_SOURCE.get_or_init(|| {
+        let mut checked = Vec::new();
+        for path in candidate_paths() {
+            match std::fs::read_to_string(&path) {
+                Ok(source) if !source.trim().is_empty() => return Ok(source),
+                Ok(_) => checked.push(format!("{} (empty)", path.display())),
+                Err(_) => checked.push(path.display().to_string()),
+            }
+        }
+        Err(SignerError::SdkNotFound {
+            checked: checked.join(", "),
+        })
+    });
+    cached.as_deref().map_err(clone_signer_error)
+}
+
+// SignerError is not Clone by design (it is thrown once); the cached lookup needs
+// to hand out a fresh copy per call, so rebuild it from its Display text.
+fn clone_signer_error(error: &SignerError) -> SignerError {
+    match error {
+        SignerError::SdkNotFound { checked } => SignerError::SdkNotFound {
+            checked: checked.clone(),
+        },
+        SignerError::SdkRead { path } => SignerError::SdkRead { path: path.clone() },
+        SignerError::Js { reason } => SignerError::Js {
+            reason: reason.clone(),
+        },
+        SignerError::BadResult => SignerError::BadResult,
+        SignerError::NoTokens => SignerError::NoTokens,
+    }
+}
+
+/// Signs a TikTok webcast URL for the given user agent using the resolved
+/// webmssdk.js. The QuickJS context lives only for the duration of this call.
+pub fn sign_url(url: &str, user_agent: &str) -> Result<SignedRequest, SignerError> {
+    sign_with_sdk_source(sdk_source()?, url, user_agent)
+}
+
+/// Signs with an explicit SDK source. The unit test uses a fixture that honors
+/// the same contract as the real asset; production goes through `sign_url`.
+fn sign_with_sdk_source(
+    sdk_source: &str,
+    url: &str,
+    user_agent: &str,
+) -> Result<SignedRequest, SignerError> {
+    let started = Instant::now();
+
+    let runtime = rquickjs::Runtime::new().map_err(|error| SignerError::Js {
+        reason: error.to_string(),
+    })?;
+    runtime.set_memory_limit(JS_MEMORY_LIMIT);
+    runtime.set_gc_threshold(JS_GC_THRESHOLD);
+    let context = rquickjs::Context::full(&runtime).map_err(|error| SignerError::Js {
+        reason: error.to_string(),
+    })?;
+
+    let outcome: Result<String, SignerError> = context.with(|ctx| {
+        let run = (|| -> rquickjs::Result<String> {
+            ctx.globals().set("__tikliveUserAgent", user_agent)?;
+            ctx.eval::<(), _>(SHIMS_JS)?;
+            ctx.eval::<(), _>(sdk_source)?;
+            ctx.eval::<(), _>(BRIDGE_JS)?;
+            let sign: Function = ctx.globals().get("__tikliveSign")?;
+            sign.call::<_, String>((url, user_agent))
+        })();
+        run.map_err(|error| SignerError::Js {
+            reason: CaughtError::from_error(&ctx, error).to_string(),
+        })
+    });
+    let payload = outcome?;
+
+    let tokens: BTreeMap<String, String> =
+        serde_json::from_str(&payload).map_err(|_| SignerError::BadResult)?;
+
+    let mut headers = Vec::new();
+    let mut signed_url = url.to_string();
+    if let Some(bogus) = tokens.get("X-Bogus") {
+        signed_url = append_query(&signed_url, "X-Bogus", bogus);
+        headers.push(SignerHeader {
+            name: "X-Bogus".to_string(),
+            value: bogus.clone(),
+        });
+    }
+    if let Some(gnarly) = tokens.get("X-Gnarly") {
+        headers.push(SignerHeader {
+            name: "X-Gnarly".to_string(),
+            value: gnarly.clone(),
+        });
+    }
+    if headers.is_empty() {
+        return Err(SignerError::NoTokens);
+    }
+
+    Ok(SignedRequest {
+        url: signed_url,
+        headers,
+        elapsed_ms: started.elapsed().as_millis(),
+    })
+}
+
+/// Appends a query parameter, percent-encoding the value. Unreserved set per RFC 3986.
+fn append_query(url: &str, key: &str, value: &str) -> String {
+    let separator = if url.contains('?') { '&' } else { '?' };
+    format!("{url}{separator}{key}={}", percent_encode(value))
+}
+
+fn percent_encode(value: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(value.len());
+    for byte in value.as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*byte as char)
+            }
+            other => {
+                out.push('%');
+                out.push(HEX[(other >> 4) as usize] as char);
+                out.push(HEX[(other & 0x0f) as usize] as char);
+            }
+        }
+    }
+    out
+}
+
+/// Minimal browser environment for webmssdk.js: window, navigator, document,
+/// location, screen and no-op timers. QuickJS has no event loop here, so timers
+/// only satisfy existence checks during the synchronous sign call.
+const SHIMS_JS: &str = r#"
+(function () {
+  "use strict";
+  var g = globalThis;
+  var ua = g.__tikliveUserAgent || "Mozilla/5.0";
+  g.window = g;
+  g.self = g;
+  g.navigator = {
+    userAgent: ua,
+    appVersion: "5.0 (Windows NT 10.0; Win64; x64)",
+    platform: "Win32",
+    language: "es-MX",
+    languages: ["es-MX", "es", "en"],
+    vendor: "Mozilla",
+    onLine: true,
+    doNotTrack: null,
+    hardwareConcurrency: 8,
+    maxTouchPoints: 0
+  };
+  g.location = {
+    href: "https://www.tiktok.com/",
+    protocol: "https:",
+    host: "www.tiktok.com",
+    hostname: "www.tiktok.com",
+    pathname: "/",
+    search: "",
+    hash: "",
+    origin: "https://www.tiktok.com",
+    assign: function () {},
+    replace: function () {}
+  };
+  function element(tag) {
+    return {
+      tagName: String(tag).toUpperCase(),
+      style: {},
+      dataset: {},
+      childNodes: [],
+      children: [],
+      innerHTML: "",
+      setAttribute: function () {},
+      getAttribute: function () { return null; },
+      removeAttribute: function () {},
+      appendChild: function () {},
+      removeChild: function () {},
+      remove: function () {},
+      addEventListener: function () {},
+      removeEventListener: function () {}
+    };
+  }
+  g.document = {
+    cookie: "",
+    referrer: "https://www.tiktok.com/",
+    title: "TikTok",
+    visibilityState: "visible",
+    hidden: false,
+    readyState: "complete",
+    documentElement: element("html"),
+    body: element("body"),
+    head: element("head"),
+    getElementById: function () { return null; },
+    getElementsByTagName: function () { return []; },
+    getElementsByName: function () { return []; },
+    getElementsByClassName: function () { return []; },
+    querySelector: function () { return null; },
+    querySelectorAll: function () { return []; },
+    createElement: element,
+    createTextNode: function () { return element("text"); },
+    addEventListener: function () {},
+    removeEventListener: function () {}
+  };
+  g.screen = {
+    width: 1920,
+    height: 1080,
+    availWidth: 1920,
+    availHeight: 1040,
+    colorDepth: 24,
+    pixelDepth: 24
+  };
+  g.history = { length: 1, state: null, pushState: function () {}, replaceState: function () {} };
+  g.addEventListener = function () {};
+  g.removeEventListener = function () {};
+  g.dispatchEvent = function () { return true; };
+  if (typeof g.setTimeout !== "function") { g.setTimeout = function () { return 0; }; }
+  if (typeof g.clearTimeout !== "function") { g.clearTimeout = function () {}; }
+  g.setInterval = function () { return 0; };
+  g.clearInterval = function () {};
+  if (!g.performance) { g.performance = { now: function () { return 0; }, timeOrigin: 0 }; }
+})();
+"#;
+
+/// Rust-facing bridge. Probes the entry points known webmssdk builds expose and
+/// returns a JSON object with whichever tokens were produced. Throws (never
+/// returns empty) when the build does not match the expected contract, so a bad
+/// asset fails loudly instead of sending unsigned traffic.
+const BRIDGE_JS: &str = r#"
+(function () {
+  "use strict";
+  function acrawler() {
+    var w = globalThis.window || globalThis;
+    return w.byted_acrawler || w.__MssdkToken__ || null;
+  }
+  function firstToken(result) {
+    if (typeof result === "string") { return result; }
+    if (result && typeof result === "object") {
+      var keys = ["X-Bogus", "x-bogus", "XBogus", "x_bogus"];
+      for (var i = 0; i < keys.length; i++) {
+        if (typeof result[keys[i]] === "string") { return result[keys[i]]; }
+      }
+    }
+    return null;
+  }
+  function firstGnarly(result) {
+    if (typeof result === "string") { return result; }
+    if (result && typeof result === "object") {
+      var keys = ["X-Gnarly", "x-gnarly", "XGnarly", "x_gnarly"];
+      for (var i = 0; i < keys.length; i++) {
+        if (typeof result[keys[i]] === "string") { return result[keys[i]]; }
+      }
+    }
+    return null;
+  }
+  globalThis.__tikliveSign = function (url, userAgent) {
+    var ac = acrawler();
+    if (!ac) {
+      throw new Error("webmssdk.js did not define window.byted_acrawler");
+    }
+    var query = String(url || "");
+    var mark = query.indexOf("?");
+    if (mark >= 0) { query = query.slice(mark + 1); }
+    var out = {};
+    var bogus = null;
+    if (typeof ac.frontierSign === "function") {
+      bogus = firstToken(ac.frontierSign(query));
+    }
+    if (bogus === null && typeof ac.sign === "function") {
+      bogus = firstToken(ac.sign({ url: url, userAgent: userAgent }));
+    }
+    if (bogus !== null && bogus.length > 0) { out["X-Bogus"] = bogus; }
+    var gnarly = null;
+    if (typeof ac.generateXGnarly === "function") {
+      gnarly = firstGnarly(ac.generateXGnarly(query));
+    }
+    if (gnarly === null && typeof globalThis.generateXGnarly === "function") {
+      gnarly = firstGnarly(globalThis.generateXGnarly(query));
+    }
+    if (gnarly !== null && gnarly.length > 0) { out["X-Gnarly"] = gnarly; }
+    if (!out["X-Bogus"] && !out["X-Gnarly"]) {
+      throw new Error("SDK entry points produced no X-Bogus or X-Gnarly token");
+    }
+    return JSON.stringify(out);
+  };
+})();
+"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Test-only fixture honoring the contract the real webmssdk.js build must
+    /// satisfy: `window.byted_acrawler.frontierSign(query)` for X-Bogus and
+    /// `generateXGnarly(query)` for X-Gnarly. Deterministic FNV-1a + LCG digest.
+    /// This is NOT a valid TikTok signature; it validates the signing pipeline
+    /// (shims, bridge, context lifecycle, timing). Drop a real webmssdk.js into
+    /// vendor/ (or set TIKLIVE_WEBMSSDK_PATH) to sign live traffic in Phase 2.
+    const TEST_SDK_JS: &str = r#"
+(function () {
+  "use strict";
+  var ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  function fnv1a(text) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < text.length; i++) {
+      h ^= text.charCodeAt(i);
+      h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+    }
+    return h >>> 0;
+  }
+  function lcg(seed, length) {
+    var x = seed >>> 0;
+    var out = "";
+    for (var i = 0; i < length; i++) {
+      x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+      out += ALPHABET.charAt((x >>> 17) % 64);
+    }
+    return out;
+  }
+  var w = globalThis.window || globalThis;
+  w.byted_acrawler = {
+    frontierSign: function (query) {
+      return "dfs" + lcg(fnv1a(String(query || "")), 24) + "==" ;
+    },
+    generateXGnarly: function (query) {
+      return lcg(fnv1a("gnarly:" + String(query || "")), 24);
+    }
+  };
+})();
+"#;
+
+    const SAMPLE_URL: &str = "https://webcast.tiktok.com/webcast/room/create_info/?aid=1988&app_name=\
+                              webcast_mate&version_code=1.0.0&device_platform=web&cookie_enabled=true&\
+                              browser_language=es-MX&browser_platform=Win32&browser_name=Chrome&\
+                              browser_online=true&tz_name=America/Mexico_City";
+    const SAMPLE_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+                            (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+    #[test]
+    fn test_local_signature() {
+        let first = sign_with_sdk_source(TEST_SDK_JS, SAMPLE_URL, SAMPLE_UA)
+            .expect("signing with the test SDK must succeed");
+
+        assert!(
+            first.url.starts_with(SAMPLE_URL),
+            "the signed URL must extend the original"
+        );
+        assert!(
+            first.url.contains("&X-Bogus="),
+            "X-Bogus must be appended: {}",
+            first.url
+        );
+
+        let bogus = first.header("X-Bogus").expect("X-Bogus header present");
+        let gnarly = first.header("X-Gnarly").expect("X-Gnarly header present");
+        assert!(!bogus.is_empty());
+        assert!(!gnarly.is_empty());
+
+        // Deterministic for the same input (the fixture is a pure digest).
+        let second = sign_with_sdk_source(TEST_SDK_JS, SAMPLE_URL, SAMPLE_UA).unwrap();
+        assert_eq!(first.headers, second.headers);
+        assert_eq!(first.url, second.url);
+
+        // A different query must yield a different token.
+        let third = sign_with_sdk_source(
+            TEST_SDK_JS,
+            "https://webcast.tiktok.com/webcast/room/create_info/?aid=1988&x=1",
+            SAMPLE_UA,
+        )
+        .unwrap();
+        assert_ne!(bogus, third.header("X-Bogus").unwrap());
+
+        // Cold budget: the whole QuickJS lifecycle (runtime, context, eval, sign,
+        // drop) must complete in well under 50 ms.
+        let started = Instant::now();
+        let warm = sign_with_sdk_source(TEST_SDK_JS, SAMPLE_URL, SAMPLE_UA).unwrap();
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed.as_millis() < 50,
+            "signing took {} ms (budget: 50 ms)",
+            elapsed.as_millis()
+        );
+        assert!(warm.elapsed_ms < 50);
+    }
+
+    #[test]
+    fn test_shims_are_installed_before_the_sdk_runs() {
+        // The bridge throws when the SDK build does not match the contract,
+        // instead of silently returning unsigned traffic.
+        let error = sign_with_sdk_source(
+            "(function(){ var w = globalThis.window; })();",
+            SAMPLE_URL,
+            SAMPLE_UA,
+        )
+        .expect_err("a contract-less SDK must fail");
+        assert!(matches!(error, SignerError::Js { .. }), "got {error:?}");
+    }
+
+    #[test]
+    fn test_percent_encode_leaves_url_safe_tokens() {
+        assert_eq!(percent_encode("Abc-09_~."), "Abc-09_~.");
+        assert_eq!(percent_encode("a=b/c+d"), "a%3Db%2Fc%2Bd");
+    }
+}

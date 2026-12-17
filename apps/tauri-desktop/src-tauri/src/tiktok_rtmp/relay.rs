@@ -1,0 +1,359 @@
+// Local dual-RTMP relay manager for the tiktok_rtmp module (phase 3).
+//
+// OBS (or any encoder) pushes to a fixed local RTMP listener and ffmpeg copies the
+// stream without re-encoding to the TikTok webcast push URLs returned by room/create:
+//
+//   landscape: rtmp://127.0.0.1:19350/live/landscape  ->  <landscape push url>
+//   portrait:  rtmp://127.0.0.1:19351/live/portrait   ->  <portrait push url>  (dual only)
+//
+// Each relay is one `ffmpeg -listen 1 -i <local> -c copy -f flv <target>` child process
+// with its stdio discarded, owned by the RelayManager. stop_all kills and reaps both
+// children, the Drop impl runs it again as a safety net, and a failed second start is
+// rolled back by the command layer in mod.rs.
+//
+// Privacy rule: push targets embed the stream key, so no RelayError variant carries a
+// URL, spawn() uses null stdio (ffmpeg prints the target in its banner otherwise) and
+// the availability probe discards its output. Nothing here logs anything.
+
+use std::io;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+
+use serde::Serialize;
+use thiserror::Error;
+
+/// Fixed local listener port for the landscape relay.
+pub const LANDSCAPE_PORT: u16 = 19350;
+/// Fixed local listener port for the portrait relay.
+pub const PORTRAIT_PORT: u16 = 19351;
+/// Local RTMP url OBS uses for the landscape (main) layout.
+pub const LANDSCAPE_LISTEN_URL: &str = "rtmp://127.0.0.1:19350/live/landscape";
+/// Local RTMP url OBS uses for the portrait layout (dual streams only).
+pub const PORTRAIT_LISTEN_URL: &str = "rtmp://127.0.0.1:19351/live/portrait";
+/// Environment variable pointing at the ffmpeg binary. Without it ffmpeg is probed
+/// on PATH. Same override style as TIKLIVE_WEBMSSDK_PATH from the signer.
+pub const FFMPEG_ENV_VAR: &str = "TIKLIVE_FFMPEG_PATH";
+
+/// Relay lifecycle errors. Same wire shape as SignerError/AuthError/RoomError: a
+/// `kind` tag for the frontend plus sanitized Display text. No variant carries a URL,
+/// a stream key or a command line.
+#[derive(Debug, Error, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RelayError {
+    #[error("ffmpeg was not found. Install it or set TIKLIVE_FFMPEG_PATH to its absolute path.")]
+    FfmpegNotFound,
+    #[error("ffmpeg could not be started: {reason}")]
+    SpawnFailed { reason: String },
+    #[error("a relay is already running for this layout; stop the stream first")]
+    AlreadyRunning,
+    #[error("the RTMP push target is missing or malformed")]
+    InvalidTarget,
+}
+
+/// Snapshot of the two relays, safe to send to the frontend.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayStatus {
+    pub landscape_active: bool,
+    pub portrait_active: bool,
+    pub landscape_listen_url: String,
+    /// Some while a portrait relay was started (dual layout), None otherwise.
+    pub portrait_listen_url: Option<String>,
+}
+
+/// Build the exact argv (after the program name) of one copy relay. Pure, so unit
+/// tests cover both layouts without ffmpeg installed and without any network traffic.
+pub fn build_ffmpeg_args(listen_url: &str, target_url: &str) -> Vec<String> {
+    vec![
+        "-listen".to_string(),
+        "1".to_string(),
+        "-i".to_string(),
+        listen_url.to_string(),
+        "-c".to_string(),
+        "copy".to_string(),
+        "-f".to_string(),
+        "flv".to_string(),
+        target_url.to_string(),
+    ]
+}
+
+/// Preflight: resolve the ffmpeg binary without spawning a relay. The commands call
+/// this before room/create so a missing binary can never leave an orphan TikTok room.
+pub fn check_ffmpeg_available() -> Result<(), RelayError> {
+    resolve_ffmpeg_program().map(|_program| ())
+}
+
+/// Validate a push target before handing it to ffmpeg: rtmp(s) scheme, non-empty host
+/// and key path, no whitespace or control characters. Kept private: callers only see
+/// RelayError::InvalidTarget, never the offending string.
+fn is_valid_rtmp_target(url: &str) -> bool {
+    let rest = match url
+        .strip_prefix("rtmp://")
+        .or_else(|| url.strip_prefix("rtmps://"))
+    {
+        Some(rest) => rest,
+        None => return false,
+    };
+    if rest.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let Some((authority, path)) = rest.split_once('/') else {
+        return false;
+    };
+    !authority.is_empty() && !path.is_empty()
+}
+
+/// Resolve the ffmpeg program. Precedence: an explicit TIKLIVE_FFMPEG_PATH file,
+/// otherwise a `ffmpeg -version` probe on PATH with all stdio discarded so the probe
+/// output cannot reach the app logs.
+fn resolve_ffmpeg_program() -> Result<PathBuf, RelayError> {
+    if let Some(from_env) = std::env::var_os(FFMPEG_ENV_VAR) {
+        let path = PathBuf::from(&from_env);
+        if !path.as_os_str().is_empty() && path.is_file() {
+            return Ok(path);
+        }
+        return Err(RelayError::FfmpegNotFound);
+    }
+    let probed = Command::new("ffmpeg")
+        .arg("-version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    match probed {
+        Ok(status) if status.success() => Ok(PathBuf::from("ffmpeg")),
+        _ => Err(RelayError::FfmpegNotFound),
+    }
+}
+
+/// Map a spawn failure to a sanitized error. Only the io::ErrorKind is kept: the OS
+/// message could echo the program path, and the kind is enough to tell a vanished
+/// binary from a permissions problem.
+fn spawn_error(error: io::Error) -> RelayError {
+    match error.kind() {
+        io::ErrorKind::NotFound => RelayError::FfmpegNotFound,
+        io::ErrorKind::PermissionDenied => RelayError::SpawnFailed {
+            reason: "the ffmpeg binary could not be executed (permission denied)".to_string(),
+        },
+        other => RelayError::SpawnFailed {
+            reason: format!("operating system reported {:?}", other),
+        },
+    }
+}
+
+/// Owns the two ffmpeg copy-relay child processes. A child has exactly one owner, so
+/// the manager is not Clone by design. Every method is safe from any state: starting
+/// a live layout returns AlreadyRunning, stopping an empty manager is a no-op.
+#[derive(Default)]
+pub struct RelayManager {
+    landscape: Option<Child>,
+    portrait: Option<Child>,
+}
+
+impl RelayManager {
+    /// Start the landscape relay, re-forwarding everything pushed to
+    /// LANDSCAPE_LISTEN_URL into `target_url`.
+    pub fn start_landscape(&mut self, target_url: &str) -> Result<(), RelayError> {
+        Self::start_slot(&mut self.landscape, LANDSCAPE_LISTEN_URL, target_url)
+    }
+
+    /// Start the portrait relay (dual layout only), re-forwarding everything pushed
+    /// to PORTRAIT_LISTEN_URL into `target_url`.
+    pub fn start_portrait(&mut self, target_url: &str) -> Result<(), RelayError> {
+        Self::start_slot(&mut self.portrait, PORTRAIT_LISTEN_URL, target_url)
+    }
+
+    /// Kill and reap both children. Returns how many were actually running. Calling
+    /// it repeatedly is fine and the manager stays usable afterwards.
+    pub fn stop_all(&mut self) -> usize {
+        let mut stopped = 0usize;
+        for slot in [&mut self.landscape, &mut self.portrait] {
+            if let Some(mut child) = slot.take() {
+                let running = matches!(child.try_wait(), Ok(None));
+                if running {
+                    let _ = child.kill();
+                }
+                // Always wait(): reaps the child so no zombie is left behind.
+                let _ = child.wait();
+                if running {
+                    stopped += 1;
+                }
+            }
+        }
+        stopped
+    }
+
+    /// Current snapshot. Children that exited on their own (ffmpeg fails when the
+    /// local port is busy or when the push is rejected) are detected and reaped here,
+    /// so the status reflects reality and not just the handles.
+    pub fn status(&mut self) -> RelayStatus {
+        self.reap_finished();
+        RelayStatus {
+            landscape_active: self.landscape.is_some(),
+            portrait_active: self.portrait.is_some(),
+            landscape_listen_url: LANDSCAPE_LISTEN_URL.to_string(),
+            portrait_listen_url: self
+                .portrait
+                .as_ref()
+                .map(|_child| PORTRAIT_LISTEN_URL.to_string()),
+        }
+    }
+
+    fn reap_finished(&mut self) {
+        for slot in [&mut self.landscape, &mut self.portrait] {
+            let finished = slot
+                .as_mut()
+                .is_some_and(|child| matches!(child.try_wait(), Ok(Some(_)) | Err(_)));
+            if finished {
+                if let Some(mut child) = slot.take() {
+                    let _ = child.wait();
+                }
+            }
+        }
+    }
+
+    /// Shared start path for both layouts: reject a live relay, reap a dead handle,
+    /// resolve and validate, then spawn with null stdio.
+    fn start_slot(
+        slot: &mut Option<Child>,
+        listen_url: &str,
+        target_url: &str,
+    ) -> Result<(), RelayError> {
+        let running = slot
+            .as_mut()
+            .is_some_and(|child| matches!(child.try_wait(), Ok(None)));
+        if running {
+            return Err(RelayError::AlreadyRunning);
+        }
+        // Replace a finished handle: wait() reaps it before the new child arrives.
+        if let Some(mut child) = slot.take() {
+            let _ = child.wait();
+        }
+        let program = resolve_ffmpeg_program()?;
+        if !is_valid_rtmp_target(target_url) {
+            return Err(RelayError::InvalidTarget);
+        }
+        let child = Command::new(program)
+            .args(build_ffmpeg_args(listen_url, target_url))
+            // Null stdio: ffmpeg prints the push target (stream key included) in its
+            // banner, so nothing from the child may reach the app logs.
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(spawn_error)?;
+        *slot = Some(child);
+        Ok(())
+    }
+}
+
+impl Drop for RelayManager {
+    fn drop(&mut self) {
+        // Backstop for every teardown path: if a manager is dropped while relays are
+        // still running (state replaced, app exiting), kill and reap them here.
+        self.stop_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LANDSCAPE_TARGET: &str = "rtmp://p11-webcast.example.com/stream-010/land-key-1";
+    const PORTRAIT_TARGET: &str = "rtmp://p11-webcast.example.com/stream-020/port-key-2";
+
+    #[test]
+    fn build_ffmpeg_args_landscape_is_pure_copy() {
+        let args = build_ffmpeg_args(LANDSCAPE_LISTEN_URL, LANDSCAPE_TARGET);
+        assert_eq!(args.len(), 9);
+        assert_eq!(
+            args.join(" "),
+            format!(
+                "-listen 1 -i {} -c copy -f flv {}",
+                LANDSCAPE_LISTEN_URL, LANDSCAPE_TARGET
+            )
+        );
+        // Fixed landscape port, no transcode flags beyond -c copy.
+        assert!(args.contains(&"-c".to_string()));
+        assert!(args.contains(&"copy".to_string()));
+        assert!(!args
+            .iter()
+            .any(|arg| arg.starts_with('-') && arg.contains("b:v")));
+    }
+
+    #[test]
+    fn build_ffmpeg_args_portrait_uses_the_second_port() {
+        let args = build_ffmpeg_args(PORTRAIT_LISTEN_URL, PORTRAIT_TARGET);
+        assert_eq!(args[3], PORTRAIT_LISTEN_URL);
+        assert!(args[3].contains("19351"));
+        assert_eq!(args[8], PORTRAIT_TARGET);
+        assert!(PORTRAIT_LISTEN_URL.contains(&PORTRAIT_PORT.to_string()));
+        assert!(LANDSCAPE_LISTEN_URL.contains(&LANDSCAPE_PORT.to_string()));
+    }
+
+    #[test]
+    fn target_validation_rejects_everything_unusable() {
+        assert!(is_valid_rtmp_target(LANDSCAPE_TARGET));
+        assert!(is_valid_rtmp_target("rtmps://host/app/key"));
+        assert!(!is_valid_rtmp_target("https://host/app/key"));
+        assert!(!is_valid_rtmp_target("rtmp://host"));
+        assert!(!is_valid_rtmp_target("rtmp://host/"));
+        assert!(!is_valid_rtmp_target("rtmp:///app/key"));
+        assert!(!is_valid_rtmp_target("rtmp://host/app key"));
+        assert!(!is_valid_rtmp_target(""));
+    }
+
+    #[test]
+    fn fresh_manager_is_idle_and_stop_is_idempotent() {
+        let mut manager = RelayManager::default();
+        let status = manager.status();
+        assert!(!status.landscape_active);
+        assert!(!status.portrait_active);
+        assert_eq!(status.landscape_listen_url, LANDSCAPE_LISTEN_URL);
+        assert_eq!(status.portrait_listen_url, None);
+        assert_eq!(manager.stop_all(), 0);
+        assert_eq!(manager.stop_all(), 0);
+    }
+
+    #[test]
+    fn status_serializes_as_camel_case() {
+        let mut manager = RelayManager::default();
+        let value = serde_json::to_value(manager.status()).unwrap();
+        assert_eq!(value["landscapeActive"], false);
+        assert_eq!(value["portraitActive"], false);
+        assert_eq!(value["landscapeListenUrl"], LANDSCAPE_LISTEN_URL);
+        assert_eq!(value["portraitListenUrl"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn error_kinds_are_tagged_and_never_leak_urls() {
+        let cases = [
+            RelayError::FfmpegNotFound,
+            RelayError::AlreadyRunning,
+            RelayError::InvalidTarget,
+            RelayError::SpawnFailed {
+                reason: "permission denied".to_string(),
+            },
+        ];
+        let kinds: Vec<String> = cases
+            .iter()
+            .map(|error| {
+                let value = serde_json::to_value(error).unwrap();
+                value["kind"].as_str().expect("kind tag").to_string()
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                "ffmpeg_not_found",
+                "already_running",
+                "invalid_target",
+                "spawn_failed"
+            ]
+        );
+
+        let serialized = serde_json::to_string(&cases).unwrap();
+        assert!(!serialized.contains("rtmp"));
+        assert!(!serialized.contains("key"));
+    }
+}

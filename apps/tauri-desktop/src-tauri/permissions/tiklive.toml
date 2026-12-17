@@ -3,7 +3,8 @@
 # The app commands are called from three webviews: the loading screen (local origin),
 # the dashboard and the hidden audio player (both served over http://127.0.0.1:<port>).
 # A remote origin always needs an explicit ACL entry in Tauri v2, so the native commands
-# (WASAPI audio, the floating HUD and the auto-updater) are granted here.
+# (WASAPI audio, the floating HUD, the auto-updater and the TikTok LIVE Go Live panel)
+# are granted here.
 
 [[permission]]
 identifier = "allow-tiklive-app"
@@ -55,6 +56,10 @@ commands.allow = [
   "get_server_boot_status",
   "get_server_port",
   "retry_server_start",
+  # TikTok LIVE Go Live (phase 4 dashboard panel)
+  "tiktok_check_eligibility",
+  "tiktok_start_stream",
+  "tiktok_stop_stream",
 ]
 
 [[permission]]
@@ -102,4 +107,7 @@ commands.allow = [
   "get_server_boot_status",
   "get_server_port",
   "retry_server_start",
+  "tiktok_check_eligibility",
+  "tiktok_start_stream",
+  "tiktok_stop_stream",
 ]

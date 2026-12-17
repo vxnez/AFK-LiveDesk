@@ -7,9 +7,11 @@ mod hud;
 mod localhttp;
 mod server;
 mod shortcuts;
+pub mod tiktok_rtmp;
 mod updates;
 
 use crate::server::ServerBootState;
+use crate::tiktok_rtmp::TikTokLiveState;
 use std::sync::Mutex;
 
 use tauri::{ 
@@ -189,6 +191,7 @@ pub fn run() {
         )
         .manage(state)
         .manage(audio::NativeAudio::new(port))
+        .manage(TikTokLiveState::default())
         .invoke_handler(tauri::generate_handler![
             updates::install_update_package,
             updates::open_installer_folder,
@@ -231,6 +234,9 @@ pub fn run() {
             get_server_boot_status,
             get_server_port,
             retry_server_start,
+            tiktok_rtmp::tiktok_check_eligibility,
+            tiktok_rtmp::tiktok_start_stream,
+            tiktok_rtmp::tiktok_stop_stream,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -300,6 +306,13 @@ pub fn run() {
                         }
                     }
                     WindowEvent::Focused(true) => on_main_restored(window),
+                    WindowEvent::Destroyed => {
+                        // The dashboard is gone: no ffmpeg copy relay may outlive it.
+                        // shutdown_relays kills and reaps both children (no-op when
+                        // no LIVE session was ever started).
+                        let app = window.app_handle();
+                        app.state::<TikTokLiveState>().shutdown_relays();
+                    }
                     _ => {}
                 }
             }
@@ -785,6 +798,50 @@ mod tests {
                 "the update command {command} is not registered in the invoke handler"
             );
         }
+    }
+
+    /// Phase 3: the TikTok LIVE commands and state must be wired up next to the
+    /// existing registrations, without touching them.
+    #[test]
+    fn tiktok_live_commands_are_registered_and_state_managed() {
+        for command in [
+            "tiktok_check_eligibility",
+            "tiktok_start_stream",
+            "tiktok_stop_stream",
+        ] {
+            assert!(
+                LIB_SOURCE.contains(&format!("tiktok_rtmp::{command},")),
+                "the TikTok LIVE command {command} is not registered in the invoke handler"
+            );
+        }
+        assert!(LIB_SOURCE.contains(".manage(TikTokLiveState::default())"));
+    }
+
+    /// Phase 4: the Go Live dashboard panel calls these commands from a remote
+    /// origin, so every one of them must be listed in both permission sets.
+    #[test]
+    fn tiktok_live_commands_are_allowed_in_both_permission_sets() {
+        for command in [
+            "tiktok_check_eligibility",
+            "tiktok_start_stream",
+            "tiktok_stop_stream",
+        ] {
+            let quoted = format!("\"{command}\",");
+            let occurrences = PERMISSIONS.matches(&quoted).count();
+            assert!(
+                occurrences >= 2,
+                "the TikTok LIVE command {command} must appear in the allow list of both \
+                 permission sets, found {occurrences}"
+            );
+        }
+    }
+
+    /// The dashboard closing must stop the relays, or ffmpeg would stream forever.
+    /// The ACL entries landed with the phase 4 frontend (see the test above).
+    #[test]
+    fn main_window_destroy_stops_the_relays() {
+        assert!(LIB_SOURCE.contains("WindowEvent::Destroyed =>"));
+        assert!(LIB_SOURCE.contains("shutdown_relays()"));
     }
 
     #[test]
