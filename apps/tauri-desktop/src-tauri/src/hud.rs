@@ -1,4 +1,4 @@
-//! HUD overlay window management for TikLive Multichat.
+//! HUD overlay window management for AFK LiveDesk.
 //!
 //! Provides a transparent, always-on-top, click-through capable overlay window
 //! that shows the unified multichat feed and active viewer counts.
@@ -513,7 +513,7 @@ pub fn configure_hud_window(app: &AppHandle, settings: &HudSettings, port: u16) 
         w
     } else {
         WebviewWindowBuilder::new(app, HUD_WINDOW_LABEL, WebviewUrl::External(target))
-            .title("TikLive Multichat HUD")
+            .title("AFK LiveDesk HUD")
             .inner_size(settings.width, settings.height)
             .position(settings.x, settings.y)
             .visible(settings.visible)

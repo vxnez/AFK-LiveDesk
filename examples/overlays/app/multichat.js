@@ -1,4 +1,4 @@
-/* TikLive Multichat dashboard. Talks only to the local server. */
+/* AFK LiveDesk dashboard. Talks only to the local server. */
 (() => {
   "use strict";
 
@@ -2879,7 +2879,7 @@
     void refreshAudioDevices();
   } else if (audioDeviceNote) {
     audioDeviceNote.textContent =
-      "En el navegador el audio lo reproduce el propio navegador, así que no hay dispositivo que elegir aquí. Instala la app de escritorio (TikLive Multichat.exe) para elegir la salida WASAPI y mandarla directa a OBS Studio.";
+      "En el navegador el audio lo reproduce el propio navegador, así que no hay dispositivo que elegir aquí. Instala la app de escritorio (AFK LiveDesk.exe) para elegir la salida WASAPI y mandarla directa a OBS Studio.";
     if (audioDeviceSelect) audioDeviceSelect.disabled = true;
     if (audioDeviceRefresh) audioDeviceRefresh.hidden = true;
     if (audioDeviceTest) audioDeviceTest.hidden = true;

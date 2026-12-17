@@ -55,7 +55,7 @@ fn normalize_dir(path: &Path) -> String {
 /// arbitrary executables or peeking at unrelated folders):
 /// - the file must exist;
 /// - it must sit directly in the system temp dir;
-/// - its name must contain "tiklive".
+/// - its name must contain "tiklive" or "afk".
 /// Returns the lowercased file name so callers can branch on the extension.
 fn checked_package_file(path: &Path) -> Result<String, String> {
     if !path.is_file() {
@@ -66,8 +66,8 @@ fn checked_package_file(path: &Path) -> Result<String, String> {
         .and_then(|name| name.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    if !file_name.contains("tiklive") {
-        return Err("El archivo no parece un instalador de TikLive".to_string());
+    if !file_name.contains("tiklive") && !file_name.contains("afk") {
+        return Err("El archivo no parece un instalador de AFK LiveDesk".to_string());
     }
     let parent_matches = path
         .parent()
@@ -199,7 +199,7 @@ mod tests {
     fn rejects_foreign_names() {
         let path = temp_installer("notourapp-setup.exe");
         let error = installer_command(&path).unwrap_err();
-        assert!(error.contains("TikLive"), "{error}");
+        assert!(error.contains("AFK LiveDesk"), "{error}");
         let _ = std::fs::remove_file(path);
     }
 
@@ -256,7 +256,7 @@ mod tests {
 
         let foreign = temp_installer("notourapp-reveal.exe");
         let error = reveal_command(&foreign).unwrap_err();
-        assert!(error.contains("TikLive"), "{error}");
+        assert!(error.contains("AFK LiveDesk"), "{error}");
         let _ = std::fs::remove_file(foreign);
 
         let wrong_extension = temp_installer("tiklive-reveal-notes.txt");

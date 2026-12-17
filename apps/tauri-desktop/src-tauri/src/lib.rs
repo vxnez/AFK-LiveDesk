@@ -431,7 +431,7 @@ fn build_tray(app: &tauri::AppHandle) {
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
-        .tooltip("TikLive Multichat")
+        .tooltip("AFK LiveDesk")
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => show_main_window(app),
             "refresh" => shortcuts::refresh_shortcuts(app),
@@ -474,7 +474,7 @@ fn show_dashboard(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
     }
     // The window was closed to the tray: rebuild it against the running sidecar.
     WebviewWindowBuilder::new(app, "main", WebviewUrl::External(target))
-        .title("TikLive Multichat")
+        .title("AFK LiveDesk")
         .inner_size(1280.0, 860.0)
         .min_inner_size(720.0, 480.0)
         .visible(true)
@@ -487,7 +487,7 @@ fn show_dashboard(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
 /// Hidden webview that runs the actions player (rule speech, sounds and soundboard pads).
 /// It is never focused or shown, but it must stay alive: closing it silences the app.
 /// The injected bridge points its playback at the Rust WASAPI worker, so the audio
-/// session belongs to `TikLive Multichat.exe` instead of `msedgewebview2.exe`.
+/// session belongs to `AFK LiveDesk.exe` instead of `msedgewebview2.exe`.
 fn open_player(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
     let target: tauri::Url = url.parse().map_err(|e| format!("invalid player url: {e}"))?;
     if let Some(window) = app.get_webview_window("player") {
@@ -497,7 +497,7 @@ fn open_player(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
         return Ok(());
     }
     WebviewWindowBuilder::new(app, "player", WebviewUrl::External(target))
-        .title("TikLive audio")
+        .title("AFK LiveDesk audio")
         .visible(false)
         .skip_taskbar(true)
         .initialization_script(&updates::bridge_script())

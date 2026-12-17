@@ -3,7 +3,7 @@
 //! TTS (Piper) and soundboard alerts used to play inside the hidden WebView2 player,
 //! so Windows saw `msedgewebview2.exe` as the audio source. This module keeps a
 //! dedicated worker thread that owns the WASAPI stream (through rodio/cpal). The
-//! stream belongs to the main `TikLive Multichat.exe` process, which is what OBS
+//! stream belongs to the main `AFK LiveDesk.exe` process, which is what OBS
 //! Application Audio Capture lists and can isolate.
 //!
 //! The worker opens the default output device at startup and queues 50 ms of silence,
@@ -247,7 +247,7 @@ impl Engine {
     }
 
     /// Plays 50 ms of silence so the stream starts immediately and Windows registers
-    /// `TikLive Multichat` in the volume mixer (and OBS app capture) at boot, not on
+    /// `AFK LiveDesk` in the volume mixer (and OBS app capture) at boot, not on
     /// the first event.
     fn prime_silence(&self) {
         let samples = (PRIME_SAMPLE_RATE as usize) * (PRIME_SILENCE_MS as usize) / 1000;

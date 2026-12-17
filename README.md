@@ -1,6 +1,6 @@
-# TikLive Multichat
+# AFK LiveDesk
 
-**TikLive Multichat** es un fork Windows de [tiklive](https://github.com/talkaboutdesign/tiklive) que
+**AFK LiveDesk** es un fork Windows de [tiklive](https://github.com/talkaboutdesign/tiklive) que
 convierte los chats de **TikTok LIVE, Twitch, Kick y YouTube** en un solo sistema unificado de eventos
 JSON tipados para overlays de OBS Studio, con motor de reglas y alertas, localización oficial al español
 de México (`es-MX`), síntesis de voz neural **100 % offline** (Piper TTS), interactividad en vivo
