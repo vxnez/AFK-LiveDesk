@@ -164,6 +164,8 @@
     hud: ["HUD Flotante", "Ventana flotante y transparente con el feed y los espectadores en vivo."],
     chat: ["Multichat", "TikTok, Twitch, Kick y YouTube en una sola línea temporal."],
     alertas: ["Alertas y eventos", "Reglas unificadas y eventos especiales en tiempo real."],
+    golive: ["Go Live", "Inicia el directo de TikTok desde el escritorio con relés RTMP locales."],
+    media: ["Biblioteca", "Sonidos, imágenes y clips que usan tus reglas y pads."],
     obs: ["OBS Studio", "Conexión WebSocket, escenas y overlays."],
     stats: ["Estadísticas", "Actividad real recibida durante esta sesión."],
     points: ["Puntos y rankings", "Lealtad de la comunidad de TikTok."],
@@ -209,6 +211,8 @@
       startHudSync();
     } else stopHudSync();
     if (view === "interactividad") void loadInteractivity();
+    if (view === "golive") refreshGoLive();
+    document.dispatchEvent(new CustomEvent("multichat:view", { detail: { view } }));
     if (view === "obs" && state.status && state.status.obs.state === "connected") loadScenes();
     if (view === "obs") mountOverlayPreview();
     else unloadOverlayPreview();
@@ -235,6 +239,27 @@
   });
   document.querySelectorAll("[data-goto]").forEach((button) => {
     button.addEventListener("click", () => showView(button.dataset.goto));
+  });
+  // Alertas switches between the unified engine and the classic actions rules.
+  function setRulesetTab(tab) {
+    document.querySelectorAll("[data-ruleset-tab]").forEach((button) => {
+      const active = button.dataset.rulesetTab === tab;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    document.querySelectorAll("[data-ruleset-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.rulesetPanel !== tab;
+    });
+    if (tab === "clasicas") void loadClassicRules();
+  }
+  document.querySelectorAll("[data-ruleset-tab]").forEach((button) => {
+    button.addEventListener("click", () => setRulesetTab(button.dataset.rulesetTab));
+  });
+  document.querySelectorAll("[data-open-classic-rules]").forEach((button) => {
+    button.addEventListener("click", () => {
+      showView("alertas");
+      setRulesetTab("clasicas");
+    });
   });
   document.querySelectorAll("#config-tabs [data-config-tab]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -6873,6 +6898,539 @@
     });
   }
 
+  // ---------- Go Live (modulo RTMP de TikTok, solo escritorio) ----------
+  const GOLIVE_LS_PATH = "tiklive.golive.cookiesPath";
+  const goliveState = {
+    busy: false,
+    streaming: false,
+    capabilities: null,
+    session: null,
+    dual: false,
+  };
+
+  // Shared sanitizer: strips control characters, collapses whitespace, truncates.
+  function clipText(value, max) {
+    const limit = max || 140;
+    let text = String(value === null || value === undefined ? "" : value)
+      .split("")
+      .map((ch) => {
+        const code = ch.charCodeAt(0);
+        return code < 32 || code === 127 ? " " : ch;
+      })
+      .join("")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (text.length > limit) text = text.slice(0, limit - 3) + "...";
+    return text;
+  }
+
+  const GOLIVE_SOURCE_MESSAGES = {
+    file_read: (s) => `No se pudo leer ${clipText(s.path || "el archivo", 80)}.`,
+    bad_json: (s) =>
+      s.line
+        ? `El archivo de cookies no es JSON válido (línea ${s.line}${s.column ? `, columna ${s.column}` : ""}).`
+        : `El archivo de cookies no es JSON válido${s.stage ? ` (${clipText(s.stage, 40)})` : ""}.`,
+    no_tiktok_cookies: () => "El archivo no contiene cookies de TikTok.",
+    missing_session_cookie: () => "Falta la cookie de sesión (sessionid). Vuelve a exportar las cookies.",
+    expired: (s) => `La cookie ${clipText(s.name || "de sesión", 40)} ha caducado. Vuelve a exportarlas.`,
+    client_config: () => "No se pudo obtener la configuración del cliente de TikTok.",
+    sign: (s) => `El firmado de la petición falló${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
+    network: (s) => `Fallo de red${s.stage ? ` (${clipText(s.stage, 40)})` : ""}. Revisa tu conexión.`,
+    http: (s) => `TikTok respondió HTTP ${s.status || "?"}${s.stage ? ` (${clipText(s.stage, 40)})` : ""}.`,
+    api: (s) => `La API de TikTok devolvió el código ${s.code || "?"}${s.stage ? ` (${clipText(s.stage, 40)})` : ""}.`,
+    not_eligible: () => "Esta cuenta no puede iniciar directos ahora mismo.",
+    multi_stream_not_allowed: () => "Esta cuenta no permite la transmisión doble.",
+    missing_field: (s) => `Falta el campo obligatorio: ${clipText(s.field || "?", 40)}.`,
+    bad_push_url: () => "La URL de emisión no tiene un formato RTMP con clave.",
+    sdk_not_found: (s) => `No se encontró el SDK de TikTok${s.checked ? ` (buscado en: ${clipText(s.checked, 80)})` : ""}.`,
+    sdk_read: (s) => `No se pudo leer el SDK: ${clipText(s.path || "?", 80)}.`,
+    js: (s) => `El SDK de TikTok falló${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
+    bad_result: () => "El SDK devolvió un resultado ilegible.",
+    no_tokens: () => "TikTok no devolvió tokens de emisión.",
+    ffmpeg_not_found: () => "No se encontró ffmpeg.exe en la aplicación de escritorio.",
+    spawn_failed: (s) => `No se pudo iniciar el relé RTMP${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
+    already_running: () => "Ya hay una sesión de Go Live en curso.",
+    invalid_target: () => "El destino del relé no está permitido.",
+  };
+
+  const GOLIVE_TOP_MESSAGES = {
+    already_active: "Ya hay una transmisión de TikTok activa en este servidor.",
+    auth: "Las cookies de TikTok no son válidas o han caducado.",
+    room: "No se pudo abrir la sala en TikTok.",
+    sign: "El firmado de TikTok falló. Actualiza las cookies e inténtalo de nuevo.",
+    relay: "El relé RTMP local falló.",
+  };
+
+  function describeGoLiveError(err) {
+    let data = err;
+    if (data && typeof data === "object" && data.data && typeof data.data === "object") data = data.data;
+    const kind = data && data.kind ? String(data.kind) : "";
+    if (kind && GOLIVE_TOP_MESSAGES[kind]) return GOLIVE_TOP_MESSAGES[kind];
+    const source = data && data.source && typeof data.source === "object" ? data.source : null;
+    const sourceKind = source && source.kind ? String(source.kind) : "";
+    if (sourceKind && GOLIVE_SOURCE_MESSAGES[sourceKind]) return GOLIVE_SOURCE_MESSAGES[sourceKind](source);
+    if (kind) return `La operación falló (${clipText(kind, 40)}).`;
+    return errorMessage(err);
+  }
+
+  function goliveInvoke(command, args) {
+    if (!IS_DESKTOP_APP || !window.__tikliveTauri) {
+      return Promise.reject(new Error("Go Live solo está disponible en la aplicación de escritorio."));
+    }
+    return window.__tikliveTauri.invoke(command, args);
+  }
+
+  function goliveSetStatus(stateKey, text) {
+    const dot = $("golive-status-dot");
+    if (dot) dot.dataset.state = stateKey;
+    const label = $("golive-status-text");
+    if (label) label.textContent = text;
+  }
+
+  function goliveSetError(message) {
+    const box = $("golive-error");
+    if (!box) return;
+    box.textContent = message || "";
+    box.hidden = !message;
+  }
+
+  function goliveRenderChips() {
+    const chips = $("golive-chips");
+    if (!chips) return;
+    const caps = goliveState.capabilities;
+    chips.hidden = !caps;
+    if (!caps) return;
+    const chipGo = $("golive-chip-golive");
+    const capDot = $("golive-cap-dot");
+    if (chipGo) chipGo.classList.toggle("is-off", !caps.canGoLive);
+    if (capDot) capDot.dataset.state = caps.canGoLive ? "live" : "error";
+    const chipMulti = $("golive-chip-multi");
+    if (chipMulti) chipMulti.hidden = !caps.allowMultiStream;
+    const chipRaw = $("golive-chip-raw");
+    if (chipRaw) {
+      const raw = caps.rawStatus === null || caps.rawStatus === undefined ? "" : String(caps.rawStatus);
+      chipRaw.hidden = !raw;
+      chipRaw.textContent = raw ? `estado: ${clipText(raw, 40)}` : "";
+    }
+  }
+
+  function goliveRenderSession() {
+    const box = $("golive-session");
+    if (!box) return;
+    box.textContent = "";
+    const session = goliveState.session;
+    if (!goliveState.streaming || !session) {
+      box.appendChild(el("p", "empty", "Sin transmisión activa."));
+      return;
+    }
+    const rows = [
+      ["Sala", clipText(session.roomId || "desconocida", 60)],
+      ["Formato", session.isDual ? "Doble (horizontal + vertical)" : "Individual"],
+      ["Credenciales", clipText(session.redactedCredentials || "redactadas", 220)],
+    ];
+    rows.forEach((row) => {
+      const line = el("div", "golive-session-row");
+      line.appendChild(el("span", "golive-session-key", row[0]));
+      line.appendChild(el("span", "golive-session-value", row[1]));
+      box.appendChild(line);
+    });
+  }
+
+  function goliveRenderPorts() {
+    const live = goliveState.streaming;
+    const dual = Boolean(live && goliveState.session && goliveState.session.isDual);
+    const rows = [
+      ["landscape", live, "Horizontal"],
+      ["portrait", dual, "Vertical"],
+    ];
+    rows.forEach((row) => {
+      const stateText = document.querySelector(`[data-port-state="${row[0]}"]`);
+      const dot = document.querySelector(`.status-dot[data-port="${row[0]}"]`);
+      if (stateText) stateText.textContent = row[1] ? "Escuchando" : "Inactivo";
+      if (dot) dot.dataset.state = row[1] ? "live" : "idle";
+    });
+  }
+
+  function goliveRefresh() {
+    const busy = goliveState.busy;
+    const streaming = goliveState.streaming;
+    const caps = goliveState.capabilities;
+    const check = $("golive-check");
+    if (check) check.disabled = busy;
+    const start = $("golive-start");
+    if (start) start.disabled = busy || streaming || !IS_DESKTOP_APP;
+    const stop = $("golive-stop");
+    if (stop) stop.disabled = busy || !streaming;
+    const dual = $("golive-dual");
+    if (dual) {
+      dual.disabled = busy || streaming || !(caps && caps.allowMultiStream);
+      dual.setAttribute("aria-checked", goliveState.dual ? "true" : "false");
+      dual.classList.toggle("is-on", goliveState.dual);
+    }
+    const hint = $("golive-dual-hint");
+    if (hint) {
+      if (!caps) hint.textContent = "Verifica la elegibilidad primero.";
+      else if (!caps.allowMultiStream) hint.textContent = "Esta cuenta no permite el doble formato.";
+      else if (goliveState.dual) hint.textContent = "El relé vertical se activa en 127.0.0.1:19351.";
+      else hint.textContent = "Habilitado para esta cuenta.";
+    }
+    goliveRenderChips();
+    goliveRenderPorts();
+    goliveRenderSession();
+    if (!busy) {
+      if (streaming) goliveSetStatus("live", "En directo");
+      else if (caps && caps.canGoLive) goliveSetStatus("waiting", "Listo para iniciar");
+      else if (caps) goliveSetStatus("error", "Cuenta no habilitada");
+      else goliveSetStatus("idle", "Sin verificar");
+    }
+  }
+
+  async function goliveRunCommand(fn) {
+    goliveState.busy = true;
+    goliveSetError("");
+    goliveRefresh();
+    try {
+      await fn();
+    } catch (err) {
+      goliveSetError(describeGoLiveError(err));
+    } finally {
+      goliveState.busy = false;
+      goliveRefresh();
+    }
+  }
+
+  function goliveReadPath() {
+    try {
+      return localStorage.getItem(GOLIVE_LS_PATH) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function goliveSavePath(value) {
+    try {
+      localStorage.setItem(GOLIVE_LS_PATH, value);
+    } catch {
+      /* almacenamiento no disponible */
+    }
+  }
+
+  async function goliveCheck() {
+    const input = $("golive-cookies");
+    const path = ((input && input.value) || "").trim();
+    if (!path) {
+      goliveSetError("Indica la ruta del archivo cookies.json.");
+      return;
+    }
+    goliveSavePath(path);
+    goliveSetStatus("connecting", "Comprobando elegibilidad...");
+    const caps = await goliveInvoke("tiktok_check_eligibility", { cookiesPath: path });
+    goliveState.capabilities = {
+      canGoLive: Boolean(caps && caps.canGoLive),
+      allowMultiStream: Boolean(caps && caps.allowMultiStream),
+      rawStatus: caps && caps.rawStatus !== undefined ? caps.rawStatus : null,
+    };
+    if (!goliveState.capabilities.allowMultiStream) goliveState.dual = false;
+    if (!goliveState.capabilities.canGoLive) goliveSetError("Esta cuenta no puede iniciar directos ahora mismo.");
+  }
+
+  async function goliveStart() {
+    const pathInput = $("golive-cookies");
+    const path = ((pathInput && pathInput.value) || "").trim();
+    if (!path) {
+      goliveSetError("Indica la ruta del archivo cookies.json.");
+      return;
+    }
+    const titleInput = $("golive-title");
+    const title = ((titleInput && titleInput.value) || "").trim();
+    if (!title) {
+      goliveSetError("El título de la transmisión es obligatorio.");
+      return;
+    }
+    const catInput = $("golive-category");
+    const rawCat = ((catInput && catInput.value) || "").trim();
+    let categoryId = 0;
+    if (rawCat) {
+      const parsed = Number(rawCat);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        goliveSetError("La categoría debe ser un número entero positivo.");
+        return;
+      }
+      categoryId = parsed;
+    }
+    goliveSavePath(path);
+    const config = { title: title, dualLayout: goliveState.dual };
+    if (categoryId) config.categoryId = categoryId;
+    goliveSetStatus("connecting", "Abriendo la sala en TikTok...");
+    try {
+      const session = await goliveInvoke("tiktok_start_stream", { cookiesPath: path, config: config });
+      goliveState.streaming = true;
+      goliveState.session = session || null;
+      toast("La sala de transmisión está abierta. Configura OBS hacia el relé activo.", "ok");
+    } catch (err) {
+      const data = err && err.data && typeof err.data === "object" ? err.data : err;
+      if (data && String(data.kind) === "already_active") {
+        // The server already streams; mirror that state instead of blocking the UI.
+        goliveState.streaming = true;
+        goliveState.session = null;
+      }
+      throw err;
+    }
+  }
+
+  async function goliveStop() {
+    const result = await goliveInvoke("tiktok_stop_stream", {});
+    goliveState.streaming = false;
+    goliveState.session = null;
+    const stopped = result && typeof result.relaysStopped === "number" ? result.relaysStopped : 0;
+    toast(stopped > 0 ? `Transmisión detenida. Relés cerrados: ${stopped}.` : "Transmisión detenida.", "ok");
+  }
+
+  function goliveCopyDone() {
+    toast("URL RTMP copiada al portapapeles.", "ok");
+  }
+
+  function goliveCopyFallback(text) {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    try {
+      document.execCommand("copy");
+      goliveCopyDone();
+    } catch {
+      toast("No se pudo copiar la URL.", "error");
+    }
+    document.body.removeChild(area);
+  }
+
+  function goliveCopy(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(goliveCopyDone, () => goliveCopyFallback(text));
+      return;
+    }
+    goliveCopyFallback(text);
+  }
+
+  function mountGoLive() {
+    const note = $("golive-bridge-note");
+    const desktop = $("golive-desktop");
+    if (!IS_DESKTOP_APP) {
+      if (note) note.hidden = false;
+      if (desktop) desktop.hidden = true;
+      goliveRenderPorts();
+      return;
+    }
+    const pathInput = $("golive-cookies");
+    if (pathInput) pathInput.value = goliveReadPath();
+    const check = $("golive-check");
+    if (check) check.addEventListener("click", () => void goliveRunCommand(goliveCheck));
+    const start = $("golive-start");
+    if (start) start.addEventListener("click", () => void goliveRunCommand(goliveStart));
+    const stop = $("golive-stop");
+    if (stop) stop.addEventListener("click", () => void goliveRunCommand(goliveStop));
+    const dual = $("golive-dual");
+    if (dual) {
+      dual.addEventListener("click", () => {
+        if (dual.disabled) return;
+        goliveState.dual = !goliveState.dual;
+        goliveRefresh();
+      });
+    }
+    document.querySelectorAll("[data-copy-rtmp]").forEach((button) => {
+      button.addEventListener("click", () => goliveCopy(button.dataset.copyRtmp || ""));
+    });
+    goliveRefresh();
+  }
+
+  function refreshGoLive() {
+    goliveRefresh();
+  }
+
+  // ---------- Reglas clasicas (motor de acciones de TikTok) ----------
+  const CLASSIC_TRIGGER_LABELS = {
+    gift: "Regalo",
+    follow: "Follow",
+    share: "Share",
+    subscribe: "Suscripción",
+    chat: "Chat",
+    join: "Entrada",
+    likes: "Likes",
+  };
+  const CLASSIC_STEP_LABELS = {
+    sound: "Sonido",
+    media: "Media",
+    speak: "Voz",
+    obsScene: "Escena OBS",
+    webhook: "Webhook",
+    counter: "Contador",
+    obs: "Acción OBS",
+  };
+  const CLASSIC_ROLE_LABELS = {
+    everyone: "todos",
+    followers: "seguidores",
+    friends: "amigos",
+    subscribers: "suscriptores",
+    moderators: "moderadores",
+  };
+
+  const classicState = { revision: 0, rules: [], loading: false };
+
+  function classicTriggerSummary(trigger) {
+    const kind = trigger && trigger.kind ? String(trigger.kind) : "";
+    const label = CLASSIC_TRIGGER_LABELS[kind] || "Evento";
+    const parts = [label];
+    if (kind === "gift") {
+      if (trigger.giftName) parts.push(clipText(trigger.giftName, 24));
+      if (trigger.minCoins) parts.push(`mín. ${trigger.minCoins} coins`);
+    } else if (kind === "chat") {
+      if (trigger.match === "command" && trigger.text) parts.push(`comando ${trigger.text}`);
+      else if (trigger.match === "contains" && trigger.text) parts.push(`contiene "${clipText(trigger.text, 24)}"`);
+      else if (trigger.match === "any") parts.push("cualquier mensaje");
+      if (trigger.from && trigger.from !== "everyone") parts.push(CLASSIC_ROLE_LABELS[trigger.from] || trigger.from);
+    } else if (kind === "subscribe" && trigger.tier) {
+      parts.push(String(trigger.tier));
+    } else if (kind === "likes" && trigger.every) {
+      parts.push(`cada ${trigger.every}`);
+    }
+    return parts.join(" · ");
+  }
+
+  function classicStepsSummary(steps) {
+    if (!Array.isArray(steps) || steps.length === 0) return "Sin acciones";
+    return steps
+      .map((step) => {
+        const label = CLASSIC_STEP_LABELS[step && step.kind] || "Acción";
+        if (step.kind === "speak" && step.text) return `${label} "${clipText(step.text, 30)}"`;
+        if (step.kind === "obsScene" && step.scene) return `${label} ${clipText(step.scene, 24)}`;
+        if (step.kind === "counter" && step.key) return `${label} ${clipText(step.key, 24)}`;
+        return label;
+      })
+      .join(", ");
+  }
+
+  async function loadClassicRules() {
+    if (classicState.loading) return;
+    classicState.loading = true;
+    const list = $("classic-rule-list");
+    try {
+      const data = await api("/api/rules");
+      classicState.revision = Number(data && data.revision) || 0;
+      classicState.rules = Array.isArray(data && data.rules) ? data.rules : [];
+      renderClassicRules();
+    } catch (err) {
+      classicState.rules = [];
+      if (list) {
+        list.textContent = "";
+        list.appendChild(el("p", "empty", `No se pudieron leer las reglas: ${errorMessage(err)}`));
+      }
+    } finally {
+      classicState.loading = false;
+    }
+  }
+
+  function renderClassicRules() {
+    const list = $("classic-rule-list");
+    if (!list) return;
+    list.textContent = "";
+    if (classicState.rules.length === 0) {
+      list.appendChild(el("p", "empty", "No hay reglas clásicas. Créalas en el editor completo."));
+      return;
+    }
+    classicState.rules.forEach((rule) => {
+      const row = el("div", "classic-rule");
+      if (rule.enabled) row.classList.add("is-enabled");
+      const head = el("div", "classic-rule-head");
+      head.appendChild(el("span", "classic-rule-name", clipText(rule.name || rule.id, 60)));
+      head.appendChild(el("span", "chat-tag", classicTriggerSummary(rule.trigger)));
+      const toggle = el("button", "switch-btn");
+      if (rule.enabled) toggle.classList.add("is-on");
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", rule.enabled ? "true" : "false");
+      toggle.setAttribute("aria-label", `Activar o desactivar la regla ${rule.name || rule.id}`);
+      toggle.addEventListener("click", () => {
+        void saveClassicRules(
+          classicState.rules.map((other) => {
+            if (other.id !== rule.id) return other;
+            const next = Object.assign({}, other);
+            next.enabled = !other.enabled;
+            return next;
+          }),
+        );
+      });
+      head.appendChild(toggle);
+      row.appendChild(head);
+      row.appendChild(el("p", "classic-rule-steps", classicStepsSummary(rule.steps)));
+      const actions = el("div", "card-actions wrap");
+      const test = el("button", "btn btn-small", "Probar");
+      test.type = "button";
+      test.addEventListener("click", () => {
+        const username = overlayUsername() || "usuario_prueba";
+        test.textContent = "Enviando...";
+        test.disabled = true;
+        api(`/api/rules/${encodeURIComponent(rule.id)}/test`, { method: "POST", body: { username: username } })
+          .then(() => toast(`Prueba enviada: ${clipText(rule.name || rule.id, 40)}`, "ok"))
+          .catch((err) => toast(errorMessage(err), "error"))
+          .finally(() => {
+            test.textContent = "Probar";
+            test.disabled = false;
+          });
+      });
+      actions.appendChild(test);
+      const remove = el("button", "btn btn-small", "Eliminar");
+      remove.type = "button";
+      remove.addEventListener("click", () => {
+        if (!window.confirm(`¿Eliminar la regla "${rule.name || rule.id}"?`)) return;
+        void saveClassicRules(classicState.rules.filter((other) => other.id !== rule.id));
+      });
+      actions.appendChild(remove);
+      row.appendChild(actions);
+      list.appendChild(row);
+    });
+  }
+
+  async function putClassicRules(rules) {
+    try {
+      return await api("/api/rules", { method: "PUT", body: { revision: classicState.revision, rules: rules } });
+    } catch (err) {
+      if (err && err.status === 409) {
+        // Conflict: another writer advanced the revision. Refresh and retry once.
+        const fresh = await api("/api/rules");
+        classicState.revision = Number(fresh && fresh.revision) || 0;
+        return api("/api/rules", { method: "PUT", body: { revision: classicState.revision, rules: rules } });
+      }
+      throw err;
+    }
+  }
+
+  async function saveClassicRules(rules) {
+    const status = $("classic-rule-status");
+    try {
+      if (status) status.textContent = "Guardando...";
+      await putClassicRules(rules);
+      await loadClassicRules();
+      if (status) status.textContent = "Guardado.";
+    } catch (err) {
+      if (status) status.textContent = `Error: ${errorMessage(err)}`;
+      await loadClassicRules();
+    }
+  }
+
+  function wireClassicRules() {
+    const reload = $("classic-rule-reload");
+    if (reload) reload.addEventListener("click", () => void loadClassicRules());
+    const nuevo = $("classic-rule-new");
+    if (nuevo) {
+      nuevo.addEventListener("click", () => {
+        window.open("/actions.html", "_blank", "noopener");
+      });
+    }
+  }
+
   // ---------- Boot ----------
   async function boot() {
     // Restore appearance toggles from localStorage.
@@ -6909,6 +7467,8 @@
     renderOverlayControls();
     renderOverlayLinks();
     void refreshOverlayCustomizations();
+    mountGoLive();
+    wireClassicRules();
     setInterval(() => {
       if (document.visibilityState === "visible" && !state.serverOnline) loadStatus();
     }, 15000);

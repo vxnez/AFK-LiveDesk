@@ -31,8 +31,11 @@ Decisiones principales:
    Twitch directamente ni recibe tokens. Los secretos viven solo en el
    `SecretStorage` del servidor (en memoria por defecto; el shell Tauri aún no
    aporta cifrado del sistema operativo).
-5. **La UI nueva es una página adicional** servida por el mismo servidor. El
-   dashboard histórico permanece disponible como `index.html`/`classic.html`.
+5. **Multichat (`multichat.html`) es la UI principal** servida por el mismo
+   servidor: integra Go Live, la biblioteca de medios y las reglas clásicas como
+   vistas o pestañas propias. El dashboard clásico queda accesible por
+   compatibilidad en `index.html`, sin enlazarse desde la navegación de
+   Multichat.
 6. **OBS WebSocket v5 se añade en el servidor** para que la app pueda cambiar
    escenas sin depender de que un navegador esté abierto. Los overlays siguen
    usando `window.obsstudio` como antes.

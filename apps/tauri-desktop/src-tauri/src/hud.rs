@@ -513,7 +513,7 @@ pub fn configure_hud_window(app: &AppHandle, settings: &HudSettings, port: u16) 
         w
     } else {
         WebviewWindowBuilder::new(app, HUD_WINDOW_LABEL, WebviewUrl::External(target))
-            .title("TikLive HUD")
+            .title("TikLive Multichat HUD")
             .inner_size(settings.width, settings.height)
             .position(settings.x, settings.y)
             .visible(settings.visible)
