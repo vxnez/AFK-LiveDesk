@@ -27,7 +27,7 @@ const WEBCAST_URL: &str = "https://webcast.tiktok.com/";
 const WWW_URL: &str = "https://www.tiktok.com/";
 
 /// Cookie names that prove an authenticated web session. Either one is enough.
-const SESSION_COOKIE_NAMES: [&str; 2] = ["sessionid", "sid_tt"];
+pub(crate) const SESSION_COOKIE_NAMES: [&str; 2] = ["sessionid", "sid_tt"];
 
 /// Errors produced while loading or validating a cookie export. The `kind` tag keeps
 /// them Tauri-serializable like SignerError; Display text never contains cookie
@@ -216,7 +216,7 @@ impl TikTokSession {
     }
 }
 
-fn is_session_name(name: &str) -> bool {
+pub(crate) fn is_session_name(name: &str) -> bool {
     SESSION_COOKIE_NAMES
         .iter()
         .any(|marker| name.eq_ignore_ascii_case(marker))
@@ -224,7 +224,7 @@ fn is_session_name(name: &str) -> bool {
 
 /// True for `tiktok.com` itself and any subdomain, with or without the leading dot
 /// that export tools sometimes strip. A missing domain is treated as the main zone.
-fn domain_is_tiktok(domain: Option<&str>) -> bool {
+pub(crate) fn domain_is_tiktok(domain: Option<&str>) -> bool {
     let raw = domain
         .map(str::trim)
         .filter(|d| !d.is_empty())

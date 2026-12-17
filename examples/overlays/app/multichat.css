@@ -2996,6 +2996,10 @@ input[type="range"] {
   flex-wrap: wrap;
   margin-top: 14px;
 }
+.golive-chips[hidden],
+.golive-chip[hidden] {
+  display: none;
+}
 .golive-chip {
   display: inline-flex;
   align-items: center;
@@ -3107,9 +3111,11 @@ input[type="range"] {
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
   padding: 3px 7px;
-  overflow-x: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  flex: 1;
+  /* URL completa en su propia línea: sin scroll horizontal, con elásticos al final. */
+  flex: 1 1 100%;
   min-width: 0;
 }
 .golive-session {
@@ -3146,6 +3152,74 @@ input[type="range"] {
 }
 .golive-error[hidden] {
   display: none;
+}
+
+/* ---------- Go Live: selector de método de sesión ---------- */
+.golive-modes {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.golive-mode {
+  border: none;
+  border-radius: var(--radius-xs);
+  padding: 6px 12px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.15s;
+}
+.golive-mode:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+.golive-mode[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.golive-mode:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.golive-mode-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.golive-mode-panel[hidden] {
+  display: none;
+}
+.golive-qr-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  min-height: 96px;
+}
+.golive-qr-img[hidden] {
+  display: none;
+}
+.golive-qr-img {
+  width: 128px;
+  height: 128px;
+  flex: none;
+  border-radius: var(--radius-xs);
+  background: #fff;
+  padding: 4px;
+}
+.golive-qr-state {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
 }
 
 /* ---------- Reglas clásicas ---------- */

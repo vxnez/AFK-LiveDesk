@@ -237,6 +237,12 @@ pub fn run() {
             tiktok_rtmp::tiktok_check_eligibility,
             tiktok_rtmp::tiktok_start_stream,
             tiktok_rtmp::tiktok_stop_stream,
+            tiktok_rtmp::tiktok_qr_start,
+            tiktok_rtmp::tiktok_qr_poll,
+            tiktok_rtmp::tiktok_qr_cancel,
+            tiktok_rtmp::tiktok_import_live_studio,
+            tiktok_rtmp::tiktok_browser_login_start,
+            tiktok_rtmp::tiktok_browser_login_status,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -802,13 +808,27 @@ mod tests {
 
     /// Phase 3: the TikTok LIVE commands and state must be wired up next to the
     /// existing registrations, without touching them.
+    /// Phase 5: the three extra login methods (QR, LIVE Studio import, native
+    /// browser window) add commands that must be wired like the Phase 3 ones.
+    const TIKTOK_LOGIN_COMMANDS: [&str; 6] = [
+        "tiktok_qr_start",
+        "tiktok_qr_poll",
+        "tiktok_qr_cancel",
+        "tiktok_import_live_studio",
+        "tiktok_browser_login_start",
+        "tiktok_browser_login_status",
+    ];
+
     #[test]
     fn tiktok_live_commands_are_registered_and_state_managed() {
         for command in [
             "tiktok_check_eligibility",
             "tiktok_start_stream",
             "tiktok_stop_stream",
-        ] {
+        ]
+        .into_iter()
+        .chain(TIKTOK_LOGIN_COMMANDS)
+        {
             assert!(
                 LIB_SOURCE.contains(&format!("tiktok_rtmp::{command},")),
                 "the TikTok LIVE command {command} is not registered in the invoke handler"
@@ -825,7 +845,10 @@ mod tests {
             "tiktok_check_eligibility",
             "tiktok_start_stream",
             "tiktok_stop_stream",
-        ] {
+        ]
+        .into_iter()
+        .chain(TIKTOK_LOGIN_COMMANDS)
+        {
             let quoted = format!("\"{command}\",");
             let occurrences = PERMISSIONS.matches(&quoted).count();
             assert!(

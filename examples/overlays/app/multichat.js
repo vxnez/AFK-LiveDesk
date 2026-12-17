@@ -6951,6 +6951,26 @@
     spawn_failed: (s) => `No se pudo iniciar el relé RTMP${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
     already_running: () => "Ya hay una sesión de Go Live en curso.",
     invalid_target: () => "El destino del relé no está permitido.",
+    // Sesion de login.rs (QR, LIVE Studio, ventana nativa)
+    malformed: () => "La respuesta del servicio de QR no tiene un formato esperado.",
+    qr_expired: () => "El código QR caducó. Genera uno nuevo.",
+    qr_denied: () => "La autorización del código QR fue cancelada en el teléfono.",
+    cancelled: () => "Se canceló el inicio de sesión por QR.",
+    no_qr_session: () => "No hay un código QR activo. Genera uno primero.",
+    no_session_cookies: () =>
+      "TikTok no devolvió la cookie de sesión. Prueba el método del navegador.",
+    studio_not_found: () =>
+      "No se encontró ninguna sesión de TikTok LIVE Studio en las carpetas habituales.",
+    studio_locked: () =>
+      "El archivo de sesión de LIVE Studio está en uso. Cierra TikTok LIVE Studio e inténtalo de nuevo.",
+    studio_encrypted: () =>
+      "El almacén de cookies de LIVE Studio está protegido por Windows. Cierra TikTok LIVE Studio y usa el navegador o el QR.",
+    studio_bad_json: () => "El archivo de sesión de LIVE Studio no es un export de cookies legible.",
+    browser_window: () => "No se pudo abrir la ventana de inicio de sesión de TikTok.",
+    browser_closed: () => "La ventana de inicio de sesión se cerró sin completar la sesión.",
+    browser_timeout: () => "La ventana de inicio de sesión expiró sin una sesión activa.",
+    file_write: (s) => `No se pudo guardar la sesión${s.path ? ` en ${clipText(s.path, 80)}` : ""}.`,
+    no_app_data_dir: () => "No se pudo resolver la carpeta de datos de la aplicación.",
   };
 
   const GOLIVE_TOP_MESSAGES = {
@@ -6959,6 +6979,7 @@
     room: "No se pudo abrir la sala en TikTok.",
     sign: "El firmado de TikTok falló. Actualiza las cookies e inténtalo de nuevo.",
     relay: "El relé RTMP local falló.",
+    login: "No se pudo obtener la sesión de TikTok.",
   };
 
   function describeGoLiveError(err) {
@@ -7057,6 +7078,14 @@
     const caps = goliveState.capabilities;
     const check = $("golive-check");
     if (check) check.disabled = busy;
+    const qrNew = $("golive-qr-new");
+    if (qrNew) qrNew.disabled = busy || goliveLogin.qrActive;
+    const qrCancel = $("golive-qr-cancel");
+    if (qrCancel) qrCancel.disabled = busy || !goliveLogin.qrActive;
+    const studioBtn = $("golive-studio-import");
+    if (studioBtn) studioBtn.disabled = busy;
+    const browserBtn = $("golive-browser-open");
+    if (browserBtn) browserBtn.disabled = busy || goliveLogin.browserActive;
     const start = $("golive-start");
     if (start) start.disabled = busy || streaming || !IS_DESKTOP_APP;
     const stop = $("golive-stop");
@@ -7215,6 +7244,154 @@
     goliveCopyFallback(text);
   }
 
+  // ---------- Go Live: modos de obtención de sesión (QR / LIVE Studio / navegador) ----------
+  const GOLIVE_LS_MODE = "tiklive.golive.method";
+  const goliveLogin = { qrTimer: 0, browserTimer: 0, qrActive: false, browserActive: false };
+
+  function goliveNote(id, text) {
+    const note = $(id);
+    if (!note) return;
+    note.textContent = text ? clipText(text, 180) : "";
+    note.hidden = !text;
+  }
+
+  function goliveStopQrPoll() {
+    if (goliveLogin.qrTimer) clearInterval(goliveLogin.qrTimer);
+    goliveLogin.qrTimer = 0;
+  }
+
+  function goliveStopBrowserPoll() {
+    if (goliveLogin.browserTimer) clearInterval(goliveLogin.browserTimer);
+    goliveLogin.browserTimer = 0;
+  }
+
+  function goliveSetMode(mode) {
+    document.querySelectorAll("[data-golive-mode]").forEach((tab) => {
+      tab.setAttribute("aria-selected", tab.dataset.goliveMode === mode ? "true" : "false");
+    });
+    document.querySelectorAll("[data-golive-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.golivePanel !== mode;
+    });
+    if (mode !== "qr") {
+      goliveStopQrPoll();
+      goliveLogin.qrActive = false;
+    }
+    if (mode !== "browser") {
+      goliveStopBrowserPoll();
+      goliveLogin.browserActive = false;
+    }
+    try {
+      localStorage.setItem(GOLIVE_LS_MODE, mode);
+    } catch {
+      /* almacenamiento no disponible */
+    }
+    goliveRefresh();
+  }
+
+  // Adopta la ruta devuelta por un método de sesión: rellena el campo, persiste
+  // solo la ruta (nunca valores de cookies) y verifica la elegibilidad.
+  function goliveAdoptPath(path) {
+    if (!path) return;
+    const input = $("golive-cookies");
+    if (input) input.value = path;
+    goliveSavePath(path);
+    void goliveRunCommand(goliveCheck);
+  }
+
+  async function goliveQrTick() {
+    try {
+      const res = await goliveInvoke("tiktok_qr_poll", {});
+      const status = res && res.status ? String(res.status) : "";
+      if (status === "confirmed") {
+        goliveStopQrPoll();
+        goliveLogin.qrActive = false;
+        const img = $("golive-qr-img");
+        if (img) img.hidden = true;
+        goliveNote("golive-qr-state", "Sesión guardada. Comprobando la cuenta...");
+        goliveAdoptPath(res.cookiesPath);
+      } else if (status === "scanned") {
+        goliveNote("golive-qr-state", "Escaneado. Confirma el acceso en el teléfono.");
+      }
+    } catch (err) {
+      goliveStopQrPoll();
+      goliveLogin.qrActive = false;
+      const img = $("golive-qr-img");
+      if (img) img.hidden = true;
+      goliveNote("golive-qr-state", describeGoLiveError(err));
+    }
+    goliveRefresh();
+  }
+
+  async function goliveQrNew() {
+    const res = await goliveInvoke("tiktok_qr_start", {});
+    const payload = res && res.imageBase64 ? String(res.imageBase64) : "";
+    const img = $("golive-qr-img");
+    if (img && payload) {
+      img.src = payload.startsWith("data:") ? payload : `data:image/png;base64,${payload}`;
+      img.hidden = false;
+    }
+    goliveNote("golive-qr-state", "Escanea el código con la aplicación de TikTok.");
+    goliveLogin.qrActive = true;
+    goliveStopQrPoll();
+    goliveLogin.qrTimer = setInterval(() => void goliveQrTick(), 2000);
+    goliveRefresh();
+  }
+
+  async function goliveQrCancel() {
+    goliveStopQrPoll();
+    goliveLogin.qrActive = false;
+    try {
+      await goliveInvoke("tiktok_qr_cancel", {});
+    } catch {
+      /* el backend ya canceló el boleto; nada que reportar */
+    }
+    const img = $("golive-qr-img");
+    if (img) img.hidden = true;
+    goliveNote("golive-qr-state", "Inicio de sesión por QR cancelado.");
+    goliveRefresh();
+  }
+
+  async function goliveStudioImport() {
+    const res = await goliveInvoke("tiktok_import_live_studio", {});
+    if (res && res.cookiesPath) {
+      goliveNote(
+        "golive-studio-note",
+        `Sesión importada de LIVE Studio (${res.cookieCount} cookies). Comprobando la cuenta...`,
+      );
+      goliveAdoptPath(res.cookiesPath);
+    }
+  }
+
+  async function goliveBrowserTick() {
+    try {
+      const st = await goliveInvoke("tiktok_browser_login_status", {});
+      const state = st && st.state ? String(st.state) : "";
+      if (state === "saved") {
+        goliveStopBrowserPoll();
+        goliveLogin.browserActive = false;
+        goliveNote("golive-browser-note", "Sesión guardada. Comprobando la cuenta...");
+        goliveRefresh();
+        goliveAdoptPath(st.cookiesPath);
+      } else if (state === "failed") {
+        goliveStopBrowserPoll();
+        goliveLogin.browserActive = false;
+        goliveNote("golive-browser-note", describeGoLiveError({ kind: "login", source: st.error }));
+        goliveRefresh();
+      }
+    } catch {
+      /* fallo transitorio del puente: la próxima ronda reintenta */
+    }
+  }
+
+  async function goliveBrowserOpen() {
+    await goliveInvoke("tiktok_browser_login_start", {});
+    goliveNote("golive-browser-note", "Esperando el inicio de sesión en la ventana de TikTok...");
+    goliveLogin.browserActive = true;
+    goliveStopBrowserPoll();
+    goliveLogin.browserTimer = setInterval(() => void goliveBrowserTick(), 2000);
+    goliveRefresh();
+  }
+
   function mountGoLive() {
     const note = $("golive-bridge-note");
     const desktop = $("golive-desktop");
@@ -7226,6 +7403,25 @@
     }
     const pathInput = $("golive-cookies");
     if (pathInput) pathInput.value = goliveReadPath();
+    document.querySelectorAll("[data-golive-mode]").forEach((tab) => {
+      tab.addEventListener("click", () => goliveSetMode(tab.dataset.goliveMode || "cookies"));
+    });
+    let savedMode = "cookies";
+    try {
+      savedMode = localStorage.getItem(GOLIVE_LS_MODE) || "cookies";
+    } catch {
+      /* almacenamiento no disponible */
+    }
+    if (!["cookies", "qr", "studio", "browser"].includes(savedMode)) savedMode = "cookies";
+    goliveSetMode(savedMode);
+    const qrNewBtn = $("golive-qr-new");
+    if (qrNewBtn) qrNewBtn.addEventListener("click", () => void goliveRunCommand(goliveQrNew));
+    const qrCancelBtn = $("golive-qr-cancel");
+    if (qrCancelBtn) qrCancelBtn.addEventListener("click", () => void goliveRunCommand(goliveQrCancel));
+    const studioBtn = $("golive-studio-import");
+    if (studioBtn) studioBtn.addEventListener("click", () => void goliveRunCommand(goliveStudioImport));
+    const browserBtn = $("golive-browser-open");
+    if (browserBtn) browserBtn.addEventListener("click", () => void goliveRunCommand(goliveBrowserOpen));
     const check = $("golive-check");
     if (check) check.addEventListener("click", () => void goliveRunCommand(goliveCheck));
     const start = $("golive-start");

@@ -22,6 +22,7 @@ ureq = { version = "2", default-features = false, features = ["json", "tls"] }
 # tiktok_rtmp phase 2: session cookie jar + signed webcast calls. rustls only (no native-tls/OpenSSL),
 # cookies for the persistent jar, json for webcast payloads.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "cookies", "json"] }
+cookie = "0.18"
 rodio = { version = "0.23", default-features = false, features = ["playback", "wav", "mp3", "vorbis"] }
 rquickjs = "0.15.0"
 thiserror = "2.0.21"

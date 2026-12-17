@@ -4515,6 +4515,7 @@ dependencies = [
 name = "tiklive-tauri-desktop"
 version = "0.1.0"
 dependencies = [
+ "cookie",
  "reqwest 0.12.28",
  "rodio",
  "rquickjs",

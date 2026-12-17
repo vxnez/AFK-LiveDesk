@@ -1936,22 +1936,64 @@
                     TikTok LIVE y no está disponible en el navegador.
                   </p>
                   <div id="golive-desktop">
-                    <label class="field-label" for="golive-cookies">Ruta de cookies.json</label>
-                    <div class="field-row">
-                      <input
-                        class="input"
-                        id="golive-cookies"
-                        type="text"
-                        placeholder="C:\Users\tu-usuario\cookies.json"
-                        autocomplete="off"
-                        spellcheck="false"
-                      />
-                      <button class="btn" id="golive-check" type="button">Verificar cuenta</button>
+                    <div class="golive-modes" role="tablist" aria-label="Método de sesión">
+                      <button class="golive-mode" type="button" role="tab" data-golive-mode="cookies" aria-selected="true">Cookies</button>
+                      <button class="golive-mode" type="button" role="tab" data-golive-mode="qr" aria-selected="false">QR</button>
+                      <button class="golive-mode" type="button" role="tab" data-golive-mode="studio" aria-selected="false">LIVE Studio</button>
+                      <button class="golive-mode" type="button" role="tab" data-golive-mode="browser" aria-selected="false">Navegador</button>
                     </div>
-                    <p class="form-note">
-                      Solo se guarda la ruta del archivo. Las cookies y las claves de reproducción nunca se
-                      copian ni se muestran.
-                    </p>
+                    <div class="golive-mode-panel" data-golive-panel="cookies">
+                      <label class="field-label" for="golive-cookies">Ruta de cookies.json</label>
+                      <div class="field-row">
+                        <input
+                          class="input"
+                          id="golive-cookies"
+                          type="text"
+                          placeholder="C:\Users\tu-usuario\cookies.json"
+                          autocomplete="off"
+                          spellcheck="false"
+                        />
+                        <button class="btn" id="golive-check" type="button">Verificar cuenta</button>
+                      </div>
+                      <p class="form-note">
+                        Solo se guarda la ruta del archivo. Las cookies y las claves de reproducción nunca se
+                        copian ni se muestran.
+                      </p>
+                    </div>
+                    <div class="golive-mode-panel" data-golive-panel="qr" hidden>
+                      <p class="form-note">
+                        Abre TikTok en el teléfono, toca tu avatar, “Código QR” y escanea este código. La
+                        sesión se guarda en la carpeta de datos de la aplicación, nunca en el navegador.
+                      </p>
+                      <div class="golive-qr-box">
+                        <img id="golive-qr-img" class="golive-qr-img" alt="Código QR de inicio de sesión de TikTok" hidden />
+                        <p class="golive-qr-state" id="golive-qr-state" role="status">Genera un código para comenzar.</p>
+                      </div>
+                      <div class="card-actions wrap">
+                        <button class="btn btn-primary" id="golive-qr-new" type="button">Generar código</button>
+                        <button class="btn" id="golive-qr-cancel" type="button" disabled>Cancelar</button>
+                      </div>
+                    </div>
+                    <div class="golive-mode-panel" data-golive-panel="studio" hidden>
+                      <p class="form-note">
+                        Lee la sesión que TikTok LIVE Studio guarda en tus carpetas de usuario. Cierra LIVE
+                        Studio antes de importar si su archivo está en uso.
+                      </p>
+                      <div class="card-actions wrap">
+                        <button class="btn btn-primary" id="golive-studio-import" type="button">Importar sesión</button>
+                      </div>
+                      <p class="golive-qr-state" id="golive-studio-note" role="status" hidden></p>
+                    </div>
+                    <div class="golive-mode-panel" data-golive-panel="browser" hidden>
+                      <p class="form-note">
+                        Abre la ventana nativa de tiktok.com. Al iniciar sesión, la aplicación detecta la
+                        sesión, la guarda en su carpeta de datos y cierra la ventana sola.
+                      </p>
+                      <div class="card-actions wrap">
+                        <button class="btn btn-primary" id="golive-browser-open" type="button">Abrir ventana de inicio de sesión</button>
+                      </div>
+                      <p class="golive-qr-state" id="golive-browser-note" role="status" hidden></p>
+                    </div>
                     <div class="golive-chips" id="golive-chips" hidden>
                       <span class="golive-chip" id="golive-chip-golive"
                         ><span class="status-dot" id="golive-cap-dot"></span><span>Go live</span></span
@@ -2010,7 +2052,6 @@
                       <span class="status-dot" data-port="landscape" data-state="idle"></span>
                       <span class="golive-port-label">Horizontal · 19350</span>
                       <span class="golive-port-state" data-port-state="landscape">Inactivo</span>
-                      <code class="golive-url">rtmp://127.0.0.1:19350/live/landscape</code>
                       <button
                         class="btn btn-small"
                         type="button"
@@ -2018,12 +2059,12 @@
                       >
                         Copiar
                       </button>
+                      <code class="golive-url">rtmp://127.0.0.1:19350/live/landscape</code>
                     </div>
                     <div class="golive-port-row">
                       <span class="status-dot" data-port="portrait" data-state="idle"></span>
                       <span class="golive-port-label">Vertical · 19351</span>
                       <span class="golive-port-state" data-port-state="portrait">Inactivo</span>
-                      <code class="golive-url">rtmp://127.0.0.1:19351/live/portrait</code>
                       <button
                         class="btn btn-small"
                         type="button"
@@ -2031,6 +2072,7 @@
                       >
                         Copiar
                       </button>
+                      <code class="golive-url">rtmp://127.0.0.1:19351/live/portrait</code>
                     </div>
                   </div>
                   <p class="form-note">
