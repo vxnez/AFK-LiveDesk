@@ -1,10 +1,15 @@
 // TikTok webcast room lifecycle for the tiktok_rtmp module (phase 2).
 //
-// Three endpoints, all signed through `signer::sign_url` and executed with the reqwest
-// client built from `auth::TikTokSession`:
+// Three endpoints, executed with the reqwest client built from `auth::TikTokSession`:
 //   GET  /webcast/room/create_info/  -> account eligibility (can go live, multi-stream)
 //   POST /webcast/room/create/       -> room id + RTMP credentials (2 or 4 values)
 //   POST /webcast/room/finish/       -> end the stream
+//
+// Each call is signed through `signer::sign_url` when webmssdk.js is present, and sent
+// unsigned when it is not: live probes on this account returned HTTP 200 / status_code 0
+// for create_info and room/create without X-Bogus, while the SDK asset is proprietary,
+// gitignored and usually absent. Refusing to send turned a missing optional file into
+// "could not open the room" with no way to tell the two apart.
 //
 // Standard layout returns two credentials (landscape URL + stream key). Dual layout
 // additionally returns the portrait pair, taken from `stream_url.multi_stream_url`.
@@ -47,8 +52,18 @@ pub enum RoomError {
     Http { status: u16, stage: &'static str },
     #[error("webcast sent a non-JSON body during {stage}")]
     BadJson { stage: &'static str },
-    #[error("webcast rejected the request during {stage} (status_code={code})")]
-    Api { code: i64, stage: &'static str },
+    #[error("webcast rejected the request during {stage} (status_code={code}; {hint})")]
+    Api {
+        code: i64,
+        stage: &'static str,
+        hint: String,
+    },
+    #[error(
+        "the TikTok session is no longer accepted by webcast during {stage} (status_code={code})"
+    )]
+    SessionInvalid { code: i64, stage: &'static str },
+    #[error("webcast asked for a verification challenge during {stage}")]
+    Challenge { stage: &'static str },
     #[error("this account is not eligible to start a LIVE")]
     NotEligible,
     #[error("multi-stream (dual layout) is not enabled for this account")]
@@ -67,6 +82,11 @@ pub struct AccountCapabilities {
     pub allow_multi_stream: bool,
     /// Raw `status_code` from the webcast body (0 = ok).
     pub raw_status: i64,
+    /// Stable code explaining why `can_go_live` is false (`banned`, `geo_blocked`,
+    /// `locale_restricted`, `empty_payload`, `api_flag_off`, `no_live_access`). Never
+    /// carries response text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked_reason: Option<&'static str>,
 }
 
 /// Parameters for a new room. Frontend-facing in phase 3, hence Deserialize.
@@ -190,9 +210,136 @@ fn build_url(path: &str, extra: &[(&str, String)]) -> String {
     format!("{WEBCAST_BASE}{path}?{query}")
 }
 
-/// Signed request + execution returning the parsed JSON body. The signature headers
-/// and the appended X-Bogus query param are both sent, matching what the SDK produced
-/// for the pre-sign URL.
+/// Origin the web player uses. Webcast accepts session-scoped calls only when they look
+/// like they come from the site, so every request carries Referer/Origin from it.
+const WEB_APP_ORIGIN: &str = "https://www.tiktok.com";
+
+/// Webcast status_code that means the session cookie was not accepted (observed:
+/// `{"status_code":20003,"status_msg":"User doesn't login"}` with an empty `data`).
+const CODE_NOT_LOGGED_IN: i64 = 20003;
+
+/// Signs a URL when the local SDK allows it. Returns the URL to request, the signature
+/// headers to attach, and, when signing was impossible, the sanitized reason.
+///
+/// A signing failure is not fatal (see the module note): the request goes out unsigned and
+/// the reason stays available for the diagnostics command.
+fn try_sign(url: &str, user_agent: &str) -> (String, Vec<signer::SignerHeader>, Option<String>) {
+    match signer::sign_url(url, user_agent) {
+        Ok(signed) => (signed.url.clone(), signed.headers.clone(), None),
+        Err(error) => (url.to_string(), Vec::new(), Some(error.to_string())),
+    }
+}
+
+/// Reads a string at a JSON path.
+fn string_at(body: &Value, path: &[&str]) -> Option<String> {
+    let mut node = body.get(path[0])?;
+    for key in &path[1..] {
+        node = node.get(*key)?;
+    }
+    match node {
+        Value::String(text) if !text.trim().is_empty() => Some(text.clone()),
+        _ => None,
+    }
+}
+
+/// Whether a JSON path holds a non-empty, non-false value (a challenge marker).
+fn present(body: &Value, path: &[&str]) -> bool {
+    let mut node = match body.get(path[0]) {
+        Some(node) => node,
+        None => return false,
+    };
+    for key in &path[1..] {
+        node = match node.get(*key) {
+            Some(inner) => inner,
+            None => return false,
+        };
+    }
+    match node {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::String(text) => !text.trim().is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+        Value::Number(_) => true,
+    }
+}
+
+/// Keeps human-readable text from a webcast rejection safe to show: no URLs (verify-center
+/// links carry one-time tokens), collapsed whitespace, hard length cap.
+pub(crate) fn sanitize_hint(raw: &str) -> String {
+    // Strip any embedded URL first: a verify-center link is a redirect, never an explanation.
+    let mut text = String::new();
+    let mut rest = raw;
+    while let Some(index) = rest.find("http") {
+        text.push_str(&rest[..index]);
+        match rest[index..].find(char::is_whitespace) {
+            Some(offset) => rest = &rest[index + offset..],
+            None => {
+                rest = "";
+                break;
+            }
+        }
+    }
+    text.push_str(rest);
+
+    let mut collapsed = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch.is_whitespace() || ch.is_control() {
+            if !collapsed.ends_with(' ') {
+                collapsed.push(' ');
+            }
+        } else {
+            collapsed.push(ch);
+        }
+    }
+    let trimmed = collapsed.trim();
+    if trimmed.chars().count() > 120 {
+        let head: String = trimmed.chars().take(117).collect();
+        format!("{}...", head.trim_end())
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Human explanation carried by a rejected webcast body, if any. Field order follows what
+/// live probes actually returned (`status_msg`, then `data.prompts`, `data.message`).
+fn rejection_hint(body: &Value) -> String {
+    const PATHS: &[&[&str]] = &[
+        &["status_msg"],
+        &["data", "status_msg"],
+        &["data", "prompts"],
+        &["data", "message"],
+        &["data", "description"],
+        &["message"],
+        &["description"],
+    ];
+    let raw = PATHS.iter().find_map(|path| string_at(body, path));
+    match raw {
+        Some(text) => sanitize_hint(&text),
+        None => String::new(),
+    }
+}
+
+/// True when the body asks the client to solve a captcha / open a verify-center flow.
+fn has_challenge(body: &Value) -> bool {
+    const PATHS: &[&[&str]] = &[
+        &["data", "verify_center"],
+        &["data", "verify_center_page"],
+        &["data", "captcha"],
+        &["captcha"],
+        &["data", "check_point"],
+        &["data", "verify_type"],
+    ];
+    if PATHS.iter().any(|path| present(body, path)) {
+        return true;
+    }
+    let hint = rejection_hint(body).to_ascii_lowercase();
+    hint.contains("captcha") || hint.contains("verify") || hint.contains("security check")
+}
+
+/// Signed request + execution returning the parsed JSON body. Non-zero webcast
+/// `status_code` values are classified here so every caller reports the real reason:
+/// an unusable session, a verification challenge, or a plain API rejection.
 async fn webcast_json(
     client: &reqwest::Client,
     method: reqwest::Method,
@@ -200,13 +347,14 @@ async fn webcast_json(
     user_agent: &str,
     stage: &'static str,
 ) -> Result<Value, RoomError> {
-    let signed = signer::sign_url(url, user_agent).map_err(|error| RoomError::Sign {
-        reason: error.to_string(),
-    })?;
+    let (request_url, headers, _sign_failure) = try_sign(url, user_agent);
     let mut request = client
-        .request(method, signed.url.as_str())
-        .header(reqwest::header::USER_AGENT, user_agent);
-    for header in &signed.headers {
+        .request(method, request_url.as_str())
+        .header(reqwest::header::USER_AGENT, user_agent)
+        .header(reqwest::header::REFERER, format!("{WEB_APP_ORIGIN}/"))
+        .header(reqwest::header::ORIGIN, WEB_APP_ORIGIN)
+        .header(reqwest::header::ACCEPT, "application/json, text/plain, */*");
+    for header in &headers {
         request = request.header(header.name.as_str(), header.value.as_str());
     }
     let response = request
@@ -220,10 +368,35 @@ async fn webcast_json(
             stage,
         });
     }
-    response
+    let body: Value = response
         .json()
         .await
-        .map_err(|_| RoomError::BadJson { stage })
+        .map_err(|_| RoomError::BadJson { stage })?;
+    if let Some(error) = rejection_error(&body, stage) {
+        return Err(error);
+    }
+    Ok(body)
+}
+
+/// Classifies a non-zero webcast `status_code` into the specific reason the user needs to
+/// see. Returns None for an accepted body.
+///
+/// Field shapes come from live probes: `{"status_code":20003,"status_msg":"User doesn't
+/// login","data":{}}` for a session webcast no longer accepts, and `status_msg "Url does not
+/// match"` with code 10013 for the rejected room/finish call.
+fn rejection_error(body: &Value, stage: &'static str) -> Option<RoomError> {
+    let code = body.get("status_code").and_then(Value::as_i64)?;
+    if code == 0 {
+        return None;
+    }
+    if has_challenge(body) {
+        return Some(RoomError::Challenge { stage });
+    }
+    let hint = rejection_hint(body);
+    if code == CODE_NOT_LOGGED_IN || hint.to_ascii_lowercase().contains("login") {
+        return Some(RoomError::SessionInvalid { code, stage });
+    }
+    Some(RoomError::Api { code, stage, hint })
 }
 
 /// Reads a boolean-ish flag at a JSON path. Webcast mixes `true`, `1` and `"1"` for
@@ -245,8 +418,29 @@ fn any_flag(body: &Value, paths: &[&[&str]]) -> Option<bool> {
     paths.iter().find_map(|path| flag_at(body, path))
 }
 
-/// Pure parser for a create_info body, split from the HTTP call so unit tests do not
-/// need the proprietary SDK.
+/// True when a JSON path holds a non-empty object (webcast uses `{}` for "no data").
+fn object_present(body: &Value, path: &[&str]) -> bool {
+    let mut node = match body.get(path[0]) {
+        Some(node) => node,
+        None => return false,
+    };
+    for key in &path[1..] {
+        node = match node.get(*key) {
+            Some(inner) => inner,
+            None => return false,
+        };
+    }
+    node.as_object().is_some_and(|map| !map.is_empty())
+}
+
+/// Pure parser for a create_info body, split from the HTTP call so unit tests do not need
+/// the proprietary SDK.
+///
+/// Live probes on a real account show that create_info carries neither `data.user` nor a
+/// `can_go_live` switch: the payload is the "prepare to go live" bundle (`ban_status`,
+/// `block_status`, `webcast_ls_access_status`, `live_scenario`, `push_stream_info`, ...).
+/// Eligibility is therefore derived from the gating fields, and an explicit capability
+/// flag still wins when a build does send one.
 fn parse_capabilities(body: &Value) -> Result<AccountCapabilities, RoomError> {
     let raw_status = body
         .get("status_code")
@@ -256,11 +450,11 @@ fn parse_capabilities(body: &Value) -> Result<AccountCapabilities, RoomError> {
         return Err(RoomError::Api {
             code: raw_status,
             stage: STAGE_CREATE_INFO,
+            hint: rejection_hint(body),
         });
     }
-    // can_go_live: an explicit capability flag when present; otherwise a successful
-    // create_info that returned a user payload is the signal the web client uses.
-    let can_go_live = any_flag(
+
+    let explicit = any_flag(
         body,
         &[
             &["data", "capabilities", "can_go_live"],
@@ -269,12 +463,61 @@ fn parse_capabilities(body: &Value) -> Result<AccountCapabilities, RoomError> {
             &["data", "user", "biz", "living_allowed"],
             &["data", "user", "biz", "can_live"],
         ],
+    );
+    let banned = any_flag(
+        body,
+        &[
+            &["data", "ban_status", "is_ban"],
+            &["data", "advanced_live_ban_status", "is_ban"],
+        ],
     )
-    .unwrap_or_else(|| {
-        body.get("data")
-            .and_then(|data| data.get("user"))
-            .is_some_and(Value::is_object)
-    });
+    .unwrap_or(false);
+    let block_status = flag_at(body, &["data", "block_status"]);
+    let locale_restricted = flag_at(body, &["data", "golive_locale_restricted"]).unwrap_or(false);
+    let has_payload = object_present(body, &["data"]);
+    // The same signals the web Go LIVE page reads: LIVE access granted for this account, or
+    // at least one RTMP push profile to publish with.
+    let granted = any_flag(
+        body,
+        &[
+            &["data", "webcast_ls_access_status", "user_access_status"],
+            &["data", "live_scenario", "enable_live_studio"],
+            &["data", "live_scenario", "enable_live_voice"],
+        ],
+    )
+    .unwrap_or(false);
+    let push_profiles = body
+        .get("data")
+        .and_then(|data| data.get("push_stream_info"))
+        .and_then(Value::as_object);
+
+    let mut blocked_reason: Option<&'static str> = None;
+    let can_go_live = if banned {
+        blocked_reason = Some("banned");
+        false
+    } else if block_status == Some(true) {
+        blocked_reason = Some("geo_blocked");
+        false
+    } else if locale_restricted {
+        blocked_reason = Some("locale_restricted");
+        false
+    } else if !has_payload {
+        // status_code 0 with an empty payload is what a rejected session returns.
+        blocked_reason = Some("empty_payload");
+        false
+    } else if let Some(value) = explicit {
+        if !value {
+            blocked_reason = Some("api_flag_off");
+        }
+        value
+    } else {
+        let allowed = granted || push_profiles.is_some_and(|profiles| !profiles.is_empty());
+        if !allowed {
+            blocked_reason = Some("no_live_access");
+        }
+        allowed
+    };
+
     let allow_multi_stream = any_flag(
         body,
         &[
@@ -285,11 +528,18 @@ fn parse_capabilities(body: &Value) -> Result<AccountCapabilities, RoomError> {
             &["data", "user", "biz", "allow_multi_stream"],
         ],
     )
-    .unwrap_or(false);
+    .unwrap_or_else(|| {
+        // No explicit switch in the probed payload. One push_stream_info entry per profile
+        // family was observed ('1' and '4'); two of them is the signal the web client uses
+        // to offer the dual (landscape + portrait) layout.
+        push_profiles.is_some_and(|profiles| profiles.len() >= 2)
+    });
+
     Ok(AccountCapabilities {
         can_go_live,
         allow_multi_stream,
         raw_status,
+        blocked_reason,
     })
 }
 
@@ -313,36 +563,43 @@ fn split_push_url(raw: &str) -> Option<(String, String)> {
     Some((format!("{base}/"), key.to_string()))
 }
 
-/// Pull every push-URL string out of a `multi_stream_url` value. Observed shapes:
-/// an array of strings, an array of objects (`{rtmp_push_url}` / `{push_url}` /
-/// `{url}`, sometimes nested one level under `default_resolution`), or an object
-/// keyed `landscape` / `portrait`. Order is preserved; landscape-before-portrait.
+/// Pull every push-URL string out of a `multi_stream_url` value. Observed shapes: the real
+/// webcast form (an object that carries `rtmp_push_url` itself, mirroring `stream_url`), an
+/// array of strings, an array of objects (`{rtmp_push_url}` / `{push_url}` / `{url}`,
+/// sometimes nested one level under `default_resolution`), or an object keyed `landscape` /
+/// `portrait`. Order is preserved; landscape-before-portrait.
 fn collect_multi_urls(node: &Value) -> Vec<String> {
+    fn own_push_url(value: &Value) -> Option<String> {
+        ["rtmp_push_url", "push_url", "url"].iter().find_map(|key| {
+            value
+                .get(*key)
+                .and_then(Value::as_str)
+                .filter(|text| text.starts_with("rtmp"))
+                .map(str::to_string)
+        })
+    }
+
     fn from_value(value: &Value) -> Option<String> {
         match value {
             Value::String(text) if text.starts_with("rtmp") => Some(text.clone()),
-            Value::Object(_) => ["rtmp_push_url", "push_url", "url"]
-                .iter()
-                .find_map(|key| {
-                    value
-                        .get(*key)
-                        .and_then(Value::as_str)
-                        .filter(|text| text.starts_with("rtmp"))
-                        .map(str::to_string)
-                })
-                .or_else(|| {
-                    value
-                        .get("default_resolution")
-                        .and_then(|nested| nested.get("rtmp_push_url"))
-                        .and_then(Value::as_str)
-                        .filter(|text| text.starts_with("rtmp"))
-                        .map(str::to_string)
-                }),
+            Value::Object(_) => own_push_url(value).or_else(|| {
+                value
+                    .get("default_resolution")
+                    .and_then(|nested| nested.get("rtmp_push_url"))
+                    .and_then(Value::as_str)
+                    .filter(|text| text.starts_with("rtmp"))
+                    .map(str::to_string)
+            }),
             _ => None,
         }
     }
 
     let mut out = Vec::new();
+    // Real shape: the portrait stream is its own stream object, same keys as stream_url.
+    if let Some(url) = own_push_url(node) {
+        out.push(url);
+        return out;
+    }
     match node {
         Value::Array(items) => {
             for item in items {
@@ -374,8 +631,22 @@ fn collect_multi_urls(node: &Value) -> Vec<String> {
     out
 }
 
-/// Read `data.room` id candidates as a string.
+/// Read the room id of a room/create body as a string.
+///
+/// The probed payload IS the room object: the id arrives as `data.id_str` (with the numeric
+/// `data.id` next to it), not as a nested `data.room`. The nested form is still accepted for
+/// older builds.
 fn extract_room_id(data: &Value) -> Option<String> {
+    for key in ["id_str", "id", "room_id", "roomId"] {
+        if let Some(value) = data.get(key) {
+            if let Some(text) = value.as_str().filter(|text| !text.is_empty()) {
+                return Some(text.to_string());
+            }
+            if let Some(number) = value.as_i64() {
+                return Some(number.to_string());
+            }
+        }
+    }
     let room = data.get("room").filter(|room| !room.is_null());
     if let Some(id) = room
         .as_ref()
@@ -393,20 +664,12 @@ fn extract_room_id(data: &Value) -> Option<String> {
             return Some(number.to_string());
         }
     }
-    if let Some(id) = data.get("room_id").or_else(|| data.get("roomId")).cloned() {
-        if let Some(text) = id.as_str().filter(|text| !text.is_empty()) {
-            return Some(text.to_string());
-        }
-        if let Some(number) = id.as_i64() {
-            return Some(number.to_string());
-        }
-    }
     None
 }
 
 /// Pure parser for a room/create body: the 2-value standard set or the 4-value dual
-/// set. Landscape comes from `stream_url.rtmp_push_url` when present; dual-layout
-/// portrait is the `multi_stream_url` entry whose push URL differs from landscape.
+/// set. Landscape comes from `data.stream_url.rtmp_push_url`; the portrait pair lives in the
+/// sibling object `data.multi_stream_url` (older builds nest it inside `stream_url`).
 fn parse_stream_credentials(body: &Value) -> Result<StreamCredentials, RoomError> {
     let status_code = body
         .get("status_code")
@@ -416,6 +679,7 @@ fn parse_stream_credentials(body: &Value) -> Result<StreamCredentials, RoomError
         return Err(RoomError::Api {
             code: status_code,
             stage: STAGE_CREATE,
+            hint: rejection_hint(body),
         });
     }
     let data = body
@@ -424,7 +688,7 @@ fn parse_stream_credentials(body: &Value) -> Result<StreamCredentials, RoomError
         .ok_or(RoomError::MissingField { field: "data" })?;
 
     let room_id = extract_room_id(data).ok_or(RoomError::MissingField {
-        field: "data.room.id",
+        field: "data.id_str",
     })?;
     let stream_url = data
         .get("stream_url")
@@ -438,7 +702,12 @@ fn parse_stream_credentials(body: &Value) -> Result<StreamCredentials, RoomError
         .and_then(Value::as_str)
         .filter(|url| !url.is_empty())
         .map(str::to_string);
-    let multi = collect_multi_urls(stream_url.get("multi_stream_url").unwrap_or(&Value::Null));
+    let mut multi = collect_multi_urls(data.get("multi_stream_url").unwrap_or(&Value::Null));
+    for url in collect_multi_urls(stream_url.get("multi_stream_url").unwrap_or(&Value::Null)) {
+        if !multi.contains(&url) {
+            multi.push(url);
+        }
+    }
 
     let Some(landscape_raw) = primary.or_else(|| multi.first().cloned()) else {
         return Err(RoomError::MissingField {
@@ -488,8 +757,10 @@ pub async fn check_eligibility(
 }
 
 /// POST room/create. For dual layout the account is re-checked first (the task spec
-/// requires eligibility verification only on the dual path), `multi_stream_scene=1`
-/// is added to the signed query, and a missing portrait pair is an error.
+/// requires eligibility verification only on the dual path) and `multi_stream_scene=1` is
+/// added to the query. Whether the portrait pair is available is decided by the response,
+/// not by create_info: create_info exposes no multi-stream switch, so a missing
+/// `data.multi_stream_url.rtmp_push_url` is the authoritative "not allowed" signal.
 pub async fn create_live_room(
     client: &reqwest::Client,
     user_agent: &str,
@@ -499,9 +770,6 @@ pub async fn create_live_room(
         let capabilities = check_eligibility(client, user_agent).await?;
         if !capabilities.can_go_live {
             return Err(RoomError::NotEligible);
-        }
-        if !capabilities.allow_multi_stream {
-            return Err(RoomError::MultiStreamNotAllowed);
         }
     }
 
@@ -524,14 +792,19 @@ pub async fn create_live_room(
     .await?;
     let credentials = parse_stream_credentials(&body)?;
     if config.dual_layout && !credentials.is_dual() {
-        return Err(RoomError::MissingField {
-            field: "stream_url.multi_stream_url",
-        });
+        return Err(RoomError::MultiStreamNotAllowed);
     }
     Ok(credentials)
 }
 
 /// POST room/finish for the given room. Success is any HTTP 2xx with status_code 0.
+///
+/// Evidence from a real room: this exact call (query `room_id`, aid 1988 / webcast_mate,
+/// signed or unsigned, with or without `enter_from`) answers `status_code 10013` with
+/// `status_msg "Url does not match"`; the `finish_url`/`finish_url_v2` fields in the create
+/// body are the web "end live" page assets, not an API. The webcast finish route therefore
+/// stays unconfirmed for this account family, so the error keeps code and stage and the
+/// interface tells the user to end the LIVE from TikTok.
 pub async fn finish_live_room(
     client: &reqwest::Client,
     user_agent: &str,
@@ -555,6 +828,7 @@ pub async fn finish_live_room(
         return Err(RoomError::Api {
             code: status_code,
             stage: STAGE_FINISH,
+            hint: rejection_hint(&body),
         });
     }
     Ok(())
@@ -595,27 +869,138 @@ mod tests {
         assert!(split_push_url("rtmp://hostkeyonly").is_none());
     }
 
-    #[test]
-    fn parse_capabilities_reads_flags_and_fallbacks() {
-        let explicit = json!({
+    /// create_info body as returned by the live probes: no `data.user`, no capability flags,
+    /// gating fields only. This is the account that must read as eligible.
+    fn realistic_create_info() -> Value {
+        json!({
             "status_code": 0,
-            "data": { "capabilities": { "can_go_live": 1, "allow_multi_stream": "true" }, "user": {} }
-        });
-        let caps = parse_capabilities(&explicit).unwrap();
-        assert!(caps.can_go_live);
-        assert!(caps.allow_multi_stream);
+            "data": {
+                "live_status": 4,
+                "stream_status": 0,
+                "block_status": 0,
+                "golive_locale_restricted": false,
+                "ban_status": { "is_ban": false, "end_time": 0 },
+                "advanced_live_ban_status": { "is_ban": false },
+                "webcast_ls_access_status": { "user_access_status": true },
+                "live_scenario": {
+                    "enable_live_studio": true,
+                    "enable_live_third_party": false,
+                    "enable_live_voice": false
+                },
+                "push_stream_info": {
+                    "1": { "default_quality": { "sdk_key": "sd" } },
+                    "4": { "default_quality": { "sdk_key": "sd" } }
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn parse_capabilities_reads_the_real_create_info_shape() {
+        let caps = parse_capabilities(&realistic_create_info()).unwrap();
+        assert!(caps.can_go_live, "real payload must not read as ineligible");
+        assert!(
+            caps.allow_multi_stream,
+            "two push profiles offer the dual layout"
+        );
         assert_eq!(caps.raw_status, 0);
+        assert_eq!(caps.blocked_reason, None);
+    }
 
-        // No capability flags at all: success + user object implies eligibility,
-        // multi-stream defaults off.
-        let implicit = json!({ "status_code": 0, "data": { "user": { "id": 1 } } });
-        let caps = parse_capabilities(&implicit).unwrap();
-        assert!(caps.can_go_live);
-        assert!(!caps.allow_multi_stream);
+    #[test]
+    fn parse_capabilities_reports_why_an_account_cannot_go_live() {
+        let mut banned = realistic_create_info();
+        banned["data"]["ban_status"]["is_ban"] = json!(true);
+        let caps = parse_capabilities(&banned).unwrap();
+        assert!(!caps.can_go_live);
+        assert_eq!(caps.blocked_reason, Some("banned"));
 
-        let rejected = json!({ "status_code": 4009, "data": {} });
+        // The shape that produced the reported symptom: status 0 with nothing in data.
+        let empty = json!({ "status_code": 0, "data": {} });
+        let caps = parse_capabilities(&empty).unwrap();
+        assert!(!caps.can_go_live);
+        assert_eq!(caps.blocked_reason, Some("empty_payload"));
+
+        // An explicit flag still wins over the derived signal.
+        let explicit_off = json!({
+            "status_code": 0,
+            "data": { "can_go_live": false, "push_stream_info": { "1": {} } }
+        });
+        let caps = parse_capabilities(&explicit_off).unwrap();
+        assert!(!caps.can_go_live);
+        assert_eq!(caps.blocked_reason, Some("api_flag_off"));
+
+        // No push profiles and no grant flag: nothing says this account may publish.
+        let no_access = json!({ "status_code": 0, "data": { "live_status": 4 } });
+        let caps = parse_capabilities(&no_access).unwrap();
+        assert!(!caps.can_go_live);
+        assert_eq!(caps.blocked_reason, Some("no_live_access"));
+
+        let rejected = json!({ "status_code": 4009, "status_msg": "internal error", "data": {} });
         let error = parse_capabilities(&rejected).unwrap_err();
-        assert!(matches!(error, RoomError::Api { code: 4009, .. }));
+        assert!(matches!(
+            error,
+            RoomError::Api {
+                code: 4009,
+                stage: "create_info",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn hints_strip_urls_and_keep_the_text_short() {
+        assert_eq!(
+            sanitize_hint("Please  see\nhttps://zjsms.com/?token=abc for help"),
+            "Please see for help"
+        );
+        let long = "x".repeat(400);
+        let hint = sanitize_hint(&long);
+        assert!(hint.ends_with("..."));
+        assert!(hint.chars().count() <= 120, "hint too long: {}", hint.len());
+        // Non-ASCII text must not panic on the truncation boundary.
+        let unicode = "ñ".repeat(200);
+        assert!(sanitize_hint(&unicode).chars().count() <= 120);
+    }
+
+    #[test]
+    fn create_credentials_read_the_real_room_payload() {
+        // Probed shape: `data` IS the room (id_str at the top level) and the portrait pair is
+        // the sibling object `data.multi_stream_url`, not a key inside stream_url.
+        let body = json!({
+            "status_code": 0,
+            "data": {
+                "id_str": "7456123456789012345",
+                "status": 1,
+                "stream_status": 0,
+                "stream_url": { "rtmp_push_url": LANDSCAPE, "resolution_name": "SD" },
+                "multi_stream_url": { "rtmp_push_url": PORTRAIT, "resolution_name": "HD" },
+                "multi_stream_scene": 1
+            }
+        });
+        let creds = parse_stream_credentials(&body).unwrap();
+        assert_eq!(creds.room_id, "7456123456789012345");
+        assert!(creds.is_dual());
+        assert_eq!(creds.landscape_stream_key, "land-key-abcdef");
+        assert_eq!(
+            creds.portrait_stream_key.as_deref(),
+            Some("port-key-987654")
+        );
+    }
+
+    #[test]
+    fn single_stream_payload_is_not_mistaken_for_dual() {
+        let body = json!({
+            "status_code": 0,
+            "data": {
+                "id_str": "7456",
+                "stream_url": { "rtmp_push_url": LANDSCAPE },
+                "multi_stream_url": {}
+            }
+        });
+        let creds = parse_stream_credentials(&body).unwrap();
+        assert!(!creds.is_dual());
+        assert_eq!(creds.room_id, "7456");
     }
 
     #[test]
@@ -708,7 +1093,8 @@ mod tests {
             parse_stream_credentials(&api_error).unwrap_err(),
             RoomError::Api {
                 code: 71001003,
-                stage: "create"
+                stage: "create",
+                ..
             }
         ));
 
@@ -765,6 +1151,65 @@ mod tests {
         // SignerError Display values are already sanitized (paths only); the mapping
         // must not add anything else.
         "webmssdk.js was not found. Checked: x".to_string()
+    }
+
+    #[test]
+    fn rejections_keep_the_real_cause() {
+        let expired_session = json!({
+            "status_code": 20003,
+            "status_msg": "User doesn't login",
+            "data": {}
+        });
+        let error = rejection_error(&expired_session, "create_info").unwrap();
+        assert!(matches!(
+            error,
+            RoomError::SessionInvalid {
+                code: 20003,
+                stage: "create_info"
+            }
+        ));
+        assert_eq!(
+            serde_json::to_value(&error).unwrap()["kind"],
+            "session_invalid"
+        );
+
+        // Observed on room/finish: an endpoint TikTok does not accept for this session.
+        let mismatch = json!({ "status_code": 10013, "status_msg": "Url does not match" });
+        match rejection_error(&mismatch, "finish").unwrap() {
+            RoomError::Api { code, stage, hint } => {
+                assert_eq!(code, 10013);
+                assert_eq!(stage, "finish");
+                assert_eq!(hint, "Url does not match");
+            }
+            other => panic!("expected an api rejection, got {other:?}"),
+        }
+
+        let challenge = json!({
+            "status_code": 7,
+            "data": { "verify_center": { "url": "https://verification.tiktok.com/?x=1" } }
+        });
+        assert!(matches!(
+            rejection_error(&challenge, "create"),
+            Some(RoomError::Challenge { stage: "create" })
+        ));
+
+        assert!(
+            rejection_error(&json!({ "status_code": 0, "data": { "x": 1 } }), "create").is_none()
+        );
+        assert!(rejection_error(&json!({ "data": {} }), "create").is_none());
+    }
+
+    #[test]
+    fn serialized_rejections_never_carry_urls_or_tokens() {
+        let body = json!({
+            "status_code": 10013,
+            "status_msg": "Url does not match; open https://verify.tiktok.com/detail?ticket=SECRET"
+        });
+        let value = serde_json::to_value(rejection_error(&body, "finish").unwrap()).unwrap();
+        let text = value.to_string();
+        assert!(text.contains("Url does not match"), "got {text}");
+        assert!(!text.contains("SECRET"));
+        assert!(!text.contains("http"));
     }
 
     #[test]

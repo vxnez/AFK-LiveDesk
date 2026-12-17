@@ -6906,6 +6906,7 @@
     capabilities: null,
     session: null,
     dual: false,
+    diagnostics: null,
   };
 
   // Shared sanitizer: strips control characters, collapses whitespace, truncates.
@@ -6936,18 +6937,40 @@
     client_config: () => "No se pudo obtener la configuración del cliente de TikTok.",
     sign: (s) => `El firmado de la petición falló${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
     network: (s) => `Fallo de red${s.stage ? ` (${clipText(s.stage, 40)})` : ""}. Revisa tu conexión.`,
-    http: (s) => `TikTok respondió HTTP ${s.status || "?"}${s.stage ? ` (${clipText(s.stage, 40)})` : ""}.`,
-    api: (s) => `La API de TikTok devolvió el código ${s.code || "?"}${s.stage ? ` (${clipText(s.stage, 40)})` : ""}.`,
+    api: (s) =>
+      `La API de TikTok devolvió el código ${s.code || "?"}${s.stage ? ` (${clipText(s.stage, 40)})` : ""}${
+        s.hint ? `: ${clipText(s.hint, 120)}` : ""
+      }.`,
+    http: (s) =>
+      `TikTok respondió HTTP ${s.status || "?"} (${clipText(s.stage || "solicitud", 40)})${
+        s.hint ? `: ${clipText(s.hint, 120)}` : ""
+      }.`,
+    challenge: (s) =>
+      `TikTok pide una verificación previa (captcha o centro de verificación) en ${clipText(
+        s.stage || "el inicio de sesión",
+        40,
+      )}${s.hint ? `: ${clipText(s.hint, 120)}` : ""}. Usa el método del navegador e inténtalo de nuevo.`,
+    session_invalid: (s) =>
+      `La sesión guardada ya no es válida para TikTok (${clipText(s.stage || "webcast", 40)}, código ${
+        s.code || "?"
+      }). Vuelve a iniciar sesión con el navegador.`,
     not_eligible: () => "Esta cuenta no puede iniciar directos ahora mismo.",
     multi_stream_not_allowed: () => "Esta cuenta no permite la transmisión doble.",
     missing_field: (s) => `Falta el campo obligatorio: ${clipText(s.field || "?", 40)}.`,
     bad_push_url: () => "La URL de emisión no tiene un formato RTMP con clave.",
-    sdk_not_found: (s) => `No se encontró el SDK de TikTok${s.checked ? ` (buscado en: ${clipText(s.checked, 80)})` : ""}.`,
-    sdk_read: (s) => `No se pudo leer el SDK: ${clipText(s.path || "?", 80)}.`,
+    sdk_not_found: (s) =>
+      `Falta el SDK de firmado (webmssdk.js): sin él no se puede firmar alguna petición de TikTok. Copialo a la carpeta vendor de la aplicación o define TIKLIVE_WEBMSSDK_PATH.${
+        s.checked ? ` Buscado en: ${clipText(s.checked, 120)}.` : ""
+      }`,
+    sdk_read: (s) => `No se pudo leer el SDK de firmado: ${clipText(s.path || "?", 80)}.`,
+    sdk_ready: (s) => `El SDK de firmado está cargado (${Number(s.bytes || 0)} bytes).`,
+    sdk_unreadable: (s) =>
+      `El SDK de firmado existe pero no se puede leer: ${clipText(s.path || "?", 80)}.`,
     js: (s) => `El SDK de TikTok falló${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
     bad_result: () => "El SDK devolvió un resultado ilegible.",
     no_tokens: () => "TikTok no devolvió tokens de emisión.",
-    ffmpeg_not_found: () => "No se encontró ffmpeg.exe en la aplicación de escritorio.",
+    ffmpeg_not_found: () =>
+      "Hace falta ffmpeg.exe para el relé RTMP local y no se encontró junto a la aplicación ni en PATH. Define TIKLIVE_FFMPEG_PATH con su ruta absoluta.",
     spawn_failed: (s) => `No se pudo iniciar el relé RTMP${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
     already_running: () => "Ya hay una sesión de Go Live en curso.",
     invalid_target: () => "El destino del relé no está permitido.",
@@ -6982,14 +7005,31 @@
     login: "No se pudo obtener la sesión de TikTok.",
   };
 
+  // Códigos estables de AccountCapabilities.blockedReason (nunca texto de la API).
+  const GOLIVE_BLOCKED_LABELS = {
+    banned: "la cuenta tiene un bloqueo de DIRECTO activo",
+    geo_blocked: "el país de la cuenta bloquea la opción de DIRECTO",
+    locale_restricted: "la región de la cuenta restringe la opción de DIRECTO",
+    empty_payload: "TikTok devolvió la elegibilidad vacía (sesión no reconocida)",
+    api_flag_off: "TikTok tiene el DIRECTO deshabilitado para esta cuenta",
+    no_live_access: "la cuenta no tiene acceso a LIVE (TikTok no concede permisos)",
+  };
+
+  function goliveBlockedLabel(reason) {
+    return GOLIVE_BLOCKED_LABELS[reason] || "la cuenta no tiene permisos de DIRECTO en TikTok";
+  }
+
   function describeGoLiveError(err) {
     let data = err;
     if (data && typeof data === "object" && data.data && typeof data.data === "object") data = data.data;
     const kind = data && data.kind ? String(data.kind) : "";
-    if (kind && GOLIVE_TOP_MESSAGES[kind]) return GOLIVE_TOP_MESSAGES[kind];
+    // TikTokLiveError always sets the phase kind ("room", "auth", "login", "relay") and
+    // keeps the real cause nested in `source`. The cause must win: showing only the phase
+    // is what turned a missing SDK into "no se pudo abrir la sala".
     const source = data && data.source && typeof data.source === "object" ? data.source : null;
     const sourceKind = source && source.kind ? String(source.kind) : "";
     if (sourceKind && GOLIVE_SOURCE_MESSAGES[sourceKind]) return GOLIVE_SOURCE_MESSAGES[sourceKind](source);
+    if (kind && GOLIVE_TOP_MESSAGES[kind]) return GOLIVE_TOP_MESSAGES[kind];
     if (kind) return `La operación falló (${clipText(kind, 40)}).`;
     return errorMessage(err);
   }
@@ -7057,6 +7097,54 @@
     });
   }
 
+  // Diagnóstico del puente: por qué una acción está bloqueada. El comando solo
+  // devuelve nombres y estados, nunca valores de cookies, tokens ni claves RTMP.
+  function goliveRenderDiagnostics() {
+    const box = $("golive-diagnostics");
+    if (!box) return;
+    const d = goliveState.diagnostics;
+    box.textContent = "";
+    if (!d) {
+      box.hidden = true;
+      return;
+    }
+    const cookies = d.cookies && typeof d.cookies === "object" ? d.cookies : {};
+    const signer = d.signer && typeof d.signer === "object" ? d.signer : {};
+    const signerLabels = { ready: "presente", missing: "ausente", unreadable: "ilegible" };
+    const facts = [];
+    facts.push(`Archivo de cookies: ${clipText(cookies.path || "sin ruta", 90)}${cookies.exists ? "" : " (no existe)"}.`);
+    if (cookies.failure) {
+      facts.push(`Sesión: ${clipText(String(cookies.failure), 60)}.`);
+    } else {
+      facts.push(
+        `Sesión: ${clipText(cookies.sessionMarker || "sin cookie de sesión", 40)}${
+          cookies.cookieCount ? ` (${cookies.cookieCount} cookies de TikTok)` : ""
+        }.`,
+      );
+    }
+    facts.push(
+      `SDK de firmado: ${signerLabels[String(signer.state)] || clipText(signer.state || "desconocido", 30)}.`,
+    );
+    facts.push(`ffmpeg para el relé: ${d.ffmpeg ? clipText(d.ffmpeg, 70) : "no encontrado"}.`);
+    if (Array.isArray(d.dualPorts) && d.dualPorts.length) facts.push(`Puertos del relé: ${d.dualPorts.join(" / ")}.`);
+    if (d.activeRoomId) facts.push(`Sala registrada por la aplicación: ${clipText(d.activeRoomId, 24)}.`);
+    facts.forEach((fact) => box.appendChild(el("p", "golive-diagnostic-line", fact)));
+    box.hidden = false;
+  }
+
+  async function goliveDiagnose(path) {
+    if (!IS_DESKTOP_APP || !window.__tikliveTauri) return;
+    try {
+      goliveState.diagnostics = await goliveInvoke("tiktok_golive_diagnostics", {
+        cookiesPath: path || "",
+      });
+    } catch {
+      // El lado del servidor en ejecución aún no expone el comando: nada que mostrar.
+      goliveState.diagnostics = null;
+    }
+    goliveRenderDiagnostics();
+  }
+
   function goliveRenderPorts() {
     const live = goliveState.streaming;
     const dual = Boolean(live && goliveState.session && goliveState.session.isDual);
@@ -7080,8 +7168,15 @@
     if (check) check.disabled = busy;
     const qrNew = $("golive-qr-new");
     if (qrNew) qrNew.disabled = busy || goliveLogin.qrActive;
+    const qrBrowser = $("golive-qr-browser");
+    if (qrBrowser) qrBrowser.disabled = busy || goliveLogin.browserActive;
     const qrCancel = $("golive-qr-cancel");
-    if (qrCancel) qrCancel.disabled = busy || !goliveLogin.qrActive;
+    // The QR window can be cancelled too, not only the native ticket.
+    if (qrCancel) {
+      qrCancel.disabled =
+        busy ||
+        (!goliveLogin.qrActive && !(goliveLogin.browserActive && goliveLogin.noteId === "golive-qr-state"));
+    }
     const studioBtn = $("golive-studio-import");
     if (studioBtn) studioBtn.disabled = busy;
     const browserBtn = $("golive-browser-open");
@@ -7092,20 +7187,24 @@
     if (stop) stop.disabled = busy || !streaming;
     const dual = $("golive-dual");
     if (dual) {
-      dual.disabled = busy || streaming || !(caps && caps.allowMultiStream);
+      // El backend decide al crear la sala (data.multi_stream_url); create_info no
+      // promete el doble formato, así que la opción no se bloquea por esa bandera.
+      dual.disabled = busy || streaming || !(caps && caps.canGoLive);
       dual.setAttribute("aria-checked", goliveState.dual ? "true" : "false");
       dual.classList.toggle("is-on", goliveState.dual);
     }
     const hint = $("golive-dual-hint");
     if (hint) {
       if (!caps) hint.textContent = "Verifica la elegibilidad primero.";
-      else if (!caps.allowMultiStream) hint.textContent = "Esta cuenta no permite el doble formato.";
-      else if (goliveState.dual) hint.textContent = "El relé vertical se activa en 127.0.0.1:19351.";
-      else hint.textContent = "Habilitado para esta cuenta.";
+      else if (!caps.canGoLive) hint.textContent = "Sin permisos de DIRECTO: el doble formato no está disponible.";
+      else if (caps.allowMultiStream) hint.textContent = "Habilitado para esta cuenta.";
+      else if (goliveState.dual) hint.textContent = "Se comprobará al crear la sala; TikTok puede responder que no permite la transmisión doble.";
+      else hint.textContent = "TikTok no confirmó el doble formato para esta cuenta.";
     }
     goliveRenderChips();
     goliveRenderPorts();
     goliveRenderSession();
+    goliveRenderDiagnostics();
     if (!busy) {
       if (streaming) goliveSetStatus("live", "En directo");
       else if (caps && caps.canGoLive) goliveSetStatus("waiting", "Listo para iniciar");
@@ -7122,6 +7221,9 @@
       await fn();
     } catch (err) {
       goliveSetError(describeGoLiveError(err));
+      // Un fallo sin contexto visible era el problema original: al error real le
+      // acompañamos ahora el estado del puente (SDK, ffmpeg, archivo de sesión).
+      void goliveDiagnose(goliveReadPath());
     } finally {
       goliveState.busy = false;
       goliveRefresh();
@@ -7158,9 +7260,13 @@
       canGoLive: Boolean(caps && caps.canGoLive),
       allowMultiStream: Boolean(caps && caps.allowMultiStream),
       rawStatus: caps && caps.rawStatus !== undefined ? caps.rawStatus : null,
+      blockedReason: caps && caps.blockedReason ? String(caps.blockedReason) : null,
     };
     if (!goliveState.capabilities.allowMultiStream) goliveState.dual = false;
-    if (!goliveState.capabilities.canGoLive) goliveSetError("Esta cuenta no puede iniciar directos ahora mismo.");
+    if (!goliveState.capabilities.canGoLive) {
+      goliveSetError(`No se puede iniciar el DIRECTO: ${goliveBlockedLabel(goliveState.capabilities.blockedReason)}.`);
+      void goliveDiagnose(path);
+    }
   }
 
   async function goliveStart() {
@@ -7211,8 +7317,19 @@
     const result = await goliveInvoke("tiktok_stop_stream", {});
     goliveState.streaming = false;
     goliveState.session = null;
+    goliveState.capabilities = null;
     const stopped = result && typeof result.relaysStopped === "number" ? result.relaysStopped : 0;
-    toast(stopped > 0 ? `Transmisión detenida. Relés cerrados: ${stopped}.` : "Transmisión detenida.", "ok");
+    if (result && result.roomId && result.roomFinished === false) {
+      const reason = result.finishReason ? ` (${clipText(String(result.finishReason), 90)})` : "";
+      goliveSetError(
+        `El relé local se detuvo${stopped ? ` (procesos cerrados: ${stopped})` : ""}, pero TikTok no cerró la sala${reason}. Finaliza el DIRECTO desde TikTok o TikTok LIVE Studio.`,
+      );
+      toast("Relé detenido. La sala de TikTok quedó abierta.", "warn");
+    } else if (result && result.roomFinished) {
+      toast("Transmisión detenida y sala cerrada en TikTok.", "ok");
+    } else {
+      toast(stopped > 0 ? `Transmisión detenida. Relés cerrados: ${stopped}.` : "Transmisión detenida.", "ok");
+    }
   }
 
   function goliveCopyDone() {
@@ -7246,7 +7363,19 @@
 
   // ---------- Go Live: modos de obtención de sesión (QR / LIVE Studio / navegador) ----------
   const GOLIVE_LS_MODE = "tiklive.golive.method";
-  const goliveLogin = { qrTimer: 0, browserTimer: 0, qrActive: false, browserActive: false };
+  const goliveLogin = {
+    qrTimer: 0,
+    browserTimer: 0,
+    qrActive: false,
+    browserActive: false,
+    // Panel that owns the WebView2 login slot: the QR window and the plain login
+    // window share the same command and status, only the note they write changes.
+    noteId: "golive-browser-note",
+  };
+
+  function goliveNoteId() {
+    return goliveLogin.noteId === "golive-qr-state" ? "golive-qr-state" : "golive-browser-note";
+  }
 
   function goliveNote(id, text) {
     const note = $(id);
@@ -7276,7 +7405,10 @@
       goliveStopQrPoll();
       goliveLogin.qrActive = false;
     }
-    if (mode !== "browser") {
+    // The QR window owns the same backend slot as the login window; keep polling it
+    // while the panel that started it stays visible.
+    const keepsBrowserFlow = mode === "browser" || (mode === "qr" && goliveLogin.noteId === "golive-qr-state");
+    if (!keepsBrowserFlow) {
       goliveStopBrowserPoll();
       goliveLogin.browserActive = false;
     }
@@ -7338,8 +7470,13 @@
   }
 
   async function goliveQrCancel() {
+    const ownedBrowserFlow = goliveLogin.browserActive && goliveLogin.noteId === "golive-qr-state";
     goliveStopQrPoll();
     goliveLogin.qrActive = false;
+    if (ownedBrowserFlow) {
+      goliveStopBrowserPoll();
+      goliveLogin.browserActive = false;
+    }
     try {
       await goliveInvoke("tiktok_qr_cancel", {});
     } catch {
@@ -7347,7 +7484,12 @@
     }
     const img = $("golive-qr-img");
     if (img) img.hidden = true;
-    goliveNote("golive-qr-state", "Inicio de sesión por QR cancelado.");
+    goliveNote(
+      "golive-qr-state",
+      ownedBrowserFlow
+        ? "QR cancelado. Cierra la ventana de TikTok si sigue abierta."
+        : "Inicio de sesión por QR cancelado.",
+    );
     goliveRefresh();
   }
 
@@ -7366,16 +7508,19 @@
     try {
       const st = await goliveInvoke("tiktok_browser_login_status", {});
       const state = st && st.state ? String(st.state) : "";
+      const noteId = goliveNoteId();
       if (state === "saved") {
         goliveStopBrowserPoll();
         goliveLogin.browserActive = false;
-        goliveNote("golive-browser-note", "Sesión guardada. Comprobando la cuenta...");
+        const img = $("golive-qr-img");
+        if (img) img.hidden = true;
+        goliveNote(noteId, "Sesión guardada. Comprobando la cuenta...");
         goliveRefresh();
         goliveAdoptPath(st.cookiesPath);
       } else if (state === "failed") {
         goliveStopBrowserPoll();
         goliveLogin.browserActive = false;
-        goliveNote("golive-browser-note", describeGoLiveError({ kind: "login", source: st.error }));
+        goliveNote(noteId, describeGoLiveError(st.error || { kind: "login" }));
         goliveRefresh();
       }
     } catch {
@@ -7383,13 +7528,31 @@
     }
   }
 
-  async function goliveBrowserOpen() {
-    await goliveInvoke("tiktok_browser_login_start", {});
-    goliveNote("golive-browser-note", "Esperando el inicio de sesión en la ventana de TikTok...");
+  // Both login windows share the same backend slot; only the note and the mode differ.
+  async function goliveOpenLoginWindow(mode, noteId, waitingText) {
+    await goliveInvoke("tiktok_browser_login_start", mode ? { mode: mode } : {});
+    goliveLogin.noteId = noteId;
+    goliveNote(noteId, waitingText);
     goliveLogin.browserActive = true;
     goliveStopBrowserPoll();
     goliveLogin.browserTimer = setInterval(() => void goliveBrowserTick(), 2000);
     goliveRefresh();
+  }
+
+  async function goliveBrowserOpen() {
+    await goliveOpenLoginWindow(
+      null,
+      "golive-browser-note",
+      "Esperando el inicio de sesión en la ventana de TikTok...",
+    );
+  }
+
+  async function goliveQrBrowserOpen() {
+    await goliveOpenLoginWindow(
+      "qr",
+      "golive-qr-state",
+      "Abre el código QR en la ventana de TikTok, escanea con la app y confirma...",
+    );
   }
 
   function mountGoLive() {
@@ -7403,6 +7566,7 @@
     }
     const pathInput = $("golive-cookies");
     if (pathInput) pathInput.value = goliveReadPath();
+    void goliveDiagnose(pathInput ? pathInput.value : "");
     document.querySelectorAll("[data-golive-mode]").forEach((tab) => {
       tab.addEventListener("click", () => goliveSetMode(tab.dataset.goliveMode || "cookies"));
     });
@@ -7414,6 +7578,10 @@
     }
     if (!["cookies", "qr", "studio", "browser"].includes(savedMode)) savedMode = "cookies";
     goliveSetMode(savedMode);
+    const qrBrowserBtn = $("golive-qr-browser");
+    if (qrBrowserBtn) {
+      qrBrowserBtn.addEventListener("click", () => void goliveRunCommand(goliveQrBrowserOpen));
+    }
     const qrNewBtn = $("golive-qr-new");
     if (qrNewBtn) qrNewBtn.addEventListener("click", () => void goliveRunCommand(goliveQrNew));
     const qrCancelBtn = $("golive-qr-cancel");

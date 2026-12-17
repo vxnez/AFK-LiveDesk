@@ -87,6 +87,9 @@ impl SignedRequest {
 }
 
 /// Whether a real webmssdk.js can be resolved from this process right now.
+///
+/// A failed lookup is never cached: the asset can be dropped into vendor/ or pointed at
+/// through [SDK_ENV_VAR] while the app runs, and the next call must see it.
 pub fn is_sdk_available() -> bool {
     sdk_source().is_ok()
 }
@@ -112,41 +115,61 @@ fn candidate_paths() -> Vec<PathBuf> {
     paths
 }
 
-static SDK_SOURCE: OnceLock<Result<String, SignerError>> = OnceLock::new();
+static SDK_SOURCE: OnceLock<(PathBuf, String)> = OnceLock::new();
 
-/// Resolves and caches the SDK source (file contents). A failed lookup is also
-/// cached so the filesystem is probed once; set the environment variable before
-/// the app starts to point at a relocated asset.
+/// Resolves and caches the SDK source (file contents).
 fn sdk_source() -> Result<&'static str, SignerError> {
-    let cached = SDK_SOURCE.get_or_init(|| {
-        let mut checked = Vec::new();
-        for path in candidate_paths() {
-            match std::fs::read_to_string(&path) {
-                Ok(source) if !source.trim().is_empty() => return Ok(source),
-                Ok(_) => checked.push(format!("{} (empty)", path.display())),
-                Err(_) => checked.push(path.display().to_string()),
-            }
-        }
-        Err(SignerError::SdkNotFound {
-            checked: checked.join(", "),
-        })
-    });
-    cached.as_deref().map_err(clone_signer_error)
+    resolve_sdk().map(|(_path, source)| source.as_str())
 }
 
-// SignerError is not Clone by design (it is thrown once); the cached lookup needs
-// to hand out a fresh copy per call, so rebuild it from its Display text.
-fn clone_signer_error(error: &SignerError) -> SignerError {
-    match error {
-        SignerError::SdkNotFound { checked } => SignerError::SdkNotFound {
-            checked: checked.clone(),
+/// Caches a successful read only. A miss is deliberately not cached: webmssdk.js is a
+/// gitignored asset that can be dropped into vendor/, or pointed at through
+/// [SDK_ENV_VAR], while the app is running, and the next request must see it instead of
+/// repeating a stale "not found" for the whole life of the process.
+fn resolve_sdk() -> Result<&'static (PathBuf, String), SignerError> {
+    if let Some(loaded) = SDK_SOURCE.get() {
+        return Ok(loaded);
+    }
+    let mut checked = Vec::new();
+    for path in candidate_paths() {
+        match std::fs::read_to_string(&path) {
+            Ok(source) if !source.trim().is_empty() => {
+                return Ok(SDK_SOURCE.get_or_init(|| (path, source)));
+            }
+            Ok(_) => checked.push(format!("{} (empty)", path.display())),
+            Err(_) => checked.push(path.display().to_string()),
+        }
+    }
+    Err(SignerError::SdkNotFound {
+        checked: checked.join(", "),
+    })
+}
+
+/// Serializable summary of the signer's readiness, used by the diagnostics command.
+/// Reports presence, location and size only: the SDK is proprietary, its source never
+/// leaves this process and signing tokens are never part of this value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "state")]
+pub enum SdkStatus {
+    /// webmssdk.js was read; only the byte count is exposed.
+    Ready { bytes: usize },
+    /// No candidate path held a readable file; `checked` lists the paths tried.
+    Missing { checked: String },
+    /// A file was found but could not be read.
+    Unreadable { path: String },
+}
+
+/// Current SDK resolution state (re-probes after a miss, see [resolve_sdk]).
+pub fn status() -> SdkStatus {
+    match resolve_sdk() {
+        Ok((_path, source)) => SdkStatus::Ready {
+            bytes: source.len(),
         },
-        SignerError::SdkRead { path } => SignerError::SdkRead { path: path.clone() },
-        SignerError::Js { reason } => SignerError::Js {
-            reason: reason.clone(),
+        Err(SignerError::SdkNotFound { checked }) => SdkStatus::Missing { checked },
+        Err(SignerError::SdkRead { path }) => SdkStatus::Unreadable { path },
+        Err(other) => SdkStatus::Unreadable {
+            path: other.to_string(),
         },
-        SignerError::BadResult => SignerError::BadResult,
-        SignerError::NoTokens => SignerError::NoTokens,
     }
 }
 
@@ -448,6 +471,43 @@ mod tests {
                               browser_online=true&tz_name=America/Mexico_City";
     const SAMPLE_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
                             (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+    #[test]
+    fn sdk_status_names_the_state_without_the_payload() {
+        let status = status();
+        let json = serde_json::to_value(&status).expect("serializable");
+        assert!(json["state"].as_str().is_some());
+        let rendered = json.to_string();
+        for marker in [
+            "byted_acrawler",
+            "frontierSign",
+            "generateXGnarly",
+            "X-Bogus",
+            "X-Gnarly",
+        ] {
+            assert!(
+                !rendered.contains(marker),
+                "the SDK status report leaked SDK internals: {marker}"
+            );
+        }
+        match status {
+            SdkStatus::Ready { bytes } => assert!(bytes > 0),
+            SdkStatus::Missing { checked } => assert!(
+                checked.contains(SDK_FILE_NAME),
+                "the miss must list where it looked: {checked}"
+            ),
+            SdkStatus::Unreadable { path } => assert!(!path.is_empty()),
+        }
+    }
+
+    #[test]
+    fn candidate_paths_include_the_vendor_folder() {
+        let paths = candidate_paths();
+        assert!(paths.iter().any(|path| {
+            path.components().any(|part| part.as_os_str() == "vendor")
+                && path.file_name().map(|name| name == SDK_FILE_NAME) == Some(true)
+        }));
+    }
 
     #[test]
     fn test_local_signature() {

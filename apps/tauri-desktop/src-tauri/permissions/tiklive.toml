@@ -67,6 +67,7 @@ commands.allow = [
   "tiktok_import_live_studio",
   "tiktok_browser_login_start",
   "tiktok_browser_login_status",
+  "tiktok_golive_diagnostics",
 ]
 
 [[permission]]
@@ -123,4 +124,5 @@ commands.allow = [
   "tiktok_import_live_studio",
   "tiktok_browser_login_start",
   "tiktok_browser_login_status",
+  "tiktok_golive_diagnostics",
 ]

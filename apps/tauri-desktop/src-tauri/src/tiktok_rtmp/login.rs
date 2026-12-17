@@ -38,6 +38,63 @@ pub const BROWSER_LOGIN_URL: &str = "https://www.tiktok.com/login";
 pub const QR_TICKET_TTL: Duration = Duration::from_secs(180);
 /// How long the watcher thread waits for the user to finish the browser login.
 pub const BROWSER_WATCH_TIMEOUT: Duration = Duration::from_secs(300);
+/// Watcher rounds during which the QR helper script is injected (the login page is
+/// a client-rendered SPA, so the QR control only exists a few seconds into it).
+const QR_INJECT_ROUNDS: u32 = 40;
+
+/// Script injected in the login window so the page shows its own QR code.
+///
+/// Measured on this machine: `/login` answers 200 and its bundle carries the QR
+/// strings (`common_login_panel_button_qrcode`, `web_login_qrCode_useCode_btn`) while
+/// the direct paths do not exist (`/login/qr` redirects to `/404`). The QR panel is
+/// therefore reachable only through the page's own control, which also signs its own
+/// passport requests; the plain HTTPS QR flow cannot do that, so this is the path that
+/// actually yields a code. The script is idempotent, stops once a code is on screen,
+/// gives up after a few clicks and never reads cookie material.
+const QR_SWITCH_JS: &str = r#"(function () {
+  try {
+    var d = document;
+    if (!d || !d.querySelectorAll) return;
+    var visible = function (n) {
+      var r = n.getBoundingClientRect();
+      return r.width > 1 && r.height > 1;
+    };
+    var codes = d.querySelectorAll('canvas, img, [class*="qrcode" i], [class*="qr-code" i]');
+    for (var i = 0; i < codes.length; i += 1) {
+      var code = codes[i];
+      if (!visible(code)) continue;
+      var cls = code.getAttribute("class") || "";
+      if (/qr[-_]?code/i.test(cls)) { window.__tikliveQr = "shown"; return; }
+      if (code.tagName === "CANVAS") { window.__tikliveQr = "shown"; return; }
+      if (code.tagName === "IMG" && (code.naturalWidth || 0) > 90) {
+        window.__tikliveQr = "shown";
+        return;
+      }
+    }
+    var tries = window.__tikliveQrTries || 0;
+    if (tries >= 8) return;
+    var words = ["use qr", "codigo qr", "qr code", "qr"];
+    var nodes = d.querySelectorAll('button, a, [role="button"], [aria-label], [data-e2e]');
+    for (var j = 0; j < nodes.length; j += 1) {
+      var node = nodes[j];
+      if (!visible(node)) continue;
+      var label = [
+        node.textContent,
+        node.getAttribute("aria-label"),
+        node.getAttribute("title"),
+        node.getAttribute("data-e2e"),
+        node.getAttribute("class")
+      ].filter(Boolean).join(" ").toLowerCase();
+      for (var k = 0; k < words.length; k += 1) {
+        if (label.indexOf(words[k]) !== -1) {
+          window.__tikliveQrTries = tries + 1;
+          node.click();
+          return;
+        }
+      }
+    }
+  } catch (e) {}
+})();"#;
 
 const GET_QRCODE_URL: &str = "https://www.tiktok.com/passport/web/get_qrcode/";
 const CHECK_QRCONNECT_URL: &str = "https://www.tiktok.com/passport/web/check_qrconnect/";
@@ -68,8 +125,20 @@ const PASSPORT_PARAMS: &[(&str, &str)] = &[
 pub enum LoginError {
     #[error("the QR request failed at stage {stage}")]
     Network { stage: &'static str },
-    #[error("TikTok rejected the QR request (code {code})")]
-    Api { code: i64 },
+    #[error("the QR service at stage {stage} answered HTTP {status} ({hint})")]
+    Http {
+        status: u16,
+        stage: &'static str,
+        hint: String,
+    },
+    #[error("TikTok demands a verification step before the QR login can continue ({hint})")]
+    Challenge { stage: &'static str, hint: String },
+    #[error("TikTok rejected the QR request (code {code}{hint_part})", hint_part = qr_hint_suffix(hint))]
+    Api {
+        code: i64,
+        #[serde(skip)]
+        hint: String,
+    },
     #[error("unexpected response from the QR service")]
     Malformed,
     #[error("the QR code expired, generate a new one")]
@@ -150,7 +219,12 @@ pub fn cookies_to_export(cookies: &[LiveCookie], now_secs: u64) -> serde_json::V
     let list: Vec<serde_json::Value> = cookies
         .iter()
         .filter(|cookie| !cookie.name.is_empty() && domain_is_tiktok(cookie.domain.as_deref()))
-        .filter(|cookie| cookie.expiry_secs.map(|e| (e.max(0) as u64) > now_secs).unwrap_or(true))
+        .filter(|cookie| {
+            cookie
+                .expiry_secs
+                .map(|e| (e.max(0) as u64) > now_secs)
+                .unwrap_or(true)
+        })
         .map(|cookie| {
             serde_json::json!({
                 "name": cookie.name,
@@ -166,7 +240,10 @@ pub fn cookies_to_export(cookies: &[LiveCookie], now_secs: u64) -> serde_json::V
 
 /// Turn the live cookie list into the saved file. The path lives under the app
 /// data dir; only the path (never the values) is ever returned to the frontend.
-pub fn save_cookies_file(app_data_dir: &Path, cookies: &[LiveCookie]) -> Result<PathBuf, LoginError> {
+pub fn save_cookies_file(
+    app_data_dir: &Path,
+    cookies: &[LiveCookie],
+) -> Result<PathBuf, LoginError> {
     let now_secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -176,11 +253,15 @@ pub fn save_cookies_file(app_data_dir: &Path, cookies: &[LiveCookie]) -> Result<
     }
     let export = cookies_to_export(cookies, now_secs);
     let path = app_data_dir.join("cookies.json");
-    let text = serde_json::to_string_pretty(&export)
-        .map_err(|_| LoginError::FileWrite { path: path.display().to_string() })?;
-    std::fs::create_dir_all(app_data_dir)
-        .map_err(|_| LoginError::FileWrite { path: path.display().to_string() })?;
-    std::fs::write(&path, text).map_err(|_| LoginError::FileWrite { path: path.display().to_string() })?;
+    let text = serde_json::to_string_pretty(&export).map_err(|_| LoginError::FileWrite {
+        path: path.display().to_string(),
+    })?;
+    std::fs::create_dir_all(app_data_dir).map_err(|_| LoginError::FileWrite {
+        path: path.display().to_string(),
+    })?;
+    std::fs::write(&path, text).map_err(|_| LoginError::FileWrite {
+        path: path.display().to_string(),
+    })?;
     Ok(path)
 }
 
@@ -222,12 +303,128 @@ fn passport_message_ok(body: &serde_json::Value) -> bool {
         .unwrap_or(true)
 }
 
+fn qr_hint_suffix(hint: &str) -> String {
+    if hint.is_empty() {
+        String::new()
+    } else {
+        format!(": {hint}")
+    }
+}
+
+/// Best available human text from a passport body. URLs are cut by `sanitize_hint`
+/// so an error never carries an endpoint, a ticket or a token.
+fn passport_hint(body: &serde_json::Value) -> String {
+    // Fields are scanned from the most specific to the most generic, and a status
+    // word alone is not a reason: TikTok answers {"message":"error"} together with
+    // a real `description`, and the description is what the user needs to read.
+    let candidate = |raw: &str| -> Option<String> {
+        let clean = super::room::sanitize_hint(raw);
+        if clean.is_empty() || is_placeholder_hint(&clean) {
+            return None;
+        }
+        Some(clean)
+    };
+    for key in ["status_msg", "description", "desc_url", "message"] {
+        if let Some(raw) = body.get(key).and_then(|v| v.as_str()) {
+            if let Some(hint) = candidate(raw) {
+                return hint;
+            }
+        }
+    }
+    for path in [["data", "status_msg"], ["data", "description"]] {
+        if let Some(raw) = body
+            .get("data")
+            .and_then(|d| d.get(path[1]))
+            .and_then(|v| v.as_str())
+        {
+            if let Some(hint) = candidate(raw) {
+                return hint;
+            }
+        }
+    }
+    String::new()
+}
+
+/// A hint that names no cause: the API's own status words.
+fn is_placeholder_hint(text: &str) -> bool {
+    matches!(
+        text.trim().to_ascii_lowercase().as_str(),
+        "error" | "success" | "ok" | "fail" | "failed" | "internal error"
+    )
+}
+
+/// True when the passport answer is a verification challenge (captcha, verify center,
+/// check point) rather than a QR ticket. Measured on this machine: the QR endpoints
+/// answer with a captcha payload, so this is the case the UI must name.
+fn passport_is_challenge(body: &serde_json::Value) -> bool {
+    let data = body.get("data");
+    let flag = |key: &str| {
+        body.get(key).is_some() || data.is_some_and(|d| d.get(key).is_some_and(|v| !v.is_null()))
+    };
+    flag("captcha")
+        || flag("verify_center")
+        || flag("verify_center_page")
+        || flag("check_point")
+        || data
+            .and_then(|d| d.get("verify_type"))
+            .and_then(|v| v.as_str())
+            .is_some_and(|v| !v.trim().is_empty())
+        || {
+            let hint = passport_hint(body).to_ascii_lowercase();
+            hint.contains("captcha") || hint.contains("verify")
+        }
+}
+
+/// Read a passport response the way the measured endpoints require: never trust the
+/// status code alone. `www.tiktok.com/passport/web/get_qrcode/` answers HTTP 500 with
+/// the 25-byte non-JSON text "service discovery failure", which the previous
+/// `error_for_status().json()` chain flattened into an unhelpful network error.
+async fn read_passport_body(
+    response: reqwest::Response,
+    stage: &'static str,
+) -> Result<serde_json::Value, LoginError> {
+    let status = response.status().as_u16();
+    let text = response
+        .text()
+        .await
+        .map_err(|_| LoginError::Network { stage })?;
+    let body: serde_json::Value = match serde_json::from_str(&text) {
+        Ok(body) => body,
+        Err(_) => {
+            let hint = if text.trim().is_empty() {
+                "empty response body".to_string()
+            } else {
+                super::room::sanitize_hint(&text)
+            };
+            return Err(LoginError::Http {
+                status,
+                stage,
+                hint,
+            });
+        }
+    };
+    if passport_is_challenge(&body) {
+        return Err(LoginError::Challenge {
+            stage,
+            hint: passport_hint(&body),
+        });
+    }
+    if status >= 400 {
+        return Err(LoginError::Api {
+            code: passport_error_code(&body),
+            hint: passport_hint(&body),
+        });
+    }
+    Ok(body)
+}
+
 /// Parse the get_qrcode body. Tolerates a missing verify_ticket (some regions do
 /// not return one) but not a missing uuid or image.
 pub fn parse_qr_ticket(body: &serde_json::Value) -> Result<QrTicket, LoginError> {
     if !passport_message_ok(body) {
         return Err(LoginError::Api {
             code: passport_error_code(body),
+            hint: passport_hint(body),
         });
     }
     let data = body.get("data").ok_or(LoginError::Malformed)?;
@@ -275,7 +472,10 @@ pub fn parse_qr_status(body: &serde_json::Value) -> Result<QrStatus, LoginError>
                 .and_then(|c| c.as_i64())
                 .or_else(|| body.get("error_code").and_then(|c| c.as_i64()))
                 .unwrap_or(0);
-            return Err(LoginError::Api { code });
+            return Err(LoginError::Api {
+                code,
+                hint: passport_hint(body),
+            });
         }
     }
     let status = data
@@ -344,6 +544,12 @@ struct QrSessionInner {
 
 impl QrSession {
     /// Fetch a fresh QR ticket and build the session around it.
+    ///
+    /// The request is sent unsigned and no signing token is ever fabricated. That is a
+    /// measured decision: webcast accepts unsigned requests on this account, and the
+    /// failure here is not a missing signature but the passport QR service refusing to
+    /// issue a ticket, so the body is read first and classified by `read_passport_body`
+    /// instead of being collapsed into a generic network error.
     pub async fn start() -> Result<Self, LoginError> {
         let jar = Arc::new(Jar::default());
         let client = reqwest::Client::builder()
@@ -354,17 +560,13 @@ impl QrSession {
             .map_err(|_| LoginError::ClientConfig)?;
         let url = Url::parse_with_params(GET_QRCODE_URL, PASSPORT_PARAMS)
             .map_err(|_| LoginError::Malformed)?;
-        let body: serde_json::Value = client
+        let response = client
             .get(url)
             .header("Referer", WWW_URL)
             .send()
             .await
-            .map_err(|_| LoginError::Network { stage: "qr_fetch" })?
-            .error_for_status()
-            .map_err(|_| LoginError::Network { stage: "qr_status" })?
-            .json()
-            .await
-            .map_err(|_| LoginError::Malformed)?;
+            .map_err(|_| LoginError::Network { stage: "qr_fetch" })?;
+        let body = read_passport_body(response, "qr_fetch").await?;
         let ticket = parse_qr_ticket(&body)?;
         Ok(Self {
             inner: Arc::new(QrSessionInner {
@@ -390,7 +592,10 @@ impl QrSession {
 
     /// One poll round. On Confirmed it performs the final qrcode_login call and
     /// returns the saved cookies.json path; otherwise a waiting/scanned status.
-    pub async fn poll(&self, app_data_dir: &Path) -> Result<(QrStatus, Option<PathBuf>), LoginError> {
+    pub async fn poll(
+        &self,
+        app_data_dir: &Path,
+    ) -> Result<(QrStatus, Option<PathBuf>), LoginError> {
         if self.is_cancelled() {
             return Err(LoginError::Cancelled);
         }
@@ -398,19 +603,15 @@ impl QrSession {
             return Err(LoginError::QrExpired);
         }
         let url = build_qr_poll_url(&self.inner.ticket)?;
-        let body: serde_json::Value = self
+        let response = self
             .inner
             .client
             .get(url)
             .header("Referer", WWW_URL)
             .send()
             .await
-            .map_err(|_| LoginError::Network { stage: "qr_poll" })?
-            .error_for_status()
-            .map_err(|_| LoginError::Network { stage: "qr_status" })?
-            .json()
-            .await
-            .map_err(|_| LoginError::Malformed)?;
+            .map_err(|_| LoginError::Network { stage: "qr_poll" })?;
+        let body = read_passport_body(response, "qr_poll").await?;
         let status = parse_qr_status(&body)?;
         if status != QrStatus::Confirmed {
             return Ok((status, None));
@@ -421,7 +622,10 @@ impl QrSession {
     /// Final handshake after Confirmed: exchange the ticket for session cookies
     /// and persist them. The session arrives on the response's Set-Cookie
     /// headers; reqwest's jar is write-only, so we parse the headers directly.
-    async fn finalize(&self, app_data_dir: &Path) -> Result<(QrStatus, Option<PathBuf>), LoginError> {
+    async fn finalize(
+        &self,
+        app_data_dir: &Path,
+    ) -> Result<(QrStatus, Option<PathBuf>), LoginError> {
         let url = build_qr_login_url()?;
         let response = self
             .inner
@@ -433,27 +637,59 @@ impl QrSession {
             .send()
             .await
             .map_err(|_| LoginError::Network { stage: "qr_login" })?;
-        let http_ok = response.status().is_success();
+        let status = response.status().as_u16();
         let set_cookies: Vec<String> = response
             .headers()
             .get_all(reqwest::header::SET_COOKIE)
             .iter()
             .filter_map(|value| value.to_str().ok().map(str::to_string))
             .collect();
-        let body: serde_json::Value = response
-            .json()
+        let text = response
+            .text()
             .await
-            .map_err(|_| LoginError::Malformed)?;
+            .map_err(|_| LoginError::Network { stage: "qr_login" })?;
+        let body: Option<serde_json::Value> = serde_json::from_str(&text).ok();
         let cookies = parse_set_cookie_lines(set_cookies.iter().map(String::as_str));
         let path = save_cookies_file(app_data_dir, &cookies).map_err(|err| match err {
-            LoginError::NoSessionCookies if !http_ok => LoginError::Network { stage: "qr_login" },
-            LoginError::NoSessionCookies if !passport_message_ok(&body) => {
-                LoginError::Api { code: passport_error_code(&body) }
-            }
+            LoginError::NoSessionCookies => classify_failed_login(status, body.as_ref(), &text),
             other => other,
         })?;
         Ok((QrStatus::Confirmed, Some(path)))
     }
+}
+
+/// The ticket was confirmed but no tiktok session cookie arrived. Report the reason the
+/// service actually gave: a verification challenge, an API rejection code, a non-JSON
+/// gateway failure or a hard transport error. Never a cookie value.
+fn classify_failed_login(status: u16, body: Option<&serde_json::Value>, text: &str) -> LoginError {
+    let Some(body) = body else {
+        if status >= 400 {
+            let hint = if text.trim().is_empty() {
+                "empty response body".to_string()
+            } else {
+                super::room::sanitize_hint(text)
+            };
+            return LoginError::Http {
+                status,
+                stage: "qr_login",
+                hint,
+            };
+        }
+        return LoginError::Malformed;
+    };
+    if passport_is_challenge(body) {
+        return LoginError::Challenge {
+            stage: "qr_login",
+            hint: passport_hint(body),
+        };
+    }
+    if status >= 400 || !passport_message_ok(body) {
+        return LoginError::Api {
+            code: passport_error_code(body),
+            hint: passport_hint(body),
+        };
+    }
+    LoginError::NoSessionCookies
 }
 
 // Manual Debug so a future println never exposes the ticket.
@@ -541,8 +777,14 @@ pub fn studio_cookies_from_json(value: &serde_json::Value) -> Result<Vec<LiveCoo
         out.push(LiveCookie {
             name: name.to_string(),
             value: value_field.to_string(),
-            domain: entry.get("domain").and_then(|d| d.as_str()).map(str::to_string),
-            path: entry.get("path").and_then(|p| p.as_str()).map(str::to_string),
+            domain: entry
+                .get("domain")
+                .and_then(|d| d.as_str())
+                .map(str::to_string),
+            path: entry
+                .get("path")
+                .and_then(|p| p.as_str())
+                .map(str::to_string),
             expiry_secs: expiry,
         });
     }
@@ -560,7 +802,8 @@ pub fn read_studio_cookie_file(path: &Path) -> Result<Vec<LiveCookie>, LoginErro
         return Err(LoginError::StudioEncrypted);
     }
     let text = String::from_utf8(bytes).map_err(|_| LoginError::StudioBadJson)?;
-    let value: serde_json::Value = serde_json::from_str(&text).map_err(|_| LoginError::StudioBadJson)?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|_| LoginError::StudioBadJson)?;
     studio_cookies_from_json(&value)
 }
 
@@ -668,6 +911,13 @@ pub(crate) fn lives_from_webview(cookies: Vec<Cookie<'static>>) -> Vec<LiveCooki
     cookies.iter().map(live_from_cookie).collect()
 }
 
+/// Whether the login window should drive the page's QR panel. Anything that is not
+/// an explicit `qr` keeps the plain login page, so existing callers are unaffected.
+pub(crate) fn mode_requests_qr(mode: Option<&str>) -> bool {
+    mode.map(str::trim)
+        .is_some_and(|value| value.eq_ignore_ascii_case("qr"))
+}
+
 // ---------------------------------------------------------------------------
 // Tauri commands
 // ---------------------------------------------------------------------------
@@ -678,9 +928,11 @@ pub(crate) fn lock_slot<T>(slot: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// App data dir or a clean error kind.
-fn app_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, LoginError> {
+pub(crate) fn app_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, LoginError> {
     use tauri::Manager;
-    app.path().app_data_dir().map_err(|_| LoginError::NoAppDataDir)
+    app.path()
+        .app_data_dir()
+        .map_err(|_| LoginError::NoAppDataDir)
 }
 
 #[derive(Serialize)]
@@ -815,13 +1067,19 @@ pub struct BrowserStartResponse {
 /// Open the native WebView2 window at the official login page and start the
 /// watcher thread. Re-invoking while waiting is harmless: the existing window
 /// is focused and the same watcher keeps running.
+///
+/// With `mode = "qr"` the same window is used for the QR flow: the helper script
+/// opens the page's own QR panel (the only one that works, see `QR_SWITCH_JS`) while
+/// the watcher keeps saving cookies once the phone confirms the session.
 #[tauri::command]
 pub async fn tiktok_browser_login_start(
     app: tauri::AppHandle,
     state: tauri::State<'_, super::TikTokLiveState>,
+    mode: Option<String>,
 ) -> Result<BrowserStartResponse, super::TikTokLiveError> {
     use tauri::Manager;
     let dir = app_data_dir(&app)?;
+    let wants_qr = mode_requests_qr(mode.as_deref());
 
     // Reset the slot and hand the watcher its own handle to it.
     let status_slot = {
@@ -841,13 +1099,17 @@ pub async fn tiktok_browser_login_start(
     let url: Url = BROWSER_LOGIN_URL
         .parse()
         .map_err(|_| LoginError::BrowserWindow)?;
-    let window = match tauri::WebviewWindowBuilder::new(&app, BROWSER_WINDOW_LABEL, tauri::WebviewUrl::External(url))
-        .title("Iniciar sesión en TikTok — AFK LiveDesk")
-        .inner_size(980.0, 780.0)
-        .min_inner_size(640.0, 480.0)
-        .resizable(true)
-        .focused(true)
-        .build()
+    let window = match tauri::WebviewWindowBuilder::new(
+        &app,
+        BROWSER_WINDOW_LABEL,
+        tauri::WebviewUrl::External(url),
+    )
+    .title("Iniciar sesión en TikTok — AFK LiveDesk")
+    .inner_size(980.0, 780.0)
+    .min_inner_size(640.0, 480.0)
+    .resizable(true)
+    .focused(true)
+    .build()
     {
         Ok(window) => window,
         Err(_) => {
@@ -862,12 +1124,20 @@ pub async fn tiktok_browser_login_start(
     let watcher_app = app.clone();
     std::thread::spawn(move || {
         let started = Instant::now();
+        let mut round: u32 = 0;
         loop {
             std::thread::sleep(Duration::from_millis(1500));
             let Some(window) = watcher_app.get_webview_window(BROWSER_WINDOW_LABEL) else {
                 set_status(BrowserState::Failed, None, Some(LoginError::BrowserClosed));
                 return;
             };
+            round += 1;
+            if wants_qr && round <= QR_INJECT_ROUNDS {
+                // Rust-side eval runs as trusted script, so the page CSP does not
+                // reject it. Errors stay silent: the QR panel is also selectable by
+                // hand in that window, and the cookie watcher is what matters.
+                let _ = window.eval(QR_SWITCH_JS);
+            }
             let cookies = match window.cookies() {
                 Ok(cookies) => lives_from_webview(cookies),
                 Err(_) => Vec::new(),
@@ -878,7 +1148,9 @@ pub async fn tiktok_browser_login_start(
                         set_status(BrowserState::Saved, Some(path.display().to_string()), None);
                         let app_for_close = watcher_app.clone();
                         let _ = watcher_app.run_on_main_thread(move || {
-                            if let Some(window) = app_for_close.get_webview_window(BROWSER_WINDOW_LABEL) {
+                            if let Some(window) =
+                                app_for_close.get_webview_window(BROWSER_WINDOW_LABEL)
+                            {
                                 let _ = window.close();
                             }
                         });
@@ -938,6 +1210,85 @@ mod tests {
     }
 
     #[test]
+    fn qr_mode_is_explicit_and_case_insensitive() {
+        assert!(mode_requests_qr(Some("qr")));
+        assert!(mode_requests_qr(Some("  QR  ")));
+        assert!(!mode_requests_qr(Some("password")));
+        assert!(!mode_requests_qr(Some("")));
+        assert!(!mode_requests_qr(None));
+    }
+
+    /// The injected helper only drives the page's own control: it must not touch
+    /// cookie material, must bound its retries and must carry no URL of its own.
+    #[test]
+    fn qr_helper_script_stays_inside_the_page() {
+        let script = QR_SWITCH_JS;
+        for forbidden in [
+            "document.cookie",
+            "sessionid",
+            "sid_tt",
+            "fetch(",
+            "XMLHttpRequest",
+            "localStorage",
+            "tiktok.com",
+            "https://",
+        ] {
+            assert!(
+                !script.contains(forbidden),
+                "the QR helper must not use {forbidden}"
+            );
+        }
+        assert!(script.contains("querySelectorAll"));
+        assert!(script.contains("__tikliveQr"));
+        assert!(script.contains("tries >= 8"));
+        assert!(script.len() < 4096, "helper script grew past its budget");
+    }
+
+    #[test]
+    fn qr_failures_keep_the_real_reason() {
+        // Measured: get_qrcode answers HTTP 500 with the plain text
+        // "service discovery failure", never JSON. That must not look like a network
+        // outage.
+        let gateway = classify_failed_login(500, None, "service discovery failure");
+        assert!(matches!(
+            gateway,
+            LoginError::Http {
+                status: 500,
+                stage: "qr_login",
+                ..
+            }
+        ));
+        assert!(gateway.to_string().contains("service discovery"));
+
+        // Measured: the alternate passport host answers with a captcha challenge.
+        let captcha = serde_json::json!({
+            "captcha": "blob",
+            "description": "scan the captcha at https://verify-center.example/x",
+            "error_code": 7
+        });
+        let err = classify_failed_login(200, Some(&captcha), "");
+        assert!(matches!(err, LoginError::Challenge { .. }));
+
+        // A JSON rejection keeps its code.
+        let rejected = serde_json::json!({"message": "error", "data": {"error_code": 7}});
+        let err = classify_failed_login(200, Some(&rejected), "");
+        assert!(matches!(err, LoginError::Api { code: 7, .. }));
+    }
+
+    #[test]
+    fn qr_errors_never_carry_urls_or_ticket_material() {
+        let body = serde_json::json!({
+            "message": "error",
+            "description": "verify at https://verify-center.example/get?ticket=TICKET-SECRET",
+            "captcha": "blob"
+        });
+        let text = classify_failed_login(200, Some(&body), "").to_string();
+        assert!(!text.contains("http"), "url leaked: {text}");
+        assert!(!text.contains("TICKET-SECRET"), "ticket leaked: {text}");
+        assert!(text.contains("verify"), "reason lost: {text}");
+    }
+
+    #[test]
     fn parse_qr_ticket_accepts_full_and_minimal_shapes() {
         let full = serde_json::json!({
             "message": "success",
@@ -957,7 +1308,7 @@ mod tests {
     fn parse_qr_ticket_rejects_error_messages_and_missing_fields() {
         let denied = serde_json::json!({ "message": "invalid_service", "error_code": 7 });
         let err = parse_qr_ticket(&denied).unwrap_err();
-        assert!(matches!(err, LoginError::Api { code: 7 }));
+        assert!(matches!(err, LoginError::Api { code: 7, .. }));
 
         let no_uuid = serde_json::json!({ "data": { "qrcode": "AA" } });
         assert!(matches!(
@@ -1010,7 +1361,9 @@ mod tests {
         assert!(poll.as_str().starts_with(CHECK_QRCONNECT_URL));
         let query: Vec<(String, String)> = poll.query_pairs().into_owned().collect();
         assert!(query.iter().any(|(k, v)| k == "token" && v == "tok en/+"));
-        assert!(query.iter().any(|(k, v)| k == "verify_ticket" && v == "verify/1"));
+        assert!(query
+            .iter()
+            .any(|(k, v)| k == "verify_ticket" && v == "verify/1"));
         assert!(query.iter().any(|(k, _)| k == "aid"));
 
         let login_url = build_qr_login_url().expect("login url");
@@ -1039,10 +1392,8 @@ mod tests {
         let mut expired = cookie("oldie", "y", ".tiktok.com");
         expired.expiry_secs = Some(100);
         let cookies = {
-            let mut list: Vec<LiveCookie> = cookies
-                .into_iter()
-                .filter(|c| c.name != "oldie")
-                .collect();
+            let mut list: Vec<LiveCookie> =
+                cookies.into_iter().filter(|c| c.name != "oldie").collect();
             list.push(expired);
             list
         };
@@ -1057,9 +1408,21 @@ mod tests {
 
     #[test]
     fn session_marker_requires_tiktok_domain_and_value() {
-        assert!(!has_session_marker(&[cookie("sessionid", "  ", ".tiktok.com")]));
-        assert!(!has_session_marker(&[cookie("sessionid", "ok", "example.com")]));
-        assert!(has_session_marker(&[cookie("sid_tt", "ok", "webcast.tiktok.com")]));
+        assert!(!has_session_marker(&[cookie(
+            "sessionid",
+            "  ",
+            ".tiktok.com"
+        )]));
+        assert!(!has_session_marker(&[cookie(
+            "sessionid",
+            "ok",
+            "example.com"
+        )]));
+        assert!(has_session_marker(&[cookie(
+            "sid_tt",
+            "ok",
+            "webcast.tiktok.com"
+        )]));
     }
 
     #[test]
@@ -1092,7 +1455,9 @@ mod tests {
         let json = local.join("TikTok LIVE Studio").join("cookies.json");
         std::fs::create_dir_all(json.parent().unwrap()).unwrap();
         std::fs::write(&json, b"{\"cookies\":[]}").unwrap();
-        let sqlite = local.join("TikTok LIVE Studio").join("User data\\Default\\Network");
+        let sqlite = local
+            .join("TikTok LIVE Studio")
+            .join("User data\\Default\\Network");
         std::fs::create_dir_all(&sqlite).unwrap();
         std::fs::write(sqlite.join("Cookies"), SQLITE_MAGIC).unwrap();
 
@@ -1154,8 +1519,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
 
         let empty = base.join("nothing");
-        let err = import_live_studio_from_roots(&empty, None, Some(&base.join("absent")))
-            .unwrap_err();
+        let err =
+            import_live_studio_from_roots(&empty, None, Some(&base.join("absent"))).unwrap_err();
         assert!(matches!(err, LoginError::StudioNotFound));
         let _ = std::fs::remove_dir_all(&base);
     }

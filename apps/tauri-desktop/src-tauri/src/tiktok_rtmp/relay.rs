@@ -106,24 +106,92 @@ fn is_valid_rtmp_target(url: &str) -> bool {
 /// Resolve the ffmpeg program. Precedence: an explicit TIKLIVE_FFMPEG_PATH file,
 /// otherwise a `ffmpeg -version` probe on PATH with all stdio discarded so the probe
 /// output cannot reach the app logs.
-fn resolve_ffmpeg_program() -> Result<PathBuf, RelayError> {
+/// Every place ffmpeg is looked for, in priority order.
+///
+/// The old lookup was `TIKLIVE_FFMPEG_PATH` else PATH, and it stopped on the first
+/// answer: a set-but-wrong variable returned FfmpegNotFound without ever trying PATH,
+/// and on a machine where ffmpeg is not on PATH at all (the measured case here: only
+/// Kdenlive and Stremio ship one) the relays could never start. The scan now continues
+/// through all candidates: variable, binary next to the app, PATH, known third-party
+/// installs.
+fn ffmpeg_candidates() -> Vec<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(from_env) = std::env::var_os(FFMPEG_ENV_VAR) {
         let path = PathBuf::from(&from_env);
-        if !path.as_os_str().is_empty() && path.is_file() {
-            return Ok(path);
+        if !path.as_os_str().is_empty() {
+            candidates.push(path);
         }
-        return Err(RelayError::FfmpegNotFound);
     }
-    let probed = Command::new("ffmpeg")
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for rel in [
+                "ffmpeg.exe",
+                "ffmpeg",
+                "vendor/ffmpeg.exe",
+                "resources/ffmpeg.exe",
+            ] {
+                candidates.push(dir.join(rel));
+            }
+        }
+    }
+    candidates.push(PathBuf::from(FFMPEG_PATH_NAME));
+    if let Some(program_files) = std::env::var_os("ProgramFiles") {
+        candidates.push(
+            PathBuf::from(program_files)
+                .join("Kdenlive")
+                .join("bin")
+                .join("ffmpeg.exe"),
+        );
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        candidates.push(
+            PathBuf::from(local)
+                .join("Programs")
+                .join("LNV")
+                .join("Stremio-4")
+                .join("ffmpeg.exe"),
+        );
+    }
+    candidates
+}
+
+const FFMPEG_PATH_NAME: &str = "ffmpeg";
+
+/// PATH probe: a bare name is only usable if it actually runs.
+fn ffmpeg_runs_on_path() -> bool {
+    Command::new(FFMPEG_PATH_NAME)
         .arg("-version")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
-    match probed {
-        Ok(status) if status.success() => Ok(PathBuf::from("ffmpeg")),
-        _ => Err(RelayError::FfmpegNotFound),
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn resolve_ffmpeg_program() -> Result<PathBuf, RelayError> {
+    for candidate in ffmpeg_candidates() {
+        if candidate.as_os_str().is_empty() {
+            continue;
+        }
+        if candidate.file_name().map(|n| n == FFMPEG_PATH_NAME) == Some(true)
+            && candidate.parent().is_some_and(|p| p.as_os_str().is_empty())
+        {
+            if ffmpeg_runs_on_path() {
+                return Ok(candidate);
+            }
+            continue;
+        }
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
     }
+    Err(RelayError::FfmpegNotFound)
+}
+
+/// The ffmpeg that the relays would use, for the diagnostics panel. A path only: never
+/// command lines, output or credentials.
+pub fn ffmpeg_path() -> Option<PathBuf> {
+    resolve_ffmpeg_program().ok()
 }
 
 /// Map a spawn failure to a sanitized error. Only the io::ErrorKind is kept: the OS
@@ -323,6 +391,53 @@ mod tests {
         assert_eq!(value["portraitActive"], false);
         assert_eq!(value["landscapeListenUrl"], LANDSCAPE_LISTEN_URL);
         assert_eq!(value["portraitListenUrl"], serde_json::Value::Null);
+    }
+
+    /// The relays die before any network call when ffmpeg cannot be resolved, so
+    /// the candidate list must cover an app-bundled binary, PATH and the known
+    /// third-party installs on this platform.
+    #[test]
+    fn ffmpeg_candidates_cover_the_app_folder_and_path() {
+        let candidates = ffmpeg_candidates();
+        assert!(!candidates.is_empty());
+        // Bare PATH entry: file_name is ffmpeg and it has no parent directory.
+        assert!(candidates.iter().any(|path| {
+            path.file_name().map(|name| name == FFMPEG_PATH_NAME) == Some(true)
+                && path.parent().map(|parent| parent.as_os_str().is_empty()) == Some(true)
+        }));
+        // Next to the executable, under the names the bundler can produce.
+        let names: Vec<String> = candidates
+            .iter()
+            .filter(|path| path.parent().is_some_and(|p| !p.as_os_str().is_empty()))
+            .map(|path| {
+                path.file_name()
+                    .map(|name| name.to_string_lossy().to_lowercase())
+                    .unwrap_or_default()
+            })
+            .collect();
+        assert!(
+            names
+                .iter()
+                .any(|name| name == "ffmpeg.exe" || name == "ffmpeg"),
+            "an app-local ffmpeg candidate is expected, got {names:?}"
+        );
+        // A candidate list never contains an empty path.
+        assert!(candidates.iter().all(|path| !path.as_os_str().is_empty()));
+    }
+
+    #[test]
+    fn ffmpeg_path_is_a_resolved_binary_or_none() {
+        // Never mutates the environment: the other tests in this module run in
+        // parallel and would race on TIKLIVE_FFMPEG_PATH.
+        if let Some(program) = ffmpeg_path() {
+            assert!(!program.as_os_str().is_empty());
+            assert!(check_ffmpeg_available().is_ok());
+        } else {
+            assert!(matches!(
+                check_ffmpeg_available(),
+                Err(RelayError::FfmpegNotFound)
+            ));
+        }
     }
 
     #[test]

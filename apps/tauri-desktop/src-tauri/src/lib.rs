@@ -243,6 +243,7 @@ pub fn run() {
             tiktok_rtmp::tiktok_import_live_studio,
             tiktok_rtmp::tiktok_browser_login_start,
             tiktok_rtmp::tiktok_browser_login_status,
+            tiktok_rtmp::tiktok_golive_diagnostics,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -810,13 +811,14 @@ mod tests {
     /// existing registrations, without touching them.
     /// Phase 5: the three extra login methods (QR, LIVE Studio import, native
     /// browser window) add commands that must be wired like the Phase 3 ones.
-    const TIKTOK_LOGIN_COMMANDS: [&str; 6] = [
+    const TIKTOK_LOGIN_COMMANDS: [&str; 7] = [
         "tiktok_qr_start",
         "tiktok_qr_poll",
         "tiktok_qr_cancel",
         "tiktok_import_live_studio",
         "tiktok_browser_login_start",
         "tiktok_browser_login_status",
+        "tiktok_golive_diagnostics",
     ];
 
     #[test]

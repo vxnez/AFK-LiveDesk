@@ -141,6 +141,33 @@ pub struct StartStreamResponse {
     pub redacted_credentials: String,
 }
 
+/// `kind` plus the specific `code`/`hint` carried by the nested source, for the stop
+/// report. Built from the serialized form so no new accessor is needed; hints are already
+/// URL-sanitized in room.rs, and nothing here can contain a cookie or a stream key.
+fn finish_reason_for(error: &TikTokLiveError) -> String {
+    let value = serde_json::to_value(error).unwrap_or(serde_json::Value::Null);
+    let source = value
+        .get("source")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    let kind = source["kind"]
+        .as_str()
+        .or_else(|| value["kind"].as_str())
+        .unwrap_or("room");
+    let mut text = kind.to_string();
+    if let Some(code) = source["code"].as_i64() {
+        text.push_str(&format!(": {code}"));
+    }
+    if let Some(hint) = source["hint"]
+        .as_str()
+        .map(str::trim)
+        .filter(|hint| !hint.is_empty())
+    {
+        text.push_str(&format!(" ({hint})"));
+    }
+    text
+}
+
 /// Result of the stop flow, so the UI can tell "room finished on TikTok" apart from
 /// "nothing was active".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -151,6 +178,11 @@ pub struct StopStreamResponse {
     pub relays_stopped: usize,
     /// Whether webcast accepted room/finish (false when there was no room to close).
     pub room_finished: bool,
+    /// Why webcast refused to close the room, as `kind[: code]` with the sanitized
+    /// hint. The relays are already down in that case, so stopping never fails: the UI
+    /// uses this to tell the user to end the LIVE from TikTok. Never a URL or a secret.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
 }
 
 /// The full TikTok push url ffmpeg must hand to `-f flv`: the base (which always ends
@@ -336,6 +368,7 @@ async fn stop_stream_impl(state: &TikTokLiveState) -> Result<StopStreamResponse,
             room_id: None,
             relays_stopped,
             room_finished: false,
+            finish_reason: None,
         });
     };
     let Some(cookies_path) = cookies_path else {
@@ -346,11 +379,18 @@ async fn stop_stream_impl(state: &TikTokLiveState) -> Result<StopStreamResponse,
             room_id: Some(room_id),
             relays_stopped,
             room_finished: false,
+            finish_reason: Some("no_cookies_path".to_string()),
         });
     };
     let user_agent = resolve_user_agent(Some(user_agent));
-    // `?` propagates on failure with active_room_id intact: retry stop to close it.
-    close_room(&cookies_path, &user_agent, &room_id).await?;
+    // Measured on this machine: webcast answers room/finish with status_code 10013
+    // ("Url does not match") for every shape tried, while the relays are already dead.
+    // Propagating that failure used to leave the app stuck in "already active" with no
+    // way to start again, so the close attempt is reported, never fatal.
+    let finish_reason = match close_room(&cookies_path, &user_agent, &room_id).await {
+        Ok(()) => None,
+        Err(error) => Some(finish_reason_for(&error)),
+    };
     {
         let mut guard = lock_slot(&state.room);
         if guard.active_room_id.as_deref() == Some(room_id.as_str()) {
@@ -360,7 +400,8 @@ async fn stop_stream_impl(state: &TikTokLiveState) -> Result<StopStreamResponse,
     Ok(StopStreamResponse {
         room_id: Some(room_id),
         relays_stopped,
-        room_finished: true,
+        room_finished: finish_reason.is_none(),
+        finish_reason,
     })
 }
 
@@ -394,6 +435,62 @@ pub async fn tiktok_stop_stream(
     stop_stream_impl(&state).await
 }
 
+/// Read-only diagnostics for the Go Live panel.
+///
+/// The panel used to translate every failure into one generic sentence, so a missing
+/// signing SDK, an expired session, an ffmpeg that is not on PATH and an account without
+/// LIVE permission all looked identical. This returns the facts behind those cases with no
+/// secrets: cookie names/counts only (`auth::SessionInspection`), the SDK state, the ffmpeg
+/// path that would run, the relay ports and the room this app still considers open.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoLiveDiagnostics {
+    pub cookies: auth::SessionInspection,
+    pub signer: signer::SdkStatus,
+    pub ffmpeg: Option<String>,
+    pub relays: relay::RelayStatus,
+    pub active_room_id: Option<String>,
+    pub dual_ports: [u16; 2],
+}
+
+fn diagnostics_ffmpeg_path() -> Option<String> {
+    relay::ffmpeg_path().map(|path| path.display().to_string())
+}
+
+fn build_diagnostics(
+    state: &TikTokLiveState,
+    cookies: auth::SessionInspection,
+) -> GoLiveDiagnostics {
+    let relays = lock_slot(&state.relays).status();
+    let active_room_id = lock_slot(&state.room).active_room_id.clone();
+    GoLiveDiagnostics {
+        cookies,
+        signer: signer::status(),
+        ffmpeg: diagnostics_ffmpeg_path(),
+        relays,
+        active_room_id,
+        dual_ports: [relay::LANDSCAPE_PORT, relay::PORTRAIT_PORT],
+    }
+}
+
+#[tauri::command]
+pub async fn tiktok_golive_diagnostics(
+    state: tauri::State<'_, TikTokLiveState>,
+    app: tauri::AppHandle,
+    cookies_path: Option<String>,
+) -> Result<GoLiveDiagnostics, TikTokLiveError> {
+    let path = match cookies_path
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+    {
+        Some(explicit) => PathBuf::from(explicit),
+        None => login::app_data_dir(&app)
+            .map_err(TikTokLiveError::from)?
+            .join("cookies.json"),
+    };
+    Ok(build_diagnostics(&state, auth::inspect_file(&path)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,11 +521,66 @@ mod tests {
     }
 
     #[test]
+    fn diagnostics_report_the_real_blockers_without_secrets() {
+        let dir = std::env::temp_dir().join(format!("tiklive-diag-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let file = dir.join("cookies.json");
+        std::fs::write(
+            &file,
+            r#"{"cookies":[
+                {"name":"sessionid","value":"MARKER-SECRET","domain":"tiktok.com","path":"/"},
+                {"name":"ttwid","value":"TTWID-SECRET","domain":"tiktok.com","path":"/"},
+                {"name":"msToken","value":"MSTOKEN-SECRET","domain":"www.tiktok.com","path":"/"}
+            ]}"#,
+        )
+        .expect("write fixture");
+
+        let report = build_diagnostics(&TikTokLiveState::default(), auth::inspect_file(&file));
+        let json = serde_json::to_value(&report).expect("serializable");
+        let cookies = &json["cookies"];
+        assert_eq!(cookies["exists"].as_bool(), Some(true));
+        assert_eq!(cookies["sessionMarker"].as_str(), Some("sessionid"));
+        assert_eq!(cookies["hasTtwid"].as_bool(), Some(true));
+        assert_eq!(cookies["hasMsToken"].as_bool(), Some(true));
+        assert_eq!(cookies["failure"].as_str(), None);
+        assert!(json["signer"]["state"].as_str().is_some());
+        assert_eq!(json["dualPorts"].as_array().map(|p| p.len()), Some(2));
+
+        let rendered = json.to_string();
+        for secret in ["MARKER-SECRET", "TTWID-SECRET", "MSTOKEN-SECRET"] {
+            assert!(!rendered.contains(secret), "diagnostics leaked {secret}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn diagnostics_name_a_file_that_cannot_open_a_session() {
+        let dir = std::env::temp_dir().join(format!("tiklive-diag-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let file = dir.join("cookies.json");
+        std::fs::write(
+            &file,
+            r#"{"cookies":[{"name":"ttwid","value":"x","domain":"tiktok.com","path":"/"}]}"#,
+        )
+        .expect("write fixture");
+
+        let report = build_diagnostics(&TikTokLiveState::default(), auth::inspect_file(&file));
+        assert_eq!(report.cookies.session_marker, None);
+        assert_eq!(
+            report.cookies.failure.as_deref(),
+            Some("missing_session_cookie")
+        );
+        assert!(report.cookies.has_ttwid);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn unified_error_keeps_kind_and_nested_source() {
         let room_error = TikTokLiveError::Room {
             source: RoomError::Api {
                 code: 71001003,
                 stage: "create",
+                hint: "room already exists".to_string(),
             },
         };
         assert_eq!(kind_of(&room_error), "room");

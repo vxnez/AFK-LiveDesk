@@ -216,6 +216,84 @@ impl TikTokSession {
     }
 }
 
+/// Non-secret report about a cookies.json file, for the Go Live diagnostics panel.
+/// It answers "does the file exist and does it carry the names each flow needs", never
+/// what those cookies contain. `Serialize` here is safe by construction: no field holds a
+/// cookie value.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInspection {
+    pub path: String,
+    pub exists: bool,
+    pub cookie_count: usize,
+    pub session_marker: Option<&'static str>,
+    pub has_ttwid: bool,
+    pub has_ms_token: bool,
+    pub has_sid_guard: bool,
+    /// Serialized `AuthError` kind when the file cannot drive a session
+    /// (`missing_session_cookie`, `expired`, `bad_json`, `file_read`, ...).
+    pub failure: Option<String>,
+}
+
+fn auth_error_kind(error: &AuthError) -> String {
+    serde_json::to_value(error)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("kind")
+                .and_then(|k| k.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+/// Inspect a session file without ever returning cookie material.
+pub fn inspect_file(path: impl AsRef<Path>) -> SessionInspection {
+    let path = path.as_ref();
+    let mut report = SessionInspection {
+        path: path.display().to_string(),
+        exists: path.is_file(),
+        cookie_count: 0,
+        session_marker: None,
+        has_ttwid: false,
+        has_ms_token: false,
+        has_sid_guard: false,
+        failure: None,
+    };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        report.failure = Some("file_read".to_string());
+        return report;
+    };
+    let parsed: serde_json::Value = match serde_json::from_str(&text) {
+        Ok(value) => value,
+        Err(_) => {
+            report.failure = Some("bad_json".to_string());
+            return report;
+        }
+    };
+    let list = parsed.get("cookies").unwrap_or(&parsed);
+    let names: Vec<&str> = list
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.get("name").and_then(|n| n.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
+    report.has_ttwid = names.iter().any(|n| n.eq_ignore_ascii_case("ttwid"));
+    report.has_ms_token = names.iter().any(|n| n.eq_ignore_ascii_case("mstoken"));
+    report.has_sid_guard = names.iter().any(|n| n.eq_ignore_ascii_case("sid_guard"));
+    match TikTokSession::from_json(&text) {
+        Ok(session) => {
+            report.session_marker = Some(session.session_marker());
+            report.cookie_count = session.cookie_count();
+        }
+        Err(error) => report.failure = Some(auth_error_kind(&error)),
+    }
+    report
+}
+
 pub(crate) fn is_session_name(name: &str) -> bool {
     SESSION_COOKIE_NAMES
         .iter()

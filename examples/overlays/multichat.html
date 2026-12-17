@@ -1962,15 +1962,23 @@
                     </div>
                     <div class="golive-mode-panel" data-golive-panel="qr" hidden>
                       <p class="form-note">
-                        Abre TikTok en el teléfono, toca tu avatar, “Código QR” y escanea este código. La
-                        sesión se guarda en la carpeta de datos de la aplicación, nunca en el navegador.
+                        Abre la ventana de TikTok con su propio código QR: es el método que funciona, porque la
+                        página firma su petición de QR. Escanea con la app de TikTok y confirma; la sesión se guarda
+                        en la carpeta de datos de la aplicación, nunca en el navegador. “Generar código” pide el QR
+                        directo a TikTok y hoy TikTok lo rechaza (devuelve 500 o un captcha), así que queda como
+                        intento secundario.
                       </p>
                       <div class="golive-qr-box">
                         <img id="golive-qr-img" class="golive-qr-img" alt="Código QR de inicio de sesión de TikTok" hidden />
-                        <p class="golive-qr-state" id="golive-qr-state" role="status">Genera un código para comenzar.</p>
+                        <p class="golive-qr-state" id="golive-qr-state" role="status">
+                          Abre la ventana de TikTok con código QR para comenzar.
+                        </p>
                       </div>
                       <div class="card-actions wrap">
-                        <button class="btn btn-primary" id="golive-qr-new" type="button">Generar código</button>
+                        <button class="btn btn-primary" id="golive-qr-browser" type="button">
+                          Abrir TikTok con código QR
+                        </button>
+                        <button class="btn" id="golive-qr-new" type="button">Generar código</button>
                         <button class="btn" id="golive-qr-cancel" type="button" disabled>Cancelar</button>
                       </div>
                     </div>
@@ -2096,6 +2104,7 @@
                     </button>
                     <button class="btn" id="golive-stop" type="button" disabled>Detener</button>
                   </div>
+                  <div class="golive-diagnostics" id="golive-diagnostics" role="status" hidden></div>
                   <div class="golive-error" id="golive-error" role="alert" hidden></div>
                 </article>
               </div>

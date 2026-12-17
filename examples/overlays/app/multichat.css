@@ -3154,6 +3154,29 @@ input[type="range"] {
   display: none;
 }
 
+/* Go Live: estado del puente (SDK, ffmpeg, archivo de sesión) tras un fallo. */
+.golive-diagnostics {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong, var(--border));
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+}
+.golive-diagnostics[hidden] {
+  display: none;
+}
+.golive-diagnostic-line {
+  margin: 0;
+  color: var(--text-dim, var(--text));
+  font-size: 12px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+.golive-diagnostic-line + .golive-diagnostic-line {
+  margin-top: 3px;
+}
+
 /* ---------- Go Live: selector de método de sesión ---------- */
 .golive-modes {
   display: inline-flex;
