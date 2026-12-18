@@ -141,7 +141,7 @@ const chatSettings = {
 
 const directories: Array<string> = [];
 const dataDir = () => {
-  const dir = mkdtempSync(join(tmpdir(), "tiklive-multichat-http-"));
+  const dir = mkdtempSync(join(tmpdir(), "afk-livedesk-http-"));
   directories.push(dir);
   return dir;
 };
@@ -607,6 +607,37 @@ describe("local event simulator", () => {
         }),
       );
       expect(wrongGift.matched).toBe(0);
+
+      // Combo chunks must not fire the rule: only the closing frame of a streakable gift
+      // may, so the alert sound plays once per donation (no 10s cooldown involved).
+      const comboChunk = await json(
+        await simulate(base, {
+          platform: "tiktok",
+          type: "gift",
+          username: "fan",
+          displayName: "Fan",
+          giftName: "Rosa",
+          giftCount: 3,
+          giftCoins: 50,
+          giftStreaking: true,
+        }),
+      );
+      expect(comboChunk.matched).toBe(0);
+
+      const comboEnd = await json(
+        await simulate(base, {
+          platform: "tiktok",
+          type: "gift",
+          username: "fan",
+          displayName: "Fan",
+          giftName: "Rosa",
+          giftCount: 5,
+          giftCoins: 50,
+          giftStreaking: false,
+        }),
+      );
+      expect(comboEnd.matched).toBe(1);
+      expect(comboEnd.actions[0].steps[0].text).toBe("Fan envió 5 Rosa");
 
       const wrongPlatform = await json(
         await simulate(base, {

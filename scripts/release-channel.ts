@@ -30,7 +30,7 @@ const BUNDLE_DIRS = [
   join(REPO_ROOT, "target", "release", "bundle"),
 ];
 /** GitHub repo (owner/name) used for `gh release create --repo`, derived from the origin remote. */
-const GITHUB_REPO = "vxnez/tiklive-multichat";
+const GITHUB_REPO = "vxnez/AFK-LiveDesk";
 
 /** Run a bun script from package.json */
 async function runBunScript(script: string): Promise<void> {
@@ -43,6 +43,20 @@ async function runBunScript(script: string): Promise<void> {
   });
   if (proc.exitCode !== 0) {
     throw new Error(`Bun script failed (exit ${proc.exitCode}): bun run ${script}`);
+  }
+}
+
+/** Run a bun file directly (no package.json script entry needed). */
+async function runBunFile(script: string, ...args: string[]): Promise<void> {
+  console.log(`  ▸ bun ${script} ${args.join(" ")}`);
+  const proc = Bun.spawnSync([BUN_PATH, script, ...args], {
+    cwd: REPO_ROOT,
+    stdout: "inherit",
+    stderr: "inherit",
+    stdin: "inherit",
+  });
+  if (proc.exitCode !== 0) {
+    throw new Error(`Bun script failed (exit ${proc.exitCode}): bun ${script} ${args.join(" ")}`);
   }
 }
 
@@ -252,6 +266,12 @@ async function syncCanary(release = false): Promise<void> {
 
   if (release) {
     const tag = `canary-${timestampTag()}`;
+    // Embebe el tag del release + commit en el binario standalone del servidor
+    // para que la app instalada reporte el mismo identificador que el release de
+    // GitHub (canary-YYYYMMDD-HHMM). Así el verificador no dispara falsos
+    // positivos al comparar pkg.version (estático) vs el tag canary remoto.
+    const commit = await runGit("rev-parse", "--short", "HEAD").catch(() => "unknown");
+    await runBunFile("scripts/write-build-info.ts", tag, commit);
     await buildAndPublish({
       prerelease: true,
       tag,

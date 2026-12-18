@@ -7,9 +7,11 @@ mod hud;
 mod localhttp;
 mod server;
 mod shortcuts;
+pub mod tiktok_rtmp;
 mod updates;
 
 use crate::server::ServerBootState;
+use crate::tiktok_rtmp::TikTokLiveState;
 use std::sync::Mutex;
 
 use tauri::{ 
@@ -189,8 +191,10 @@ pub fn run() {
         )
         .manage(state)
         .manage(audio::NativeAudio::new(port))
+        .manage(TikTokLiveState::default())
         .invoke_handler(tauri::generate_handler![
             updates::install_update_package,
+            updates::open_installer_folder,
             audio::audio_play,
             audio::audio_skip,
             audio::audio_clear,
@@ -207,6 +211,7 @@ pub fn run() {
             hud::hud_toggle,
             hud::hud_set_position,
             hud::hud_get_position,
+            hud::hud_start_drag,
             hud::hud_set_click_through,
             hud::hud_get_click_through,
             hud::hud_set_opacity,
@@ -229,6 +234,19 @@ pub fn run() {
             get_server_boot_status,
             get_server_port,
             retry_server_start,
+            tiktok_rtmp::tiktok_check_eligibility,
+            tiktok_rtmp::tiktok_start_stream,
+            tiktok_rtmp::tiktok_stop_stream,
+            tiktok_rtmp::tiktok_update_stream,
+            tiktok_rtmp::tiktok_qr_start,
+            tiktok_rtmp::tiktok_qr_poll,
+            tiktok_rtmp::tiktok_qr_cancel,
+            tiktok_rtmp::tiktok_import_live_studio,
+            tiktok_rtmp::tiktok_browser_login_start,
+            tiktok_rtmp::tiktok_browser_login_status,
+            tiktok_rtmp::tiktok_golive_diagnostics,
+            tiktok_rtmp::tiktok_sdk_status,
+            tiktok_rtmp::tiktok_sdk_sync,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -254,21 +272,27 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             let label = window.label().to_string();
-            // Persist HUD window position/size when moved/resized.
+            // Persist HUD window position/size when moved/resized. The OS reports physical
+            // pixels, but the settings (and every set_position/set_size call) are logical,
+            // so they are converted here or the overlay would drift on scaled displays.
             if label == "hud-overlay" {
                 if let WindowEvent::Moved(position) = event {
                     let app = window.app_handle();
+                    let scale = window.scale_factor().unwrap_or(1.0);
+                    let logical = position.to_logical(scale);
                     let state = app.state::<DesktopState>();
                     let mut hud = state.hud.lock().unwrap();
-                    hud.x = position.x as f64;
-                    hud.y = position.y as f64;
+                    hud.x = logical.x;
+                    hud.y = logical.y;
                     save_hud_settings(&app, &hud);
                 } else if let WindowEvent::Resized(size) = event {
                     let app = window.app_handle();
+                    let scale = window.scale_factor().unwrap_or(1.0);
+                    let logical = size.to_logical::<f64>(scale);
                     let state = app.state::<DesktopState>();
                     let mut hud = state.hud.lock().unwrap();
-                    hud.width = size.width as f64;
-                    hud.height = size.height as f64;
+                    hud.width = logical.width;
+                    hud.height = logical.height;
                     save_hud_settings(&app, &hud);
                 }
                 return;
@@ -292,6 +316,13 @@ pub fn run() {
                         }
                     }
                     WindowEvent::Focused(true) => on_main_restored(window),
+                    WindowEvent::Destroyed => {
+                        // The dashboard is gone: no ffmpeg copy relay may outlive it.
+                        // shutdown_relays kills and reaps both children (no-op when
+                        // no LIVE session was ever started).
+                        let app = window.app_handle();
+                        app.state::<TikTokLiveState>().shutdown_relays();
+                    }
                     _ => {}
                 }
             }
@@ -410,7 +441,7 @@ fn build_tray(app: &tauri::AppHandle) {
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
-        .tooltip("TikLive Multichat")
+        .tooltip("AFK LiveDesk")
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => show_main_window(app),
             "refresh" => shortcuts::refresh_shortcuts(app),
@@ -453,7 +484,7 @@ fn show_dashboard(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
     }
     // The window was closed to the tray: rebuild it against the running sidecar.
     WebviewWindowBuilder::new(app, "main", WebviewUrl::External(target))
-        .title("TikLive Multichat")
+        .title("AFK LiveDesk")
         .inner_size(1280.0, 860.0)
         .min_inner_size(720.0, 480.0)
         .visible(true)
@@ -466,7 +497,7 @@ fn show_dashboard(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
 /// Hidden webview that runs the actions player (rule speech, sounds and soundboard pads).
 /// It is never focused or shown, but it must stay alive: closing it silences the app.
 /// The injected bridge points its playback at the Rust WASAPI worker, so the audio
-/// session belongs to `TikLive Multichat.exe` instead of `msedgewebview2.exe`.
+/// session belongs to `AFK LiveDesk.exe` instead of `msedgewebview2.exe`.
 fn open_player(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
     let target: tauri::Url = url.parse().map_err(|e| format!("invalid player url: {e}"))?;
     if let Some(window) = app.get_webview_window("player") {
@@ -476,7 +507,7 @@ fn open_player(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
         return Ok(());
     }
     WebviewWindowBuilder::new(app, "player", WebviewUrl::External(target))
-        .title("TikLive audio")
+        .title("AFK LiveDesk audio")
         .visible(false)
         .skip_taskbar(true)
         .initialization_script(&updates::bridge_script())
@@ -711,12 +742,13 @@ mod tests {
     const LIB_SOURCE: &str = include_str!("lib.rs");
 
     /// Every HUD command the dashboard and the overlay may call.
-    const HUD_COMMANDS: [&str; 24] = [
+    const HUD_COMMANDS: [&str; 25] = [
         "hud_show",
         "hud_hide",
         "hud_toggle",
         "hud_set_position",
         "hud_get_position",
+        "hud_start_drag",
         "hud_set_click_through",
         "hud_get_click_through",
         "hud_set_opacity",
@@ -762,6 +794,87 @@ mod tests {
                 "the HUD command {command} is not registered in the invoke handler"
             );
         }
+    }
+
+    #[test]
+    fn update_commands_are_registered_and_allowed() {
+        for command in ["install_update_package", "open_installer_folder"] {
+            assert!(
+                PERMISSIONS.contains(&format!("\"{command}\"")),
+                "the update command {command} is not authorized in permissions/tiklive.toml"
+            );
+            assert!(
+                LIB_SOURCE.contains(&format!("updates::{command},")),
+                "the update command {command} is not registered in the invoke handler"
+            );
+        }
+    }
+
+    /// Phase 3: the TikTok LIVE commands and state must be wired up next to the
+    /// existing registrations, without touching them.
+    /// Phase 5: the three extra login methods (QR, LIVE Studio import, native
+    /// browser window) add commands that must be wired like the Phase 3 ones.
+    /// The SDK cache commands (status/sync) join the same registration contract.
+    const TIKTOK_LOGIN_COMMANDS: [&str; 9] = [
+        "tiktok_qr_start",
+        "tiktok_qr_poll",
+        "tiktok_qr_cancel",
+        "tiktok_import_live_studio",
+        "tiktok_browser_login_start",
+        "tiktok_browser_login_status",
+        "tiktok_golive_diagnostics",
+        "tiktok_sdk_status",
+        "tiktok_sdk_sync",
+    ];
+
+    #[test]
+    fn tiktok_live_commands_are_registered_and_state_managed() {
+        for command in [
+            "tiktok_check_eligibility",
+            "tiktok_start_stream",
+            "tiktok_stop_stream",
+            "tiktok_update_stream",
+        ]
+        .into_iter()
+        .chain(TIKTOK_LOGIN_COMMANDS)
+        {
+            assert!(
+                LIB_SOURCE.contains(&format!("tiktok_rtmp::{command},")),
+                "the TikTok LIVE command {command} is not registered in the invoke handler"
+            );
+        }
+        assert!(LIB_SOURCE.contains(".manage(TikTokLiveState::default())"));
+    }
+
+    /// Phase 4: the Go Live dashboard panel calls these commands from a remote
+    /// origin, so every one of them must be listed in both permission sets.
+    #[test]
+    fn tiktok_live_commands_are_allowed_in_both_permission_sets() {
+        for command in [
+            "tiktok_check_eligibility",
+            "tiktok_start_stream",
+            "tiktok_stop_stream",
+            "tiktok_update_stream",
+        ]
+        .into_iter()
+        .chain(TIKTOK_LOGIN_COMMANDS)
+        {
+            let quoted = format!("\"{command}\",");
+            let occurrences = PERMISSIONS.matches(&quoted).count();
+            assert!(
+                occurrences >= 2,
+                "the TikTok LIVE command {command} must appear in the allow list of both \
+                 permission sets, found {occurrences}"
+            );
+        }
+    }
+
+    /// The dashboard closing must stop the relays, or ffmpeg would stream forever.
+    /// The ACL entries landed with the phase 4 frontend (see the test above).
+    #[test]
+    fn main_window_destroy_stops_the_relays() {
+        assert!(LIB_SOURCE.contains("WindowEvent::Destroyed =>"));
+        assert!(LIB_SOURCE.contains("shutdown_relays()"));
     }
 
     #[test]

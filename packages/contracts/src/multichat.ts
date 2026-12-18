@@ -1037,6 +1037,12 @@ export const SimulateEventRequest = Schema.Struct({
   giftName: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
   giftCount: Schema.optionalKey(SimulationInt(10_000)),
   giftCoins: Schema.optionalKey(SimulationInt(1_000_000_000)),
+  /**
+   * Marks the simulated gift as an in-progress combo chunk (`streaking: true`), the way the
+   * TikTok connector emits intermediate frames. Rules must fire once per combo, not per chunk.
+   * Only meaningful with `type: "gift"`.
+   */
+  giftStreaking: Schema.optionalKey(Schema.Boolean),
   bits: Schema.optionalKey(SimulationInt(1_000_000)),
   count: Schema.optionalKey(SimulationInt(1_000_000)),
   total: Schema.optionalKey(SimulationInt(1_000_000_000)),

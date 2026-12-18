@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>TikLive Multichat</title>
+    <title>AFK LiveDesk</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/app/multichat.css" />
     <script>
@@ -58,6 +58,21 @@
         <rect x="14" y="3" width="7" height="5" rx="1" />
         <rect x="14" y="12" width="7" height="9" rx="1" />
         <rect x="3" y="16" width="7" height="5" rx="1" />
+      </symbol>
+      <symbol
+        id="mod-golive"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.85"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9" />
+        <path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5" />
+        <circle cx="12" cy="12" r="2" />
+        <path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5" />
+        <path d="M19.1 4.9C23 8.8 23 15.2 19.1 19.1" />
       </symbol>
       <symbol
         id="mod-chat"
@@ -531,69 +546,142 @@
           <span class="brand-mark"
             ><svg aria-hidden="true"><use href="#icon-multichat"></use></svg
           ></span>
-          <div class="brand-text"><strong>TikLive</strong><span>Multichat</span></div>
+          <div class="brand-text"><strong>AFK</strong><span>LiveDesk</span></div>
         </div>
         <nav class="nav" id="nav" aria-label="Secciones">
-          <button class="nav-item is-active" data-view="inicio" type="button">
-            <span class="nav-badge tone-azure"
-              ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-home"></use></svg
-            ></span>
-            <span>Inicio</span>
-          </button>
-          <button class="nav-item" data-view="hud" type="button">
-            <span class="nav-badge tone-violet"
-              ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-monitor"></use></svg
-            ></span>
-            <span>HUD Flotante</span>
-          </button>
-          <button class="nav-item" data-view="chat" type="button">
-            <span class="nav-badge tone-azure"
-              ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-chat"></use></svg
-            ></span>
-            <span>Multichat</span>
-          </button>
-          <button class="nav-item" data-view="alertas" type="button">
-            <span class="nav-badge tone-amber"
-              ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bell"></use></svg
-            ></span>
-            <span>Alertas y eventos</span>
-          </button>
-          <button class="nav-item" data-view="obs" type="button">
-            <span class="nav-badge tone-indigo"
-              ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-video"></use></svg
-            ></span>
-            <span>OBS Studio</span>
-          </button>
-          <button class="nav-item" data-view="stats" type="button">
-            <span class="nav-badge tone-violet"
-              ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bars"></use></svg
-            ></span>
-            <span>Estadísticas</span>
-          </button>
-          <button class="nav-item" data-view="points" type="button">
-            <span class="nav-badge tone-amber"
-              ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-award"></use></svg
-            ></span>
-            <span>Puntos y rankings</span>
-          </button>
-          <button class="nav-item" data-view="interactividad" type="button">
-            <span class="nav-badge tone-violet"
-              ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-gamepad"></use></svg
-            ></span>
-            <span>Interactividad</span>
-          </button>
-          <button class="nav-item" data-view="config" type="button">
-            <span class="nav-badge tone-slate"
-              ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-settings"></use></svg
-            ></span>
-            <span>Configuración</span>
-          </button>
-          <a class="nav-item" href="/" title="Panel original de TikLive con todas sus funciones">
-            <span class="nav-badge tone-slate"
-              ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-grid"></use></svg
-            ></span>
-            <span>Panel clásico</span>
-          </a>
+          <div class="nav-cat is-open" data-cat="general">
+            <button
+              class="nav-cat-toggle"
+              type="button"
+              aria-expanded="true"
+              aria-controls="nav-cat-general"
+            >
+              <span class="nav-cat-label">General</span>
+              <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#mod-chevron-down"></use>
+              </svg>
+            </button>
+            <div class="nav-cat-items" id="nav-cat-general">
+              <button class="nav-item is-active" data-view="inicio" type="button">
+                <span class="nav-badge tone-azure"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-home"></use></svg
+                ></span>
+                <span>Inicio</span>
+              </button>
+              <button class="nav-item" data-view="chat" type="button">
+                <span class="nav-badge tone-azure"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-chat"></use></svg
+                ></span>
+                <span>Multichat</span>
+              </button>
+              <button class="nav-item" data-view="alertas" type="button">
+                <span class="nav-badge tone-amber"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bell"></use></svg
+                ></span>
+                <span>Alertas y eventos</span>
+              </button>
+              <button class="nav-item" data-view="golive" type="button">
+                <span class="nav-badge tone-azure"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-golive"></use></svg
+                ></span>
+                <span>RTMP TikTok</span>
+              </button>
+              <button class="nav-item" data-view="media" type="button">
+                <span class="nav-badge tone-indigo"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-film"></use></svg
+                ></span>
+                <span>Biblioteca</span>
+              </button>
+            </div>
+          </div>
+          <div class="nav-cat" data-cat="herramientas">
+            <button
+              class="nav-cat-toggle"
+              type="button"
+              aria-expanded="false"
+              aria-controls="nav-cat-herramientas"
+            >
+              <span class="nav-cat-label">Herramientas</span>
+              <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#mod-chevron-down"></use>
+              </svg>
+            </button>
+            <div class="nav-cat-items" id="nav-cat-herramientas" hidden>
+              <button class="nav-item" data-view="hud" type="button">
+                <span class="nav-badge tone-violet"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-monitor"></use></svg
+                ></span>
+                <span>HUD Flotante</span>
+              </button>
+              <button class="nav-item" data-view="obs" type="button">
+                <span class="nav-badge tone-indigo"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-video"></use></svg
+                ></span>
+                <span>OBS Studio</span>
+              </button>
+              <button class="nav-item" data-view="stats" type="button">
+                <span class="nav-badge tone-violet"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bars"></use></svg
+                ></span>
+                <span>Estadísticas</span>
+              </button>
+              <button class="nav-item" data-view="points" type="button">
+                <span class="nav-badge tone-amber"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-award"></use></svg
+                ></span>
+                <span>Puntos y rankings</span>
+              </button>
+              <button class="nav-item" data-view="interactividad" type="button">
+                <span class="nav-badge tone-violet"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-gamepad"></use></svg
+                ></span>
+                <span>Interactividad</span>
+              </button>
+            </div>
+          </div>
+          <div class="nav-cat" data-cat="sistema">
+            <button
+              class="nav-cat-toggle"
+              type="button"
+              aria-expanded="false"
+              aria-controls="nav-cat-sistema"
+            >
+              <span class="nav-cat-label">Sistema</span>
+              <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#mod-chevron-down"></use>
+              </svg>
+            </button>
+            <div class="nav-cat-items" id="nav-cat-sistema" hidden>
+              <button class="nav-item" data-view="config" type="button">
+                <span class="nav-badge tone-slate"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-settings"></use></svg
+                ></span>
+                <span>Configuración</span>
+              </button>
+            </div>
+          </div>
+          <div class="nav-cat" data-cat="updates">
+            <button
+              class="nav-cat-toggle"
+              type="button"
+              data-cat-view="updates"
+              aria-expanded="false"
+              aria-controls="nav-cat-updates"
+            >
+              <span class="nav-cat-label">Actualizaciones</span>
+              <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#mod-chevron-down"></use>
+              </svg>
+            </button>
+            <div class="nav-cat-items" id="nav-cat-updates" hidden>
+              <button class="nav-item" data-view="updates" type="button">
+                <span class="nav-badge tone-slate"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-refresh"></use></svg
+                ></span>
+                <span>Actualizaciones</span>
+              </button>
+            </div>
+          </div>
         </nav>
         <div class="sidebar-foot">
           <span class="dot" id="server-dot"></span>
@@ -1214,6 +1302,15 @@
 
           <!-- ============ ALERTAS ============ -->
           <section class="view" data-panel="alertas">
+            <div class="ruleset-tabs" role="tablist" aria-label="Motor de reglas">
+              <button class="ruleset-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="ruleset-panel-unificadas" data-ruleset-tab="unificadas">
+                Reglas unificadas
+              </button>
+              <button class="ruleset-tab" type="button" role="tab" aria-selected="false" aria-controls="ruleset-panel-clasicas" data-ruleset-tab="clasicas">
+                Reglas clásicas
+              </button>
+            </div>
+            <div data-ruleset-panel="unificadas" id="ruleset-panel-unificadas" role="tabpanel">
             <div class="grid grid-2 wide-left">
               <article class="card">
                 <div class="card-head">
@@ -1627,12 +1724,7 @@
                       title="Alertas en cola en la vista previa"
                       hidden
                     ></span>
-                    <a class="btn btn-small" href="/actions.html" target="_blank" rel="noopener"
-                      >Editor clásico de alertas</a
-                    >
-                    <a class="btn btn-small" href="/media.html" target="_blank" rel="noopener"
-                      >Biblioteca de medios</a
-                    >
+                    <button class="btn btn-small" type="button" data-goto="media">Biblioteca de medios</button>
                   </div>
                 </article>
               </div>
@@ -1744,7 +1836,7 @@
                 <button class="btn btn-small btn-primary" id="soundboard-new" type="button">
                   Añadir pad
                 </button>
-                <a class="btn btn-small" href="/media.html" target="_blank" rel="noopener">Subir audio</a>
+                <button class="btn btn-small" type="button" data-goto="media">Subir audio</button>
               </div>
               <form id="soundboard-form" class="form soundboard-form" hidden novalidate>
                 <div class="form-row">
@@ -1763,7 +1855,7 @@
                       placeholder="Efectos"
                       autocomplete="off"
                   /></label>
-                  <label>Color<input id="pad-color" type="color" value="#7c5cff" /></label>
+                  <label>Color<input id="pad-color" type="color" value="#6d8bf2" /></label>
                 </div>
                 <label
                   >Audio de la biblioteca<select id="pad-media">
@@ -1797,6 +1889,346 @@
                 </div>
               </form>
             </article>
+            </div>
+            <div class="ruleset-classic" data-ruleset-panel="clasicas" id="ruleset-panel-clasicas" role="tabpanel" hidden>
+              <article class="card">
+                <div class="card-head">
+                  <span class="module-badge tone-slate"
+                    ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-history"></use></svg
+                  ></span>
+                  <h2>Reglas clásicas</h2>
+                  <button class="btn btn-small btn-primary" id="classic-rule-new" type="button">Nueva regla</button>
+                </div>
+                <p class="card-note">
+                  Reglas del motor de acciones de TikTok. Se ejecutan en el reproductor oculto del escritorio y
+                  en el overlay de acciones para OBS. Para pasos avanzados (escenas, webhooks, contadores) usa
+                  el editor completo.
+                </p>
+                <div class="rule-list" id="classic-rule-list"><p class="empty">Cargando reglas...</p></div>
+                <div class="card-actions wrap">
+                  <button class="btn btn-small" id="classic-rule-reload" type="button">Recargar</button>
+                  <a class="btn btn-small" href="/actions.html" target="_blank" rel="noopener"
+                    >Editor completo</a
+                  >
+                  <span class="form-status" id="classic-rule-status"></span>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <!-- ============ RTMP TIKTOK ============ -->
+          <section class="view" data-panel="golive">
+            <div class="grid grid-2 wide-left">
+              <div class="stack">
+                <article class="card">
+                  <div class="card-head">
+                    <span class="module-badge tone-azure"
+                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-golive"></use></svg
+                    ></span>
+                    <h2>Estado de la cuenta</h2>
+                    <span class="pill" id="golive-status-pill"
+                      ><span class="status-dot" id="golive-status-dot" data-state="idle"></span
+                      ><span id="golive-status-text">Sin verificar</span></span
+                    >
+                  </div>
+                  <p class="card-note" id="golive-bridge-note" hidden>
+                    RTMP TikTok requiere la aplicación de escritorio: esta vista necesita el puente nativo de
+                    TikTok LIVE y no está disponible en el navegador.
+                  </p>
+                  <div id="golive-desktop">
+                    <div class="golive-modes" role="tablist" aria-label="Método de sesión">
+                      <button class="golive-mode" type="button" role="tab" data-golive-mode="cookies" aria-selected="true">Cookies</button>
+                      <button class="golive-mode" type="button" role="tab" data-golive-mode="qr" aria-selected="false">QR</button>
+                      <button class="golive-mode" type="button" role="tab" data-golive-mode="studio" aria-selected="false">LIVE Studio</button>
+                      <button class="golive-mode" type="button" role="tab" data-golive-mode="browser" aria-selected="false">Navegador</button>
+                    </div>
+                    <div class="golive-mode-panel" data-golive-panel="cookies">
+                      <label class="field-label" for="golive-cookies">Ruta de cookies.json</label>
+                      <div class="field-row">
+                        <input
+                          class="input"
+                          id="golive-cookies"
+                          type="text"
+                          placeholder="C:\Users\tu-usuario\cookies.json"
+                          autocomplete="off"
+                          spellcheck="false"
+                        />
+                        <button class="btn" id="golive-check" type="button">Verificar cuenta</button>
+                      </div>
+                      <p class="form-note">
+                        Solo se guarda la ruta del archivo. Las cookies y las claves de reproducción nunca se
+                        copian ni se muestran.
+                      </p>
+                    </div>
+                    <div class="golive-mode-panel" data-golive-panel="qr" hidden>
+                      <p class="form-note">
+                        Abre la ventana de TikTok con su propio código QR: es el método que funciona, porque la
+                        página firma su petición de QR. Escanea con la app de TikTok y confirma; la sesión se guarda
+                        en la carpeta de datos de la aplicación, nunca en el navegador. “Generar código” pide el QR
+                        directo a TikTok y hoy TikTok lo rechaza (devuelve 500 o un captcha), así que queda como
+                        intento secundario.
+                      </p>
+                      <div class="golive-qr-box">
+                        <img id="golive-qr-img" class="golive-qr-img" alt="Código QR de inicio de sesión de TikTok" hidden />
+                        <p class="golive-qr-state" id="golive-qr-state" role="status">
+                          Abre la ventana de TikTok con código QR para comenzar.
+                        </p>
+                      </div>
+                      <div class="card-actions wrap">
+                        <button class="btn btn-primary" id="golive-qr-browser" type="button">
+                          Abrir TikTok con código QR
+                        </button>
+                        <button class="btn" id="golive-qr-new" type="button">Generar código</button>
+                        <button class="btn" id="golive-qr-cancel" type="button" disabled>Cancelar</button>
+                      </div>
+                    </div>
+                    <div class="golive-mode-panel" data-golive-panel="studio" hidden>
+                      <p class="form-note">
+                        Lee la sesión que TikTok LIVE Studio guarda en tus carpetas de usuario. Cierra LIVE
+                        Studio antes de importar si su archivo está en uso.
+                      </p>
+                      <div class="card-actions wrap">
+                        <button class="btn btn-primary" id="golive-studio-import" type="button">Importar sesión</button>
+                      </div>
+                      <p class="golive-qr-state" id="golive-studio-note" role="status" hidden></p>
+                    </div>
+                    <div class="golive-mode-panel" data-golive-panel="browser" hidden>
+                      <p class="form-note">
+                        Abre la ventana nativa de tiktok.com. Al iniciar sesión, la aplicación detecta la
+                        sesión, la guarda en su carpeta de datos y cierra la ventana sola.
+                      </p>
+                      <div class="card-actions wrap">
+                        <button class="btn btn-primary" id="golive-browser-open" type="button">Abrir ventana de inicio de sesión</button>
+                      </div>
+                      <p class="golive-qr-state" id="golive-browser-note" role="status" hidden></p>
+                    </div>
+                    <div class="golive-chips" id="golive-chips" hidden>
+                      <span class="golive-chip" id="golive-chip-golive"
+                        ><span class="status-dot" id="golive-cap-dot"></span><span>RTMP TikTok</span></span
+                      >
+                      <span class="golive-chip" id="golive-chip-multi" hidden
+                        ><span class="golive-chip-label">Doble formato</span></span
+                      >
+                      <span class="golive-chip golive-chip-raw" id="golive-chip-raw" hidden></span>
+                    </div>
+                  </div>
+                </article>
+                <article class="card">
+                  <div class="card-head">
+                    <span class="module-badge tone-violet"
+                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-video"></use></svg
+                    ></span>
+                    <h2>Configuración de la transmisión</h2>
+                  </div>
+                  <label class="field-label" for="golive-title">Título</label>
+                  <input
+                    class="input"
+                    id="golive-title"
+                    type="text"
+                    maxlength="160"
+                    placeholder="De que estamos hablando hoy"
+                    autocomplete="off"
+                  />
+                  <label class="field-label" for="golive-category">CATEGORÍA</label>
+                  <select class="input" id="golive-category" required>
+                    <option value="" disabled selected>Selecciona una categoría</option>
+                    <option value="100">Anime y cómics</option>
+                    <option value="101">Programas</option>
+                    <option value="102">Belleza y cuidado</option>
+                    <option value="103">Juegos</option>
+                    <option value="104">Comedia</option>
+                    <option value="105">Vida diaria</option>
+                    <option value="106">Familia</option>
+                    <option value="107">Relaciones</option>
+                    <option value="108">Drama</option>
+                    <option value="109">Moda</option>
+                    <option value="110">Lipsync</option>
+                    <option value="111">Comida</option>
+                    <option value="112">Deportes</option>
+                    <option value="113">Animales</option>
+                    <option value="114">Sociedad</option>
+                    <option value="115">Automóviles</option>
+                    <option value="116">Educación</option>
+                    <option value="117">Fitness y salud</option>
+                    <option value="118">Tecnología</option>
+                    <option value="119">Canto y baile</option>
+                  </select>
+                  <div class="golive-dual-row">
+                    <span class="golive-dual-label"
+                      ><span>Doble formato (horizontal + vertical)</span></span
+                    >
+                    <button
+                      class="switch-btn"
+                      id="golive-dual"
+                      type="button"
+                      role="switch"
+                      aria-checked="false"
+                    ></button>
+                  </div>
+                  <p class="form-note" id="golive-dual-hint">
+                    Actívalo para pedir el doble formato. TikTok entrega la señal vertical al crear la sala; si no
+                    la concede, el directo sigue en horizontal.
+                  </p>
+                  <div class="card-actions wrap golive-live-update">
+                    <button class="btn" id="golive-update" type="button" hidden>
+                      Actualizar datos en vivo
+                    </button>
+                  </div>
+                  <p class="form-note" id="golive-update-hint" hidden>
+                    Edita el título o la categoría y pulsa este botón sin detener el directo.
+                  </p>
+                </article>
+              </div>
+              <div class="stack">
+                <article class="card">
+                  <div class="card-head">
+                    <span class="module-badge tone-emerald"
+                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-link"></use></svg
+                    ></span>
+                    <h2>Relés RTMP locales</h2>
+                  </div>
+                  <div class="golive-ports" id="golive-ports">
+                    <div class="golive-port-row">
+                      <div class="golive-port-head">
+                        <span class="status-dot" data-port="landscape" data-state="idle"></span>
+                        <span class="golive-port-label">Horizontal · 19350</span>
+                        <span class="golive-port-state" data-port-state="landscape">Inactivo</span>
+                      </div>
+                      <div class="golive-port-field">
+                        <span class="golive-port-field-key">Servidor</span>
+                        <code class="golive-url">rtmp://127.0.0.1:19350/live</code>
+                        <button
+                          class="btn btn-small"
+                          type="button"
+                          data-copy-rtmp="rtmp://127.0.0.1:19350/live"
+                          data-copy-label="Servidor"
+                        >
+                          Copiar
+                        </button>
+                      </div>
+                      <div class="golive-port-field">
+                        <span class="golive-port-field-key">Clave de transmisión</span>
+                        <code class="golive-url">landscape</code>
+                        <button
+                          class="btn btn-small"
+                          type="button"
+                          data-copy-rtmp="landscape"
+                          data-copy-label="Clave de transmisión"
+                        >
+                          Copiar
+                        </button>
+                      </div>
+                    </div>
+                    <div class="golive-port-row">
+                      <div class="golive-port-head">
+                        <span class="status-dot" data-port="portrait" data-state="idle"></span>
+                        <span class="golive-port-label">Vertical · 19351</span>
+                        <span class="golive-port-state" data-port-state="portrait">Inactivo</span>
+                      </div>
+                      <div class="golive-port-field">
+                        <span class="golive-port-field-key">Servidor</span>
+                        <code class="golive-url">rtmp://127.0.0.1:19351/live</code>
+                        <button
+                          class="btn btn-small"
+                          type="button"
+                          data-copy-rtmp="rtmp://127.0.0.1:19351/live"
+                          data-copy-label="Servidor"
+                        >
+                          Copiar
+                        </button>
+                      </div>
+                      <div class="golive-port-field">
+                        <span class="golive-port-field-key">Clave de transmisión</span>
+                        <code class="golive-url">portrait</code>
+                        <button
+                          class="btn btn-small"
+                          type="button"
+                          data-copy-rtmp="portrait"
+                          data-copy-label="Clave de transmisión"
+                        >
+                          Copiar
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <p class="form-note">
+                    Configura OBS con una salida personalizada hacia el relé activo. El servidor nunca expone
+                    la URL de reproducción original de TikTok.
+                  </p>
+                </article>
+                <article class="card">
+                  <div class="card-head">
+                    <span class="module-badge tone-indigo"
+                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-key"></use></svg
+                    ></span>
+                    <h2>Sesión en curso</h2>
+                  </div>
+                  <div class="golive-session" id="golive-session">
+                    <p class="empty">Sin transmisión activa.</p>
+                  </div>
+                  <div class="card-actions wrap">
+                    <button class="btn btn-primary" id="golive-start" type="button" disabled>
+                      Iniciar transmisión
+                    </button>
+                    <button
+                      class="btn"
+                      id="golive-pause"
+                      type="button"
+                      disabled
+                      title="Pausar el relé corta la señal y TikTok finaliza el DIRECTO por sí solo. Usa Detener para cerrar la sala."
+                    >
+                      Pausar
+                    </button>
+                    <button class="btn" id="golive-stop" type="button" disabled>Detener</button>
+                  </div>
+                  <div class="golive-sdk-row">
+                    <span class="golive-sdk-status" id="golive-sdk-status" role="status"
+                      >SDK de firmado: comprobando...</span
+                    >
+                    <button class="btn golive-sdk-btn" id="golive-sdk-sync" type="button">Actualizar SDK</button>
+                  </div>
+                  <div class="golive-diagnostics" id="golive-diagnostics" role="status" hidden></div>
+                  <div class="golive-error" id="golive-error" role="alert" hidden></div>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============ MEDIA ============ -->
+          <section class="view" data-panel="media">
+            <div class="media-shell" id="media-shell">
+              <div class="media-toolbar">
+                <div class="segmented" role="group" aria-label="Filtro de tipo" id="media-tools">
+                  <button class="is-active" type="button" data-media-filter="all">
+                    Todo
+                  </button>
+                  <button type="button" data-media-filter="sounds">
+                    Sonidos
+                  </button>
+                  <button type="button" data-media-filter="images">
+                    Imágenes
+                  </button>
+                  <button type="button" data-media-filter="videos">
+                    Videos
+                  </button>
+                </div>
+                <input
+                  class="input media-search"
+                  id="media-search"
+                  type="search"
+                  placeholder="Buscar en tu biblioteca (Enter: MyInstants)"
+                  aria-label="Buscar medios"
+                  autocomplete="off"
+                />
+                <button class="btn btn-small" id="media-record" type="button">Grabar sonido</button>
+                <button class="btn btn-small btn-primary" id="media-upload" type="button">Subir archivos</button>
+                <input id="media-file-input" type="file" multiple hidden />
+              </div>
+              <p class="media-status" id="media-status" role="status"></p>
+              <div class="media-content" id="media-content">
+                <p class="empty">Cargando biblioteca...</p>
+              </div>
+            </div>
           </section>
 
           <!-- ============ OBS ============ -->
@@ -2584,10 +3016,6 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-hard-drive"></use></svg
                   >Almacenamiento
                 </button>
-                <button data-config-tab="actualizaciones" type="button">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-refresh"></use></svg
-                  >Actualizaciones
-                </button>
               </nav>
               <div class="config-panels">
                 <article class="card config-panel is-active" data-config-panel="cuentas">
@@ -2801,8 +3229,7 @@
                   </p>
                   <div class="card-actions wrap">
                     <button class="btn" data-goto="alertas" type="button">Abrir Alertas y eventos</button>
-                    <a class="btn" href="/actions.html" target="_blank" rel="noopener">Editor clásico</a>
-                    <a class="btn" href="/settings.html" target="_blank" rel="noopener">Ajustes clásicos</a>
+                    <button class="btn" type="button" data-open-classic-rules>Reglas clásicas</button>
                   </div>
                 </article>
 
@@ -2821,7 +3248,7 @@
                     <a class="btn" href="/overlays/alerts.html" target="_blank" rel="noopener"
                       >Overlay de alertas</a
                     >
-                    <a class="btn" href="/media.html" target="_blank" rel="noopener">Sonidos y medios</a>
+                    <button class="btn" type="button" data-goto="media">Sonidos y medios</button>
                   </div>
                   <hr />
                   <h3>Reproducción de audio</h3>
@@ -2876,7 +3303,7 @@
                   </h2>
                   <p class="card-note">
                     Los datos se calculan con los eventos recibidos en esta sesión. Las estadísticas
-                    originales de TikTok se reinician por stream, igual que en TikLive.
+                    originales de TikTok se reinician por stream, igual que en AFK LiveDesk.
                   </p>
                   <button class="btn btn-primary" data-goto="stats" type="button">Ver estadísticas</button>
                 </article>
@@ -2894,7 +3321,6 @@
                   </p>
                   <div class="card-actions wrap">
                     <button class="btn" id="download-settings" type="button">Descargar ajustes (JSON)</button>
-                    <a class="btn" href="/settings.html" target="_blank" rel="noopener">Ajustes originales</a>
                   </div>
                   <hr />
                   <h2>
@@ -2917,21 +3343,24 @@
                   </div>
                   <p class="save-state" id="backup-note" role="status" aria-live="polite" hidden></p>
                 </article>
-
-                <article class="card config-panel" data-config-panel="actualizaciones">
-                  <h2>
-                    <span class="module-badge tone-indigo"
-                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-refresh"></use></svg></span
-                    >Actualizaciones
-                  </h2>
-                  <p class="card-note">
-                    Compara tu versión con las publicaciones de GitHub del canal elegido (Estable o Canary),
-                    descarga el instalador de Windows y lo ejecuta al reiniciar desde la app de escritorio.
-                  </p>
-                  <div id="updates-panel"><p class="card-note">Cargando panel de actualizaciones…</p></div>
-                </article>
               </div>
             </div>
+          </section>
+
+          <section class="view" data-panel="updates">
+            <article class="card">
+              <h2>
+                <span class="module-badge tone-indigo"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-refresh"></use></svg></span
+                >Actualizaciones
+              </h2>
+              <p class="card-note">
+                Compara tu versión con las publicaciones de GitHub del canal elegido (Estable o Canary),
+                descarga el instalador de Windows y ejecútalo desde la app de escritorio sin cerrar la
+                aplicación manualmente.
+              </p>
+              <div id="updates-panel"><p class="card-note">Cargando panel de actualizaciones…</p></div>
+            </article>
           </section>
         </main>
       </div>
@@ -2992,6 +3421,8 @@
 
     <div class="toast-stack" id="toasts" aria-live="polite"></div>
     <script type="module" src="/app/shell.js"></script>
+    <script src="/app/update-notice.js" defer></script>
     <script src="/app/multichat.js" defer></script>
+    <script type="module" src="/app/library.js"></script>
   </body>
 </html>

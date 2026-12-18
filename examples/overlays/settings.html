@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Settings · tiklive</title>
+    <title>Settings · AFK LiveDesk</title>
     <script>
       try {
         var t = localStorage.getItem("tiklive.theme");
@@ -179,14 +179,14 @@
                 <div class="row-text">
                   <div class="row-title">Update channel</div>
                   <div class="row-desc">
-                    Stable gets tested releases. Nightly gets every change as soon as it's merged, so it can
+                    Stable gets tested releases. Canary gets every change as soon as it lands, so it can
                     have bugs.
                   </div>
                 </div>
                 <div class="row-control">
                   <div class="segmented" role="radiogroup" aria-label="Update channel">
-                    <label><input type="radio" name="channel" value="latest" /> Stable</label>
-                    <label><input type="radio" name="channel" value="nightly" /> Nightly</label>
+                    <label><input type="radio" name="channel" value="stable" /> Stable</label>
+                    <label><input type="radio" name="channel" value="canary" /> Canary</label>
                   </div>
                 </div>
               </div>
@@ -213,7 +213,7 @@
                 <div class="row-control">
                   <a
                     class="btn btn-small"
-                    href="https://github.com/talkaboutdesign/tiklive"
+                    href="https://github.com/vxnez/tiklive-multichat"
                     target="_blank"
                     rel="noreferrer"
                     >Open on GitHub</a
@@ -457,7 +457,7 @@
             for (const other of channels) other.disabled = true;
             try {
               await updates.setChannel(radio.value);
-              toast(radio.value === "nightly" ? "Following nightly builds" : "Following stable releases");
+              toast(radio.value === "canary" ? "Following canary builds" : "Following stable releases");
             } catch {
               toast("Couldn't change the update channel. Try again.", { error: true });
             } finally {

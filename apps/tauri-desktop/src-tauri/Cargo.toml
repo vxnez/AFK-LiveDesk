@@ -19,4 +19,15 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2", default-features = false, features = ["json", "tls"] }
+# tiktok_rtmp phase 2: session cookie jar + signed webcast calls. rustls only (no native-tls/OpenSSL),
+# cookies for the persistent jar, json for webcast payloads.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "cookies", "json"] }
+cookie = "0.18"
 rodio = { version = "0.23", default-features = false, features = ["playback", "wav", "mp3", "vorbis"] }
+rquickjs = "0.15.0"
+thiserror = "2.0.21"
+
+# Tests and the phase 2 example CLI only. Tauri v2 already runs on tokio, so this adds no
+# new runtime to the app; it just lets #[tokio::test] / #[tokio::main] drive reqwest futures.
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time"] }

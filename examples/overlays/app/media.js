@@ -55,7 +55,7 @@ export function kindOf(contentType) {
 
 export function fileProblem(file) {
   if (!kindOf(file.type))
-    return `${file.name} is not a type tiklive can use. Try PNG, JPEG, GIF, WebP, MP4, WebM, MP3, WAV, OGG or M4A.`;
+    return `${file.name} is not a type AFK LiveDesk can use. Try PNG, JPEG, GIF, WebP, MP4, WebM, MP3, WAV, OGG or M4A.`;
   if (file.size > MAX_MEDIA_BYTES) return `${file.name} is over 25 MB.`;
   return "";
 }

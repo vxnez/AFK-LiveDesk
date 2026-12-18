@@ -1,0 +1,1008 @@
+/**
+ * Biblioteca de medios nativa de Multichat (vista data-panel="media").
+ * Modulo ES: reutiliza los helpers puros de media.js y record.js (los mismos de la pagina
+ * legacy) y pinta su UI dentro de #media-shell. multichat.js emite "multichat:view" al abrir
+ * una vista; aqui solo se carga la biblioteca cuando se abre "media".
+ * Endpointes: GET/PATCH/DELETE /api/media, POST /api/media (subida raw), POST /api/media/import,
+ * GET /api/sounds/search (MyInstants), GET /api/rules (uso en acciones, para avisos de borrado).
+ */
+import { ACCEPT, cleanName, filterItems, formatDate, formatSize, usageByUrl } from "/app/media.js";
+import {
+  MAX_RECORD_SECONDS,
+  decodeRecording,
+  downmix,
+  drawWaveform,
+  encodeWav,
+  formatClock,
+  formatPrecise,
+  openMicrophone,
+  peaks,
+  playRange,
+  setSelectionEdge,
+  startRecording,
+  trimRange,
+} from "/app/record.js";
+
+const shell = document.getElementById("media-shell");
+if (shell) {
+  const params = new URLSearchParams(location.search);
+  const TOKEN = params.get("token") || sessionStorage.getItem("tiklive.token") || "";
+  const $ = (id) => document.getElementById(id);
+
+  function withToken(path) {
+    if (!TOKEN) return path;
+    return path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN);
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function toast(message, kind) {
+    const stack = $("toasts");
+    if (!stack) return;
+    const node = el("div", kind ? `toast ${kind}` : "toast", message);
+    stack.appendChild(node);
+    setTimeout(() => node.remove(), 5200);
+  }
+
+  async function api(path, options) {
+    const method = (options && options.method) || "GET";
+    const init = { method, headers: { "Content-Type": "application/json" }, cache: "no-store" };
+    if (options && options.body !== undefined) init.body = JSON.stringify(options.body);
+    const response = await fetch(withToken(path), init);
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+    if (!response.ok) {
+      const error = new Error((data && data.error) || response.statusText || "Error de red");
+      error.status = response.status;
+      error.data = data;
+      throw error;
+    }
+    return data;
+  }
+
+  async function uploadFile(path, body, headers) {
+    const response = await fetch(withToken(path), { method: "POST", body, headers });
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+    if (!response.ok) {
+      const error = new Error((data && data.error) || response.statusText || "Error de red");
+      error.status = response.status;
+      error.data = data;
+      throw error;
+    }
+    return data;
+  }
+
+  // ---------- Estado ----------
+  const state = {
+    items: [],
+    usage: new Map(),
+    filter: "all",
+    query: "",
+    loaded: false,
+    loading: false,
+    web: null,
+    view: "inicio",
+  };
+
+  const WEB_SUGGESTIONS = ["airhorn", "applause", "bruh", "drumroll", "wow", "sad trombone"];
+
+  // Mensajes en espanol para los mismos casos que cubre media.js (que es idiomagneto neutral).
+  function fileProblem(file) {
+    if (!file.type || !ACCEPT.split(",").includes(file.type)) {
+      return `${file.name}: tipo no admitido. Usa PNG, JPEG, GIF, WebP, MP4, WebM, MP3, WAV, OGG o M4A.`;
+    }
+    if (file.size > 25 * 1024 * 1024) return `${file.name} supera los 25 MB.`;
+    return "";
+  }
+
+  function uploadErrorMessage(error) {
+    if (error && error.status === 413) return "El archivo supera los 25 MB.";
+    if (error && error.status === 415) return "Ese tipo de archivo no es compatible.";
+    return (error && error.message) || "La subida falló.";
+  }
+
+  function usageLabel(count) {
+    if (!count) return "Sin uso";
+    return count === 1 ? "Usado por 1 accion" : `Usado por ${count} acciones`;
+  }
+
+  function deleteWarning(count) {
+    if (!count) return "";
+    return `${usageLabel(count)}. Dejarán de reproducirlo.`;
+  }
+
+  function nextRecordingName(items) {
+    const taken = new Set();
+    for (const item of items) {
+      const match = /^(?:Recording|Grabaci[oó]n)\s+(\d+)(\.wav)?$/i.exec(item.name || "");
+      if (match) taken.add(Number(match[1]));
+    }
+    let n = 1;
+    while (taken.has(n)) n += 1;
+    return `Grabación ${n}`;
+  }
+
+  // ---------- Reproduccion ----------
+  let currentAudio = null;
+  let playingId = null;
+
+  function stopPlayback() {
+    if (currentAudio) {
+      currentAudio.pause();
+      currentAudio = null;
+    }
+    playingId = null;
+  }
+
+  function toggleSound(item) {
+    if (playingId === item.id) {
+      stopPlayback();
+      render();
+      return;
+    }
+    stopPlayback();
+    const audio = new Audio(withToken(item.url));
+    currentAudio = audio;
+    playingId = item.id;
+    audio.onended = () => {
+      if (playingId === item.id) {
+        stopPlayback();
+        render();
+      }
+    };
+    audio.play().catch(() => {
+      toast("No se pudo reproducir el audio.", "error");
+      stopPlayback();
+      render();
+    });
+    render();
+  }
+
+  window.addEventListener("pagehide", stopPlayback);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") stopPlayback();
+  });
+
+  // ---------- Carga ----------
+  async function loadUsage() {
+    try {
+      const data = await api("/api/rules");
+      state.usage = usageByUrl(data && data.rules);
+    } catch {
+      state.usage = new Map();
+    }
+  }
+
+  async function loadLibrary(options) {
+    if (state.loading) return;
+    state.loading = true;
+    const status = $("media-status");
+    try {
+      if (status && !state.loaded) status.textContent = "Cargando biblioteca...";
+      const data = await api("/api/media");
+      state.items = Array.isArray(data && data.media) ? data.media : [];
+      await loadUsage();
+      state.loaded = true;
+      render();
+      if (options && options.highlight) highlight(options.highlight);
+    } catch (error) {
+      if (status) status.textContent = `Error al cargar: ${error.message}`;
+    } finally {
+      state.loading = false;
+    }
+  }
+
+  let highlightTimer = 0;
+  function highlight(id) {
+    const node = document.querySelector(`[data-media-id="${id}"]`);
+    if (!node) return;
+    node.classList.add("is-new");
+    clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => node.classList.remove("is-new"), 2500);
+  }
+
+  // ---------- Subida ----------
+  async function uploadFiles(files) {
+    const list = Array.from(files || []);
+    if (list.length === 0) return;
+    const status = $("media-status");
+    let added = 0;
+    for (const file of list) {
+      const problem = fileProblem(file);
+      if (problem) {
+        toast(problem, "error");
+        continue;
+      }
+      if (status) status.textContent = `Subiendo ${file.name}...`;
+      try {
+        const item = await uploadFile("/api/media", file, {
+          "Content-Type": file.type,
+          "X-File-Name": encodeURIComponent(file.name),
+        });
+        if (item && item.id) {
+          state.items.unshift(item);
+          added += 1;
+        }
+      } catch (error) {
+        toast(`${file.name}: ${uploadErrorMessage(error)}`, "error");
+      }
+    }
+    if (added > 0) {
+      toast(added === 1 ? "Archivo subido a la biblioteca." : `${added} archivos subidos.`, "ok");
+      await loadUsage();
+      render();
+      highlight(state.items[0] ? state.items[0].id : "");
+    } else {
+      render();
+    }
+  }
+
+  // ---------- renombrar / borrar ----------
+  async function renameItem(item, rawName) {
+    const name = cleanName(rawName);
+    if (!name || name === item.name) {
+      render();
+      return;
+    }
+    try {
+      await api(`/api/media/${encodeURIComponent(item.id)}`, { method: "PATCH", body: { name } });
+      item.name = name;
+      render();
+      toast("Nombre actualizado.", "ok");
+    } catch (error) {
+      toast(`No se pudo renombrar: ${error.message}`, "error");
+      render();
+    }
+  }
+
+  async function deleteItem(item) {
+    stopPlayback();
+    try {
+      await api(`/api/media/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+      state.items = state.items.filter((other) => other.id !== item.id);
+      render();
+      toast("Elemento eliminado.", "ok");
+    } catch (error) {
+      toast(`No se pudo eliminar: ${error.message}`, "error");
+    }
+  }
+
+  // ---------- MyInstants ----------
+  function webActive() {
+    return Boolean(state.web && (state.web.query || state.web.results.length));
+  }
+
+  function resetWebSearch() {
+    const previousAdded = state.web && state.web.added ? state.web.added : new Map();
+    state.web = { query: "", results: [], page: 0, hasMore: false, done: false, loading: false, seq: 0, added: previousAdded, importing: "" };
+  }
+
+  async function fetchWebPage(page) {
+    const s = state.web;
+    if (!s.query || s.loading) return;
+    s.loading = true;
+    s.seq += 1;
+    const seq = s.seq;
+    render();
+    try {
+      const data = await api(`/api/sounds/search?q=${encodeURIComponent(s.query)}&page=${page}`);
+      if (seq !== s.seq || s !== state.web) return;
+      const results = Array.isArray(data && data.results) ? data.results : [];
+      s.results = page === 1 ? results : s.results.concat(results);
+      s.page = Number(data && data.page) || page;
+      s.hasMore = Boolean(data && data.hasMore);
+      s.done = true;
+    } catch (error) {
+      if (seq !== s.seq || s !== state.web) return;
+      s.results = page === 1 ? [] : s.results;
+      s.done = true;
+      s.loading = false;
+      render();
+      toast(`Búsqueda fallida: ${error.message}`, "error");
+      return;
+    }
+    s.loading = false;
+    render();
+  }
+
+  function searchWeb(query) {
+    const q = String(query || "").trim();
+    if (!q) return;
+    resetWebSearch();
+    state.web.query = q;
+    const input = $("media-search");
+    if (input) input.value = q;
+    void fetchWebPage(1);
+  }
+
+  async function importWebSound(result) {
+    const s = state.web;
+    if (!s || s.importing) return;
+    s.importing = result.url;
+    render();
+    try {
+      const item = await api("/api/media/import", {
+        method: "POST",
+        body: { url: result.url, name: result.title || "" },
+      });
+      if (item && item.id) {
+        state.items.unshift(item);
+        await loadUsage();
+      }
+      if (s.added) s.added.set(result.url, true);
+      toast("Sonido importado a tu biblioteca.", "ok");
+      render();
+    } catch (error) {
+      toast(`No se pudo importar: ${error.message}`, "error");
+      if (s.importing === result.url) s.importing = "";
+      render();
+    }
+  }
+
+  // ---------- Render ----------
+  function renderStatus() {
+    const status = $("media-status");
+    if (!status) return;
+    const bytes = state.items.reduce((sum, item) => sum + (Number(item.size) || 0), 0);
+    const count = state.items.length;
+    const usageCount = state.usage.size;
+    const usageNote = usageCount
+      ? ` · ${usageCount} ${usageCount === 1 ? "sonido en uso" : "sonidos en uso"}`
+      : "";
+    status.textContent = state.loaded
+      ? `${count} ${count === 1 ? "elemento" : "elementos"} · ${formatSize(bytes)}${usageNote}`
+      : "";
+  }
+
+  function soundRow(item) {
+    const row = el("div", "media-row");
+    row.dataset.mediaId = item.id;
+    const play = el("button", "media-play");
+    play.type = "button";
+    play.setAttribute("aria-label", `Reproducir ${item.name}`);
+    play.innerHTML =
+      playingId === item.id
+        ? '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+    play.addEventListener("click", () => toggleSound(item));
+    row.appendChild(play);
+
+    const main = el("div", "media-main");
+    const name = el("span", "media-name", item.name);
+    main.appendChild(name);
+    const count = state.usage.get(item.url) || 0;
+    const metaBits = [formatSize(Number(item.size) || 0), usageLabel(count), formatDate(Number(item.createdAt) || Date.now())];
+    main.appendChild(el("span", "media-meta", metaBits.join(" · ")));
+    row.appendChild(main);
+
+    const actions = el("div", "media-actions");
+    const rename = el("button", "media-icon-btn", "Renombrar");
+    rename.type = "button";
+    rename.title = "Renombrar";
+    rename.addEventListener("click", () => {
+      main.textContent = "";
+      const input = el("input", "input media-rename-input");
+      input.type = "text";
+      input.value = item.name;
+      input.maxLength = 100;
+      input.setAttribute("aria-label", "Nuevo nombre");
+      let canceled = false;
+      const commit = () => {
+        if (canceled) return;
+        canceled = true;
+        void renameItem(item, input.value);
+      };
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit();
+        }
+        if (event.key === "Escape") {
+          canceled = true;
+          render();
+        }
+      });
+      input.addEventListener("blur", commit);
+      main.appendChild(input);
+      input.focus();
+      input.select();
+    });
+    actions.appendChild(rename);
+    const remove = el("button", "media-icon-btn media-danger", "Eliminar");
+    remove.type = "button";
+    remove.title = "Eliminar";
+    remove.addEventListener("click", () => {
+      if (row.querySelector(".media-confirm")) return;
+      const warning = deleteWarning(state.usage.get(item.url) || 0);
+      const box = el("div", "media-confirm");
+      box.appendChild(el("span", null, warning || "¿Seguro que quieres eliminar este sonido?"));
+      const yes = el("button", "btn btn-small btn-primary", "Eliminar");
+      yes.type = "button";
+      yes.addEventListener("click", () => void deleteItem(item));
+      const no = el("button", "btn btn-small", "Cancelar");
+      no.type = "button";
+      no.addEventListener("click", () => box.remove());
+      box.appendChild(yes);
+      box.appendChild(no);
+      row.appendChild(box);
+    });
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    return row;
+  }
+
+  function mediaCard(item) {
+    const card = el("div", "media-card");
+    card.dataset.mediaId = item.id;
+    const thumb =
+      item.kind === "video" ? el("video", "media-thumb") : el("img", "media-thumb");
+    thumb.src = withToken(item.url);
+    thumb.alt = item.name;
+    if (item.kind === "video") {
+      thumb.muted = true;
+      thumb.playsInline = true;
+    }
+    thumb.loading = "lazy";
+    card.appendChild(thumb);
+    const info = el("div", "media-card-info");
+    info.appendChild(el("span", "media-name", item.name));
+    const bytes = formatSize(Number(item.size) || 0);
+    const when = formatDate(Number(item.createdAt) || Date.now());
+    info.appendChild(el("span", "media-meta", `${bytes} · ${when}`));
+    card.appendChild(info);
+    const actions = el("div", "media-actions");
+    const rename = el("button", "media-icon-btn", "Renombrar");
+    rename.type = "button";
+    rename.addEventListener("click", () => {
+      const next = window.prompt("Nuevo nombre:", item.name);
+      if (next !== null) void renameItem(item, next);
+    });
+    actions.appendChild(rename);
+    const remove = el("button", "media-icon-btn media-danger", "Eliminar");
+    remove.type = "button";
+    remove.addEventListener("click", () => {
+      if (!window.confirm("Eliminar este archivo de la biblioteca?")) return;
+      void deleteItem(item);
+    });
+    actions.appendChild(remove);
+    card.appendChild(actions);
+    return card;
+  }
+
+  function webSection() {
+    const block = el("div", "media-web");
+    const head = el("div", "media-web-head");
+    head.appendChild(el("h3", null, "MyInstants"));
+    const s = state.web;
+    if (s && s.query) {
+      const clear = el("button", "btn btn-small", "Cerrar búsqueda");
+      clear.type = "button";
+      clear.addEventListener("click", () => {
+        resetWebSearch();
+        render();
+      });
+      head.appendChild(clear);
+    }
+    block.appendChild(head);
+    block.appendChild(
+      el(
+        "p",
+        "media-note",
+        "Busca en el catálogo público de MyInstants e importa el audio a tu biblioteca: las acciones usarán siempre tu copia local.",
+      ),
+    );
+    if (!s || !s.query) {
+      const chips = el("div", "media-chips");
+      WEB_SUGGESTIONS.forEach((suggestion) => {
+        const chip = el("button", "btn btn-small", suggestion);
+        chip.type = "button";
+        chip.addEventListener("click", () => searchWeb(suggestion));
+        chips.appendChild(chip);
+      });
+      block.appendChild(chips);
+      return block;
+    }
+    if (s.loading) {
+      block.appendChild(el("p", "media-note", "Buscando..."));
+      return block;
+    }
+    if (s.results.length === 0 && s.done) {
+      block.appendChild(el("p", "media-note", "Sin resultados para esa búsqueda."));
+      return block;
+    }
+    const list = el("div", "media-web-list");
+    s.results.forEach((result) => {
+      const row = el("div", "media-row");
+      const main = el("div", "media-main");
+      main.appendChild(el("span", "media-name", result.title || result.url));
+      const page = result.pageUrl || "";
+      if (page) main.appendChild(el("span", "media-meta", page.replace(/^https?:\/\//, "").slice(0, 60)));
+      row.appendChild(main);
+      const actions = el("div", "media-actions");
+      if (page) {
+        const link = el("a", "btn btn-small", "Ver");
+        link.href = page;
+        link.target = "_blank";
+        link.rel = "noopener";
+        actions.appendChild(link);
+      }
+      if (s.added && s.added.get(result.url)) {
+        actions.appendChild(el("span", "media-added", "En tu biblioteca"));
+      } else {
+        const btn = el("button", "btn btn-small btn-primary", s.importing === result.url ? "Importando..." : "Importar");
+        btn.type = "button";
+        btn.disabled = Boolean(s.importing);
+        btn.addEventListener("click", () => void importWebSound(result));
+        actions.appendChild(btn);
+      }
+      row.appendChild(actions);
+      list.appendChild(row);
+    });
+    block.appendChild(list);
+    if (s.hasMore) {
+      const more = el("button", "btn btn-small", "Cargar más");
+      more.type = "button";
+      more.addEventListener("click", () => void fetchWebPage(s.page + 1));
+      block.appendChild(more);
+    }
+    return block;
+  }
+
+  function render() {
+    const content = $("media-content");
+    if (!content) return;
+    renderStatus();
+    content.textContent = "";
+
+    const visible = filterItems(state.items, { filter: state.filter, query: state.query });
+    const sounds = visible.filter((item) => item.kind === "audio");
+    const visuals = visible.filter((item) => item.kind !== "audio");
+
+    if (state.loaded && visible.length === 0 && !webActive()) {
+      const empty = el("div", "media-empty");
+      empty.appendChild(el("p", "empty", "No hay elementos que coincidan."));
+      content.appendChild(empty);
+    }
+
+    if (sounds.length > 0) {
+      content.appendChild(el("h3", "media-section-title", "Sonidos"));
+      const list = el("div", "media-rows");
+      list.setAttribute("role", "list");
+      sounds.forEach((item) => list.appendChild(soundRow(item)));
+      content.appendChild(list);
+    }
+
+    if (visuals.length > 0) {
+      content.appendChild(el("h3", "media-section-title", "Imágenes y vídeos"));
+      const grid = el("div", "media-grid");
+      visuals.forEach((item) => grid.appendChild(mediaCard(item)));
+      content.appendChild(grid);
+    }
+
+    content.appendChild(webSection());
+  }
+
+  // ---------- Recorder ----------
+  const rec = {
+    open: false,
+    mode: "idle",
+    stream: null,
+    session: null,
+    buffer: null,
+    bins: null,
+    selection: { start: 0, end: 0 },
+    preview: null,
+    playhead: null,
+    lastFocus: null,
+    dialog: null,
+    nodes: {},
+  };
+
+  function waveColors() {
+    const styles = getComputedStyle(document.documentElement);
+    const read = (name, fallback) => (styles.getPropertyValue(name) || "").trim() || fallback;
+    return {
+      accent: read("--accent", "#7c6cf0"),
+      faint: read("--border", "#2c2c3a"),
+      text: read("--text", "#e8e8f0"),
+    };
+  }
+
+  function buildRecorder() {
+    const dialog = document.createElement("dialog");
+    dialog.className = "media-rec-dialog";
+    dialog.setAttribute("aria-label", "Grabar sonido");
+
+    const head = el("div", "media-rec-head");
+    head.appendChild(el("h3", null, "Grabar sonido"));
+    const close = el("button", "media-icon-btn", "Cerrar");
+    close.type = "button";
+    close.addEventListener("click", () => dialog.close());
+    head.appendChild(close);
+    dialog.appendChild(head);
+
+    const body = el("div", "media-rec-body");
+    dialog.appendChild(body);
+    rec.nodes.body = body;
+
+    dialog.addEventListener("close", () => {
+      recCleanup();
+      rec.open = false;
+      rec.mode = "idle";
+      if (rec.lastFocus && rec.lastFocus.focus) rec.lastFocus.focus();
+      render();
+    });
+    document.body.appendChild(dialog);
+    rec.dialog = dialog;
+  }
+
+  function recCleanup() {
+    if (rec.preview) {
+      rec.preview.stop();
+      rec.preview = null;
+    }
+    if (rec.session) {
+      rec.session.cancel();
+      rec.session = null;
+    }
+    if (rec.stream) {
+      for (const track of rec.stream.getTracks()) track.stop();
+      rec.stream = null;
+    }
+  }
+
+  function recIdleView() {
+    rec.nodes.body.textContent = "";
+    const box = el("div", "media-rec-idle");
+    box.appendChild(
+      el(
+        "p",
+        null,
+        `Graba un sonido con el micrófono (máximo ${MAX_RECORD_SECONDS} segundos). Se guarda como WAV mono en tu biblioteca.`,
+      ),
+    );
+    const start = el("button", "btn btn-primary", "Usar micrófono");
+    start.type = "button";
+    start.addEventListener("click", () => void recStart());
+    box.appendChild(start);
+    rec.nodes.body.appendChild(box);
+  }
+
+  async function recStart() {
+    rec.mode = "starting";
+    rec.nodes.body.textContent = "";
+    rec.nodes.body.appendChild(el("p", "media-rec-note", "Abriendo el micrófono..."));
+    try {
+      if (window.tikliveDesktop && window.tikliveDesktop.requestMicrophone) {
+        await window.tikliveDesktop.requestMicrophone();
+      }
+      rec.stream = await openMicrophone();
+    } catch (error) {
+      rec.mode = "idle";
+      recIdleView();
+      rec.nodes.body.insertBefore(
+        el("p", "media-rec-error", `No se pudo abrir el micrófono: ${error.message}`),
+        rec.nodes.body.firstChild,
+      );
+      return;
+    }
+    rec.mode = "recording";
+    recRenderRecording();
+    rec.session = startRecording(rec.stream, {
+      maxSeconds: MAX_RECORD_SECONDS,
+      onTick: (elapsed) => {
+        if (rec.nodes.timer) rec.nodes.timer.textContent = formatClock(elapsed);
+      },
+      onLevel: (level) => {
+        if (rec.nodes.meterFill) rec.nodes.meterFill.style.transform = `scaleX(${Math.max(0.02, level)})`;
+      },
+    });
+    rec.session.done.then((blob) => {
+      rec.session = null;
+      rec.stream = null;
+      if (!blob) {
+        rec.mode = "idle";
+        recIdleView();
+        return;
+      }
+      void recDecode(blob);
+    });
+  }
+
+  function recRenderRecording() {
+    rec.nodes.body.textContent = "";
+    const box = el("div", "media-rec-live");
+    box.appendChild(el("span", "media-rec-dot"));
+    rec.nodes.timer = el("span", "media-rec-timer", "0:00");
+    box.appendChild(rec.nodes.timer);
+    const meter = el("div", "media-rec-meter");
+    rec.nodes.meterFill = el("span", "media-rec-meter-fill");
+    meter.appendChild(rec.nodes.meterFill);
+    box.appendChild(meter);
+    const stop = el("button", "btn btn-primary", "Detener");
+    stop.type = "button";
+    stop.addEventListener("click", () => {
+      if (rec.session) rec.session.stop();
+    });
+    box.appendChild(stop);
+    rec.nodes.body.appendChild(box);
+  }
+
+  async function recDecode(blob) {
+    rec.mode = "decoding";
+    rec.nodes.body.textContent = "";
+    rec.nodes.body.appendChild(el("p", "media-rec-note", "Procesando la grabación..."));
+    try {
+      const buffer = await decodeRecording(blob);
+      const channels = [];
+      for (let c = 0; c < buffer.numberOfChannels; c += 1) channels.push(buffer.getChannelData(c));
+      rec.buffer = buffer;
+      rec.bins = peaks(downmix(channels), 1200);
+      rec.selection = { start: 0, end: buffer.duration };
+      rec.playhead = null;
+      rec.mode = "edit";
+      recRenderEdit();
+    } catch (error) {
+      rec.buffer = null;
+      rec.mode = "idle";
+      recIdleView();
+      rec.nodes.body.insertBefore(
+        el("p", "media-rec-error", `No se pudo procesar la grabación: ${error.message}`),
+        rec.nodes.body.firstChild,
+      );
+    }
+  }
+
+  function recRenderEdit() {
+    const buffer = rec.buffer;
+    rec.nodes.body.textContent = "";
+    const box = el("div", "media-rec-edit");
+
+    const canvas = el("canvas", "media-rec-wave");
+    canvas.setAttribute("aria-label", "Forma de onda de la grabación");
+    box.appendChild(canvas);
+    rec.nodes.canvas = canvas;
+
+    const labels = el("div", "media-rec-labels");
+    rec.nodes.startLabel = el("span", null, formatPrecise(rec.selection.start));
+    rec.nodes.endLabel = el("span", null, formatPrecise(rec.selection.end));
+    labels.appendChild(rec.nodes.startLabel);
+    labels.appendChild(el("span", "media-rec-duration", `${formatClock(buffer.duration)} total`));
+    labels.appendChild(rec.nodes.endLabel);
+    box.appendChild(labels);
+
+    const startRange = el("input", "media-rec-range");
+    startRange.type = "range";
+    startRange.min = "0";
+    startRange.max = String(buffer.duration);
+    startRange.step = "0.01";
+    startRange.value = String(rec.selection.start);
+    startRange.setAttribute("aria-label", "Inicio del recorte");
+    startRange.addEventListener("input", () => {
+      rec.selection = setSelectionEdge(rec.selection, "start", Number(startRange.value), buffer.duration);
+      startRange.value = String(rec.selection.start);
+      rec.nodes.startLabel.textContent = formatPrecise(rec.selection.start);
+      recDraw();
+    });
+    const endRange = el("input", "media-rec-range");
+    endRange.type = "range";
+    endRange.min = "0";
+    endRange.max = String(buffer.duration);
+    endRange.step = "0.01";
+    endRange.value = String(rec.selection.end);
+    endRange.setAttribute("aria-label", "Final del recorte");
+    endRange.addEventListener("input", () => {
+      rec.selection = setSelectionEdge(rec.selection, "end", Number(endRange.value), buffer.duration);
+      endRange.value = String(rec.selection.end);
+      rec.nodes.endLabel.textContent = formatPrecise(rec.selection.end);
+      recDraw();
+    });
+    box.appendChild(startRange);
+    box.appendChild(endRange);
+
+    const preview = el("button", "btn", "Preescuchar selección");
+    preview.type = "button";
+    preview.addEventListener("click", () => {
+      if (rec.preview) {
+        rec.preview.stop();
+        rec.preview = null;
+        rec.playhead = null;
+        recDraw();
+        return;
+      }
+      rec.playhead = rec.selection.start;
+      recDraw();
+      rec.preview = playRange(buffer, rec.selection.start, rec.selection.end, {
+        onTime: (time) => {
+          rec.playhead = time;
+          recDraw();
+        },
+        onEnd: () => {
+          rec.preview = null;
+          rec.playhead = null;
+          recDraw();
+        },
+      });
+    });
+
+    const nameInput = el("input", "input");
+    nameInput.type = "text";
+    nameInput.maxLength = 100;
+    nameInput.value = nextRecordingName(state.items);
+    nameInput.setAttribute("aria-label", "Nombre de la grabación");
+    box.appendChild(nameInput);
+
+    const actions = el("div", "media-rec-actions");
+    const save = el("button", "btn btn-primary", "Guardar");
+    save.type = "button";
+    save.addEventListener("click", () => void recSave(save, nameInput.value));
+    const again = el("button", "btn", "Grabar de nuevo");
+    again.type = "button";
+    again.addEventListener("click", () => {
+      rec.buffer = null;
+      rec.mode = "idle";
+      recIdleView();
+    });
+    const cancel = el("button", "btn", "Cancelar");
+    cancel.type = "button";
+    cancel.addEventListener("click", () => rec.dialog.close());
+    actions.appendChild(save);
+    actions.appendChild(again);
+    actions.appendChild(cancel);
+    box.appendChild(actions);
+    rec.nodes.body.appendChild(box);
+    requestAnimationFrame(() => recDraw());
+  }
+
+  function recDraw() {
+    const canvas = rec.nodes.canvas;
+    if (!canvas || !rec.bins || !rec.buffer) return;
+    const colors = waveColors();
+    drawWaveform(canvas, rec.bins, {
+      start: rec.selection.start,
+      end: rec.selection.end,
+      duration: rec.buffer.duration,
+      playhead: rec.playhead,
+      accent: colors.accent,
+      faint: colors.faint,
+      text: colors.text,
+    });
+  }
+
+  async function recSave(button, rawName) {
+    if (!rec.buffer) return;
+    const name = cleanName(rawName) || nextRecordingName(state.items);
+    button.disabled = true;
+    button.textContent = "Guardando...";
+    try {
+      const channels = [];
+      for (let c = 0; c < rec.buffer.numberOfChannels; c += 1) channels.push(rec.buffer.getChannelData(c));
+      const trimmed = trimRange(channels, rec.buffer.sampleRate, rec.selection.start, rec.selection.end);
+      const wav = new Blob([encodeWav(trimmed, rec.buffer.sampleRate)], { type: "audio/wav" });
+      const item = await uploadFile("/api/media", wav, {
+        "Content-Type": "audio/wav",
+        "X-File-Name": encodeURIComponent(`${name}.wav`),
+      });
+      if (item && item.id) {
+        state.items.unshift(item);
+        await loadUsage();
+      }
+      state.filter = "all";
+      state.query = "";
+      const searchInput = $("media-search");
+      if (searchInput) searchInput.value = "";
+      syncFilterButtons();
+      rec.dialog.close();
+      toast("Grabación guardada en la biblioteca.", "ok");
+      render();
+      if (item && item.id) highlight(item.id);
+    } catch (error) {
+      toast(`No se pudo guardar: ${error.message}`, "error");
+      button.disabled = false;
+      button.textContent = "Guardar";
+    }
+  }
+
+  function openRecorder() {
+    if (!rec.dialog) buildRecorder();
+    rec.lastFocus = document.activeElement;
+    rec.open = true;
+    rec.mode = "idle";
+    rec.dialog.showModal();
+    recIdleView();
+  }
+
+  // ---------- Filtrado y toolbar ----------
+  function syncFilterButtons() {
+    document.querySelectorAll("[data-media-filter]").forEach((button) => {
+      const active = button.dataset.mediaFilter === state.filter;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-checked", active ? "true" : "false");
+    });
+  }
+
+  function wireToolbar() {
+    document.querySelectorAll("[data-media-filter]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.filter = button.dataset.mediaFilter;
+        syncFilterButtons();
+        render();
+      });
+    });
+    const search = $("media-search");
+    if (search) {
+      search.addEventListener("input", () => {
+        state.query = search.value;
+        render();
+      });
+      search.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && (state.filter === "all" || state.filter === "sounds")) {
+          event.preventDefault();
+          searchWeb(search.value);
+        }
+      });
+    }
+    const upload = $("media-upload");
+    const fileInput = $("media-file-input");
+    if (fileInput) fileInput.accept = ACCEPT;
+    if (upload && fileInput) {
+      upload.addEventListener("click", () => fileInput.click());
+      fileInput.addEventListener("change", () => {
+        void uploadFiles(fileInput.files);
+        fileInput.value = "";
+      });
+    }
+    const record = $("media-record");
+    if (record) record.addEventListener("click", openRecorder);
+  }
+
+  // ---------- Arrastre de archivos ----------
+  function setDropVisual(on) {
+    if (!document.body) return;
+    document.body.classList.toggle("media-dragging", on);
+  }
+
+  window.addEventListener("dragover", (event) => {
+    if (state.view !== "media" || rec.open) return;
+    event.preventDefault();
+    setDropVisual(true);
+  });
+  window.addEventListener("dragleave", (event) => {
+    if (event.relatedTarget === null) setDropVisual(false);
+  });
+  window.addEventListener("drop", (event) => {
+    if (state.view !== "media" || rec.open) return;
+    event.preventDefault();
+    setDropVisual(false);
+    if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
+      void uploadFiles(event.dataTransfer.files);
+    }
+  });
+
+  // ---------- Vista ----------
+  resetWebSearch();
+  wireToolbar();
+  document.addEventListener("multichat:view", (event) => {
+    state.view = event.detail && event.detail.view ? event.detail.view : "";
+    if (state.view === "media") {
+      void loadLibrary();
+    } else {
+      stopPlayback();
+      setDropVisual(false);
+    }
+  });
+}

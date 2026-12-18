@@ -691,6 +691,13 @@ export const make = (options: MultichatOptions = {}) =>
     ): ReadonlyArray<MultichatAction> => {
       // Unified rules are additive to the original TikTok RuleEngine. The old
       // rules live in a separate store and are never evaluated twice here.
+      //
+      // A streakable TikTok gift arrives as several frames: every intermediate chunk of the
+      // combo is its own event with `streaking: true`, and only the last one closes it. The
+      // classic engine filters them in `evaluate.ts` (`!event.streaking`); without the same
+      // skip here a rule fired once per chunk, replaying its intro sound N times while the TTS
+      // queue collapsed the identical speech into one read ("suena doble, se lee una vez").
+      if (event.type === "gift" && event.gift.streaking) return [];
       const simulate = evaluation.simulate === true;
       const matched: Array<MultichatAction> = [];
       const now = simulate ? Date.now() : (options.now?.() ?? Date.now());
@@ -1174,7 +1181,7 @@ export const make = (options: MultichatOptions = {}) =>
               coins,
               count: giftCount,
               totalCoins: coins * giftCount,
-              streaking: false,
+              streaking: request.giftStreaking === true,
             },
           };
           break;

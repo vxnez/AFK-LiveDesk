@@ -1,19 +1,19 @@
-# TikLive Multichat — arquitectura
+# AFK LiveDesk — arquitectura
 
 > Estado: documento de diseño y registro de la auditoría inicial.
 > Repositorio base: `talkaboutdesign/tiklive` v0.6.0 (`a290dd4`).
-> Producto: **TikLive Multichat** para Windows.
+> Producto: **AFK LiveDesk** para Windows.
 
 ## 1. Resumen ejecutivo
 
-TikLive es un monorepo Bun + TypeScript + Effect que conecta un servidor local al
+`tiklive` es un monorepo Bun + TypeScript + Effect que conecta un servidor local al
 WebSocket público de TikTok LIVE, normaliza los eventos y los publica por REST y
 WebSocket para dashboards y overlays de OBS. La aplicación de escritorio
 (shell Tauri v2 en Rust, `apps/tauri-desktop`) arranca ese servidor como
 proceso _sidecar_ y muestra el dashboard servido en
 `http://127.0.0.1:8090`.
 
-TikLive Multichat conserva ese motor y añade un segundo adaptador de solo lectura
+AFK LiveDesk conserva ese motor y añade un segundo adaptador de solo lectura
 (Twitch EventSub por WebSocket), un motor de eventos común y una nueva interfaz.
 La integración con TikTok no se sustituye. Las nuevas rutas y contratos son
 aditivos para no romper los clientes existentes.
@@ -31,8 +31,11 @@ Decisiones principales:
    Twitch directamente ni recibe tokens. Los secretos viven solo en el
    `SecretStorage` del servidor (en memoria por defecto; el shell Tauri aún no
    aporta cifrado del sistema operativo).
-5. **La UI nueva es una página adicional** servida por el mismo servidor. El
-   dashboard histórico permanece disponible como `index.html`/`classic.html`.
+5. **Multichat (`multichat.html`) es la UI principal** servida por el mismo
+   servidor: integra Go Live, la biblioteca de medios y las reglas clásicas como
+   vistas o pestañas propias. El dashboard clásico queda accesible por
+   compatibilidad en `index.html`, sin enlazarse desde la navegación de
+   Multichat.
 6. **OBS WebSocket v5 se añade en el servidor** para que la app pueda cambiar
    escenas sin depender de que un navegador esté abierto. Los overlays siguen
    usando `window.obsstudio` como antes.
@@ -70,7 +73,7 @@ Decisiones principales:
 - (Original) Electron con aislamiento de contexto, sandbox, preload mínimo, actualizador y
   ventana oculta para audio. Hoy: el shell Tauri muestra la UI en WebView2, la
   ventana oculta recibe los eventos y el audio (Piper/soundboard) lo reproduce un
-  hilo nativo Rust por WASAPI desde `TikLive Multichat.exe`.
+  hilo nativo Rust por WASAPI desde `AFK LiveDesk.exe`.
 
 ### 2.3 Funcionalidades exclusivas de TikTok
 
@@ -148,7 +151,7 @@ Decisiones principales:
 ```mermaid
 flowchart TB
   subgraph Renderer["WebView2 (shell Tauri)"]
-    UI["TikLive Multichat UI\nInicio · Multichat · Alertas · OBS\nEstadísticas · Puntos · Configuración"]
+    UI["AFK LiveDesk UI\nInicio · Multichat · Alertas · OBS\nEstadísticas · Puntos · Configuración"]
     Classic["Dashboard clásico\nindex.html"]
     Overlays["Overlays OBS\nchat · alerts · goal · leaderboard"]
   end
@@ -433,7 +436,7 @@ Las pruebas simuladas y reales se marcarán por separado en el informe final.
   (p. ej. `tiklive-server-x86_64-pc-windows-msvc.exe`).
 - `bun run tauri:build`: `tauri build` produce NSIS + MSI en
   `apps/tauri-desktop/src-tauri/target/release/bundle/`.
-- `productName: TikLive Multichat`, `identifier: app.tiklive.desktop`
+- `productName: AFK LiveDesk`, `identifier: app.tiklive.desktop`
   (`src-tauri/tauri.conf.json`); iconos en `src-tauri/icons`.
 - `bundle.resources` incluye `packages/server/vendor` (piper.exe y la voz
   `es_MX-claude-high.onnx`) como `vendor/`, junto a los sidecars

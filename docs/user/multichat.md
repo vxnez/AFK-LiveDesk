@@ -1,6 +1,6 @@
-# TikLive Multichat (Windows)
+# AFK LiveDesk (Windows)
 
-TikLive Multichat es un fork de escritorio de [tiklive](https://github.com/talkaboutdesign/tiklive)
+AFK LiveDesk es un fork de escritorio de [tiklive](https://github.com/talkaboutdesign/tiklive)
 para Windows. Conserva el motor original de TikTok LIVE y añade Twitch, un chat
 unificado, una interfaz nueva y control de OBS por WebSocket. El shell de
 escritorio es **Tauri v2** (`apps/tauri-desktop`): un ejecutable Rust que lanza
@@ -9,7 +9,7 @@ necesita Bun ni una terminal para funcionar.
 
 - Instalador: se compila en
   `apps/tauri-desktop/src-tauri/target/release/bundle/nsis/` (ver sección 10).
-- Aplicación instalada: acceso directo **TikLive Multichat** en el escritorio y
+- Aplicación instalada: acceso directo **AFK LiveDesk** en el escritorio y
   en el menú Inicio.
 - Servidor local: `http://127.0.0.1:8090/`
 - Documento de arquitectura: [../MULTICHAT_ARCHITECTURE.md](../MULTICHAT_ARCHITECTURE.md)
@@ -27,13 +27,13 @@ necesita Bun ni una terminal para funcionar.
 
 ## 2. Instalación
 
-1. Ejecuta el instalador NSIS (p. ej. `TikLive Multichat_1.0.0_x64-setup.exe`).
+1. Ejecuta el instalador NSIS (p. ej. `AFK LiveDesk_1.0.0_x64-setup.exe`).
 2. Elige la carpeta de instalación. El instalador crea los accesos directos y la
    entrada de desinstalación.
 3. Si Windows SmartScreen avisa de que el archivo no está firmado, pulsa
    **Más información** y después **Ejecutar de todas formas**. El instalador de
    esta versión no tiene firma de código.
-4. Abre **TikLive Multichat**. La app inicia el servidor sidecar en
+4. Abre **AFK LiveDesk**. La app inicia el servidor sidecar en
    `127.0.0.1:8090` y carga el panel nuevo.
 
 La app usa el puerto 8090 (`TIKLIVE_DESKTOP_PORT` para cambiarlo), deliberadamente
@@ -71,6 +71,11 @@ igual y el panel indica la ruta del instalador para ejecutarlo a mano. El servid
 nunca ejecuta nada por sí solo: solo la app de escritorio lanza el instalador, y
 solo acepta archivos `tiklive*` descargados en la carpeta temporal.
 
+Al arrancar la app, si el canal elegido tiene una actualización disponible, aparece
+un aviso flotante con la versión actual y la nueva: **Actualizar ahora** descarga e
+inicia el instalador, **Ver detalles** abre este panel y **Más tarde** lo descarta
+hasta la próxima sesión. Si no hay novedad o la comprobación falla, no se muestra nada.
+
 ## 3. TikTok LIVE
 
 En **Configuración → Cuentas**, escribe el usuario o la URL del LIVE y pulsa
@@ -82,9 +87,11 @@ TikTok no ofrece en este proyecto un transporte autorizado para escribir chat,
 así que **no se envían mensajes a TikTok**. El compositor del Multichat muestra
 TikTok deshabilitado y solo permite enviar cuando el destino es Twitch.
 
-Las reglas TikTok existentes se siguen editando en el editor clásico
-(`/actions.html`). El motor original es el único que las ejecuta, de modo que no
-se duplican acciones.
+Las reglas TikTok clásicas se gestionan desde la pestaña **Reglas clásicas** de
+la sección **Alertas y eventos** de Multichat (listar, activar, probar, eliminar
+y recargar sobre `/api/rules`). El editor completo sigue disponible en la página
+clásica `/actions.html`, enlazada desde esa misma pestaña. El motor original es
+el único que las ejecuta, de modo que no se duplican acciones.
 
 ## 4. Twitch
 
@@ -169,7 +176,7 @@ La app de escritorio abre, junto al panel, un reproductor oculto (WebView2) que
 recibe los eventos y las acciones; el panel solo muestra el estado de la cola.
 El audio no sale de ese WebView2: un hilo nativo de Rust reproduce el TTS de
 Piper y los sonidos del soundboard por WASAPI desde el propio proceso
-**TikLive Multichat.exe**. Así Windows Volume Mixer muestra `TikLive Multichat`
+**AFK LiveDesk.exe**. Así Windows Volume Mixer muestra `AFK LiveDesk`
 (y no `msedgewebview2.exe`) y OBS puede capturarlo de forma aislada. El
 reproductor oculto también se conecta a `/ws/multichat` para recibir las
 acciones de TikTok, Twitch, Kick y YouTube, además del `/ws` original que sigue
@@ -180,7 +187,7 @@ no la tiene.
 
 En la app de escritorio las voces del sistema no se reproducen: solo se enrutan
 al reproductor nativo las voces Piper y el soundboard. Para que una regla suene
-dentro de `TikLive Multichat.exe`, elige una voz `piper:...`. El reproductor
+dentro de `AFK LiveDesk.exe`, elige una voz `piper:...`. El reproductor
 nativo acepta WAV, MP3 y OGG; los sonidos del soundboard y el TTS de Piper usan
 esos formatos.
 
@@ -225,7 +232,7 @@ mandarlo a otra tarjeta o cable virtual.
 
 #### Ruta B — Dispositivo de salida propio en la app nativa (100 % Rust)
 
-El reproductor nativo de **TikLive Multichat.exe** reproduce por WASAPI, y su
+El reproductor nativo de **AFK LiveDesk.exe** reproduce por WASAPI, y su
 dispositivo de salida se elige desde la propia app.
 
 1. Instala [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) (una sola vez) y
@@ -257,7 +264,7 @@ En **Configuración → Audio → Dispositivo de salida de audio (App nativa)** 
   confirmar que suene donde quieres.
 
 El dispositivo se guarda en la configuración de la app, así que
-**TikLive Multichat.exe** lo recupera al arrancar. Si el dispositivo desaparece
+**AFK LiveDesk.exe** lo recupera al arrancar. Si el dispositivo desaparece
 (lo desconectas o Windows lo renombra), la app **vuelve al predeterminado del
 sistema** en lugar de quedarse muda, y te lo indica en el panel.
 
@@ -324,21 +331,21 @@ siguen funcionando si el navegador de OBS está abierto.
 
 ### 7.4 Capturar solo el audio de la app (sin audio de escritorio)
 
-El TTS de Piper y el soundboard se reproducen desde **TikLive Multichat.exe**
+El TTS de Piper y el soundboard se reproducen desde **AFK LiveDesk.exe**
 por WASAPI. Para que OBS reciba únicamente esos sonidos y no el audio del
 sistema, usa una fuente de **Captura de audio de aplicación**:
 
 1. En OBS, pulsa **+** en **Fuentes** y elige
    **Captura de audio de aplicación (BETA)**.
-2. En **Propiedades → Aplicación**, selecciona **TikLive Multichat** (la lista
+2. En **Propiedades → Aplicación**, selecciona **AFK LiveDesk** (la lista
    muestra el nombre de la ventana; corresponde al ejecutable
-   `TikLive Multichat.exe`). No selecciones `msedgewebview2.exe` ni
+   `AFK LiveDesk.exe`). No selecciones `msedgewebview2.exe` ni
    **Captura de audio del escritorio**.
 3. Acepta. En el **Mezclador de audio** debe aparecer una fuente llamada
-   **TikLive Multichat**; sube su volumen y silencia **Escritorio** si lo usas
+   **AFK LiveDesk**; sube su volumen y silencia **Escritorio** si lo usas
    para otras cosas.
 4. Reproduce una regla de prueba o un pad del soundboard. La barra de la fuente
-   **TikLive Multichat** debe moverse aunque el audio de escritorio esté
+   **AFK LiveDesk** debe moverse aunque el audio de escritorio esté
    silenciado.
 
 Si la app no aparece en la lista, reproduce primero un sonido (o una regla con
@@ -424,6 +431,6 @@ requiere firma para probarla. `tauri:sidecars` compila el servidor con
 | Twitch no envía mensajes                 | La cuenta debe tener los scopes `user:write:chat` y `user:bot`/`channel:bot`; el destino debe ser Twitch.                                                                                                                                           |
 | OBS no conecta                           | Activa WebSocket v5 en OBS, usa el puerto 4455 y la contraseña correcta.                                                                                                                                                                            |
 | No se oyen alertas                       | Revisa el volumen del reproductor y que la regla esté activa; la ventana de la app debe estar abierta (o un overlay de OBS reproduciendo). En la app de escritorio usa una voz `piper:...`: las voces del sistema no se reproducen de forma nativa. |
-| OBS no captura el audio de la app        | Agrega **Captura de audio de aplicación (BETA)**, elige **TikLive Multichat** y reproduce un sonido para que Windows registre la sesión. No uses **Captura de audio del escritorio** ni `msedgewebview2.exe`.                                       |
+| OBS no captura el audio de la app        | Agrega **Captura de audio de aplicación (BETA)**, elige **AFK LiveDesk** y reproduce un sonido para que Windows registre la sesión. No uses **Captura de audio del escritorio** ni `msedgewebview2.exe`.                                       |
 | No aparecen los puntos antiguos          | Comprueba que la app usa `%APPDATA%\app.tiklive.desktop`; copia `points/` desde `%APPDATA%\tiklive` si vienes de una versión anterior.                                                                                                              |
-| Desinstalar                              | Usa **Configuración de Windows → Aplicaciones** o el desinstalador del menú Inicio. Los datos de `%APPDATA%\TikLive Multichat` se conservan; bórralos manualmente si quieres empezar de cero.                                                       |
+| Desinstalar                              | Usa **Configuración de Windows → Aplicaciones** o el desinstalador del menú Inicio. Los datos de `%APPDATA%\app.tiklive.desktop` se conservan; bórralos manualmente si quieres empezar de cero.                                                       |

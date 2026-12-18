@@ -215,6 +215,13 @@ A small, transparent, always-on-top window that shows the viewer count per platf
 multitask. It only runs in the desktop app: the app opens it as the `hud-overlay` window, and the tray menu can
 show or hide it.
 
+The overlay is organised in three zones: a minimal header with the active platforms, a micro-strip for the last
+gift, follow, subscription and share events, and the chat feed as the dominant area. The header only lists
+platforms whose hub status is connected (from the status the server pushes on the same websocket, with one HTTP
+request as fallback on connect); viewer counts of disconnected platforms never show, and the total is the sum of
+the connected ones only. When nothing is connected, the header shows a neutral idle state instead of a list of
+platforms at zero.
+
 You configure it from the dashboard, in the sidebar section **HUD Flotante** (between **Inicio** and **Multichat**):
 
 - **Switches:** activate the floating HUD, show it automatically when the main window is minimized, keep it always

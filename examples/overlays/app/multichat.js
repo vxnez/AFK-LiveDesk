@@ -1,4 +1,4 @@
-/* TikLive Multichat dashboard. Talks only to the local server. */
+/* AFK LiveDesk dashboard. Talks only to the local server. */
 (() => {
   "use strict";
 
@@ -164,14 +164,35 @@
     hud: ["HUD Flotante", "Ventana flotante y transparente con el feed y los espectadores en vivo."],
     chat: ["Multichat", "TikTok, Twitch, Kick y YouTube en una sola línea temporal."],
     alertas: ["Alertas y eventos", "Reglas unificadas y eventos especiales en tiempo real."],
+    golive: ["RTMP TikTok", "Inicia el directo de TikTok desde el escritorio con relés RTMP locales."],
+    media: ["Biblioteca", "Sonidos, imágenes y clips que usan tus reglas y pads."],
     obs: ["OBS Studio", "Conexión WebSocket, escenas y overlays."],
     stats: ["Estadísticas", "Actividad real recibida durante esta sesión."],
     points: ["Puntos y rankings", "Lealtad de la comunidad de TikTok."],
     interactividad: ["Interactividad", "Encuestas por chat, ruleta de premios y tienda de canjes."],
     config: ["Configuración", "Cuentas, conexiones, chat, apariencia y almacenamiento."],
+    updates: ["Actualizaciones", "Compara con GitHub, descarga e instala el instalador de Windows."],
   };
 
   // ---------- Navigation ----------
+  // The sidebar groups sections in collapsible categories. Opening a view also opens
+  // its category (accordion: only one category expanded at a time).
+  function setCategory(cat, open) {
+    const toggle = cat.querySelector(".nav-cat-toggle");
+    const items = cat.querySelector(".nav-cat-items");
+    cat.classList.toggle("is-open", open);
+    if (toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (items) items.hidden = !open;
+  }
+
+  function syncNavCats(view) {
+    const active = document.querySelector(`#nav [data-view="${view}"]`);
+    document.querySelectorAll("#nav .nav-cat").forEach((cat) => {
+      const owns = Boolean(active && active.closest(".nav-cat") === cat);
+      setCategory(cat, owns);
+    });
+  }
+
   function showView(view) {
     state.view = view;
     document.querySelectorAll("[data-panel]").forEach((panel) => {
@@ -180,22 +201,65 @@
     document.querySelectorAll("#nav [data-view]").forEach((button) => {
       button.classList.toggle("is-active", button.dataset.view === view);
     });
+    syncNavCats(view);
     const meta = VIEW_META[view] || VIEW_META.inicio;
     $("view-title").textContent = meta[0];
     $("view-subtitle").textContent = meta[1];
     if (view === "points") loadPoints();
-    if (view === "hud") void loadHudConfig();
+    if (view === "hud") {
+      void loadHudConfig();
+      startHudSync();
+    } else stopHudSync();
     if (view === "interactividad") void loadInteractivity();
+    if (view === "golive") refreshGoLive();
+    document.dispatchEvent(new CustomEvent("multichat:view", { detail: { view } }));
     if (view === "obs" && state.status && state.status.obs.state === "connected") loadScenes();
     if (view === "obs") mountOverlayPreview();
     else unloadOverlayPreview();
+    if (view === "updates") void renderUpdates();
+    else stopUpdatesPoll();
   }
 
   document.querySelectorAll("#nav [data-view]").forEach((button) => {
     button.addEventListener("click", () => showView(button.dataset.view));
   });
+  document.querySelectorAll("#nav .nav-cat-toggle").forEach((toggle) => {
+    toggle.addEventListener("click", () => {
+      // The updates category doubles as a section link: opening it shows the panel.
+      if (toggle.dataset.catView) {
+        showView(toggle.dataset.catView);
+        return;
+      }
+      const cat = toggle.closest(".nav-cat");
+      if (!cat) return;
+      const opening = !cat.classList.contains("is-open");
+      document.querySelectorAll("#nav .nav-cat").forEach((other) => setCategory(other, false));
+      if (opening) setCategory(cat, true);
+    });
+  });
   document.querySelectorAll("[data-goto]").forEach((button) => {
     button.addEventListener("click", () => showView(button.dataset.goto));
+  });
+  // Alertas switches between the unified engine and the classic actions rules.
+  function setRulesetTab(tab) {
+    document.querySelectorAll("[data-ruleset-tab]").forEach((button) => {
+      const active = button.dataset.rulesetTab === tab;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    document.querySelectorAll("[data-ruleset-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.rulesetPanel !== tab;
+    });
+    if (tab === "clasicas") void loadClassicRules();
+  }
+  document.querySelectorAll("[data-ruleset-tab]").forEach((button) => {
+    button.addEventListener("click", () => setRulesetTab(button.dataset.rulesetTab));
+  });
+  document.querySelectorAll("[data-open-classic-rules]").forEach((button) => {
+    button.addEventListener("click", () => {
+      showView("alertas");
+      setRulesetTab("clasicas");
+    });
   });
   document.querySelectorAll("#config-tabs [data-config-tab]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -205,8 +269,6 @@
       document.querySelectorAll("[data-config-panel]").forEach((panel) => {
         panel.classList.toggle("is-active", panel.dataset.configPanel === button.dataset.configTab);
       });
-      if (button.dataset.configTab === "actualizaciones") renderUpdates();
-      else stopUpdatesPoll();
       if (button.dataset.configTab === "audio") void refreshAudioDevices();
     });
   });
@@ -2530,9 +2592,11 @@
   };
 
   // Same rule as `sanitizeTtsNickname` in @tiklive/contracts: letters with Spanish
-  // accents, digits, emoji and single spaces. Keep both copies in sync.
+  // accents, digits, emoji and single spaces; runs of 5+ digits cap to their first three,
+  // and 3+ repeated letters collapse to two (`holaaaaaaa` → `holaa`). Keep both copies in sync.
   const TTS_EMOJI = String.raw`(?:\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|[\uFE0E\uFE0F])?(?:\u200D\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|[\uFE0E\uFE0F])?)*|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3)`;
   const TTS_SPEAKABLE = new RegExp(`(?:${TTS_EMOJI})|[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9\\s]`, "gu");
+  const TTS_LETTER_SPAM = /([A-Za-zÁÉÍÓÚÜÑáéíóúüñ])\1{2,}/giu;
   function sanitizeTtsNickname(nickname, fallbackUsername = "") {
     const clean = (text) =>
       (
@@ -2541,6 +2605,8 @@
           ?.join("") ?? ""
       )
         .replace(/\s+/g, " ")
+        .replace(/\d{5,}/g, (run) => run.slice(0, 3))
+        .replace(TTS_LETTER_SPAM, "$1$1")
         .trim();
     return clean(nickname) || clean(fallbackUsername) || "Alguien";
   }
@@ -2813,7 +2879,7 @@
     void refreshAudioDevices();
   } else if (audioDeviceNote) {
     audioDeviceNote.textContent =
-      "En el navegador el audio lo reproduce el propio navegador, así que no hay dispositivo que elegir aquí. Instala la app de escritorio (TikLive Multichat.exe) para elegir la salida WASAPI y mandarla directa a OBS Studio.";
+      "En el navegador el audio lo reproduce el propio navegador, así que no hay dispositivo que elegir aquí. Instala la app de escritorio (AFK LiveDesk.exe) para elegir la salida WASAPI y mandarla directa a OBS Studio.";
     if (audioDeviceSelect) audioDeviceSelect.disabled = true;
     if (audioDeviceRefresh) audioDeviceRefresh.hidden = true;
     if (audioDeviceTest) audioDeviceTest.hidden = true;
@@ -5727,9 +5793,8 @@
     stopUpdatesPoll();
     panel.replaceChildren();
 
-    let lastDownload = null;
-
     // ---- fila de control: canal + buscar ----
+    let lastDownload = null;
     const controls = el("div", "update-controls");
     const channelLabel = el("label", "field-label", "Canal de actualizaciones");
     const channel = document.createElement("select");
@@ -5804,6 +5869,29 @@
       progressText.textContent = text;
     }
 
+    /** Abre la carpeta temporal con el instalador ya descargado, resaltando el archivo. */
+    async function openInstallerFolder(button, filePath) {
+      const bridge = window.tikliveDesktop;
+      const original = button.textContent;
+      button.disabled = true;
+      button.textContent = "Abriendo…";
+      try {
+        if (bridge && typeof bridge.openInstallerFolder === "function") {
+          await bridge.openInstallerFolder(filePath);
+          toast("Carpeta del instalador abierta en el explorador.", "ok");
+        } else if (bridge && typeof bridge.openExternal === "function") {
+          bridge.openExternal(`file:///${String(filePath).replace(/\\/g, "/")}`);
+        } else {
+          throw new Error("esta vista no tiene acceso al sistema de archivos");
+        }
+      } catch (error) {
+        toast(`No se pudo abrir la carpeta: ${errorMessage(error)}`, "error");
+      } finally {
+        button.disabled = false;
+        button.textContent = original;
+      }
+    }
+
     function offerInstall(buttonHost) {
       const bridge = window.tikliveDesktop;
       if (bridge && typeof bridge.installUpdatePackage === "function" && lastDownload) {
@@ -5813,10 +5901,10 @@
         install.addEventListener("click", async () => {
           install.disabled = true;
           openFolderBtn.disabled = true;
-          install.textContent = "Instalando…";
+          install.textContent = "Iniciando instalador…";
           try {
             await withRetry(() => bridge.installUpdatePackage(lastDownload.filePath), 1, 800);
-            toast("Instalador iniciado. La aplicación se cerrará para completar la actualización.", "ok");
+            toast("Instalador iniciado. La aplicación se cerrará en unos segundos.", "ok");
           } catch (error) {
             install.disabled = false;
             openFolderBtn.disabled = false;
@@ -5826,13 +5914,7 @@
         });
         const openFolderBtn = el("button", "btn btn-small", "Abrir carpeta");
         openFolderBtn.type = "button";
-        openFolderBtn.addEventListener("click", async () => {
-          if (bridge.openExternal) {
-            bridge.openExternal(`file:///${lastDownload.filePath.replace(/\\/g, "/")}`);
-          } else {
-            toast("No se pudo abrir la carpeta.", "error");
-          }
-        });
+        openFolderBtn.addEventListener("click", () => void openInstallerFolder(openFolderBtn, lastDownload.filePath));
         wrapper.append(install, openFolderBtn);
         wrapper.append(el("span", "card-note", "Se cerrará la aplicación al instalar."));
         buttonHost.append(wrapper);
@@ -5840,9 +5922,7 @@
         const wrapper = el("div", "update-install-actions");
         const openFolderBtn = el("button", "btn btn-small btn-primary", "Abrir carpeta del instalador");
         openFolderBtn.type = "button";
-        openFolderBtn.addEventListener("click", () => {
-          window.open(`file:///${lastDownload.filePath.replace(/\\/g, "/")}`, "_blank");
-        });
+        openFolderBtn.addEventListener("click", () => void openInstallerFolder(openFolderBtn, lastDownload.filePath));
         wrapper.append(openFolderBtn);
         wrapper.append(
           el(
@@ -5859,14 +5939,29 @@
       setProgress(true, 0, "Preparando descarga…");
       startButton.disabled = true;
       stopUpdatesPoll();
+      // El servidor pasa por "checking"/"idle" mientras valida la versión antes de
+      // descargar: son estados pendientes, no errores. Solo se rinde tras el plazo.
+      const deadline = Date.now() + 120_000;
+      let failures = 0;
+      let lastStatus = "";
+      const finishError = (text) => {
+        stopUpdatesPoll();
+        setProgress(false);
+        showCard(el("div", "update-card update-error", text));
+        startButton.disabled = false;
+      };
       const tick = async () => {
         let s;
         try {
           s = await api("/api/updates/status");
+          failures = 0;
         } catch {
+          failures += 1;
+          if (failures >= 3) finishError("Sin respuesta del servidor local al consultar la descarga.");
           return;
         }
         if (s.status === "downloading") {
+          lastStatus = "downloading";
           setProgress(
             true,
             s.percent ?? 0,
@@ -5874,9 +5969,9 @@
           );
           return;
         }
-        stopUpdatesPoll();
         if (s.status === "downloaded") {
           lastDownload = s;
+          stopUpdatesPoll();
           setProgress(true, 100, `Instalador listo: ${s.assetName} (${updateMb(s.size)})`);
           const card = el("div", "update-card update-available");
           const host = el("div", "card-actions wrap");
@@ -5885,12 +5980,30 @@
           offerInstall(host);
           return;
         }
-        setProgress(false);
-        showCard(el("div", "update-card update-error", `Error al descargar: ${s.message ?? "desconocido"}`));
-        startButton.disabled = false;
+        if (s.status === "error") {
+          finishError(`Error al ${s.phase === "download" ? "descargar" : "comprobar"}: ${s.message ?? "desconocido"}`);
+          return;
+        }
+        if (s.status === "checking" || s.status === "idle" || lastStatus === "downloading") {
+          if (Date.now() > deadline) {
+            finishError("La descarga no arrancó a tiempo. Vuelve a buscar actualizaciones e inténtalo otra vez.");
+            return;
+          }
+          setProgress(true, 0, s.status === "checking" ? "Comprobando la última versión en GitHub…" : "Preparando descarga…");
+          return;
+        }
+        finishError(`Estado de descarga desconocido: ${s.status ?? "desconocido"}`);
       };
       state.updatesPollTimer = setInterval(tick, 1000);
       tick();
+    }
+
+    /** Muestra una versión sin anteponer `v` cuando ya lleva prefijo (`v0.6.0` o `canary-...`). */
+    function labelVersion(value) {
+      const text = String(value ?? "").trim();
+      if (!text) return "";
+      if (/^v\d/i.test(text) || /^canary-/i.test(text)) return text;
+      return `v${text}`;
     }
 
     function renderCheck(r) {
@@ -5904,13 +6017,19 @@
       }
       if (!r.available) {
         const card = el("div", "update-card update-latest");
+        const head = el("div", "update-latest-head");
+        head.append(
+          el("span", "update-latest-icon", "✓"),
+          el("strong", "", "Ya tienes la última versión disponible"),
+        );
         card.append(
-          el("strong", "", `Ya estás al día (v${r.currentVersion})`),
+          head,
+          el("p", "card-note", `Versión instalada: ${labelVersion(r.currentVersion)}.`),
           el(
             "p",
             "card-note",
             r.latestTag
-              ? `La última versión del canal ${r.channel} es ${r.latestTag}.`
+              ? `Última versión del canal ${r.channel}: ${labelVersion(r.latestTag)}.`
               : `El canal ${r.channel} aún no tiene versiones publicadas.`,
           ),
         );
@@ -5974,11 +6093,16 @@
       checkButton.disabled = true;
       showCard(el("p", "card-note", "Consultando GitHub…"));
       try {
-        renderCheck(
-          await withRetry(() =>
-            api(`/api/updates/check?channel=${encodeURIComponent(channel.value)}`),
-          ),
+        const result = await withRetry(() =>
+          api(`/api/updates/check?channel=${encodeURIComponent(channel.value)}`),
         );
+        renderCheck(result);
+        if (result && !result.available && !result.error) {
+          toast(
+            `Ya tienes la última versión disponible (${labelVersion(result.currentVersion)}).`,
+            "ok",
+          );
+        }
       } catch (error) {
         showCard(
           el("div", "update-card update-error", `No se pudo contactar el servidor: ${errorMessage(error)}`),
@@ -5988,9 +6112,43 @@
       }
     });
 
-    showCard(
-      el("p", "card-note", "Elige el canal y pulsa «Buscar actualizaciones» para comparar con GitHub."),
+    // Al abrir el panel se retoma una descarga en curso: el servidor conserva el estado,
+    // así que no hay que obligar al usuario a volver a pulsar nada.
+    const idleHint = el(
+      "p",
+      "card-note",
+      "Elige el canal y pulsa «Buscar actualizaciones» para comparar con GitHub.",
     );
+    try {
+      const current = await api("/api/updates/status");
+      if (current.status === "downloaded") {
+        lastDownload = current;
+        setProgress(true, 100, `Instalador listo: ${current.assetName} (${updateMb(current.size)})`);
+        const card = el("div", "update-card update-available");
+        const host = el("div", "card-actions wrap");
+        card.append(el("strong", "", `Descarga completa (${current.tag})`), host);
+        showCard(card);
+        offerInstall(host);
+        return;
+      }
+      if (current.status === "downloading" || current.status === "checking") {
+        pollInstallStatus(checkButton);
+        return;
+      }
+      if (current.status === "error") {
+        showCard(
+          el(
+            "div",
+            "update-card update-error",
+            `Descarga anterior fallida: ${current.message ?? "error desconocido"}. Vuelve a buscar actualizaciones.`,
+          ),
+        );
+        return;
+      }
+    } catch {
+      // Sin respuesta del estado: se muestra la pista normal; Buscar dará el error real.
+    }
+    showCard(idleHint);
   }
 
   // ---------- Panel Interactividad: encuestas, ruleta y tienda de canjes ----------
@@ -6421,6 +6579,10 @@
   const HUD_CODE_TABS = ["html", "css", "js"];
   let hudConfig = null;
   let hudHelpersPromise = null;
+  // Valores de geometría con los que se rellenó el formulario por última vez. Sirve para
+  // distinguir un campo editado a mano de uno que solo quedó desactualizado porque el
+  // usuario redimensionó la ventana del HUD desde el propio overlay o desde Windows.
+  let hudGeometryBaseline = {};
 
   function hudInvoke(command, args) {
     if (!IS_DESKTOP_APP)
@@ -6468,6 +6630,12 @@
     $("hud-y").value = String(Math.round(config.y));
     $("hud-width").value = String(Math.round(config.width));
     $("hud-height").value = String(Math.round(config.height));
+    hudGeometryBaseline = {
+      x: $("hud-x").value,
+      y: $("hud-y").value,
+      width: $("hud-width").value,
+      height: $("hud-height").value,
+    };
     $("hud-opacity").value = String(config.opacity);
     updateHudOpacityLabel(config.opacity);
     for (const key of HUD_FILTER_KEYS) {
@@ -6531,45 +6699,105 @@
     }
   }
 
-  async function saveHudConfig() {
+  // Muestra retroalimentación real en el botón mientras se ejecuta la acción: textura de
+  // carga, bloqueo frente a doble clic y restauración garantizada incluso si falla.
+  async function hudBusy(button, busyLabel, action) {
+    if (!button) {
+      await action();
+      return;
+    }
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = busyLabel;
     try {
+      await action();
+    } finally {
+      button.disabled = false;
+      button.textContent = original;
+    }
+  }
+
+  // Antes de guardar, las casillas de geometría que el usuario no tocó desde el último
+  // llenado reciben el valor real del shell: si la ventana del HUD se movió o redimensionó
+  // a mano, «Actualizar configuración» conserva ese ancho y alto personalizados en lugar de
+  // sobrescribirlos con los números viejos del formulario.
+  async function syncUntouchedGeometry() {
+    let live = null;
+    try {
+      live = await hudInvoke("hud_get_config");
+    } catch (error) {
+      console.warn("No se pudo leer la configuración viva del HUD", error);
+      return;
+    }
+    if (!live) return;
+    hudConfig = live;
+    const fields = [
+      ["hud-x", "x"],
+      ["hud-y", "y"],
+      ["hud-width", "width"],
+      ["hud-height", "height"],
+    ];
+    for (const [id, key] of fields) {
+      const input = $(id);
+      if (!input) continue;
+      const baseline = hudGeometryBaseline[key];
+      if (baseline === undefined || input.value !== baseline) continue;
+      const value = Math.round(Number(live[key]));
+      if (!Number.isFinite(value)) continue;
+      input.value = String(value);
+      hudGeometryBaseline[key] = input.value;
+    }
+  }
+
+  async function saveHudConfig(button) {
+    try {
+      await syncUntouchedGeometry();
       await hudInvoke("hud_save_config", { settings: readHudForm() });
+      $("hud-status").textContent = "Configuración del HUD guardada y aplicada al overlay.";
       toast("Configuración del HUD actualizada.", "ok");
       await loadHudConfig();
     } catch (error) {
+      $("hud-status").textContent = `No se pudo guardar: ${errorMessage(error)}`;
       toast(`No se pudo guardar la configuración del HUD: ${errorMessage(error)}`, "error");
     }
   }
 
-  async function refreshHud() {
+  async function refreshHud(button) {
     try {
       await hudInvoke("hud_refresh");
+      $("hud-status").textContent = "HUD refrescado: el overlay recargó con la configuración actual.";
       toast("HUD refrescado.", "ok");
     } catch (error) {
+      $("hud-status").textContent = `No se pudo refrescar el HUD: ${errorMessage(error)}`;
       toast(`No se pudo refrescar el HUD: ${errorMessage(error)}`, "error");
     }
   }
 
-  async function restartHud() {
+  async function restartHud(button) {
     try {
       await hudInvoke("hud_restart");
+      $("hud-status").textContent = "HUD reiniciado: ventana recreada desde cero.";
       toast("HUD reiniciado: ventana recreada desde cero.", "ok");
+      await loadHudConfig();
     } catch (error) {
+      $("hud-status").textContent = `No se pudo reiniciar el HUD: ${errorMessage(error)}`;
       toast(`No se pudo reiniciar el HUD: ${errorMessage(error)}`, "error");
     }
   }
 
-  async function resetHud() {
+  async function resetHud(button) {
     try {
       await hudInvoke("hud_reset_defaults");
+      $("hud-status").textContent = "Valores predeterminados restaurados y aplicados.";
       toast("Valores predeterminados restaurados.", "ok");
       await loadHudConfig();
     } catch (error) {
+      $("hud-status").textContent = `No se pudieron restaurar los valores por defecto: ${errorMessage(error)}`;
       toast(`No se pudieron restaurar los valores por defecto: ${errorMessage(error)}`, "error");
     }
   }
 
-  async function restoreHudTemplate() {
+  async function restoreHudTemplate(button) {
     const helpers = await loadHudHelpers();
     const template = helpers.baseTemplate;
     $("hud-custom-html").value = template?.html || "";
@@ -6577,9 +6805,38 @@
     $("hud-custom-js").value = template?.js || "";
     toast(
       template
-        ? "Plantilla base restaurada. Pulsa «Actualizar configuración» para aplicarla."
-        : "Plantilla base restaurada (editores vacíos). Pulsa «Actualizar configuración» para aplicarla.",
+        ? "Plantilla base restaurada. Pulsa «Guardar configuración» para aplicarla."
+        : "Plantilla base restaurada (editores vacíos). Pulsa «Guardar configuración» para aplicarla.",
     );
+  }
+
+  // El overlay puede moverse, cerrarse o mostrarse solo (minimizar la app): la vista
+  // refresca el estado real mientras está abierta para que el badge no mienta.
+  let hudSyncTimer = null;
+
+  function stopHudSync() {
+    if (hudSyncTimer) {
+      clearInterval(hudSyncTimer);
+      hudSyncTimer = null;
+    }
+  }
+
+  function startHudSync() {
+    if (!IS_DESKTOP_APP || hudSyncTimer) return;
+    hudSyncTimer = setInterval(async () => {
+      try {
+        const config = await hudInvoke("hud_get_config");
+        const badge = $("hud-state-badge");
+        if (badge) badge.textContent = config.visible ? "Activo" : "Inactivo";
+        const visibleBox = $("hud-visible");
+        if (visibleBox && visibleBox.checked !== Boolean(config.visible)) {
+          visibleBox.checked = Boolean(config.visible);
+          hudConfig = config;
+        }
+      } catch {
+        stopHudSync();
+      }
+    }, 3000);
   }
 
   async function applyHudPreset(preset) {
@@ -6613,11 +6870,44 @@
   }
 
   function wireHudPanel() {
-    $("hud-save").addEventListener("click", () => void saveHudConfig());
-    $("hud-refresh").addEventListener("click", () => void refreshHud());
-    $("hud-restart").addEventListener("click", () => void restartHud());
-    $("hud-reset").addEventListener("click", () => void resetHud());
-    $("hud-restore-template").addEventListener("click", () => void restoreHudTemplate());
+    $("hud-save").addEventListener("click", (event) => void hudBusy(event.currentTarget, "Guardando…", saveHudConfig));
+    $("hud-refresh").addEventListener(
+      "click",
+      (event) => void hudBusy(event.currentTarget, "Refrescando…", refreshHud),
+    );
+    $("hud-restart").addEventListener(
+      "click",
+      (event) => void hudBusy(event.currentTarget, "Reiniciando…", restartHud),
+    );
+    $("hud-reset").addEventListener(
+      "click",
+      (event) => void hudBusy(event.currentTarget, "Restaurando…", resetHud),
+    );
+    $("hud-restore-template").addEventListener(
+      "click",
+      (event) => void hudBusy(event.currentTarget, "Cargando plantilla…", restoreHudTemplate),
+    );
+    // El interruptor de visibilidad actúa al instante (hud_show/hud_hide) en lugar de
+    // esperar a guardar, y revierte si el shell rechaza la orden.
+    const visibleBox = $("hud-visible");
+    if (visibleBox) {
+      visibleBox.addEventListener("change", async (event) => {
+        const wanted = event.target.checked;
+        if (!IS_DESKTOP_APP) return;
+        visibleBox.disabled = true;
+        try {
+          await hudInvoke(wanted ? "hud_show" : "hud_hide");
+          const badge = $("hud-state-badge");
+          if (badge) badge.textContent = wanted ? "Activo" : "Inactivo";
+          $("hud-status").textContent = wanted ? "HUD mostrado." : "HUD oculto.";
+        } catch (error) {
+          visibleBox.checked = !wanted;
+          toast(`No se pudo ${wanted ? "mostrar" : "ocultar"} el HUD: ${errorMessage(error)}`, "error");
+        } finally {
+          visibleBox.disabled = false;
+        }
+      });
+    }
     $("hud-opacity").addEventListener("input", (event) => updateHudOpacityLabel(event.target.value));
     document.querySelectorAll("#hud-position-preset [data-hud-preset]").forEach((button) => {
       button.addEventListener("click", () => void applyHudPreset(button.dataset.hudPreset));
@@ -6625,6 +6915,1036 @@
     document.querySelectorAll("#hud-code-tabs [data-hud-code]").forEach((button) => {
       button.addEventListener("click", () => selectHudCodeTab(button.dataset.hudCode));
     });
+  }
+
+  // ---------- Go Live (modulo RTMP de TikTok, solo escritorio) ----------
+  const GOLIVE_LS_PATH = "tiklive.golive.cookiesPath";
+  const goliveState = {
+    busy: false,
+    streaming: false,
+    capabilities: null,
+    session: null,
+    dual: false,
+    diagnostics: null,
+    sdk: null,
+    sdkBusy: false,
+    sdkNote: "",
+  };
+
+  // Shared sanitizer: strips control characters, collapses whitespace, truncates.
+  function clipText(value, max) {
+    const limit = max || 140;
+    let text = String(value === null || value === undefined ? "" : value)
+      .split("")
+      .map((ch) => {
+        const code = ch.charCodeAt(0);
+        return code < 32 || code === 127 ? " " : ch;
+      })
+      .join("")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (text.length > limit) text = text.slice(0, limit - 3) + "...";
+    return text;
+  }
+
+  const GOLIVE_SOURCE_MESSAGES = {
+    file_read: (s) => `No se pudo leer ${clipText(s.path || "el archivo", 80)}.`,
+    bad_json: (s) =>
+      s.line
+        ? `El archivo de cookies no es JSON válido (línea ${s.line}${s.column ? `, columna ${s.column}` : ""}).`
+        : `El archivo de cookies no es JSON válido${s.stage ? ` (${clipText(s.stage, 40)})` : ""}.`,
+    no_tiktok_cookies: () => "El archivo no contiene cookies de TikTok.",
+    missing_session_cookie: () => "Falta la cookie de sesión (sessionid). Vuelve a exportar las cookies.",
+    expired: (s) => `La cookie ${clipText(s.name || "de sesión", 40)} ha caducado. Vuelve a exportarlas.`,
+    client_config: () => "No se pudo obtener la configuración del cliente de TikTok.",
+    sign: (s) => `El firmado de la petición falló${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
+    network: (s) => `Fallo de red${s.stage ? ` (${clipText(s.stage, 40)})` : ""}. Revisa tu conexión.`,
+    api: (s) =>
+      `La API de TikTok devolvió el código ${s.code || "?"}${s.stage ? ` (${clipText(s.stage, 40)})` : ""}${
+        s.hint ? `: ${clipText(s.hint, 120)}` : ""
+      }.`,
+    http: (s) =>
+      `TikTok respondió HTTP ${s.status || "?"} (${clipText(s.stage || "solicitud", 40)})${
+        s.hint ? `: ${clipText(s.hint, 120)}` : ""
+      }.`,
+    challenge: (s) =>
+      `TikTok pide una verificación previa (captcha o centro de verificación) en ${clipText(
+        s.stage || "el inicio de sesión",
+        40,
+      )}${s.hint ? `: ${clipText(s.hint, 120)}` : ""}. Usa el método del navegador e inténtalo de nuevo.`,
+    session_invalid: (s) =>
+      `La sesión guardada ya no es válida para TikTok (${clipText(s.stage || "webcast", 40)}, código ${
+        s.code || "?"
+      }). Vuelve a iniciar sesión con el navegador.`,
+    not_eligible: () => "Esta cuenta no puede iniciar directos ahora mismo.",
+    multi_stream_not_allowed: () => "Esta cuenta no permite la transmisión doble.",
+    missing_field: (s) => `Falta el campo obligatorio: ${clipText(s.field || "?", 40)}.`,
+    bad_push_url: () => "La URL de emisión no tiene un formato RTMP con clave.",
+    sdk_not_found: (s) =>
+      `Falta el SDK de firmado (webmssdk.js): sin él no se puede firmar alguna petición de TikTok. Copialo a la carpeta vendor de la aplicación o define TIKLIVE_WEBMSSDK_PATH.${
+        s.checked ? ` Buscado en: ${clipText(s.checked, 120)}.` : ""
+      }`,
+    sdk_read: (s) => `No se pudo leer el SDK de firmado: ${clipText(s.path || "?", 80)}.`,
+    sdk_ready: (s) => `El SDK de firmado está cargado (${Number(s.bytes || 0)} bytes).`,
+    sdk_unreadable: (s) =>
+      `El SDK de firmado existe pero no se puede leer: ${clipText(s.path || "?", 80)}.`,
+    js: (s) => `El SDK de TikTok falló${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
+    bad_result: () => "El SDK devolvió un resultado ilegible.",
+    no_tokens: () => "TikTok no devolvió tokens de emisión.",
+    ffmpeg_not_found: () =>
+      "Hace falta ffmpeg.exe para el relé RTMP local y no se encontró junto a la aplicación ni en PATH. Define TIKLIVE_FFMPEG_PATH con su ruta absoluta.",
+    spawn_failed: (s) => `No se pudo iniciar el relé RTMP${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
+    already_running: () => "Ya hay una sesión de RTMP TikTok en curso.",
+    invalid_target: () => "El destino del relé no está permitido.",
+    // Sesion de login.rs (QR, LIVE Studio, ventana nativa)
+    malformed: () => "La respuesta del servicio de QR no tiene un formato esperado.",
+    qr_expired: () => "El código QR caducó. Genera uno nuevo.",
+    qr_denied: () => "La autorización del código QR fue cancelada en el teléfono.",
+    cancelled: () => "Se canceló el inicio de sesión por QR.",
+    no_qr_session: () => "No hay un código QR activo. Genera uno primero.",
+    no_session_cookies: () =>
+      "TikTok no devolvió la cookie de sesión. Prueba el método del navegador.",
+    studio_not_found: () =>
+      "No se encontró ninguna sesión de TikTok LIVE Studio en las carpetas habituales.",
+    studio_locked: () =>
+      "El archivo de sesión de LIVE Studio está en uso. Cierra TikTok LIVE Studio e inténtalo de nuevo.",
+    studio_encrypted: () =>
+      "El almacén de cookies de LIVE Studio está protegido por Windows. Cierra TikTok LIVE Studio y usa el navegador o el QR.",
+    studio_bad_json: () => "El archivo de sesión de LIVE Studio no es un export de cookies legible.",
+    browser_window: () => "No se pudo abrir la ventana de inicio de sesión de TikTok.",
+    browser_closed: () => "La ventana de inicio de sesión se cerró sin completar la sesión.",
+    browser_timeout: () => "La ventana de inicio de sesión expiró sin una sesión activa.",
+    file_write: (s) => `No se pudo guardar la sesión${s.path ? ` en ${clipText(s.path, 80)}` : ""}.`,
+    no_app_data_dir: () => "No se pudo resolver la carpeta de datos de la aplicación.",
+  };
+
+  const GOLIVE_TOP_MESSAGES = {
+    already_active: "Ya hay una transmisión de TikTok activa en este servidor.",
+    no_active_room: "No hay una transmisión activa para actualizar en vivo.",
+    auth: "Las cookies de TikTok no son válidas o han caducado.",
+    room: "No se pudo abrir la sala en TikTok.",
+    sign: "El firmado de TikTok falló. Actualiza las cookies e inténtalo de nuevo.",
+    relay: "El relé RTMP local falló.",
+    login: "No se pudo obtener la sesión de TikTok.",
+  };
+
+  // Códigos estables de AccountCapabilities.blockedReason (nunca texto de la API).
+  const GOLIVE_BLOCKED_LABELS = {
+    banned: "la cuenta tiene un bloqueo de DIRECTO activo",
+    geo_blocked: "el país de la cuenta bloquea la opción de DIRECTO",
+    locale_restricted: "la región de la cuenta restringe la opción de DIRECTO",
+    empty_payload: "TikTok devolvió la elegibilidad vacía (sesión no reconocida)",
+    api_flag_off: "TikTok tiene el DIRECTO deshabilitado para esta cuenta",
+    no_live_access: "la cuenta no tiene acceso a LIVE (TikTok no concede permisos)",
+  };
+
+  function goliveBlockedLabel(reason) {
+    return GOLIVE_BLOCKED_LABELS[reason] || "la cuenta no tiene permisos de DIRECTO en TikTok";
+  }
+
+  function describeGoLiveError(err) {
+    let data = err;
+    if (data && typeof data === "object" && data.data && typeof data.data === "object") data = data.data;
+    const kind = data && data.kind ? String(data.kind) : "";
+    // TikTokLiveError always sets the phase kind ("room", "auth", "login", "relay") and
+    // keeps the real cause nested in `source`. The cause must win: showing only the phase
+    // is what turned a missing SDK into "no se pudo abrir la sala".
+    const source = data && data.source && typeof data.source === "object" ? data.source : null;
+    const sourceKind = source && source.kind ? String(source.kind) : "";
+    if (sourceKind && GOLIVE_SOURCE_MESSAGES[sourceKind]) return GOLIVE_SOURCE_MESSAGES[sourceKind](source);
+    if (kind && GOLIVE_TOP_MESSAGES[kind]) return GOLIVE_TOP_MESSAGES[kind];
+    if (kind) return `La operación falló (${clipText(kind, 40)}).`;
+    return errorMessage(err);
+  }
+
+  function goliveInvoke(command, args) {
+    if (!IS_DESKTOP_APP || !window.__tikliveTauri) {
+      return Promise.reject(new Error("RTMP TikTok solo está disponible en la aplicación de escritorio."));
+    }
+    return window.__tikliveTauri.invoke(command, args);
+  }
+
+  function goliveSetStatus(stateKey, text) {
+    const dot = $("golive-status-dot");
+    if (dot) dot.dataset.state = stateKey;
+    const label = $("golive-status-text");
+    if (label) label.textContent = text;
+  }
+
+  function goliveSetError(message) {
+    const box = $("golive-error");
+    if (!box) return;
+    box.textContent = message || "";
+    box.hidden = !message;
+  }
+
+  function goliveRenderChips() {
+    const chips = $("golive-chips");
+    if (!chips) return;
+    const caps = goliveState.capabilities;
+    chips.hidden = !caps;
+    if (!caps) return;
+    const chipGo = $("golive-chip-golive");
+    const capDot = $("golive-cap-dot");
+    if (chipGo) chipGo.classList.toggle("is-off", !caps.canGoLive);
+    if (capDot) capDot.dataset.state = caps.canGoLive ? "live" : "error";
+    const chipMulti = $("golive-chip-multi");
+    if (chipMulti) chipMulti.hidden = !caps.allowMultiStream;
+    const chipRaw = $("golive-chip-raw");
+    if (chipRaw) {
+      const raw = caps.rawStatus === null || caps.rawStatus === undefined ? "" : String(caps.rawStatus);
+      chipRaw.hidden = !raw;
+      chipRaw.textContent = raw ? `estado: ${clipText(raw, 40)}` : "";
+    }
+  }
+
+  function goliveRenderSession() {
+    const box = $("golive-session");
+    if (!box) return;
+    box.textContent = "";
+    const session = goliveState.session;
+    if (!goliveState.streaming || !session) {
+      box.appendChild(el("p", "empty", "Sin transmisión activa."));
+      return;
+    }
+    const rows = [
+      ["Sala", clipText(session.roomId || "desconocida", 60)],
+      ["Formato", session.isDual ? "Doble (horizontal + vertical)" : "Individual"],
+      ["Credenciales", clipText(session.redactedCredentials || "redactadas", 220)],
+    ];
+    rows.forEach((row) => {
+      const line = el("div", "golive-session-row");
+      line.appendChild(el("span", "golive-session-key", row[0]));
+      line.appendChild(el("span", "golive-session-value", row[1]));
+      box.appendChild(line);
+    });
+  }
+
+  // Diagnóstico del puente: por qué una acción está bloqueada. El comando solo
+  // devuelve nombres y estados, nunca valores de cookies, tokens ni claves RTMP.
+  function goliveRenderDiagnostics() {
+    const box = $("golive-diagnostics");
+    if (!box) return;
+    const d = goliveState.diagnostics;
+    box.textContent = "";
+    if (!d) {
+      box.hidden = true;
+      return;
+    }
+    const cookies = d.cookies && typeof d.cookies === "object" ? d.cookies : {};
+    const signer = d.signer && typeof d.signer === "object" ? d.signer : {};
+    const signerLabels = { ready: "presente", missing: "ausente", unreadable: "ilegible" };
+    const facts = [];
+    facts.push(`Archivo de cookies: ${clipText(cookies.path || "sin ruta", 90)}${cookies.exists ? "" : " (no existe)"}.`);
+    if (cookies.failure) {
+      facts.push(`Sesión: ${clipText(String(cookies.failure), 60)}.`);
+    } else {
+      facts.push(
+        `Sesión: ${clipText(cookies.sessionMarker || "sin cookie de sesión", 40)}${
+          cookies.cookieCount ? ` (${cookies.cookieCount} cookies de TikTok)` : ""
+        }.`,
+      );
+    }
+    facts.push(
+      signer.state === "ready"
+        ? `SDK de firmado: presente (${GOLIVE_SDK_ORIGINS[String(signer.origin || "")] || "local"}, ${Math.max(
+            1,
+            Math.round(Number(signer.bytes || 0) / 1024),
+          )} KB).`
+        : `SDK de firmado: ${signerLabels[String(signer.state)] || clipText(signer.state || "desconocido", 30)}.`,
+    );
+    facts.push(`ffmpeg para el relé: ${d.ffmpeg ? clipText(d.ffmpeg, 70) : "no encontrado"}.`);
+    if (Array.isArray(d.dualPorts) && d.dualPorts.length) facts.push(`Puertos del relé: ${d.dualPorts.join(" / ")}.`);
+    if (d.activeRoomId) facts.push(`Sala registrada por la aplicación: ${clipText(d.activeRoomId, 24)}.`);
+    facts.forEach((fact) => box.appendChild(el("p", "golive-diagnostic-line", fact)));
+    box.hidden = false;
+  }
+
+  async function goliveDiagnose(path) {
+    if (!IS_DESKTOP_APP || !window.__tikliveTauri) return;
+    try {
+      goliveState.diagnostics = await goliveInvoke("tiktok_golive_diagnostics", {
+        cookiesPath: path || "",
+      });
+    } catch {
+      // El lado del servidor en ejecución aún no expone el comando: nada que mostrar.
+      goliveState.diagnostics = null;
+    }
+    goliveRenderDiagnostics();
+  }
+
+  // --- SDK local de firmado (webmssdk.js): origen real + refresco manual. ---
+  // El puente solo reporta metadatos (origen, tamaño, edad, huella): nunca el
+  // contenido del archivo, cookies ni tokens.
+  const GOLIVE_SDK_ORIGINS = {
+    env: "variable de entorno",
+    appCache: "local (caché)",
+    exe: "junto al ejecutable",
+    vendor: "vendor (dev)",
+    other: "otra ubicación",
+  };
+
+  function goliveSdkLabel(report) {
+    if (!report) return "SDK de firmado: estado desconocido.";
+    const signer = report.signer && typeof report.signer === "object" ? report.signer : {};
+    if (signer.state === "ready") {
+      const kb = Math.max(1, Math.round(Number(signer.bytes || 0) / 1024));
+      const origin = GOLIVE_SDK_ORIGINS[String(signer.origin || "")] || "local";
+      return `SDK de firmado: ${origin}, ${kb} KB${report.stale ? " (caducado)" : ""}.`;
+    }
+    if (signer.state === "unreadable") return "SDK de firmado: ilegible. Prueba a actualizarlo.";
+    return "SDK de firmado: ausente. Inicia sesión o pulsa Actualizar SDK.";
+  }
+
+  async function goliveRefreshSdk() {
+    if (!IS_DESKTOP_APP || !window.__tikliveTauri) return;
+    try {
+      goliveState.sdk = await goliveInvoke("tiktok_sdk_status", {});
+    } catch {
+      // Backend sin el comando todavía (servidor antiguo): nada que mostrar.
+      goliveState.sdk = null;
+    }
+    const line = $("golive-sdk-status");
+    if (line) line.textContent = goliveState.sdkNote || goliveSdkLabel(goliveState.sdk);
+  }
+
+  // Keys must match the backend's serialized `kind` tag (SdkSyncError in sdk.rs is
+  // snake_case). The old camelCase keys missed every variant and fell through to the
+  // generic "No se pudo actualizar el SDK (no_url)" line the user reported.
+  const GOLIVE_SDK_SYNC_ERRORS = {
+    no_url: "No se detectó la URL del SDK: abre la ventana de inicio de sesión de TikTok y reintenta.",
+    network: "Fallo de red al descargar el SDK. Revisa la conexión e inténtalo de nuevo.",
+    too_small: "El archivo descargado es demasiado pequeño para ser el SDK.",
+    bad_content: "El archivo descargado no parece el SDK de firmado.",
+    io: "No se pudo escribir la caché local del SDK.",
+    no_app_data_dir: "No se pudo localizar la carpeta de datos de la aplicación.",
+    timeout: "La actualización del SDK superó el tiempo máximo.",
+  };
+
+  async function goliveSdkSync() {
+    if (!IS_DESKTOP_APP || !window.__tikliveTauri || goliveState.sdkBusy) return;
+    goliveState.sdkBusy = true;
+    goliveState.sdkNote = "Actualizando SDK...";
+    const btn = $("golive-sdk-sync");
+    if (btn) btn.disabled = true;
+    await goliveRefreshSdk();
+    try {
+      const r = await goliveInvoke("tiktok_sdk_sync", { force: true });
+      if (r && r.updated) {
+        const kb = Math.max(1, Math.round(Number(r.bytes || 0) / 1024));
+        const fp = clipText(String(r.fingerprint || "").slice(0, 10), 12);
+        goliveState.sdkNote = `SDK actualizado desde ${clipText(r.urlHost || "TikTok", 40)} (${kb} KB, huella ${fp}).`;
+      } else {
+        goliveState.sdkNote = "SDK ya al día: la caché local es reciente.";
+      }
+    } catch (err) {
+      const kind = err && typeof err === "object" ? String(err.kind || "network") : "network";
+      // no_url now carries a concrete `detail` from Rust (window state, probe counts,
+      // page scan), so the panel says why instead of repeating a generic sentence.
+      const detail =
+        err && typeof err === "object" && err.detail ? clipText(String(err.detail), 160) : "";
+      const base =
+        GOLIVE_SDK_SYNC_ERRORS[kind] || `No se pudo actualizar el SDK (${clipText(kind, 40)}).`;
+      goliveState.sdkNote = detail ? `${base} Detalle: ${detail}.` : base;
+    } finally {
+      goliveState.sdkBusy = false;
+      if (btn) btn.disabled = false;
+    }
+    await goliveRefreshSdk();
+    void goliveDiagnose(goliveReadPath());
+  }
+
+  function goliveRenderPorts() {
+    const live = goliveState.streaming;
+    const dual = Boolean(live && goliveState.session && goliveState.session.isDual);
+    const rows = [
+      ["landscape", live, "Horizontal"],
+      ["portrait", dual, "Vertical"],
+    ];
+    rows.forEach((row) => {
+      const stateText = document.querySelector(`[data-port-state="${row[0]}"]`);
+      const dot = document.querySelector(`.status-dot[data-port="${row[0]}"]`);
+      if (stateText) stateText.textContent = row[1] ? "Escuchando" : "Inactivo";
+      if (dot) dot.dataset.state = row[1] ? "live" : "idle";
+    });
+  }
+
+  function goliveRefresh() {
+    const busy = goliveState.busy;
+    const streaming = goliveState.streaming;
+    const caps = goliveState.capabilities;
+    const check = $("golive-check");
+    if (check) check.disabled = busy;
+    const qrNew = $("golive-qr-new");
+    if (qrNew) qrNew.disabled = busy || goliveLogin.qrActive;
+    const qrBrowser = $("golive-qr-browser");
+    if (qrBrowser) qrBrowser.disabled = busy || goliveLogin.browserActive;
+    const qrCancel = $("golive-qr-cancel");
+    // The QR window can be cancelled too, not only the native ticket.
+    if (qrCancel) {
+      qrCancel.disabled =
+        busy ||
+        (!goliveLogin.qrActive && !(goliveLogin.browserActive && goliveLogin.noteId === "golive-qr-state"));
+    }
+    const studioBtn = $("golive-studio-import");
+    if (studioBtn) studioBtn.disabled = busy;
+    const browserBtn = $("golive-browser-open");
+    if (browserBtn) browserBtn.disabled = busy || goliveLogin.browserActive;
+    const start = $("golive-start");
+    if (start) start.disabled = busy || streaming || !IS_DESKTOP_APP;
+    const stop = $("golive-stop");
+    if (stop) stop.disabled = busy || !streaming;
+    const dual = $("golive-dual");
+    if (dual) {
+      // El doble formato siempre está disponible: TikTok decide al crear la sala
+      // (data.multi_stream_url), así que la opción nunca se bloquea por create_info.
+      dual.disabled = busy || streaming;
+      dual.setAttribute("aria-checked", goliveState.dual ? "true" : "false");
+      dual.classList.toggle("is-on", goliveState.dual);
+    }
+    const updateBtn = $("golive-update");
+    if (updateBtn) {
+      updateBtn.hidden = !streaming;
+      updateBtn.disabled = busy || !streaming;
+    }
+    const updateHint = $("golive-update-hint");
+    if (updateHint) updateHint.hidden = !streaming;
+    goliveRenderChips();
+    goliveRenderPorts();
+    goliveRenderSession();
+    goliveRenderDiagnostics();
+    if (!busy) {
+      if (streaming) goliveSetStatus("live", "En directo");
+      else if (caps && caps.canGoLive) goliveSetStatus("waiting", "Listo para iniciar");
+      else if (caps) goliveSetStatus("error", "Cuenta no habilitada");
+      else goliveSetStatus("idle", "Sin verificar");
+    }
+  }
+
+  async function goliveRunCommand(fn) {
+    goliveState.busy = true;
+    goliveSetError("");
+    goliveRefresh();
+    try {
+      await fn();
+    } catch (err) {
+      goliveSetError(describeGoLiveError(err));
+      // Un fallo sin contexto visible era el problema original: al error real le
+      // acompañamos ahora el estado del puente (SDK, ffmpeg, archivo de sesión).
+      void goliveDiagnose(goliveReadPath());
+    } finally {
+      goliveState.busy = false;
+      goliveRefresh();
+    }
+  }
+
+  function goliveReadPath() {
+    try {
+      return localStorage.getItem(GOLIVE_LS_PATH) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function goliveSavePath(value) {
+    try {
+      localStorage.setItem(GOLIVE_LS_PATH, value);
+    } catch {
+      /* almacenamiento no disponible */
+    }
+  }
+
+  async function goliveCheck() {
+    const input = $("golive-cookies");
+    const path = ((input && input.value) || "").trim();
+    if (!path) {
+      goliveSetError("Indica la ruta del archivo cookies.json.");
+      return;
+    }
+    goliveSavePath(path);
+    goliveSetStatus("connecting", "Comprobando elegibilidad...");
+    const caps = await goliveInvoke("tiktok_check_eligibility", { cookiesPath: path });
+    goliveState.capabilities = {
+      canGoLive: Boolean(caps && caps.canGoLive),
+      allowMultiStream: Boolean(caps && caps.allowMultiStream),
+      rawStatus: caps && caps.rawStatus !== undefined ? caps.rawStatus : null,
+      blockedReason: caps && caps.blockedReason ? String(caps.blockedReason) : null,
+    };
+    if (!goliveState.capabilities.canGoLive) {
+      goliveSetError(`No se puede iniciar el DIRECTO: ${goliveBlockedLabel(goliveState.capabilities.blockedReason)}.`);
+      void goliveDiagnose(path);
+    }
+  }
+
+  async function goliveStart() {
+    const pathInput = $("golive-cookies");
+    const path = ((pathInput && pathInput.value) || "").trim();
+    if (!path) {
+      goliveSetError("Indica la ruta del archivo cookies.json.");
+      return;
+    }
+    const titleInput = $("golive-title");
+    const title = ((titleInput && titleInput.value) || "").trim();
+    if (!title) {
+      goliveSetError("El título de la transmisión es obligatorio.");
+      return;
+    }
+    const catSelect = $("golive-category");
+    const rawCat = ((catSelect && catSelect.value) || "").trim();
+    const categoryId = Number(rawCat);
+    if (!rawCat || !Number.isInteger(categoryId) || categoryId < 1) {
+      goliveSetError("Selecciona una categoría para iniciar la transmisión.");
+      return;
+    }
+    goliveSavePath(path);
+    const config = { title: title, dualLayout: goliveState.dual, categoryId: categoryId };
+    goliveSetStatus("connecting", "Abriendo la sala en TikTok...");
+    try {
+      const session = await goliveInvoke("tiktok_start_stream", { cookiesPath: path, config: config });
+      goliveState.streaming = true;
+      goliveState.session = session || null;
+      if (goliveState.dual && session && session.isDual === false) {
+        goliveSetError(
+          "TikTok no concedió la señal vertical al crear la sala. El directo continúa en formato horizontal; puedes detenerlo y reintentar con doble formato.",
+        );
+        toast("TikTok no concedió el doble formato. El directo sigue en horizontal.", "warn");
+      } else {
+        toast("La sala de transmisión está abierta. Configura OBS hacia el relé activo.", "ok");
+      }
+    } catch (err) {
+      const data = err && err.data && typeof err.data === "object" ? err.data : err;
+      if (data && String(data.kind) === "already_active") {
+        // The server already streams; mirror that state instead of blocking the UI.
+        goliveState.streaming = true;
+        goliveState.session = null;
+      }
+      throw err;
+    }
+  }
+
+  async function goliveUpdateLive() {
+    if (!goliveState.streaming) {
+      goliveSetError("Inicia una transmisión para actualizar el título y la categoría en vivo.");
+      return;
+    }
+    const titleInput = $("golive-title");
+    const title = ((titleInput && titleInput.value) || "").trim();
+    if (!title) {
+      goliveSetError("El título de la transmisión es obligatorio.");
+      return;
+    }
+    const catSelect = $("golive-category");
+    const rawCat = ((catSelect && catSelect.value) || "").trim();
+    const categoryId = Number(rawCat);
+    if (!rawCat || !Number.isInteger(categoryId) || categoryId < 1) {
+      goliveSetError("Selecciona una categoría para actualizar la transmisión.");
+      return;
+    }
+    goliveState.busy = true;
+    goliveSetError("");
+    goliveRefresh();
+    try {
+      await goliveInvoke("tiktok_update_stream", { title: title, categoryId: categoryId });
+      toast("Título y categoría actualizados en vivo.", "ok");
+    } catch (err) {
+      goliveSetError(
+        `No se pudo actualizar el título y la categoría en vivo: ${describeGoLiveError(err)} La transmisión y los relés siguen activos.`,
+      );
+      toast("No se pudo actualizar en vivo; el directo sigue activo.", "warn");
+    } finally {
+      goliveState.busy = false;
+      goliveRefresh();
+    }
+  }
+
+  async function goliveStop() {
+    const result = await goliveInvoke("tiktok_stop_stream", {});
+    goliveState.streaming = false;
+    goliveState.session = null;
+    goliveState.capabilities = null;
+    const stopped = result && typeof result.relaysStopped === "number" ? result.relaysStopped : 0;
+    if (result && result.roomId && result.roomFinished === false) {
+      const reason = result.finishReason ? ` (${clipText(String(result.finishReason), 200)})` : "";
+      goliveSetError(
+        `El relé local se detuvo${stopped ? ` (procesos cerrados: ${stopped})` : ""}, pero TikTok no cerró la sala${reason}. Finaliza el DIRECTO desde TikTok o TikTok LIVE Studio.`,
+      );
+      toast("Relé detenido. La sala de TikTok quedó abierta.", "warn");
+    } else if (result && result.roomFinished) {
+      toast("Transmisión detenida y sala cerrada en TikTok.", "ok");
+    } else {
+      toast(stopped > 0 ? `Transmisión detenida. Relés cerrados: ${stopped}.` : "Transmisión detenida.", "ok");
+    }
+  }
+
+  function goliveCopyDone(label) {
+    toast(`Copiado al portapapeles: ${label || "URL RTMP"}.`, "ok");
+  }
+
+  function goliveCopyFallback(text, label) {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    try {
+      document.execCommand("copy");
+      goliveCopyDone(label);
+    } catch {
+      toast("No se pudo copiar el texto.", "error");
+    }
+    document.body.removeChild(area);
+  }
+
+  function goliveCopy(text, label) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard
+        .writeText(text)
+        .then(() => goliveCopyDone(label), () => goliveCopyFallback(text, label));
+      return;
+    }
+    goliveCopyFallback(text, label);
+  }
+
+  // ---------- Go Live: modos de obtención de sesión (QR / LIVE Studio / navegador) ----------
+  const GOLIVE_LS_MODE = "tiklive.golive.method";
+  const goliveLogin = {
+    qrTimer: 0,
+    browserTimer: 0,
+    qrActive: false,
+    browserActive: false,
+    // Panel that owns the WebView2 login slot: the QR window and the plain login
+    // window share the same command and status, only the note they write changes.
+    noteId: "golive-browser-note",
+  };
+
+  function goliveNoteId() {
+    return goliveLogin.noteId === "golive-qr-state" ? "golive-qr-state" : "golive-browser-note";
+  }
+
+  function goliveNote(id, text) {
+    const note = $(id);
+    if (!note) return;
+    note.textContent = text ? clipText(text, 180) : "";
+    note.hidden = !text;
+  }
+
+  function goliveStopQrPoll() {
+    if (goliveLogin.qrTimer) clearInterval(goliveLogin.qrTimer);
+    goliveLogin.qrTimer = 0;
+  }
+
+  function goliveStopBrowserPoll() {
+    if (goliveLogin.browserTimer) clearInterval(goliveLogin.browserTimer);
+    goliveLogin.browserTimer = 0;
+  }
+
+  function goliveSetMode(mode) {
+    document.querySelectorAll("[data-golive-mode]").forEach((tab) => {
+      tab.setAttribute("aria-selected", tab.dataset.goliveMode === mode ? "true" : "false");
+    });
+    document.querySelectorAll("[data-golive-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.golivePanel !== mode;
+    });
+    if (mode !== "qr") {
+      goliveStopQrPoll();
+      goliveLogin.qrActive = false;
+    }
+    // The QR window owns the same backend slot as the login window; keep polling it
+    // while the panel that started it stays visible.
+    const keepsBrowserFlow = mode === "browser" || (mode === "qr" && goliveLogin.noteId === "golive-qr-state");
+    if (!keepsBrowserFlow) {
+      goliveStopBrowserPoll();
+      goliveLogin.browserActive = false;
+    }
+    try {
+      localStorage.setItem(GOLIVE_LS_MODE, mode);
+    } catch {
+      /* almacenamiento no disponible */
+    }
+    goliveRefresh();
+  }
+
+  // Adopta la ruta devuelta por un método de sesión: rellena el campo, persiste
+  // solo la ruta (nunca valores de cookies) y verifica la elegibilidad.
+  function goliveAdoptPath(path) {
+    if (!path) return;
+    const input = $("golive-cookies");
+    if (input) input.value = path;
+    goliveSavePath(path);
+    void goliveRunCommand(goliveCheck);
+  }
+
+  async function goliveQrTick() {
+    try {
+      const res = await goliveInvoke("tiktok_qr_poll", {});
+      const status = res && res.status ? String(res.status) : "";
+      if (status === "confirmed") {
+        goliveStopQrPoll();
+        goliveLogin.qrActive = false;
+        const img = $("golive-qr-img");
+        if (img) img.hidden = true;
+        goliveNote("golive-qr-state", "Sesión guardada. Comprobando la cuenta...");
+        goliveAdoptPath(res.cookiesPath);
+      } else if (status === "scanned") {
+        goliveNote("golive-qr-state", "Escaneado. Confirma el acceso en el teléfono.");
+      }
+    } catch (err) {
+      goliveStopQrPoll();
+      goliveLogin.qrActive = false;
+      const img = $("golive-qr-img");
+      if (img) img.hidden = true;
+      goliveNote("golive-qr-state", describeGoLiveError(err));
+    }
+    goliveRefresh();
+  }
+
+  async function goliveQrNew() {
+    const res = await goliveInvoke("tiktok_qr_start", {});
+    const payload = res && res.imageBase64 ? String(res.imageBase64) : "";
+    const img = $("golive-qr-img");
+    if (img && payload) {
+      img.src = payload.startsWith("data:") ? payload : `data:image/png;base64,${payload}`;
+      img.hidden = false;
+    }
+    goliveNote("golive-qr-state", "Escanea el código con la aplicación de TikTok.");
+    goliveLogin.qrActive = true;
+    goliveStopQrPoll();
+    goliveLogin.qrTimer = setInterval(() => void goliveQrTick(), 2000);
+    goliveRefresh();
+  }
+
+  async function goliveQrCancel() {
+    const ownedBrowserFlow = goliveLogin.browserActive && goliveLogin.noteId === "golive-qr-state";
+    goliveStopQrPoll();
+    goliveLogin.qrActive = false;
+    if (ownedBrowserFlow) {
+      goliveStopBrowserPoll();
+      goliveLogin.browserActive = false;
+    }
+    try {
+      await goliveInvoke("tiktok_qr_cancel", {});
+    } catch {
+      /* el backend ya canceló el boleto; nada que reportar */
+    }
+    const img = $("golive-qr-img");
+    if (img) img.hidden = true;
+    goliveNote(
+      "golive-qr-state",
+      ownedBrowserFlow
+        ? "QR cancelado. Cierra la ventana de TikTok si sigue abierta."
+        : "Inicio de sesión por QR cancelado.",
+    );
+    goliveRefresh();
+  }
+
+  async function goliveStudioImport() {
+    const res = await goliveInvoke("tiktok_import_live_studio", {});
+    if (res && res.cookiesPath) {
+      goliveNote(
+        "golive-studio-note",
+        `Sesión importada de LIVE Studio (${res.cookieCount} cookies). Comprobando la cuenta...`,
+      );
+      goliveAdoptPath(res.cookiesPath);
+    }
+  }
+
+  async function goliveBrowserTick() {
+    try {
+      const st = await goliveInvoke("tiktok_browser_login_status", {});
+      const state = st && st.state ? String(st.state) : "";
+      const noteId = goliveNoteId();
+      if (state === "saved") {
+        goliveStopBrowserPoll();
+        goliveLogin.browserActive = false;
+        const img = $("golive-qr-img");
+        if (img) img.hidden = true;
+        goliveNote(noteId, "Sesión guardada. Comprobando la cuenta...");
+        goliveRefresh();
+        goliveAdoptPath(st.cookiesPath);
+        void goliveRefreshSdk();
+      } else if (state === "failed") {
+        goliveStopBrowserPoll();
+        goliveLogin.browserActive = false;
+        goliveNote(noteId, describeGoLiveError(st.error || { kind: "login" }));
+        goliveRefresh();
+      }
+    } catch {
+      /* fallo transitorio del puente: la próxima ronda reintenta */
+    }
+  }
+
+  // Both login windows share the same backend slot; only the note and the mode differ.
+  async function goliveOpenLoginWindow(mode, noteId, waitingText) {
+    await goliveInvoke("tiktok_browser_login_start", mode ? { mode: mode } : {});
+    goliveLogin.noteId = noteId;
+    goliveNote(noteId, waitingText);
+    goliveLogin.browserActive = true;
+    goliveStopBrowserPoll();
+    goliveLogin.browserTimer = setInterval(() => void goliveBrowserTick(), 2000);
+    goliveRefresh();
+  }
+
+  async function goliveBrowserOpen() {
+    await goliveOpenLoginWindow(
+      null,
+      "golive-browser-note",
+      "Esperando el inicio de sesión en la ventana de TikTok...",
+    );
+  }
+
+  async function goliveQrBrowserOpen() {
+    await goliveOpenLoginWindow(
+      "qr",
+      "golive-qr-state",
+      "Abre el código QR en la ventana de TikTok, escanea con la app y confirma...",
+    );
+  }
+
+  function mountGoLive() {
+    const note = $("golive-bridge-note");
+    const desktop = $("golive-desktop");
+    if (!IS_DESKTOP_APP) {
+      if (note) note.hidden = false;
+      if (desktop) desktop.hidden = true;
+      goliveRenderPorts();
+      return;
+    }
+    const pathInput = $("golive-cookies");
+    if (pathInput) pathInput.value = goliveReadPath();
+    void goliveDiagnose(pathInput ? pathInput.value : "");
+    void goliveRefreshSdk();
+    document.querySelectorAll("[data-golive-mode]").forEach((tab) => {
+      tab.addEventListener("click", () => goliveSetMode(tab.dataset.goliveMode || "cookies"));
+    });
+    let savedMode = "cookies";
+    try {
+      savedMode = localStorage.getItem(GOLIVE_LS_MODE) || "cookies";
+    } catch {
+      /* almacenamiento no disponible */
+    }
+    if (!["cookies", "qr", "studio", "browser"].includes(savedMode)) savedMode = "cookies";
+    goliveSetMode(savedMode);
+    const qrBrowserBtn = $("golive-qr-browser");
+    if (qrBrowserBtn) {
+      qrBrowserBtn.addEventListener("click", () => void goliveRunCommand(goliveQrBrowserOpen));
+    }
+    const qrNewBtn = $("golive-qr-new");
+    if (qrNewBtn) qrNewBtn.addEventListener("click", () => void goliveRunCommand(goliveQrNew));
+    const qrCancelBtn = $("golive-qr-cancel");
+    if (qrCancelBtn) qrCancelBtn.addEventListener("click", () => void goliveRunCommand(goliveQrCancel));
+    const studioBtn = $("golive-studio-import");
+    if (studioBtn) studioBtn.addEventListener("click", () => void goliveRunCommand(goliveStudioImport));
+    const browserBtn = $("golive-browser-open");
+    if (browserBtn) browserBtn.addEventListener("click", () => void goliveRunCommand(goliveBrowserOpen));
+    const check = $("golive-check");
+    if (check) check.addEventListener("click", () => void goliveRunCommand(goliveCheck));
+    const start = $("golive-start");
+    if (start) start.addEventListener("click", () => void goliveRunCommand(goliveStart));
+    const stop = $("golive-stop");
+    if (stop) stop.addEventListener("click", () => void goliveRunCommand(goliveStop));
+    const updateLive = $("golive-update");
+    if (updateLive) updateLive.addEventListener("click", () => void goliveUpdateLive());
+    const sdkSyncBtn = $("golive-sdk-sync");
+    if (sdkSyncBtn) sdkSyncBtn.addEventListener("click", () => void goliveSdkSync());
+    const dual = $("golive-dual");
+    if (dual) {
+      dual.addEventListener("click", () => {
+        if (dual.disabled) return;
+        goliveState.dual = !goliveState.dual;
+        goliveRefresh();
+      });
+    }
+    document.querySelectorAll("[data-copy-rtmp]").forEach((button) => {
+      button.addEventListener("click", () => goliveCopy(button.dataset.copyRtmp || "", button.dataset.copyLabel));
+    });
+    goliveRefresh();
+  }
+
+  function refreshGoLive() {
+    goliveRefresh();
+  }
+
+  // ---------- Reglas clasicas (motor de acciones de TikTok) ----------
+  const CLASSIC_TRIGGER_LABELS = {
+    gift: "Regalo",
+    follow: "Follow",
+    share: "Share",
+    subscribe: "Suscripción",
+    chat: "Chat",
+    join: "Entrada",
+    likes: "Likes",
+  };
+  const CLASSIC_STEP_LABELS = {
+    sound: "Sonido",
+    media: "Media",
+    speak: "Voz",
+    obsScene: "Escena OBS",
+    webhook: "Webhook",
+    counter: "Contador",
+    obs: "Acción OBS",
+  };
+  const CLASSIC_ROLE_LABELS = {
+    everyone: "todos",
+    followers: "seguidores",
+    friends: "amigos",
+    subscribers: "suscriptores",
+    moderators: "moderadores",
+  };
+
+  const classicState = { revision: 0, rules: [], loading: false };
+
+  function classicTriggerSummary(trigger) {
+    const kind = trigger && trigger.kind ? String(trigger.kind) : "";
+    const label = CLASSIC_TRIGGER_LABELS[kind] || "Evento";
+    const parts = [label];
+    if (kind === "gift") {
+      if (trigger.giftName) parts.push(clipText(trigger.giftName, 24));
+      if (trigger.minCoins) parts.push(`mín. ${trigger.minCoins} coins`);
+    } else if (kind === "chat") {
+      if (trigger.match === "command" && trigger.text) parts.push(`comando ${trigger.text}`);
+      else if (trigger.match === "contains" && trigger.text) parts.push(`contiene "${clipText(trigger.text, 24)}"`);
+      else if (trigger.match === "any") parts.push("cualquier mensaje");
+      if (trigger.from && trigger.from !== "everyone") parts.push(CLASSIC_ROLE_LABELS[trigger.from] || trigger.from);
+    } else if (kind === "subscribe" && trigger.tier) {
+      parts.push(String(trigger.tier));
+    } else if (kind === "likes" && trigger.every) {
+      parts.push(`cada ${trigger.every}`);
+    }
+    return parts.join(" · ");
+  }
+
+  function classicStepsSummary(steps) {
+    if (!Array.isArray(steps) || steps.length === 0) return "Sin acciones";
+    return steps
+      .map((step) => {
+        const label = CLASSIC_STEP_LABELS[step && step.kind] || "Acción";
+        if (step.kind === "speak" && step.text) return `${label} "${clipText(step.text, 30)}"`;
+        if (step.kind === "obsScene" && step.scene) return `${label} ${clipText(step.scene, 24)}`;
+        if (step.kind === "counter" && step.key) return `${label} ${clipText(step.key, 24)}`;
+        return label;
+      })
+      .join(", ");
+  }
+
+  async function loadClassicRules() {
+    if (classicState.loading) return;
+    classicState.loading = true;
+    const list = $("classic-rule-list");
+    try {
+      const data = await api("/api/rules");
+      classicState.revision = Number(data && data.revision) || 0;
+      classicState.rules = Array.isArray(data && data.rules) ? data.rules : [];
+      renderClassicRules();
+    } catch (err) {
+      classicState.rules = [];
+      if (list) {
+        list.textContent = "";
+        list.appendChild(el("p", "empty", `No se pudieron leer las reglas: ${errorMessage(err)}`));
+      }
+    } finally {
+      classicState.loading = false;
+    }
+  }
+
+  function renderClassicRules() {
+    const list = $("classic-rule-list");
+    if (!list) return;
+    list.textContent = "";
+    if (classicState.rules.length === 0) {
+      list.appendChild(el("p", "empty", "No hay reglas clásicas. Créalas en el editor completo."));
+      return;
+    }
+    classicState.rules.forEach((rule) => {
+      const row = el("div", "classic-rule");
+      if (rule.enabled) row.classList.add("is-enabled");
+      const head = el("div", "classic-rule-head");
+      head.appendChild(el("span", "classic-rule-name", clipText(rule.name || rule.id, 60)));
+      head.appendChild(el("span", "chat-tag", classicTriggerSummary(rule.trigger)));
+      const toggle = el("button", "switch-btn");
+      if (rule.enabled) toggle.classList.add("is-on");
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", rule.enabled ? "true" : "false");
+      toggle.setAttribute("aria-label", `Activar o desactivar la regla ${rule.name || rule.id}`);
+      toggle.addEventListener("click", () => {
+        void saveClassicRules(
+          classicState.rules.map((other) => {
+            if (other.id !== rule.id) return other;
+            const next = Object.assign({}, other);
+            next.enabled = !other.enabled;
+            return next;
+          }),
+        );
+      });
+      head.appendChild(toggle);
+      row.appendChild(head);
+      row.appendChild(el("p", "classic-rule-steps", classicStepsSummary(rule.steps)));
+      const actions = el("div", "card-actions wrap");
+      const test = el("button", "btn btn-small", "Probar");
+      test.type = "button";
+      test.addEventListener("click", () => {
+        const username = overlayUsername() || "usuario_prueba";
+        test.textContent = "Enviando...";
+        test.disabled = true;
+        api(`/api/rules/${encodeURIComponent(rule.id)}/test`, { method: "POST", body: { username: username } })
+          .then(() => toast(`Prueba enviada: ${clipText(rule.name || rule.id, 40)}`, "ok"))
+          .catch((err) => toast(errorMessage(err), "error"))
+          .finally(() => {
+            test.textContent = "Probar";
+            test.disabled = false;
+          });
+      });
+      actions.appendChild(test);
+      const remove = el("button", "btn btn-small", "Eliminar");
+      remove.type = "button";
+      remove.addEventListener("click", () => {
+        if (!window.confirm(`¿Eliminar la regla "${rule.name || rule.id}"?`)) return;
+        void saveClassicRules(classicState.rules.filter((other) => other.id !== rule.id));
+      });
+      actions.appendChild(remove);
+      row.appendChild(actions);
+      list.appendChild(row);
+    });
+  }
+
+  async function putClassicRules(rules) {
+    try {
+      return await api("/api/rules", { method: "PUT", body: { revision: classicState.revision, rules: rules } });
+    } catch (err) {
+      if (err && err.status === 409) {
+        // Conflict: another writer advanced the revision. Refresh and retry once.
+        const fresh = await api("/api/rules");
+        classicState.revision = Number(fresh && fresh.revision) || 0;
+        return api("/api/rules", { method: "PUT", body: { revision: classicState.revision, rules: rules } });
+      }
+      throw err;
+    }
+  }
+
+  async function saveClassicRules(rules) {
+    const status = $("classic-rule-status");
+    try {
+      if (status) status.textContent = "Guardando...";
+      await putClassicRules(rules);
+      await loadClassicRules();
+      if (status) status.textContent = "Guardado.";
+    } catch (err) {
+      if (status) status.textContent = `Error: ${errorMessage(err)}`;
+      await loadClassicRules();
+    }
+  }
+
+  function wireClassicRules() {
+    const reload = $("classic-rule-reload");
+    if (reload) reload.addEventListener("click", () => void loadClassicRules());
+    const nuevo = $("classic-rule-new");
+    if (nuevo) {
+      nuevo.addEventListener("click", () => {
+        window.open("/actions.html", "_blank", "noopener");
+      });
+    }
   }
 
   // ---------- Boot ----------
@@ -6645,6 +7965,7 @@
     applyAppearance();
     await loadStatus();
     await loadSettings();
+    void window.AFKUpdateNotice?.init({ onDetails: () => showView("updates") });
     await loadHistory();
     await loadEventCatalog();
     await loadMediaLibrary();
@@ -6663,6 +7984,8 @@
     renderOverlayControls();
     renderOverlayLinks();
     void refreshOverlayCustomizations();
+    mountGoLive();
+    wireClassicRules();
     setInterval(() => {
       if (document.visibilityState === "visible" && !state.serverOnline) loadStatus();
     }, 15000);

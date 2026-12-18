@@ -1,6 +1,6 @@
 # tiklive-tauri-desktop
 
-Tauri v2 shell for TikLive Multichat: a lightweight native window that supervises the Bun server as a
+Tauri v2 shell for AFK LiveDesk: a lightweight native window that supervises the Bun server as a
 sidecar process, shows the dashboard, lives in the system tray and registers the soundboard's global
 shortcuts natively (no keyboard focus required, no console window).
 
@@ -58,7 +58,7 @@ bundle time and installs, side by side with the app executable:
 
 ```
 <install dir>/
-├── TikLive Multichat.exe        (Tauri shell)
+├── AFK LiveDesk.exe        (Tauri shell)
 ├── tiklive-server.exe           (standalone Bun server; overlays and /tiklive.js are embedded)
 ├── tiklive-native.exe           (Piper TTS + ZIP accelerator; nativeEngine.ts finds it as a sibling)
 └── vendor/                      (piper/ runtime + voices/*.onnx; PiperTts.ts falls back to the

@@ -574,7 +574,20 @@ mod tests {
         candidates.push(
             root.join("..").join("..").join("..").join("dist").join("bin").join(exe("tiklive-windows-x64")),
         );
-        candidates.into_iter().find(|candidate| candidate.is_file())
+        candidates
+            .into_iter()
+            .find(|candidate| candidate.is_file() && looks_like_executable(candidate))
+    }
+
+    /// Un sidecar real empieza con la cabecera "MZ". Así los placeholders vacíos que
+    /// crea la validación ligera de CI (solo para que `tauri-build` compile) se tratan
+    /// como "no hay sidecar" y estos tests se saltan en lugar de fallar.
+    fn looks_like_executable(path: &std::path::Path) -> bool {
+        use std::io::Read;
+        let mut header = [0u8; 2];
+        std::fs::File::open(path)
+            .and_then(|mut file| file.read_exact(&mut header))
+            .is_ok_and(|()| header == [b'M', b'Z'])
     }
 
     /// Cold boot test: with the preferred port blocked by another process, the sidecar

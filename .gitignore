@@ -48,6 +48,9 @@ Thumbs.db
 # Reference repos (synced locally, never committed)
 .repos/
 
+# TikTok's proprietary signing bundle: dropped in locally, never committed
+apps/tauri-desktop/src-tauri/src/tiktok_rtmp/vendor/webmssdk.js
+
 # Desktop app build output
 
 apps/tauri-desktop/src-tauri/binaries/
@@ -74,3 +77,6 @@ target/
 .opencode/
 .agents/
 skills-lock.json
+
+# Graphify knowledge graph output (generated locally, not committed)
+graphify-out/

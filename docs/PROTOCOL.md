@@ -235,7 +235,7 @@ This is an additive change to the multichat surface; `MULTICHAT_PROTOCOL_VERSION
 ### In-app updates
 
 The desktop app's **Configuración → Actualizaciones** panel talks to four token-guarded routes.
-They query the GitHub Releases of `vxnez/tiklive-multichat` (`https://api.github.com/repos/vxnez/tiklive-multichat/releases`),
+They query the GitHub Releases of `vxnez/AFK-LiveDesk` (`https://api.github.com/repos/vxnez/AFK-LiveDesk/releases`),
 falling back to the local `gh` CLI when the repository is private or the API is rate-limited.
 
 - `GET /api/updates/check?channel=stable|canary` — compares the newest release of the channel
@@ -270,14 +270,20 @@ falling back to the local `gh` CLI when the repository is private or the API is 
   running. The server only downloads; it never executes anything.
 - `GET /api/updates/status` — current install state, one of:
   `{ "status": "idle" }`,
+  `{ "status": "checking", "channel": "stable" | "canary" }` (an install is validating the
+  newest release before downloading; a check run just before is cached for 10 minutes, so a
+  fresh download usually skips it),
   `{ "status": "downloading", "tag", "assetName", "receivedBytes", "totalBytes", "percent" }`,
   `{ "status": "downloaded", "tag", "assetName", "filePath", "size" }`, or
   `{ "status": "error", "phase": "check" | "download", "message" }`.
 
 When the state is `downloaded`, the Tauri shell runs the command `install_update_package` with
 `{ path: filePath }`. The Rust side validates that the file lives in the temp directory and its
-name contains `tiklive`, launches it detached (NSIS with `/S`, MSI with `msiexec /passive`) and
-exits the app so the installer can replace the binaries.
+name contains `tiklive`, launches the installer detached and interactive (so Windows can show
+its UAC prompt and progress; silent flags made failures invisible) and exits the app so the
+installer can replace the binaries. The dashboard can also call `open_installer_folder` with
+`{ path: filePath }` — it passes the same guards and only reveals the file in the OS file
+manager; it never executes it.
 
 ## Event types
 

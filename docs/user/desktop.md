@@ -1,6 +1,6 @@
 # Desktop app
 
-> **This repository is the TikLive Multichat fork.** It adds Twitch, a unified
+> **This repository is the AFK LiveDesk fork.** It adds Twitch, a unified
 > chat, a new dashboard and OBS WebSocket scene control. See
 > [multichat.md](./multichat.md) for the Windows installer, setup and known
 > limitations. The upstream notes below describe the original dashboard, which

@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import pkg from "../package.json" with { type: "json" };
+import { buildVersion } from "./generated/build-info.ts";
 import type { ServerOptions } from "./server.ts";
 
 export interface CliConfig {
@@ -133,7 +134,10 @@ Clients connect to ws://HOST:PORT/ws. Use the username "demo" for fake events.${
     ...(values["log-requests"] ? { logRequests: true } : {}),
     dataDir: values["data-dir"] ?? process.env.TIKLIVE_DATA_DIR ?? join(homedir(), ".tiklive"),
     sessions: { watch },
-    serverVersion: pkg.version,
+    // buildVersion (tag del release embebido en tiempo de compilación, ej.
+    // canary-YYYYMMDD-HHMM) prevalece sobre pkg.version para que la app
+    // instalada reporte la misma nomenclatura que el release de GitHub.
+    serverVersion: buildVersion ?? pkg.version,
   };
 
   if (!loopback && !token) {

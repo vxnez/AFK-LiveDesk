@@ -36,96 +36,124 @@
  *   top area and page header are drag regions. Interactive elements are no-drag.
  */
 
+/* ---------- Fonts: vendored locally (OFL, see vendor/fonts/) ---------- */
+@font-face {
+  font-family: "Alata";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/vendor/fonts/alata-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/vendor/fonts/instrumentsans-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Spline Sans Mono";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/vendor/fonts/splinesansmono-latin.woff2") format("woff2");
+}
+
 /* ---------- Tokens: light (default) ---------- */
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #ffffff;
-  --sidebar: #f6f6f7;
-  --surface: #ffffff;
-  --field: #ffffff;
-  --segmented: #efeff2;
+  --bg: #faf8ff;
+  --sidebar: #f4f3fc;
+  --surface: #f4f3fc;
+  --field: #faf8ff;
+  --segmented: #eeedf6;
   --segment-on: #ffffff;
-  --line: #ebebef;
-  --line-strong: #d7d7dd;
-  --hover: rgba(20, 20, 30, 0.05);
-  --active: #ffffff;
-  --text: #1c1c21;
-  --muted: #6b6b77;
-  --faint: #9d9da8;
-  --accent: #d62d6b;
+  --line: #e2e1eb;
+  --line-strong: #c4c5d5;
+  --hover: rgba(26, 27, 34, 0.05);
+  --active: #eeedf6;
+  --text: #1a1b22;
+  --muted: #444652;
+  --faint: #747684;
+  --accent: #3455b9;
+  --accent-btn: #3455b9;
+  --accent-btn-hover: #4a6bcf;
   --accent-text: #ffffff;
-  --accent-soft: rgba(214, 45, 107, 0.1);
-  --focus: #d62d6b;
-  --live: #e0245e;
-  --warning: #a86400;
-  --info: #2764b8;
-  --success: #1d8a4d;
-  --danger: #c4283f;
-  --switch-off: #d3d3d9;
+  --accent-soft: rgba(52, 85, 185, 0.1);
+  --focus: #3455b9;
+  --live: #c95a5a;
+  --warning: #a06a24;
+  --info: #3455b9;
+  --success: #2e7d54;
+  --danger: #b04a4a;
+  --switch-off: #c4c5d5;
   --shadow: 0 1px 2px rgba(16, 16, 24, 0.06), 0 10px 28px rgba(16, 16, 24, 0.1);
-  --radius: 14px;
-  --radius-sm: 8px;
-  --sidebar-width: 272px;
+  --radius: 12px;
+  --radius-sm: 6px;
+  --sidebar-width: 256px;
   --font:
-    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    "Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+  --font-display: "Alata", "Instrument Sans", system-ui, sans-serif;
+  --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 /* ---------- Tokens: dark ---------- */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #0f1016;
-    --sidebar: #13141c;
-    --surface: #161821;
-    --field: #12131b;
-    --segmented: #1b1d28;
-    --segment-on: #2b2e3d;
-    --line: #242735;
-    --line-strong: #33364a;
+    --bg: #121319;
+    --sidebar: #0d0e14;
+    --surface: #1a1b22;
+    --field: #0d0e14;
+    --segmented: #1e1f26;
+    --segment-on: #33343b;
+    --line: #34363f;
+    --line-strong: #444652;
     --hover: rgba(255, 255, 255, 0.05);
-    --active: #1f2230;
-    --text: #e9e9f1;
-    --muted: #8b8fa7;
-    --faint: #62677d;
-    --accent: #ff4f8b;
+    --active: #1e1f26;
+    --text: #e2e1eb;
+    --muted: #c4c5d5;
+    --faint: #8e909e;
+    --accent: #b6c4ff;
     --accent-text: #ffffff;
-    --accent-soft: rgba(255, 79, 139, 0.14);
-    --focus: #ff4f8b;
-    --live: #e0245e;
-    --warning: #f0c060;
-    --info: #7ab8ff;
-    --success: #5fd39a;
-    --danger: #ff8a8a;
-    --switch-off: #3a3d50;
+    --accent-soft: rgba(182, 196, 255, 0.12);
+    --focus: #b6c4ff;
+    --live: #c95a5a;
+    --warning: #e8c48b;
+    --info: #b6c4ff;
+    --success: #8fd3ae;
+    --danger: #e6a2a2;
+    --switch-off: #33343b;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0f1016;
-  --sidebar: #13141c;
-  --surface: #161821;
-  --field: #12131b;
-  --segmented: #1b1d28;
-  --segment-on: #2b2e3d;
-  --line: #242735;
-  --line-strong: #33364a;
+  --bg: #121319;
+  --sidebar: #0d0e14;
+  --surface: #1a1b22;
+  --field: #0d0e14;
+  --segmented: #1e1f26;
+  --segment-on: #33343b;
+  --line: #34363f;
+  --line-strong: #444652;
   --hover: rgba(255, 255, 255, 0.05);
-  --active: #1f2230;
-  --text: #e9e9f1;
-  --muted: #8b8fa7;
-  --faint: #62677d;
-  --accent: #ff4f8b;
+  --active: #1e1f26;
+  --text: #e2e1eb;
+  --muted: #c4c5d5;
+  --faint: #8e909e;
+  --accent: #b6c4ff;
   --accent-text: #ffffff;
-  --accent-soft: rgba(255, 79, 139, 0.14);
-  --focus: #ff4f8b;
-  --live: #e0245e;
-  --warning: #f0c060;
-  --info: #7ab8ff;
-  --success: #5fd39a;
-  --danger: #ff8a8a;
-  --switch-off: #3a3d50;
+  --accent-soft: rgba(182, 196, 255, 0.12);
+  --focus: #b6c4ff;
+  --live: #c95a5a;
+  --warning: #e8c48b;
+  --info: #b6c4ff;
+  --success: #8fd3ae;
+  --danger: #e6a2a2;
+  --switch-off: #33343b;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
@@ -161,6 +189,11 @@ h3 {
   margin: 0;
   font-weight: 600;
 }
+h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.25px;
+}
 a {
   color: inherit;
 }
@@ -190,7 +223,7 @@ button {
   color: var(--muted);
 }
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.92em;
   font-variant-ligatures: none;
 }
@@ -287,7 +320,9 @@ button {
 }
 .crumbs li:last-child {
   color: var(--text);
-  font-weight: 500;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 400;
 }
 
 /* ---------- Sidebar ---------- */
@@ -296,9 +331,9 @@ button {
 }
 .brand {
   display: inline-block;
-  font-size: 19px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--text);
   text-decoration: none;
 }
@@ -377,6 +412,56 @@ a.profile-link:hover {
 }
 .nav-link svg {
   flex: none;
+}
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.nav-group-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted-2, var(--muted));
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.nav-group-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.nav-group-toggle svg {
+  flex: none;
+  transition: transform 0.15s ease;
+}
+.nav-group.is-open .nav-group-toggle svg {
+  transform: rotate(180deg);
+}
+.nav-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 8px;
+}
+.nav-group-items[hidden] {
+  display: none;
+}
+.update-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 2px 2px;
 }
 .sb-spacer {
   flex: 1 0 16px;
@@ -598,18 +683,17 @@ a.profile-link:hover {
 .btn-small {
   height: 26px;
   padding: 0 9px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   font-size: 12.5px;
 }
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-btn);
+  border-color: rgba(182, 196, 255, 0.3);
   color: var(--accent-text);
   font-weight: 600;
 }
 .btn-primary:hover:not(:disabled) {
-  background: var(--accent);
-  filter: brightness(1.07);
+  background: var(--accent-btn-hover);
 }
 .btn-ghost {
   border-color: transparent;
@@ -673,7 +757,7 @@ a.profile-link:hover {
   padding-left: 24px;
 }
 .range {
-  accent-color: var(--accent);
+  accent-color: var(--accent-btn);
   margin: 0;
   cursor: pointer;
 }
@@ -703,7 +787,7 @@ a.profile-link:hover {
   transition: transform 0.15s ease;
 }
 .switch[aria-checked="true"] {
-  background: var(--accent);
+  background: var(--accent-btn);
 }
 .switch[aria-checked="true"]::after {
   transform: translateX(16px);
@@ -848,8 +932,9 @@ a.profile-link:hover {
   font-variant-numeric: tabular-nums;
 }
 .badge-accent {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .avatar {
   position: relative;

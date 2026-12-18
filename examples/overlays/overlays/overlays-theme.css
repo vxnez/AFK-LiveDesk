@@ -1,0 +1,317 @@
+/*
+ * overlays-theme.css — tiklive shared studio design system
+ *
+ * Neutral, low-gloss glass surfaces with restrained accents tuned to sit
+ * alongside poll.html and wheel.html. Also owns the shared safe-area and
+ * horizontal (16:9) / vertical (9:16) layout slots so the four overlays keep
+ * their zones without colliding on TikTok LIVE.
+ */
+
+:root {
+  /* Studio tokens — iPhone-style translucent glass (near-colorless, low opacity) */
+  --studio-surface: rgba(18, 18, 22, 0.20);
+  --studio-surface-strong: rgba(18, 18, 22, 0.24);
+  --studio-surface-soft: rgba(255, 255, 255, 0.06);
+  --studio-surface-softer: rgba(255, 255, 255, 0.04);
+  --studio-border: rgba(255, 255, 255, 0.22);
+  --studio-border-soft: rgba(255, 255, 255, 0.14);
+  --studio-border-strong: rgba(255, 255, 255, 0.28);
+  --studio-text: #f2f4f7;
+  --studio-muted: rgba(242, 244, 247, 0.68);
+  --studio-faint: rgba(242, 244, 247, 0.44);
+
+  /* Glass aliases (kept for existing overlays and shared classes) */
+  --glass-bg: var(--studio-surface);
+  --glass-bg-strong: var(--studio-surface-strong);
+  --glass-bg-solid: #0e0f13;
+  --glass-bg-soft: var(--studio-surface-soft);
+  --glass-bg-softer: var(--studio-surface-softer);
+  --glass-border: var(--studio-border);
+  --glass-border-soft: var(--studio-border-soft);
+  --glass-border-strong: var(--studio-border-strong);
+  --glass-highlight: rgba(255, 255, 255, 0.24);
+  --glass-blur: 20px;
+  --glass-saturate: 150%;
+
+  /* Typography & ink */
+  --glass-text: var(--studio-text);
+  --glass-muted: var(--studio-muted);
+  --glass-faint: var(--studio-faint);
+  --glass-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  --font-ui: "Segoe UI Variable Display", "Segoe UI", Inter, "Helvetica Neue", Arial, system-ui, sans-serif;
+  --font-numeric: "Segoe UI Variable Display", "Segoe UI", Inter, system-ui, sans-serif;
+
+  /* Restrained studio accents */
+  --glass-gold: #d4b87c;
+  --glass-pink: #d38aa4;
+  --glass-cyan: #89b7c7;
+  --glass-green: #72b892;
+  --glass-red: #c75b68;
+  --glass-amber: #c9a15a;
+  --glass-violet: #a79ccb;
+
+  /* Shape, depth, motion */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
+  --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  --glass-shadow-soft: 0 7px 20px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-spring: cubic-bezier(0.22, 1.1, 0.36, 1);
+  --tl-fx-z: 2147482000;
+
+  /* Safe areas — landscape (16:9) defaults */
+  --safe-top: 16px;
+  --safe-right: 16px;
+  --safe-bottom: 16px;
+  --safe-left: 16px;
+  --safe-top-portrait: 104px;
+  --safe-right-portrait: 10px;
+  --safe-bottom-portrait: 148px;
+  --safe-left-portrait: 12px;
+
+  /* Layout slots — landscape (16:9) defaults.
+     goal: top center, edge-to-edge (full viewport width minus safety margins);
+     alerts: banner under goal; leaderboard: right edge below alerts;
+     chat: bottom-right, separated below the leaderboard. */
+  --layout-goal-top: var(--safe-top);
+  --layout-goal-width: calc(100vw - var(--safe-left) - var(--safe-right));
+  --layout-alerts-top: calc(var(--safe-top) + 100px);
+  --layout-alerts-width: min(560px, 82vw);
+  --layout-alerts-height: 84px;
+  --layout-chat-right: var(--safe-right);
+  --layout-chat-bottom: var(--safe-bottom);
+  --layout-chat-width: min(440px, calc(100vw - var(--safe-left) - var(--safe-right)));
+  --layout-board-right: var(--safe-right);
+  --layout-board-top: calc(var(--layout-alerts-top) + var(--layout-alerts-height) + 16px);
+  --layout-board-translate: 0%;
+  --layout-board-width: clamp(320px, 24vw, 370px);
+  --layout-board-max-height: min(335px, 34vh);
+  --layout-chat-max-height: max(0px, calc(100vh - var(--layout-board-top) - var(--layout-board-max-height) - 16px - var(--safe-bottom)));
+}
+
+/* Vertical (9:16) / portrait phone layout for TikTok LIVE safe zones. */
+@media (orientation: portrait), (max-aspect-ratio: 1 / 1) {
+  :root {
+    --safe-top: var(--safe-top-portrait);
+    --safe-right: var(--safe-right-portrait);
+    --safe-bottom: var(--safe-bottom-portrait);
+    --safe-left: var(--safe-left-portrait);
+    --layout-goal-top: var(--safe-top-portrait);
+    --layout-goal-width: calc(100vw - var(--safe-left-portrait) - var(--safe-right-portrait));
+    --layout-alerts-top: calc(var(--safe-top-portrait) + 100px);
+    --layout-alerts-width: min(640px, 92vw);
+    --layout-alerts-height: 80px;
+    /* Right bias clears TikTok's vertical interaction rail; bottom clears native UI. */
+    --layout-chat-right: calc(var(--safe-right-portrait) + 82px);
+    --layout-chat-bottom: var(--safe-bottom-portrait);
+    --layout-chat-width: min(600px, calc(100vw - var(--safe-left-portrait) - var(--layout-chat-right) - 12px));
+    --layout-board-right: var(--safe-right-portrait);
+    --layout-board-top: calc(var(--layout-alerts-top) + var(--layout-alerts-height) + 16px);
+    --layout-board-translate: 0%;
+    --layout-board-width: min(300px, 38vw);
+    --layout-board-max-height: min(335px, 34vh);
+    --layout-chat-max-height: max(0px, calc(100vh - var(--layout-board-top) - var(--layout-board-max-height) - 16px - var(--safe-bottom-portrait)));
+  }
+}
+
+/* Explicit ?layout=vertical override (class applied by each overlay). */
+:root.is-portrait {
+  --safe-top: var(--safe-top-portrait);
+  --safe-right: var(--safe-right-portrait);
+  --safe-bottom: var(--safe-bottom-portrait);
+  --safe-left: var(--safe-left-portrait);
+  --layout-goal-top: var(--safe-top-portrait);
+  --layout-goal-width: calc(100vw - var(--safe-left-portrait) - var(--safe-right-portrait));
+  --layout-alerts-top: calc(var(--safe-top-portrait) + 100px);
+  --layout-alerts-width: min(640px, 92vw);
+  --layout-alerts-height: 80px;
+  --layout-chat-right: calc(var(--safe-right-portrait) + 82px);
+  --layout-chat-bottom: var(--safe-bottom-portrait);
+  --layout-chat-width: min(600px, calc(100vw - var(--safe-left-portrait) - var(--layout-chat-right) - 12px));
+  --layout-board-right: var(--safe-right-portrait);
+  --layout-board-top: calc(var(--layout-alerts-top) + var(--layout-alerts-height) + 16px);
+  --layout-board-translate: 0%;
+  --layout-board-width: min(300px, 38vw);
+  --layout-board-max-height: min(335px, 34vh);
+  --layout-chat-max-height: max(0px, calc(100vh - var(--layout-board-top) - var(--layout-board-max-height) - 16px - var(--safe-bottom-portrait)));
+}
+
+/* Explicit ?layout=horizontal override (class applied by each overlay). */
+:root.is-landscape {
+  --safe-top: 16px;
+  --safe-right: 16px;
+  --safe-bottom: 16px;
+  --safe-left: 16px;
+  --layout-goal-top: 16px;
+  --layout-goal-width: calc(100vw - 32px);
+  --layout-alerts-top: calc(var(--safe-top) + 100px);
+  --layout-alerts-width: min(560px, 82vw);
+  --layout-alerts-height: 84px;
+  --layout-chat-right: 16px;
+  --layout-chat-bottom: 16px;
+  --layout-chat-width: min(440px, calc(100vw - 32px));
+  --layout-board-right: 16px;
+  --layout-board-top: calc(var(--layout-alerts-top) + var(--layout-alerts-height) + 16px);
+  --layout-board-translate: 0%;
+  --layout-board-width: clamp(320px, 24vw, 370px);
+  --layout-board-max-height: min(335px, 34vh);
+  --layout-chat-max-height: max(0px, calc(100vh - var(--layout-board-top) - var(--layout-board-max-height) - 16px - var(--safe-bottom)));
+}
+
+/* Base translucent studio surface. Components add their own padding and radius. */
+.glass-surface {
+  position: relative;
+  color: var(--glass-text);
+  font-family: var(--font-ui);
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-border);
+  box-shadow: var(--glass-shadow);
+  text-shadow: var(--glass-text-shadow);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+.glass-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.16em 0.62em;
+  border: 1px solid var(--glass-border-soft);
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg-soft);
+  font-family: var(--font-ui);
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* Browsers without backdrop-filter still get a slightly firmer glass panel. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-surface {
+    background: var(--studio-surface-strong);
+  }
+}
+
+/* Shared keyframes (overlay-specific motion stays in each overlay's style). */
+@keyframes tl-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes tl-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes tl-pop-in {
+  0% { opacity: 0; transform: translateY(10px) scale(0.96); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes tl-pulse-soft {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
+}
+
+@keyframes tl-sheen {
+  0% { transform: translateX(-130%); }
+  60%, 100% { transform: translateX(240%); }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Fullscreen FX layer (goal.html uses overlays-fx.js ParticleField)          */
+/* -------------------------------------------------------------------------- */
+
+.tl-fx-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--tl-fx-z, 2147482000);
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  contain: strict;
+}
+
+.tl-particle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: var(--size, 24px);
+  height: var(--size, 24px);
+  color: var(--tint, #fff);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
+}
+
+.tl-particle svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tl-particle.tl-fx-likes,
+.tl-particle.tl-fx-coins,
+.tl-particle.tl-fx-follows {
+  animation: tl-fx-fall var(--dur, 4s) cubic-bezier(0.3, 0.1, 0.6, 1) var(--delay, 0s) both;
+}
+
+.tl-particle.tl-fx-shares,
+.tl-particle.tl-fx-viewers {
+  animation: tl-fx-rise var(--dur, 3.4s) cubic-bezier(0.2, 0.55, 0.35, 1) var(--delay, 0s) both;
+}
+
+@keyframes tl-fx-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(calc(var(--x, 50) * 1vw), -12vh, 0) rotate(calc(var(--rot, 180deg) * -1)) scale(0.72);
+  }
+  10% { opacity: var(--alpha, 0.9); }
+  82% { opacity: var(--alpha, 0.9); }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--x, 50) * 1vw + var(--dx, 0px)), 112vh, 0) rotate(var(--rot, 180deg)) scale(1);
+  }
+}
+
+@keyframes tl-fx-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(calc(var(--x, 50) * 1vw), 110vh, 0) rotate(calc(var(--rot, 0deg) * -0.5)) scale(0.55);
+  }
+  14% { opacity: var(--alpha, 0.75); }
+  80% { opacity: var(--alpha, 0.75); }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--x, 50) * 1vw + var(--dx, 0px)), -12vh, 0) rotate(calc(var(--rot, 0deg) * 0.5)) scale(1.08);
+  }
+}
+
+.tl-halo {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 48vmin;
+  height: 48vmin;
+  margin: -24vmin 0 0 -24vmin;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(137, 183, 199, 0.16) 0%, rgba(137, 183, 199, 0.07) 38%, rgba(137, 183, 199, 0) 68%);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: tl-fx-halo 1.15s ease-out both;
+}
+
+@keyframes tl-fx-halo {
+  0% { opacity: 0; transform: scale(0.45); }
+  28% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.55); }
+}

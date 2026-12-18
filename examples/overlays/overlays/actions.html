@@ -13,7 +13,7 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <title>tiklive actions</title>
+    <title>AFK LiveDesk · actions</title>
     <style>
       html,
       body {
@@ -227,7 +227,7 @@
       const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
       // Desktop app: the Tauri shell injects a bridge and keeps a native WASAPI player in
-      // `TikLive Multichat.exe`. Routing here keeps WebView2 silent, so Windows Volume
+      // `AFK LiveDesk.exe`. Routing here keeps WebView2 silent, so Windows Volume
       // Mixer and OBS Application Audio Capture see the app, not msedgewebview2.exe.
       // A plain browser/OBS source has no bridge and keeps using HTMLAudio.
       const nativeBridge = window.__tikliveTauri;

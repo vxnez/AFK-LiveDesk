@@ -1,15 +1,22 @@
 <!doctype html>
 <!--
   HUD Overlay: Floating transparent window showing unified multichat feed and active viewers.
-  Designed for the TikLive Multichat desktop app (Tauri v2).
+  Designed for the AFK LiveDesk desktop app (Tauri v2).
   Loaded as http://127.0.0.1:8090/overlays/hud.html inside the `hud-overlay` WebView window.
   Options: &token=… if the server requires one
+
+  Layout: three stacked zones inside a right-anchored glass panel.
+    Zone 1  Active platform header: only platforms really connected, tabular counts.
+    Zone 2  Micro-strip: one collapsing line for recent gift, follow, sub and share events.
+    Zone 3  Chat hub: the dominant area, capped DOM, masked top edge, smooth autoscroll.
+  The `window.hudApi` surface (config, viewers, feed, onEvent) and the custom HTML/CSS/JS
+  blocks injected from the dashboard are preserved unchanged.
 -->
 <html lang="es">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>TikLive HUD</title>
+    <title>AFK LiveDesk HUD</title>
     <style>
       :root {
         --bg: rgba(16, 16, 22, var(--hud-opacity, 0.85));
@@ -27,9 +34,14 @@
         --danger: #ef4444;
         --radius: 12px;
         --radius-sm: 8px;
-        --shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+        --shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
         --font: system-ui, -apple-system, "Segoe UI", sans-serif;
         --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        /* Platform identity colors (shared with the multichat hub cards). */
+        --tiktok: #ff2d55;
+        --twitch: #9146ff;
+        --kick: #53fc18;
+        --youtube: #ff0033;
       }
 
       * {
@@ -50,12 +62,23 @@
         -moz-osx-font-smoothing: grayscale;
       }
 
-      body {
-        background: var(--bg);
-        backdrop-filter: blur(20px) saturate(180%);
-        -webkit-backdrop-filter: blur(20px) saturate(180%);
-        border: 1px solid var(--line);
+      /* The floating panel: fixed to the right edge of the webview window. */
+      .hud-panel {
+        position: fixed;
+        inset-block: 14px;
+        inset-inline-end: 14px;
+        inset-inline-start: auto;
+        width: clamp(340px, 26vw, 430px);
+        max-width: calc(100% - 28px);
+        display: flex;
+        flex-direction: column;
+        background: color-mix(in srgb, rgb(10 13 20) calc(var(--hud-opacity, 0.85) * 100%), transparent);
+        backdrop-filter: blur(12px) saturate(130%);
+        -webkit-backdrop-filter: blur(12px) saturate(130%);
+        border: 1px solid rgba(255, 255, 255, 0.12);
         border-radius: var(--radius);
+        box-shadow: var(--shadow);
+        overflow: hidden;
       }
 
       /* Click-through mode: all pointer events pass through */
@@ -71,19 +94,16 @@
 
       /* Drag handle - always visible when not click-through */
       .hud-drag-handle {
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 28px;
+        position: relative;
+        flex: none;
         display: flex;
         align-items: center;
         justify-content: space-between;
+        min-height: 28px;
         padding: 0 12px;
         cursor: move;
         user-select: none;
-        z-index: 100;
-        border-radius: var(--radius) var(--radius) 0 0;
+        z-index: 10;
         background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent);
         border-bottom: 1px solid var(--line);
       }
@@ -140,51 +160,34 @@
         height: 14px;
       }
 
-      /* Main layout */
-      .hud-container {
-        display: flex;
-        flex-direction: column;
-        height: 100%;
-        overflow: hidden;
-      }
-
+      /* Main layout: three zones, the chat hub takes the dominant height. */
       .hud-content {
         flex: 1;
-        overflow: hidden;
-        display: flex;
-        flex-direction: column;
+        min-height: 0;
+        display: grid;
+        grid-template-rows: auto auto minmax(0, 1fr);
+        gap: 8px;
         padding: 8px;
-        margin-top: 4px; /* Account for drag handle */
+        overflow: hidden;
       }
 
-      /* Viewer bar - compact top bar with per-platform viewer counts */
+      /* ---- Zone 1: active platform header ---- */
       .hud-viewer-bar {
         display: flex;
         align-items: center;
         gap: 8px;
         padding: 6px 10px;
-        background: var(--surface);
+        background: rgba(255, 255, 255, 0.04);
         border: 1px solid var(--line);
         border-radius: var(--radius-sm);
-        margin-bottom: 8px;
-        flex-wrap: wrap;
-        min-height: 36px;
+        min-height: 34px;
+        min-width: 0;
+        overflow: hidden;
       }
 
       /* The viewer bar can be hidden from the dashboard filters */
       .hud-viewer-bar[hidden] {
         display: none;
-      }
-
-      /* Custom HTML injected from the dashboard */
-      .hud-custom:empty {
-        display: none;
-      }
-
-      .hud-custom {
-        margin-top: 8px;
-        font-size: 12px;
-        color: var(--text);
       }
 
       .viewer-item {
@@ -197,11 +200,12 @@
         font-size: 12px;
         font-weight: 500;
         white-space: nowrap;
+        min-width: 0;
       }
 
       .viewer-item .platform-icon {
-        width: 16px;
-        height: 16px;
+        width: 14px;
+        height: 14px;
         flex-shrink: 0;
       }
 
@@ -225,14 +229,111 @@
         height: 16px;
         background: var(--line);
         margin: 0 4px;
+        flex: none;
       }
 
-      /* Feed list */
+      /* Neutral state: nothing connected, no zeroed platform list. */
+      .viewer-idle {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .viewer-idle .idle-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--faint);
+        border: 1px solid var(--line-strong);
+        flex: none;
+      }
+
+      /* ---- Zone 2: micro event strip (auto-collapses when empty) ---- */
+      .hud-event-strip {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: nowrap;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+      }
+
+      .hud-event-strip[hidden] {
+        display: none;
+      }
+
+      .strip-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid var(--line);
+        border-inline-start: 3px solid var(--plat-color, var(--accent));
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--text);
+        min-width: 0;
+        max-width: 45%;
+        overflow: hidden;
+        animation: stripIn 0.22s ease-out;
+      }
+
+      .strip-item .strip-kind {
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        font-size: 9.5px;
+        font-weight: 700;
+        color: var(--muted);
+        flex: none;
+      }
+
+      .strip-item .strip-who {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+
+      @keyframes stripIn {
+        from {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      /* ---- Zone 3: chat hub ---- */
+      .hud-custom:empty {
+        display: none;
+      }
+
+      .hud-custom {
+        font-size: 12px;
+        color: var(--text);
+      }
+
       .hud-feed {
-        flex: 1;
+        position: relative;
+        min-height: 0;
         overflow-y: auto;
+        overscroll-behavior: contain;
         padding: 4px;
         margin: 0 -4px;
+        font-size: 14.5px;
+        line-height: 1.38;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+        /* Upper fade so messages dissolve as they leave the top edge. */
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 100%);
+        mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 100%);
       }
 
       .hud-feed::-webkit-scrollbar {
@@ -257,17 +358,18 @@
         margin: 0;
         padding: 0;
         display: flex;
-        flex-direction: column-reverse; /* Newest at bottom */
+        flex-direction: column; /* Newest at the bottom, appended and pinned by followFeedBottom */
+        gap: 6px;
       }
 
       .feed-item {
         display: flex;
         gap: 10px;
-        padding: 8px 10px;
+        padding: 7px 10px;
         border-radius: var(--radius-sm);
-        background: var(--surface);
+        background: rgba(255, 255, 255, 0.04);
         border: 1px solid var(--line);
-        margin-bottom: 6px;
+        border-inline-start: 3px solid var(--plat-color, var(--accent));
         animation: slideUp 0.25s ease-out;
         min-width: 0;
       }
@@ -289,8 +391,8 @@
       }
 
       .feed-avatar {
-        width: 32px;
-        height: 32px;
+        width: 30px;
+        height: 30px;
         border-radius: 50%;
         object-fit: cover;
         flex-shrink: 0;
@@ -298,8 +400,8 @@
       }
 
       .feed-avatar-fallback {
-        width: 32px;
-        height: 32px;
+        width: 30px;
+        height: 30px;
         border-radius: 50%;
         background: var(--accent-soft);
         color: var(--accent);
@@ -328,7 +430,7 @@
 
       .feed-name {
         font-weight: 600;
-        font-size: 13px;
+        font-size: 13.5px;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -345,28 +447,27 @@
         text-transform: uppercase;
         letter-spacing: 0.3px;
         white-space: nowrap;
+        color: var(--plat-color, var(--muted));
+        background: color-mix(in srgb, var(--plat-color, var(--accent)) 16%, transparent);
       }
 
       .feed-platform svg {
         width: 11px;
         height: 11px;
+        fill: currentColor;
       }
 
       .feed-platform.tiktok {
-        background: rgba(255, 0, 128, 0.18);
-        color: #ff4d94;
+        --plat-color: var(--tiktok);
       }
       .feed-platform.twitch {
-        background: rgba(100, 65, 165, 0.18);
-        color: #8b5cf6;
+        --plat-color: var(--twitch);
       }
       .feed-platform.kick {
-        background: rgba(0, 230, 118, 0.18);
-        color: #14e676;
+        --plat-color: var(--kick);
       }
       .feed-platform.youtube {
-        background: rgba(255, 0, 0, 0.18);
-        color: #ff3b30;
+        --plat-color: var(--youtube);
       }
 
       .feed-type-badge {
@@ -413,8 +514,8 @@
       }
 
       .feed-text {
-        font-size: 12.5px;
-        line-height: 1.45;
+        font-size: 14.5px;
+        line-height: 1.38;
         color: var(--text);
         overflow-wrap: anywhere;
         word-break: break-word;
@@ -450,6 +551,10 @@
         padding: 20px;
       }
 
+      .feed-empty[hidden] {
+        display: none;
+      }
+
       .feed-empty svg {
         width: 48px;
         height: 48px;
@@ -475,10 +580,7 @@
         z-index: 50;
       }
 
-      .hud-resize-handle:hover {
-        opacity: 1;
-      }
-
+      .hud-resize-handle:hover,
       body:not(.click-through) .hud-resize-handle:hover {
         opacity: 1;
       }
@@ -489,10 +591,41 @@
         stroke: var(--muted);
       }
 
+      .hud-toast {
+        position: fixed;
+        left: 50%;
+        bottom: 14px;
+        transform: translateX(-50%);
+        z-index: 20;
+        padding: 6px 12px;
+        border-radius: 8px;
+        background: rgba(10, 12, 20, 0.92);
+        color: #fff;
+        font-size: 12px;
+        max-width: 90%;
+        text-align: center;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.2s ease;
+      }
+      .hud-toast.show {
+        opacity: 1;
+      }
+      .hud-toast.error {
+        background: rgba(190, 40, 60, 0.94);
+      }
+
       /* Reduced motion */
       @media (prefers-reduced-motion: reduce) {
-        .feed-item {
+        .feed-item,
+        .strip-item {
           animation: none;
+        }
+        .hud-feed,
+        .hud-toast,
+        .hud-drag-btn,
+        .hud-resize-handle {
+          transition: none;
         }
       }
 
@@ -506,30 +639,41 @@
     </style>
   </head>
   <body>
-    <div class="hud-drag-handle" id="dragHandle">
-      <div class="hud-drag-title">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.85"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-          <path d="M3 3v5h5" />
-          <path d="M12 7v5l4 2" />
-        </svg>
-        <span>TikLive HUD</span>
-      </div>
-      <div class="hud-drag-controls">
-        <button
-          class="hud-drag-btn"
-          id="btnClickThrough"
-          title="Alternar click-through (atraviesa clics)"
-          aria-label="Click-through"
-        >
+    <!-- Shared platform glyphs: referenced by <use> in header chips and feed badges. -->
+    <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="icon-tiktok" viewBox="0 0 24 24">
+          <path
+            d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"
+          />
+        </symbol>
+        <symbol id="icon-twitch" viewBox="0 0 24 24">
+          <path
+            d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z"
+          />
+        </symbol>
+        <symbol id="icon-kick" viewBox="0 0 24 24">
+          <path
+            d="M1.333 0h8v5.333H12V2.667h2.667V0h8v8H20v2.667h-2.667v2.666H20V16h2.667v8h-8v-2.667H12v-2.666H9.333V24h-8Z"
+          />
+        </symbol>
+        <symbol id="icon-youtube" viewBox="0 0 24 24">
+          <path
+            d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"
+          />
+        </symbol>
+        <symbol id="icon-viewers" viewBox="0 0 24 24">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <path d="M16 3.128a4 4 0 0 1 0 7.744" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <circle cx="9" cy="7" r="4" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="hud-panel">
+      <div class="hud-drag-handle" id="dragHandle">
+        <div class="hud-drag-title">
           <svg
             viewBox="0 0 24 24"
             fill="none"
@@ -537,94 +681,65 @@
             stroke-width="1.85"
             stroke-linecap="round"
             stroke-linejoin="round"
+            aria-hidden="true"
           >
-            <path
-              d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"
-            />
-            <line x1="1" y1="1" x2="23" y2="23" />
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M12 7v5l4 2" />
           </svg>
-        </button>
-        <button class="hud-drag-btn" id="btnClose" title="Ocultar HUD" aria-label="Cerrar HUD">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
+          <span>AFK LiveDesk HUD</span>
+        </div>
+        <div class="hud-drag-controls">
+          <button
+            class="hud-drag-btn"
+            id="btnClickThrough"
+            title="Alternar click-through (atraviesa clics)"
+            aria-label="Click-through"
           >
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </button>
-      </div>
-    </div>
-
-    <div class="hud-container">
-      <div class="hud-content">
-        <!-- Viewer bar -->
-        <div
-          class="hud-viewer-bar"
-          id="viewerBar"
-          role="status"
-          aria-live="polite"
-          aria-label="Espectadores activos por plataforma"
-        >
-          <div class="viewer-item total" id="viewerTotal">
             <svg
-              class="platform-icon"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
               stroke-width="1.85"
               stroke-linecap="round"
               stroke-linejoin="round"
-              aria-hidden="true"
             >
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-              <path d="M16 3.128a4 4 0 0 1 0 7.744" />
-              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-              <circle cx="9" cy="7" r="4" />
-            </svg>
-            <span class="label">Total</span>
-            <span class="count" id="totalViewers">0</span>
-          </div>
-          <div class="viewer-divider" aria-hidden="true"></div>
-          <div class="viewer-item" id="viewerTiktok" data-platform="tiktok">
-            <svg class="platform-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path
-                d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"
+                d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"
               />
+              <line x1="1" y1="1" x2="23" y2="23" />
             </svg>
-            <span class="count">0</span>
-          </div>
-          <div class="viewer-item" id="viewerTwitch" data-platform="twitch">
-            <svg class="platform-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z"
-              />
+          </button>
+          <button class="hud-drag-btn" id="btnClose" title="Ocultar HUD" aria-label="Cerrar HUD">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
-            <span class="count">0</span>
-          </div>
-          <div class="viewer-item" id="viewerKick" data-platform="kick">
-            <svg class="platform-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M1.333 0h8v5.333H12V2.667h2.667V0h8v8H20v2.667h-2.667v2.666H20V16h2.667v8h-8v-2.667H12v-2.666H9.333V24h-8Z"
-              />
-            </svg>
-            <span class="count">0</span>
-          </div>
-          <div class="viewer-item" id="viewerYoutube" data-platform="youtube">
-            <svg class="platform-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"
-              />
-            </svg>
-            <span class="count">0</span>
-          </div>
+          </button>
         </div>
+      </div>
 
-        <!-- Feed -->
+      <div class="hud-content">
+        <!-- Zone 1: active platform header (rendered from the real hub status) -->
+        <div
+          class="hud-viewer-bar"
+          id="viewerBar"
+          role="status"
+          aria-live="polite"
+          aria-label="Plataformas conectadas y espectadores"
+        ></div>
+
+        <!-- Zone 2: micro event strip; hidden while there are no recent events -->
+        <div class="hud-event-strip" id="eventStrip" hidden aria-label="Eventos recientes"></div>
+
+        <!-- Zone 3: chat hub -->
         <div class="hud-feed" id="feedContainer">
           <ul
             class="feed-list"
@@ -649,23 +764,25 @@
             <p>Esperando eventos…<br />Conecta una plataforma para ver el feed</p>
           </div>
         </div>
+
         <!-- Custom HTML injected from the dashboard -->
         <div class="hud-custom" id="hudCustom"></div>
       </div>
-    </div>
 
-    <div class="hud-resize-handle" id="resizeHandle" aria-label="Redimensionar">
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.5"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M19 5v14M5 19h14M15 9l-6 6" />
-      </svg>
+      <div class="hud-resize-handle" id="resizeHandle" aria-label="Redimensionar">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M19 5v14M5 19h14M15 9l-6 6" />
+        </svg>
+      </div>
     </div>
+    <div class="hud-toast" id="hudToast" role="status" aria-live="polite"></div>
 
     <script type="module">
       // The shared HUD helpers live in the client bundle (`/tiklive.js`). The import is
@@ -685,17 +802,35 @@
       const withToken = (path) =>
         token ? `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}` : path;
 
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
       const state = {
         viewers: { tiktok: 0, twitch: 0, kick: 0, youtube: 0, total: 0 },
+        // Real per-platform connection flags, fed by the hub status pushed over the socket.
+        connected: { tiktok: false, twitch: false, kick: false, youtube: false },
         feed: [],
-        maxFeedItems: 100,
+        maxFeedItems: 80,
         ws: null,
         wsAttempts: 0,
+        reconnectTimer: 0,
         isClickThrough: false,
         dragState: null,
         resizeState: null,
         config: null,
         filters: null,
+      };
+
+      // Every timer and frame registered here is released on `beforeunload`.
+      const cleanupHandles = [];
+      const trackTimeout = (fn, delay) => {
+        const id = setTimeout(() => {
+          const index = cleanupHandles.indexOf(entry);
+          if (index >= 0) cleanupHandles.splice(index, 1);
+          fn();
+        }, delay);
+        const entry = () => clearTimeout(id);
+        cleanupHandles.push(entry);
+        return entry;
       };
 
       // ---- DOM ----
@@ -705,16 +840,11 @@
       const btnClickThrough = $("btnClickThrough");
       const btnClose = $("btnClose");
       const feedList = $("feedList");
+      const feedContainer = $("feedContainer");
       const feedEmpty = $("feedEmpty");
       const viewerBar = $("viewerBar");
+      const eventStrip = $("eventStrip");
       const customHost = $("hudCustom");
-      const viewerEls = {
-        total: $("totalViewers"),
-        tiktok: $("viewerTiktok"),
-        twitch: $("viewerTwitch"),
-        kick: $("viewerKick"),
-        youtube: $("viewerYoutube"),
-      };
 
       // ---- Platform config ----
       const PLATFORM_LABEL = { tiktok: "TikTok", twitch: "Twitch", kick: "Kick", youtube: "YouTube" };
@@ -725,11 +855,12 @@
         youtube: "#icon-youtube",
       };
       const PLATFORM_COLOR = {
-        tiktok: "#ff4d94",
-        twitch: "#8b5cf6",
-        kick: "#14e676",
-        youtube: "#ff3b30",
+        tiktok: "#ff2d55",
+        twitch: "#9146ff",
+        kick: "#53fc18",
+        youtube: "#ff0033",
       };
+      const PLATFORM_ORDER = ["tiktok", "twitch", "kick", "youtube"];
 
       const SVG_NS = "http://www.w3.org/2000/svg";
       function platformIconEl(platform, size = 14) {
@@ -760,6 +891,14 @@
         badge.className = `feed-type-badge ${eventCategory(type)}`;
         badge.textContent = typeLabel(type);
         return badge;
+      }
+
+      // Small span used instead of innerHTML so user data never reaches markup parsing.
+      function spanEl(className, text) {
+        const span = document.createElement("span");
+        span.className = className;
+        span.textContent = text;
+        return span;
       }
 
       function eventCategory(type) {
@@ -827,51 +966,196 @@
         return GIFT_NAMES_ES[key] ?? name;
       }
 
-      // ---- Viewer count updates ----
+      // ---- Zone 1: viewer header driven by the real connection state ----
+      function platformIsConnected(entry) {
+        if (!entry || typeof entry !== "object") return false;
+        if (entry.connected === true) return true;
+        const status = entry.state ?? entry.status;
+        return status === "connected" || status === "live";
+      }
+
+      // Accepts either the MultichatStatus map (keyed by platform) or a single
+      // platform entry. Unknown payloads leave the previous flags untouched.
+      function applyHubStatus(payload) {
+        if (!payload || typeof payload !== "object") return;
+        let changed = false;
+        for (const platform of PLATFORM_ORDER) {
+          const entry = payload[platform];
+          if (!entry || typeof entry !== "object") continue;
+          const connected = platformIsConnected(entry);
+          if (state.connected[platform] !== connected) {
+            state.connected[platform] = connected;
+            changed = true;
+          }
+          if (!connected) state.viewers[platform] = 0;
+        }
+        updateViewerBar();
+        return changed;
+      }
+
+      function connectedPlatforms() {
+        return PLATFORM_ORDER.filter((platform) => state.connected[platform]);
+      }
+
       function updateViewerBar() {
-        viewerEls.total.textContent = state.viewers.total.toLocaleString();
-        viewerEls.tiktok.querySelector(".count").textContent = state.viewers.tiktok.toLocaleString();
-        viewerEls.twitch.querySelector(".count").textContent = state.viewers.twitch.toLocaleString();
-        viewerEls.kick.querySelector(".count").textContent = state.viewers.kick.toLocaleString();
-        viewerEls.youtube.querySelector(".count").textContent = state.viewers.youtube.toLocaleString();
+        // Total always mirrors the sum of really connected platforms.
+        state.viewers.total = connectedPlatforms().reduce((sum, p) => sum + (state.viewers[p] || 0), 0);
+
+        const active = connectedPlatforms();
+        if (active.length === 0) {
+          const idle = document.createElement("div");
+          idle.className = "viewer-idle";
+          const dot = document.createElement("span");
+          dot.className = "idle-dot";
+          idle.appendChild(dot);
+          idle.appendChild(document.createTextNode("Sin plataformas conectadas"));
+          viewerBar.replaceChildren(idle);
+          return;
+        }
+
+        const total = document.createElement("div");
+        total.className = "viewer-item total";
+        total.id = "viewerTotal";
+        const totalIcon = document.createElementNS(SVG_NS, "svg");
+        totalIcon.setAttribute("class", "platform-icon");
+        totalIcon.setAttribute("viewBox", "0 0 24 24");
+        totalIcon.setAttribute("fill", "none");
+        totalIcon.setAttribute("stroke", "currentColor");
+        totalIcon.setAttribute("stroke-width", "1.85");
+        totalIcon.setAttribute("aria-hidden", "true");
+        const totalUse = document.createElementNS(SVG_NS, "use");
+        totalUse.setAttribute("href", "#icon-viewers");
+        totalIcon.appendChild(totalUse);
+        total.appendChild(totalIcon);
+        total.appendChild(spanEl("label", "Total"));
+        total.appendChild(spanEl("count", state.viewers.total.toLocaleString()));
+
+        const divider = document.createElement("div");
+        divider.className = "viewer-divider";
+        divider.setAttribute("aria-hidden", "true");
+
+        const chips = [total, divider];
+        for (const platform of active) {
+          const chip = document.createElement("div");
+          chip.className = "viewer-item";
+          chip.dataset.platform = platform;
+          chip.style.setProperty("--plat-color", PLATFORM_COLOR[platform]);
+          chip.style.borderInlineStart = "3px solid var(--plat-color)";
+          const icon = platformIconEl(platform, 14);
+          if (icon) {
+            icon.setAttribute("class", "platform-icon");
+            icon.style.fill = PLATFORM_COLOR[platform];
+            chip.appendChild(icon);
+          }
+          chip.appendChild(spanEl("label", PLATFORM_LABEL[platform]));
+          chip.appendChild(spanEl("count", (state.viewers[platform] || 0).toLocaleString()));
+          chips.push(chip);
+        }
+        viewerBar.replaceChildren(...chips);
       }
 
       function handleViewerUpdate(event) {
-        if (event.type === "viewers") {
-          const platform = event.platform;
-          if (platform && state.viewers.hasOwnProperty(platform)) {
-            state.viewers[platform] = event.viewers || 0;
-            state.viewers.total = Object.entries(state.viewers)
-              .filter(([k]) => k !== "total")
-              .reduce((sum, [, v]) => sum + v, 0);
-            updateViewerBar();
-          }
-        } else if (event.type === "viewerCount" || event.type === "viewersUpdate") {
-          // Multichat format
-          const platform = event.platform;
-          const count = event.count || event.viewers || 0;
-          if (platform && state.viewers.hasOwnProperty(platform)) {
-            state.viewers[platform] = count;
-            state.viewers.total = Object.entries(state.viewers)
-              .filter(([k]) => k !== "total")
-              .reduce((sum, [, v]) => sum + v, 0);
-            updateViewerBar();
-          }
+        const platform = event.platform;
+        if (!platform || !Object.hasOwn(state.viewers, platform) || platform === "total") return;
+        let count = null;
+        if (event.type === "viewers") count = event.viewers ?? 0;
+        else if (event.type === "viewerCount" || event.type === "viewersUpdate")
+          count = event.count ?? event.viewers ?? 0;
+        if (count === null) return;
+        // Only connected platforms contribute; disconnected ones stay out of the header.
+        if (!state.connected[platform]) return;
+        state.viewers[platform] = Number(count) || 0;
+        updateViewerBar();
+      }
+
+      // ---- Zone 2: micro event strip ----
+      const STRIP_MAX_ITEMS = 3;
+      const STRIP_TTL_MS = 12000;
+      const STRIP_KIND_LABEL = { gift: "Regalo", follow: "Follow", subscribe: "Sub", share: "Share" };
+      const stripEntries = [];
+      let stripTimer = 0;
+
+      function stripCategory(type) {
+        if (type === "gift") return "gift";
+        if (type === "follow") return "follow";
+        if (type === "subscribe" || type === "resubscribe") return "subscribe";
+        if (type === "share") return "share";
+        return null;
+      }
+
+      function renderStrip() {
+        if (stripEntries.length === 0) {
+          eventStrip.hidden = true;
+          eventStrip.replaceChildren();
+          return;
+        }
+        eventStrip.hidden = false;
+        const nodes = stripEntries.map((entry) => {
+          const item = document.createElement("span");
+          item.className = "strip-item";
+          item.style.setProperty("--plat-color", PLATFORM_COLOR[entry.platform] || "var(--accent)");
+          const kind = document.createElement("span");
+          kind.className = "strip-kind";
+          kind.textContent = STRIP_KIND_LABEL[entry.kind] || entry.kind;
+          const who = document.createElement("span");
+          who.className = "strip-who";
+          who.textContent = entry.who;
+          item.append(kind, who);
+          return item;
+        });
+        eventStrip.replaceChildren(...nodes);
+      }
+
+      function pruneStrip() {
+        const now = Date.now();
+        for (let i = stripEntries.length - 1; i >= 0; i--) {
+          if (now - stripEntries[i].at > STRIP_TTL_MS) stripEntries.splice(i, 1);
+        }
+        while (stripEntries.length > STRIP_MAX_ITEMS) stripEntries.shift();
+        renderStrip();
+        if (stripEntries.length > 0 && !stripTimer) {
+          stripTimer = setInterval(() => {
+            pruneStrip();
+            if (stripEntries.length === 0) {
+              clearInterval(stripTimer);
+              stripTimer = 0;
+            }
+          }, 1000);
         }
       }
 
+      function pushStripEvent(event) {
+        const kind = stripCategory(event.type);
+        if (!kind) return;
+        const who = nameOf(event.user);
+        const label =
+          kind === "gift"
+            ? `${who} envió un regalo`
+            : kind === "follow"
+              ? `${who} empezó a seguirte`
+              : kind === "share"
+                ? `${who} compartió el stream`
+                : `${who} se suscribió`;
+        stripEntries.push({ kind, platform: event.platform, who: label, at: Date.now() });
+        pruneStrip();
+      }
+
       // ---- Feed rendering ----
+      // All event text is assembled with createElement/textContent: user-provided strings
+      // never pass through an HTML parser.
       function renderFeedItem(event) {
         const li = document.createElement("li");
         li.className = "feed-item";
         li.dataset.id = event.id;
+        li.style.setProperty("--plat-color", PLATFORM_COLOR[event.platform] || "var(--accent)");
 
         // Avatar
         let avatarEl;
-        if (event.user?.profilePictureUrl || event.user?.avatarUrl) {
+        const avatarUrl = event.user?.profilePictureUrl || event.user?.avatarUrl;
+        if (avatarUrl && /^https?:/i.test(String(avatarUrl))) {
           avatarEl = document.createElement("img");
           avatarEl.className = "feed-avatar";
-          avatarEl.src = event.user.profilePictureUrl || event.user.avatarUrl;
+          avatarEl.src = String(avatarUrl);
           avatarEl.alt = "";
           avatarEl.referrerPolicy = "no-referrer";
           avatarEl.loading = "lazy";
@@ -892,7 +1176,9 @@
         const nameEl = document.createElement("span");
         nameEl.className = "feed-name";
         nameEl.textContent = nameOf(event.user);
-        if (event.user?.color) nameEl.style.color = event.user.color;
+        if (event.user?.color && /^#[0-9a-f]{3,8}$/i.test(String(event.user.color))) {
+          nameEl.style.color = String(event.user.color);
+        }
 
         header.appendChild(nameEl);
         header.appendChild(platformTagEl(event.platform));
@@ -912,53 +1198,85 @@
         // Text content based on event type
         const textEl = document.createElement("div");
         textEl.className = "feed-text";
+        const quoted = (value) => `\u201C${String(value)}\u201D`;
 
         switch (event.type) {
           case "chat":
             textEl.textContent = event.message?.text || event.message || "";
             break;
-          case "gift":
+          case "gift": {
             const gift = event.gift || {};
             const count = Number(gift.count || event.giftCount || event.repeatCount) || 0;
             const giftName = gift.name || event.giftName || "Regalo";
-            textEl.innerHTML = `envió <span class="gift-name">${count > 1 ? `${count}× ` : ""}${giftNameEs(giftName)}</span>`;
-            if (gift.coins || event.giftCoins) {
-              textEl.innerHTML += ` <span class="amount">(${Number(gift.coins || event.giftCoins).toLocaleString()} monedas)</span>`;
+            textEl.append(document.createTextNode("envió "));
+            textEl.append(spanEl("gift-name", `${count > 1 ? `${count}× ` : ""}${giftNameEs(giftName)}`));
+            const coins = Number(gift.coins || event.giftCoins) || 0;
+            if (coins > 0) {
+              textEl.append(document.createTextNode(" "));
+              textEl.append(spanEl("amount", `(${coins.toLocaleString()} monedas)`));
             }
             break;
-          case "giftSubscribe":
-            textEl.innerHTML = `regaló <span class="amount">${event.count || 1}</span> suscripción${(event.count || 1) > 1 ? "es" : ""}`;
-            if (event.tier) textEl.innerHTML += ` <span class="amount">(${event.tier})</span>`;
+          }
+          case "giftSubscribe": {
+            const subs = Number(event.count) || 1;
+            textEl.append(document.createTextNode("regaló "));
+            textEl.append(spanEl("amount", String(subs)));
+            textEl.append(document.createTextNode(` suscripción${subs > 1 ? "es" : ""}`));
+            if (event.tier) {
+              textEl.append(document.createTextNode(" "));
+              textEl.append(spanEl("amount", `(${event.tier})`));
+            }
             break;
-          case "bits":
-            textEl.innerHTML = `envió <span class="amount">${Number(event.bits || 0).toLocaleString()} bits</span>`;
-            if (event.message) textEl.innerHTML += ` — "${event.message}"`;
+          }
+          case "bits": {
+            textEl.append(document.createTextNode("envió "));
+            textEl.append(spanEl("amount", `${Number(event.bits || 0).toLocaleString()} bits`));
+            const bitsMessage = typeof event.message === "string" ? event.message : event.message?.text;
+            if (bitsMessage) {
+              textEl.append(document.createTextNode(` — ${quoted(bitsMessage)}`));
+            }
             break;
+          }
           case "follow":
             textEl.textContent = "empezó a seguirte";
             break;
           case "subscribe":
-            textEl.textContent = "se suscribió";
-            if (event.tier) textEl.innerHTML += ` <span class="amount">(${event.tier})</span>`;
+            textEl.append(document.createTextNode("se suscribió"));
+            if (event.tier) {
+              textEl.append(document.createTextNode(" "));
+              textEl.append(spanEl("amount", `(${event.tier})`));
+            }
             break;
-          case "resubscribe":
-            textEl.innerHTML = `renovó <span class="amount">${event.months || 1}</span> mes${(event.months || 1) > 1 ? "es" : ""}`;
-            if (event.message) textEl.innerHTML += ` — "${event.message}"`;
+          case "resubscribe": {
+            const months = Number(event.months) || 1;
+            textEl.append(document.createTextNode("renovó "));
+            textEl.append(spanEl("amount", String(months)));
+            textEl.append(document.createTextNode(` mes${months > 1 ? "es" : ""}`));
+            const resubMessage = typeof event.message === "string" ? event.message : event.message?.text;
+            if (resubMessage) {
+              textEl.append(document.createTextNode(` — ${quoted(resubMessage)}`));
+            }
             break;
+          }
           case "share":
             textEl.textContent = "compartió la transmisión";
             break;
-          case "raid":
-            textEl.innerHTML = `llegó en raid <span class="amount">(${Number(event.viewers || 0).toLocaleString()})</span>`;
+          case "raid": {
+            textEl.append(document.createTextNode("llegó en raid "));
+            textEl.append(spanEl("amount", `(${Number(event.viewers || 0).toLocaleString()})`));
             break;
-          case "like":
-            textEl.innerHTML = `envió <span class="amount">${Number(event.count || 0).toLocaleString()} likes</span>`;
+          }
+          case "like": {
+            textEl.append(document.createTextNode("envió "));
+            textEl.append(spanEl("amount", `${Number(event.count || 0).toLocaleString()} likes`));
             break;
+          }
           case "join":
             textEl.textContent = "entró al canal";
             break;
           case "question":
-            textEl.innerHTML = `preguntó: <span class="amount">${event.question || ""}</span>`;
+            textEl.append(document.createTextNode("preguntó: "));
+            textEl.append(spanEl("amount", String(event.question || "")));
             break;
           case "streamEnd":
             textEl.textContent = `Fin de transmisión${event.reason ? `: ${event.reason}` : ""}`;
@@ -968,8 +1286,7 @@
         }
 
         body.appendChild(textEl);
-        li.appendChild(avatarEl);
-        li.appendChild(body);
+        li.append(avatarEl, body);
 
         // Highlight own messages (optional - could be based on username)
         if (event.isSelf) li.classList.add("own-message");
@@ -977,15 +1294,53 @@
         return li;
       }
 
+      // ---- Feed auto-scroll ----
+      // The feed follows the newest message while it is at the bottom. Scrolling up to read
+      // history releases the pin, and coming back down re-engages it (classic chat behaviour).
+      // The follow runs once per animation frame with a smooth scroll, unless the user
+      // prefers reduced motion.
+      let feedPinned = true;
+      let feedScrollFrame = 0;
+      const FEED_PIN_THRESHOLD_PX = 48;
+
+      function isFeedAtBottom() {
+        return (
+          feedContainer.scrollHeight - feedContainer.scrollTop - feedContainer.clientHeight <=
+          FEED_PIN_THRESHOLD_PX
+        );
+      }
+
+      feedContainer.addEventListener(
+        "scroll",
+        () => {
+          feedPinned = isFeedAtBottom();
+        },
+        { passive: true },
+      );
+
+      function followFeedBottom(force = false) {
+        if (!force && !feedPinned) return;
+        feedPinned = true;
+        if (feedScrollFrame) return;
+        feedScrollFrame = requestAnimationFrame(() => {
+          feedScrollFrame = 0;
+          feedContainer.scrollTo({
+            top: feedContainer.scrollHeight,
+            behavior: reducedMotion.matches ? "auto" : "smooth",
+          });
+        });
+      }
+
       function addFeedItem(event) {
         const li = renderFeedItem(event);
-        feedList.insertBefore(li, feedList.firstChild);
+        feedList.appendChild(li);
 
-        // Limit feed items
+        // Strict DOM limit: oldest node first.
         while (feedList.children.length > state.maxFeedItems) {
-          feedList.lastElementChild?.remove();
+          feedList.firstElementChild?.remove();
         }
         feedEmpty.hidden = true;
+        followFeedBottom();
       }
 
       function addFeedItems(events) {
@@ -999,6 +1354,7 @@
         state.feed.push(event);
         while (state.feed.length > state.maxFeedItems) state.feed.shift();
         if (eventAllowed(event.type)) addFeedItem(event);
+        pushStripEvent(event);
         notifyCustomHandlers(event);
       }
 
@@ -1006,12 +1362,13 @@
         feedList.replaceChildren();
         for (const event of state.feed) {
           if (!eventAllowed(event.type)) continue;
-          feedList.insertBefore(renderFeedItem(event), feedList.firstChild);
+          feedList.appendChild(renderFeedItem(event));
         }
         while (feedList.children.length > state.maxFeedItems) {
-          feedList.lastElementChild?.remove();
+          feedList.firstElementChild?.remove();
         }
         feedEmpty.hidden = feedList.children.length > 0;
+        followFeedBottom(true);
       }
 
       // ---- Configuration (owned by the desktop shell) ----
@@ -1050,6 +1407,8 @@
         style.textContent = css ?? "";
       }
 
+      // The custom HTML block is streamer-authored dashboard content (part of the supported
+      // template contract), not event data: it stays the only innerHTML sink here.
       function applyCustomHtml(html) {
         if (!customHost) return;
         try {
@@ -1106,6 +1465,9 @@
         },
         get feed() {
           return state.feed;
+        },
+        get connected() {
+          return state.connected;
         },
         onEvent(handler) {
           if (typeof handler !== "function") return () => {};
@@ -1196,6 +1558,10 @@
           }
           if (!msg || typeof msg !== "object") return;
 
+          // Real connection state: snapshots carry it inline and every hub change pushes a
+          // dedicated status message.
+          if (msg.status) applyHubStatus(msg.status);
+
           if (msg.type === "snapshot" || msg.type === "events") {
             const events = Array.isArray(msg.events) ? msg.events : [];
             for (const event of events) {
@@ -1223,13 +1589,41 @@
           console.log("[HUD] WebSocket closed, reconnecting...");
           scheduleReconnect();
         });
+
+        // The first status may already be embedded in the snapshot; as a backstop for older
+        // servers that never send one, ask the HTTP endpoint once per connection.
+        fetchAndApplyStatus(socket);
+      }
+
+      function fetchAndApplyStatus(socket) {
+        fetch(withToken("/api/multichat/status"), { credentials: "same-origin" })
+          .then((response) => (response.ok ? response.json() : null))
+          .then((status) => {
+            if (status && state.ws === socket) applyHubStatus(status);
+          })
+          .catch(() => {
+            /* offline or guarded endpoint: the socket status messages are authoritative */
+          });
       }
 
       function scheduleReconnect() {
         if (state.wsAttempts >= 10) return; // Max 10 attempts
         state.wsAttempts += 1;
         const delay = Math.min(15000, 700 * 2 ** Math.min(state.wsAttempts, 5));
-        setTimeout(connectWS, delay);
+        const release = trackTimeout(connectWS, delay);
+        state.reconnectTimer = release;
+      }
+
+      let hudToastTimer = null;
+      /** Muestra un aviso breve dentro del HUD; los fallos de IPC dejan de ser silenciosos. */
+      function hudNotice(text, kind = "info") {
+        const toast = document.getElementById("hudToast");
+        if (!toast) return;
+        toast.textContent = text;
+        toast.classList.toggle("error", kind === "error");
+        toast.classList.add("show");
+        if (hudToastTimer) clearTimeout(hudToastTimer);
+        hudToastTimer = setTimeout(() => toast.classList.remove("show"), 2500);
       }
 
       // ---- Click-through toggle ----
@@ -1249,7 +1643,11 @@
         if (window.__tikliveTauri?.invoke) {
           window.__tikliveTauri
             .invoke("hud_set_click_through", { clickThrough: enabled })
-            .catch(console.error);
+            .catch((error) => {
+              console.error("[HUD] hud_set_click_through", error);
+              hudNotice("No se pudo cambiar el click-through.", "error");
+              setClickThrough(!enabled, false);
+            });
         }
       }
 
@@ -1260,78 +1658,144 @@
       // ---- Close button ----
       btnClose.addEventListener("click", () => {
         if (window.__tikliveTauri?.invoke) {
-          window.__tikliveTauri.invoke("hud_hide").catch(console.error);
+          window.__tikliveTauri.invoke("hud_hide").catch((error) => {
+            console.error("[HUD] hud_hide", error);
+            hudNotice("No se pudo ocultar el HUD.", "error");
+          });
+        } else {
+          hudNotice("Usa la app de escritorio para cerrar el HUD.");
         }
       });
 
       // ---- Drag to move window ----
+      // Preferred path: ask the shell to start a native OS drag (`hud_start_drag`). The JS
+      // loop below used to send `hud_set_position` on every `mousemove`, mixing WebView2's
+      // unreliable `screenX/screenY` with logical window coordinates — that flickered and
+      // lagged on scaled displays. JS remains only as fallback (plain browser or a shell
+      // without the command), now throttled to one IPC per animation frame.
+      function beginJsDrag(startEvent) {
+        state.dragState = { x: startEvent.screenX, y: startEvent.screenY, frame: 0, event: startEvent };
+        document.addEventListener("mousemove", onDragMove);
+        document.addEventListener("mouseup", onDragEnd);
+      }
+
       dragHandle.addEventListener("mousedown", (e) => {
         if (e.button !== 0) return;
         if (e.target.closest(".hud-drag-btn")) return; // Don't drag when clicking buttons
-        state.dragState = { startX: e.screenX, startY: e.screenY };
-        document.addEventListener("mousemove", onDragMove);
-        document.addEventListener("mouseup", onDragEnd);
         e.preventDefault();
+        if (window.__tikliveTauri?.invoke && !state.nativeDragUnavailable) {
+          window.__tikliveTauri.invoke("hud_start_drag").catch(() => {
+            state.nativeDragUnavailable = true;
+            hudNotice("El arrastre nativo falló; se usa el arrastre clásico.", "error");
+            beginJsDrag(e);
+          });
+        } else {
+          beginJsDrag(e);
+        }
       });
 
       function onDragMove(e) {
         if (!state.dragState) return;
-        const dx = e.screenX - state.dragState.startX;
-        const dy = e.screenY - state.dragState.startY;
-        if (window.__tikliveTauri?.invoke) {
-          window.__tikliveTauri
-            .invoke("hud_set_position", {
-              x: (window.screenX || 0) + dx,
-              y: (window.screenY || 0) + dy,
-              width: window.outerWidth,
-              height: window.outerHeight,
-            })
-            .catch(() => {});
-        }
-        state.dragState.startX = e.screenX;
-        state.dragState.startY = e.screenY;
+        state.dragState.event = e;
+        if (state.dragState.frame) return;
+        state.dragState.frame = requestAnimationFrame(() => {
+          const drag = state.dragState;
+          if (!drag) return;
+          drag.frame = 0;
+          const move = drag.event;
+          const dx = move.screenX - drag.x;
+          const dy = move.screenY - drag.y;
+          drag.x = move.screenX;
+          drag.y = move.screenY;
+          if (dx === 0 && dy === 0) return;
+          if (window.__tikliveTauri?.invoke) {
+            window.__tikliveTauri
+              .invoke("hud_set_position", {
+                x: (window.screenX || 0) + dx,
+                y: (window.screenY || 0) + dy,
+                width: window.outerWidth,
+                height: window.outerHeight,
+              })
+              .catch(() => {
+                state.moveFailed = true;
+              });
+          }
+        });
       }
 
       function onDragEnd() {
+        if (state.dragState?.frame) cancelAnimationFrame(state.dragState.frame);
         state.dragState = null;
         document.removeEventListener("mousemove", onDragMove);
         document.removeEventListener("mouseup", onDragEnd);
+        if (state.moveFailed) {
+          state.moveFailed = false;
+          hudNotice("El HUD no se pudo mover de forma nativa.", "error");
+        }
       }
 
       // ---- Resize handle ----
-      resizeHandle.addEventListener("mousedown", (e) => {
+      // The anchor position is read once from the shell (`hud_get_position`, logical pixels —
+      // the same space `hud_set_position` expects). Sending `window.screenX` per event was a
+      // second source of drift: any wrong anchor jumped the window while resizing.
+      resizeHandle.addEventListener("mousedown", async (e) => {
         if (e.button !== 0) return;
+        e.preventDefault();
+        let anchor = { x: window.screenX || 0, y: window.screenY || 0 };
+        if (window.__tikliveTauri?.invoke) {
+          anchor = await window.__tikliveTauri
+            .invoke("hud_get_position")
+            .then((pos) => ({ x: pos.x, y: pos.y }))
+            .catch(() => anchor);
+        }
         state.resizeState = {
           startX: e.clientX,
           startY: e.clientY,
           startW: window.outerWidth,
           startH: window.outerHeight,
+          anchorX: anchor.x,
+          anchorY: anchor.y,
+          frame: 0,
+          event: null,
         };
         document.addEventListener("mousemove", onResizeMove);
         document.addEventListener("mouseup", onResizeEnd);
-        e.preventDefault();
       });
 
       function onResizeMove(e) {
         if (!state.resizeState) return;
-        const newW = Math.max(320, state.resizeState.startW + (e.clientX - state.resizeState.startX));
-        const newH = Math.max(400, state.resizeState.startH + (e.clientY - state.resizeState.startY));
-        if (window.__tikliveTauri?.invoke) {
-          window.__tikliveTauri
-            .invoke("hud_set_position", {
-              x: window.screenX || 0,
-              y: window.screenY || 0,
-              width: newW,
-              height: newH,
-            })
-            .catch(() => {});
-        }
+        state.resizeState.event = e;
+        if (state.resizeState.frame) return;
+        state.resizeState.frame = requestAnimationFrame(() => {
+          const resize = state.resizeState;
+          if (!resize?.event) return;
+          resize.frame = 0;
+          const newW = Math.max(320, resize.startW + (resize.event.clientX - resize.startX));
+          const newH = Math.max(400, resize.startH + (resize.event.clientY - resize.startY));
+          if (window.__tikliveTauri?.invoke) {
+            window.__tikliveTauri
+              .invoke("hud_set_position", {
+                x: resize.anchorX,
+                y: resize.anchorY,
+                width: newW,
+                height: newH,
+              })
+              .catch(() => {
+                state.resizeFailed = true;
+              });
+          }
+        });
       }
 
       function onResizeEnd() {
+        if (state.resizeState?.frame) cancelAnimationFrame(state.resizeState.frame);
         state.resizeState = null;
         document.removeEventListener("mousemove", onResizeMove);
         document.removeEventListener("mouseup", onResizeEnd);
+        if (state.resizeFailed) {
+          state.resizeFailed = false;
+          hudNotice("El HUD no se pudo redimensionar de forma nativa.", "error");
+        }
       }
 
       // ---- Opacity and configuration from Tauri ----
@@ -1362,11 +1826,42 @@
           .then((config) => {
             applyHudConfig(config);
           })
-          .catch((error) => console.warn("[HUD] no se pudo leer la configuración", error));
+          .catch((error) => {
+            console.warn("[HUD] no se pudo leer la configuración", error);
+            hudNotice("No se pudo leer la configuración del HUD; se usan valores por defecto.", "error");
+          });
       }
 
       connectWS();
       updateViewerBar();
+
+      // ---- Teardown ----
+      // Release every interval, timeout and pending animation frame when the webview closes
+      // so a reload never leaves background work behind.
+      window.addEventListener("beforeunload", () => {
+        for (const release of cleanupHandles.splice(0)) release();
+        if (stripTimer) clearInterval(stripTimer);
+        stripTimer = 0;
+        if (hudToastTimer) clearTimeout(hudToastTimer);
+        if (feedScrollFrame) cancelAnimationFrame(feedScrollFrame);
+        feedScrollFrame = 0;
+        if (state.dragState?.frame) cancelAnimationFrame(state.dragState.frame);
+        if (state.resizeState?.frame) cancelAnimationFrame(state.resizeState.frame);
+        state.dragState = null;
+        state.resizeState = null;
+        document.removeEventListener("mousemove", onDragMove);
+        document.removeEventListener("mouseup", onDragEnd);
+        document.removeEventListener("mousemove", onResizeMove);
+        document.removeEventListener("mouseup", onResizeEnd);
+        if (state.ws) {
+          try {
+            state.ws.close();
+          } catch {
+            /* already closing */
+          }
+          state.ws = null;
+        }
+      });
     </script>
   </body>
 </html>

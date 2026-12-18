@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Overlays · tiklive</title>
+    <title>Overlays · AFK LiveDesk</title>
     <script>
       try {
         var t = localStorage.getItem("tiklive.theme");
@@ -59,7 +59,7 @@
         width: 100%;
         aspect-ratio: 16 / 9;
         overflow: hidden;
-        background: repeating-conic-gradient(#272a35 0% 25%, #1d1f27 0% 50%) 0 0 / 24px 24px;
+        background: repeating-conic-gradient(#282a30 0% 25%, #1e1f26 0% 50%) 0 0 / 24px 24px;
       }
       .preview iframe {
         position: absolute;
@@ -80,7 +80,7 @@
         display: grid;
         place-items: center;
         padding: 0 16px;
-        color: #9ca0b4;
+        color: var(--faint);
         font-size: 13px;
         text-align: center;
       }
@@ -138,7 +138,7 @@
         flex: 1;
         min-width: 0;
         font-size: 12.5px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-family: var(--font-mono);
       }
 
       /* Breadcrumb link back to the list */
