@@ -3177,6 +3177,26 @@ input[type="range"] {
   display: none;
 }
 
+/* Go Live: estado del SDK local + refresco manual (solo metadatos, nunca el archivo). */
+.golive-sdk-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+}
+.golive-sdk-status {
+  color: var(--text-dim, var(--text));
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+.golive-sdk-btn {
+  flex: none;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
 /* Go Live: estado del puente (SDK, ffmpeg, archivo de sesión) tras un fallo. */
 .golive-diagnostics {
   margin-top: 12px;

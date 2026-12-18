@@ -6907,6 +6907,9 @@
     session: null,
     dual: false,
     diagnostics: null,
+    sdk: null,
+    sdkBusy: false,
+    sdkNote: "",
   };
 
   // Shared sanitizer: strips control characters, collapses whitespace, truncates.
@@ -7123,7 +7126,12 @@
       );
     }
     facts.push(
-      `SDK de firmado: ${signerLabels[String(signer.state)] || clipText(signer.state || "desconocido", 30)}.`,
+      signer.state === "ready"
+        ? `SDK de firmado: presente (${GOLIVE_SDK_ORIGINS[String(signer.origin || "")] || "local"}, ${Math.max(
+            1,
+            Math.round(Number(signer.bytes || 0) / 1024),
+          )} KB).`
+        : `SDK de firmado: ${signerLabels[String(signer.state)] || clipText(signer.state || "desconocido", 30)}.`,
     );
     facts.push(`ffmpeg para el relé: ${d.ffmpeg ? clipText(d.ffmpeg, 70) : "no encontrado"}.`);
     if (Array.isArray(d.dualPorts) && d.dualPorts.length) facts.push(`Puertos del relé: ${d.dualPorts.join(" / ")}.`);
@@ -7143,6 +7151,78 @@
       goliveState.diagnostics = null;
     }
     goliveRenderDiagnostics();
+  }
+
+  // --- SDK local de firmado (webmssdk.js): origen real + refresco manual. ---
+  // El puente solo reporta metadatos (origen, tamaño, edad, huella): nunca el
+  // contenido del archivo, cookies ni tokens.
+  const GOLIVE_SDK_ORIGINS = {
+    env: "variable de entorno",
+    appCache: "local (caché)",
+    exe: "junto al ejecutable",
+    vendor: "vendor (dev)",
+    other: "otra ubicación",
+  };
+
+  function goliveSdkLabel(report) {
+    if (!report) return "SDK de firmado: estado desconocido.";
+    const signer = report.signer && typeof report.signer === "object" ? report.signer : {};
+    if (signer.state === "ready") {
+      const kb = Math.max(1, Math.round(Number(signer.bytes || 0) / 1024));
+      const origin = GOLIVE_SDK_ORIGINS[String(signer.origin || "")] || "local";
+      return `SDK de firmado: ${origin}, ${kb} KB${report.stale ? " (caducado)" : ""}.`;
+    }
+    if (signer.state === "unreadable") return "SDK de firmado: ilegible. Prueba a actualizarlo.";
+    return "SDK de firmado: ausente. Inicia sesión o pulsa Actualizar SDK.";
+  }
+
+  async function goliveRefreshSdk() {
+    if (!IS_DESKTOP_APP || !window.__tikliveTauri) return;
+    try {
+      goliveState.sdk = await goliveInvoke("tiktok_sdk_status", {});
+    } catch {
+      // Backend sin el comando todavía (servidor antiguo): nada que mostrar.
+      goliveState.sdk = null;
+    }
+    const line = $("golive-sdk-status");
+    if (line) line.textContent = goliveState.sdkNote || goliveSdkLabel(goliveState.sdk);
+  }
+
+  const GOLIVE_SDK_SYNC_ERRORS = {
+    noUrl: "No se detectó la URL del SDK: abre la ventana de inicio de sesión de TikTok y reintenta.",
+    network: "Fallo de red al descargar el SDK. Revisa la conexión e inténtalo de nuevo.",
+    tooSmall: "El archivo descargado es demasiado pequeño para ser el SDK.",
+    badContent: "El archivo descargado no parece el SDK de firmado.",
+    io: "No se pudo escribir la caché local del SDK.",
+    noAppDataDir: "No se pudo localizar la carpeta de datos de la aplicación.",
+    timeout: "La actualización del SDK superó el tiempo máximo.",
+  };
+
+  async function goliveSdkSync() {
+    if (!IS_DESKTOP_APP || !window.__tikliveTauri || goliveState.sdkBusy) return;
+    goliveState.sdkBusy = true;
+    goliveState.sdkNote = "Actualizando SDK...";
+    const btn = $("golive-sdk-sync");
+    if (btn) btn.disabled = true;
+    await goliveRefreshSdk();
+    try {
+      const r = await goliveInvoke("tiktok_sdk_sync", { force: true });
+      if (r && r.updated) {
+        const kb = Math.max(1, Math.round(Number(r.bytes || 0) / 1024));
+        const fp = clipText(String(r.fingerprint || "").slice(0, 10), 12);
+        goliveState.sdkNote = `SDK actualizado desde ${clipText(r.urlHost || "TikTok", 40)} (${kb} KB, huella ${fp}).`;
+      } else {
+        goliveState.sdkNote = "SDK ya al día: la caché local es reciente.";
+      }
+    } catch (err) {
+      const kind = err && typeof err === "object" ? String(err.kind || "network") : "network";
+      goliveState.sdkNote = GOLIVE_SDK_SYNC_ERRORS[kind] || `No se pudo actualizar el SDK (${clipText(kind, 40)}).`;
+    } finally {
+      goliveState.sdkBusy = false;
+      if (btn) btn.disabled = false;
+    }
+    await goliveRefreshSdk();
+    void goliveDiagnose(goliveReadPath());
   }
 
   function goliveRenderPorts() {
@@ -7510,6 +7590,7 @@
         goliveNote(noteId, "Sesión guardada. Comprobando la cuenta...");
         goliveRefresh();
         goliveAdoptPath(st.cookiesPath);
+        void goliveRefreshSdk();
       } else if (state === "failed") {
         goliveStopBrowserPoll();
         goliveLogin.browserActive = false;
@@ -7560,6 +7641,7 @@
     const pathInput = $("golive-cookies");
     if (pathInput) pathInput.value = goliveReadPath();
     void goliveDiagnose(pathInput ? pathInput.value : "");
+    void goliveRefreshSdk();
     document.querySelectorAll("[data-golive-mode]").forEach((tab) => {
       tab.addEventListener("click", () => goliveSetMode(tab.dataset.goliveMode || "cookies"));
     });
@@ -7589,6 +7671,8 @@
     if (start) start.addEventListener("click", () => void goliveRunCommand(goliveStart));
     const stop = $("golive-stop");
     if (stop) stop.addEventListener("click", () => void goliveRunCommand(goliveStop));
+    const sdkSyncBtn = $("golive-sdk-sync");
+    if (sdkSyncBtn) sdkSyncBtn.addEventListener("click", () => void goliveSdkSync());
     const dual = $("golive-dual");
     if (dual) {
       dual.addEventListener("click", () => {
