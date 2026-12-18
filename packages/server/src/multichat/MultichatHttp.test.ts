@@ -141,7 +141,7 @@ const chatSettings = {
 
 const directories: Array<string> = [];
 const dataDir = () => {
-  const dir = mkdtempSync(join(tmpdir(), "tiklive-multichat-http-"));
+  const dir = mkdtempSync(join(tmpdir(), "afk-livedesk-http-"));
   directories.push(dir);
   return dir;
 };

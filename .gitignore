@@ -77,3 +77,6 @@ target/
 .opencode/
 .agents/
 skills-lock.json
+
+# Graphify knowledge graph output (generated locally, not committed)
+graphify-out/

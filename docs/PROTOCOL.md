@@ -235,7 +235,7 @@ This is an additive change to the multichat surface; `MULTICHAT_PROTOCOL_VERSION
 ### In-app updates
 
 The desktop app's **Configuración → Actualizaciones** panel talks to four token-guarded routes.
-They query the GitHub Releases of `vxnez/tiklive-multichat` (`https://api.github.com/repos/vxnez/tiklive-multichat/releases`),
+They query the GitHub Releases of `vxnez/AFK-LiveDesk` (`https://api.github.com/repos/vxnez/AFK-LiveDesk/releases`),
 falling back to the local `gh` CLI when the repository is private or the API is rate-limited.
 
 - `GET /api/updates/check?channel=stable|canary` — compares the newest release of the channel

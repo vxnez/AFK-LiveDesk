@@ -162,7 +162,7 @@ For `canary` (Development):
 
 | Remote        | URL                                               | Purpose           |
 | ------------- | ------------------------------------------------- | ----------------- |
-| `origin`      | `https://github.com/vxnez/tiklive-multichat.git`  | Primary GitHub    |
+| `origin`      | `https://github.com/vxnez/AFK-LiveDesk`  | Primary GitHub    |
 | `local-audit` | `C:\Users\vaan.afk\Documents\LIVE\_audit\tiklive` | Local disk backup |
 
 Both remotes receive all pushes from `sync:canary` and `promote:stable`.

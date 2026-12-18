@@ -1,7 +1,7 @@
 /**
  * In-app updater (Configuración → Actualizaciones).
  *
- * Queries the GitHub Releases of `vxnez/tiklive-multichat`, filters them by channel
+ * Queries the GitHub Releases of `vxnez/AFK-LiveDesk`, filters them by channel
  * (`stable` = official `v*` releases, `canary` = `canary-*` pre-releases) and downloads
  * the Windows installer into the system temp folder with progress reporting. The server
  * never runs the installer: the Tauri shell does, via the `install_update_package`
@@ -17,7 +17,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-export const UPDATE_REPO = "vxnez/tiklive-multichat";
+export const UPDATE_REPO = "vxnez/AFK-LiveDesk";
 const RELEASES_API = `https://api.github.com/repos/${UPDATE_REPO}/releases`;
 const CANARY_TAG = /^canary-\d{8}-\d{4}$/;
 /** Cap for the JSON body of the release list (GitHub returns megabytes of notes+assets). */

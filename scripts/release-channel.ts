@@ -30,7 +30,7 @@ const BUNDLE_DIRS = [
   join(REPO_ROOT, "target", "release", "bundle"),
 ];
 /** GitHub repo (owner/name) used for `gh release create --repo`, derived from the origin remote. */
-const GITHUB_REPO = "vxnez/tiklive-multichat";
+const GITHUB_REPO = "vxnez/AFK-LiveDesk";
 
 /** Run a bun script from package.json */
 async function runBunScript(script: string): Promise<void> {

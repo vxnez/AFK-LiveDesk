@@ -237,7 +237,7 @@ Patterns used here:
 
 | Remote        | URL                                               | Purpose               |
 | ------------- | ------------------------------------------------- | --------------------- |
-| `origin`      | `https://github.com/vxnez/tiklive-multichat.git`  | Primary GitHub remote |
+| `origin`      | `https://github.com/vxnez/AFK-LiveDesk`  | Primary GitHub remote |
 | `local-audit` | `C:\Users\vaan.afk\Documents\LIVE\_audit\tiklive` | Local disk backup     |
 
 Both remotes receive pushes from `sync:canary` and `promote:stable`.
