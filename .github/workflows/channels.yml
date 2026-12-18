@@ -200,6 +200,12 @@ jobs:
           Expand-Archive -Path tiklive-vendor-assets.zip -DestinationPath packages/server/vendor -Force
           Remove-Item tiklive-vendor-assets.zip
 
+      - name: Escribir build-info (tag del release embebido en el binario)
+        shell: pwsh
+        run: |
+          $tag = "${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('canary-{0}', github.run_number) }}"
+          bun scripts/write-build-info.ts $tag "${{ github.sha }}"
+
       - name: Build Tauri sidecars
         run: bun run tauri:sidecars
 

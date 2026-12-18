@@ -5998,6 +5998,14 @@
       tick();
     }
 
+    /** Muestra una versión sin anteponer `v` cuando ya lleva prefijo (`v0.6.0` o `canary-...`). */
+    function labelVersion(value) {
+      const text = String(value ?? "").trim();
+      if (!text) return "";
+      if (/^v\d/i.test(text) || /^canary-/i.test(text)) return text;
+      return `v${text}`;
+    }
+
     function renderCheck(r) {
       lastDownload = null;
       setProgress(false);
@@ -6010,7 +6018,11 @@
       if (!r.available) {
         const card = el("div", "update-card update-latest");
         card.append(
-          el("strong", "", `Ya estás al día (v${r.currentVersion})`),
+          el(
+            "strong",
+            "",
+            `Ya estás al día (${labelVersion(r.currentVersion)})`,
+          ),
           el(
             "p",
             "card-note",

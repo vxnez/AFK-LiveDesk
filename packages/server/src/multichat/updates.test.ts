@@ -71,6 +71,19 @@ describe("isNewerTag", () => {
     expect(isNewerTag("canary-20260101-0000", "0.6.0", "canary")).toBe(true);
     expect(isNewerTag("v0.7.0", "0.6.0", "canary")).toBe(true);
   });
+
+  it("canary build igual al remoto: no notificar (falso positivo corregido)", () => {
+    // La app instalada ya trae el tag canary embebido; igualdad exacta => no hay actualización.
+    expect(isNewerTag("canary-20261217-2026", "canary-20261217-2026", "canary")).toBe(false);
+  });
+
+  it("canary build instalado más viejo que el remoto: sí notificar", () => {
+    expect(isNewerTag("canary-20261218-1000", "canary-20261217-2026", "canary")).toBe(true);
+  });
+
+  it("canary remoto sobre build estable sin tag canary: fallback seguro => notificar", () => {
+    expect(isNewerTag("canary-20261217-2026", "0.6.0", "canary")).toBe(true);
+  });
 });
 
 describe("selectRelease / pickInstaller", () => {
@@ -125,6 +138,19 @@ describe("UpdateService.check", () => {
     const result = await service.check("stable");
     expect(result.available).toBe(false);
     expect(result.latestTag).toBe("v0.7.0");
+  });
+
+  it("canary al día: available=false cuando el tag instalado coincide con el remoto", async () => {
+    const service = new UpdateService({
+      currentVersion: "canary-20261217-2026",
+      listReleases: async () => [
+        release("canary-20261217-2026", true, [asset("tiklive-canary-setup.exe")]),
+      ],
+    });
+    const result = await service.check("canary");
+    expect(result.available).toBe(false);
+    expect(result.currentVersion).toBe("canary-20261217-2026");
+    expect(result.latestTag).toBe("canary-20261217-2026");
   });
 
   it("no release on the channel answers with a Spanish error", async () => {
