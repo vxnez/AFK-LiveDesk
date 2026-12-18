@@ -102,8 +102,11 @@
  *                                 for the header's right side. Fills #sidebar and #page-header.
  *                                 Adds html.desktop-mac on macOS. Returns { setCrumbs(crumbs), setActions(nodes) }.
  *
- * Sidebar (filled by mountShell): brand; account block (opens your TikTok profile, or / when no name);
- * nav; spacer; desktop only: the sound player controls and the "Update" button.
+ * Sidebar (filled by mountShell): brand/product selector (appearance, server version, collapse); full-width
+ * search ("/" shortcut); main nav (max 5 items, solid red badge for new chat messages); desktop only: a
+ * "System" section with the update button and the sound player; utilities (Settings, Support) right above the
+ * compact account footer (opens your TikTok profile, or / when no name). The rail collapse persists under
+ * localStorage "tiklive.sidebar.collapsed".
  */
 import { TikLive } from "/tiklive.js";
 
@@ -120,13 +123,16 @@ export const NAV = Object.freeze([
   { id: "settings", label: "Settings", href: "/settings.html", icon: "settings" },
 ]);
 
-// Sidebar categories. Each group expands to show its pages; the group holding the
-// current page starts open. "updates" is always the LAST category (desktop only) so
-// updates are reachable without going through Settings.
-const NAV_GROUPS = Object.freeze([
-  { id: "general", label: "General", items: ["dashboard", "viewers"] },
-  { id: "content", label: "Contenido", items: ["actions", "media", "overlays"] },
-  { id: "system", label: "Sistema", items: ["settings"] },
+// Left-aligned sidebar sections (no accordions): the main block stays at 5 items; Settings and
+// Support live in a utilities block right above the account footer. "updates" and the sound player
+// form the desktop-only "System" section. Support is the MIT project page.
+const NAV_MAIN = Object.freeze(["dashboard", "actions", "media", "viewers", "overlays"]);
+const SUPPORT_URL = "https://github.com/vxnez/AFK-LiveDesk";
+
+// Everything the sidebar search can jump to: the real pages plus external support.
+const SEARCH_TARGETS = Object.freeze([
+  ...NAV.map((item) => ({ id: item.id, label: item.label, href: item.href, icon: item.icon })),
+  { id: "support", label: "Support", href: SUPPORT_URL, icon: "support", external: true },
 ]);
 
 export const THEME_SNIPPET =
@@ -135,6 +141,7 @@ export const THEME_SNIPPET =
 const USERNAME_KEY = "tiklive.username";
 const THEME_KEY = "tiklive.theme";
 const APP_AUDIO_KEY = "tiklive.appAudio";
+const COLLAPSE_KEY = "tiklive.sidebar.collapsed";
 const THEMES = ["system", "light", "dark"];
 const PLAYER_OFFLINE_MS = 5000;
 const PLAYER_POLL_MS = 1000;
@@ -600,6 +607,35 @@ const SVG_ICONS = {
     ["path", { d: "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" }],
     ["path", { d: "M3 6h18" }],
     ["path", { d: "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" }],
+  ],
+  search: [
+    ["circle", { cx: 11, cy: 11, r: 7 }],
+    ["path", { d: "M20 20l-3.2-3.2" }],
+  ],
+  panelCollapse: [
+    ["rect", { x: 3, y: 4, width: 18, height: 16, rx: 2 }],
+    ["path", { d: "M9 4v16" }],
+    ["path", { d: "M16 10l-2 2 2 2" }],
+  ],
+  panelExpand: [
+    ["rect", { x: 3, y: 4, width: 18, height: 16, rx: 2 }],
+    ["path", { d: "M9 4v16" }],
+    ["path", { d: "M14 10l2 2-2 2" }],
+  ],
+  support: [
+    ["circle", { cx: 12, cy: 12, r: 9 }],
+    ["circle", { cx: 12, cy: 12, r: 3.5 }],
+    ["path", { d: "M5.6 5.6l3.9 3.9" }],
+    ["path", { d: "M14.5 14.5l3.9 3.9" }],
+    ["path", { d: "M18.4 5.6l-3.9 3.9" }],
+    ["path", { d: "M9.5 14.5l-3.9 3.9" }],
+  ],
+  logo: [
+    ["circle", { cx: 12, cy: 12, r: 2 }],
+    ["path", { d: "M8.5 8.5a5 5 0 0 0 0 7" }],
+    ["path", { d: "M15.5 15.5a5 5 0 0 0 0-7" }],
+    ["path", { d: "M5.6 5.6a9 9 0 0 0 0 12.8" }],
+    ["path", { d: "M18.4 18.4a9 9 0 0 0 0-12.8" }],
   ],
 };
 
@@ -1072,6 +1108,28 @@ function playerPanel() {
 // ---------- Sidebar and window ----------
 
 let sidebarAccount = null;
+let sidebarRefs = null;
+let applyCollapseUi = () => {};
+
+function readCollapsed() {
+  try {
+    return localStorage.getItem(COLLAPSE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+let sidebarCollapsed = readCollapsed();
+
+function setSidebarCollapsed(collapsed) {
+  sidebarCollapsed = !!collapsed;
+  try {
+    localStorage.setItem(COLLAPSE_KEY, sidebarCollapsed ? "1" : "0");
+  } catch {
+    /* storage unavailable: the state still applies to this page */
+  }
+  applyCollapseUi();
+}
 
 function renderAccount() {
   if (!sidebarAccount) return;
@@ -1081,7 +1139,7 @@ function renderAccount() {
     link.removeAttribute("target");
     link.removeAttribute("rel");
     link.removeAttribute("title");
-    slot.replaceChildren(avatar("", ""));
+    slot.replaceChildren(avatar("", "", "sm"));
     name.textContent = "Set your TikTok username";
     dot.dataset.state = "idle";
     text.textContent = "Open the dashboard to get started";
@@ -1092,7 +1150,7 @@ function renderAccount() {
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   link.title = `Open @${currentName} on TikTok`;
-  slot.replaceChildren(avatar(owner?.profilePictureUrl, currentName));
+  slot.replaceChildren(avatar(owner?.profilePictureUrl, currentName, "sm"));
   name.textContent = `@${currentName}`;
   dot.dataset.state = lastStatus?.state ?? "connecting";
   text.textContent = describeStatus(lastStatus);
@@ -1117,87 +1175,294 @@ function buildSidebar(sidebar, page) {
   );
   sidebarAccount = account;
 
-  const nav = el("nav", { class: "nav", "aria-label": "Pages" });
-  const links = new Map(NAV.map((item) => [item.id, item]));
-
-  const closeOthers = (group) => {
-    for (const other of nav.querySelectorAll(".nav-group")) {
-      if (other === group) continue;
-      other.classList.remove("is-open");
-      other.querySelector(".nav-group-toggle")?.setAttribute("aria-expanded", "false");
-      const items = other.querySelector(".nav-group-items");
-      if (items) items.hidden = true;
-    }
-  };
-
-  const makeGroup = (groupId, label, body, initiallyOpen) => {
-    const toggle = el(
+  // --- Brand / product picker: the app's single entry (appearance, version, collapse) ---
+  const themeItems = THEMES.map((mode) =>
+    el(
       "button",
-      {
-        type: "button",
-        class: "nav-group-toggle",
-        "aria-expanded": String(initiallyOpen),
-        "aria-controls": `nav-group-${groupId}`,
-      },
-      el("span", { class: "nav-group-label" }, label),
-      icon("arrowDown", 14),
-    );
-    body.id = `nav-group-${groupId}`;
-    body.hidden = !initiallyOpen;
-    const group = el("div", { class: `nav-group nav-group-${groupId}` }, toggle, body);
-    if (initiallyOpen) group.classList.add("is-open");
-    toggle.addEventListener("click", () => {
-      const open = !group.classList.contains("is-open");
-      if (open) closeOthers(group);
-      group.classList.toggle("is-open", open);
-      toggle.setAttribute("aria-expanded", String(open));
-      body.hidden = !open;
-    });
-    nav.append(group);
-    return group;
+      { type: "button", class: "sb-brand-item", role: "menuitemradio", "aria-checked": "false" },
+      mode[0].toUpperCase() + mode.slice(1),
+    ),
+  );
+  const syncThemeItems = () => {
+    const current = getTheme();
+    themeItems.forEach((btn, i) => btn.setAttribute("aria-checked", String(THEMES[i] === current)));
   };
+  const versionLine = el("div", { class: "sb-brand-meta" }, "Server —");
+  onHello((hello) => {
+    versionLine.textContent = hello?.serverVersion ? `Server v${hello.serverVersion}` : "Server —";
+  });
+  const collapseItem = el(
+    "button",
+    { type: "button", class: "sb-brand-item", role: "menuitem" },
+    icon("panelCollapse", 16),
+    el("span", {}, "Collapse sidebar"),
+  );
+  const brandMenu = el(
+    "div",
+    { class: "sb-brand-menu", id: "sb-brand-menu", role: "menu", hidden: true },
+    el("div", { class: "sb-brand-label" }, "Appearance"),
+    ...themeItems,
+    el("div", { class: "sb-brand-sep" }),
+    collapseItem,
+    el("div", { class: "sb-brand-sep" }),
+    versionLine,
+  );
+  const brandToggle = el(
+    "button",
+    {
+      type: "button",
+      class: "sb-brand",
+      "aria-expanded": "false",
+      "aria-haspopup": "menu",
+      "aria-controls": "sb-brand-menu",
+    },
+    icon("logo", 18),
+    el("span", { class: "sb-brand-name" }, "AFK LiveDesk"),
+    icon("arrowDown", 14),
+  );
+  const setBrandMenu = (open) => {
+    brandMenu.hidden = !open;
+    brandToggle.setAttribute("aria-expanded", String(open));
+    brandToggle.classList.toggle("is-open", open);
+  };
+  brandToggle.addEventListener("click", () => {
+    if (sidebarCollapsed) {
+      setSidebarCollapsed(false);
+      return;
+    }
+    setBrandMenu(brandMenu.hidden);
+  });
+  brandMenu.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      setBrandMenu(false);
+      brandToggle.focus();
+    }
+  });
+  document.addEventListener("click", (event) => {
+    if (!brandMenu.hidden && !(event.target instanceof Element && event.target.closest(".sb-head"))) {
+      setBrandMenu(false);
+    }
+  });
+  themeItems.forEach((btn, i) =>
+    btn.addEventListener("click", () => {
+      try {
+        setTheme(THEMES[i]);
+      } catch {
+        /* unknown mode: nothing to apply */
+      }
+      syncThemeItems();
+      setBrandMenu(false);
+    }),
+  );
+  syncThemeItems();
 
-  for (const meta of NAV_GROUPS) {
-    const body = el(
-      "div",
-      { class: "nav-group-items" },
-      ...meta.items
-        .map((id) => links.get(id))
-        .filter(Boolean)
-        .map((item) =>
-          el(
-            "a",
-            {
-              class: "nav-link",
-              href: withToken(item.href),
-              "aria-current": item.id === page ? "page" : false,
-            },
-            icon(item.icon, 18),
-            el("span", {}, item.label),
-          ),
+  // --- Search: full width, magnifier left, "/" hint right, "/" shortcut anywhere ---
+  const searchInput = el("input", {
+    type: "search",
+    class: "sb-search-input",
+    placeholder: "Search",
+    "aria-label": "Search pages",
+    autocomplete: "off",
+  });
+  const searchResults = el("div", { class: "sb-search-results", role: "listbox", hidden: true });
+  const searchWrap = el(
+    "div",
+    { class: "sb-search" },
+    icon("search", 16),
+    searchInput,
+    el("kbd", {}, "/"),
+    searchResults,
+  );
+  let matches = [];
+  let activeIndex = 0;
+  const go = (target) => {
+    if (!target) return;
+    if (target.external) window.open(target.href, "_blank", "noopener");
+    else location.href = withToken(target.href);
+  };
+  const markActive = () => {
+    const items = searchResults.querySelectorAll("button");
+    for (let i = 0; i < items.length; i++) items[i].setAttribute("aria-selected", String(i === activeIndex));
+  };
+  const closeResults = () => {
+    matches = [];
+    searchResults.hidden = true;
+  };
+  const renderResults = () => {
+    const q = searchInput.value.trim().toLowerCase();
+    matches = q
+      ? SEARCH_TARGETS.filter((t) => t.label.toLowerCase().includes(q) || t.id.includes(q))
+      : [];
+    activeIndex = 0;
+    searchResults.hidden = matches.length === 0;
+    searchResults.replaceChildren(
+      ...matches.map((t) =>
+        el(
+          "button",
+          { type: "button", class: "sb-search-item", role: "option" },
+          icon(t.icon, 15),
+          el("span", {}, t.label),
+          t.external ? el("span", { class: "sr-only" }, "(opens in new tab)") : null,
         ),
+      ),
     );
-    makeGroup(meta.id, meta.label, body, meta.items.includes(page));
-  }
-  // "Updates" is the last main category: reachable directly, never buried in Settings.
-  if (isDesktop) {
-    makeGroup("updates", "Updates", el("div", { class: "nav-group-items" }, updatePanel()), true);
-  }
+    const items = searchResults.querySelectorAll("button");
+    for (let i = 0; i < items.length; i++) items[i].addEventListener("click", () => go(matches[i]));
+    markActive();
+  };
+  searchInput.addEventListener("input", renderResults);
+  searchInput.addEventListener("focus", () => {
+    if (searchInput.value.trim()) renderResults();
+  });
+  searchInput.addEventListener("blur", () => window.setTimeout(closeResults, 120));
+  searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      if (searchInput.value) {
+        searchInput.value = "";
+        closeResults();
+        event.stopPropagation();
+      } else {
+        searchInput.blur();
+      }
+      return;
+    }
+    if (!matches.length) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      activeIndex = (activeIndex + 1) % matches.length;
+      markActive();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      activeIndex = (activeIndex - 1 + matches.length) % matches.length;
+      markActive();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      go(matches[activeIndex]);
+    }
+  });
+  // On the collapsed rail the whole search block is the expand control.
+  searchWrap.addEventListener("mousedown", (event) => {
+    if (sidebarCollapsed && event.target !== searchInput) {
+      event.preventDefault();
+      setSidebarCollapsed(false);
+      searchInput.focus();
+    }
+  });
+
+  // --- Main block: 5 items max, uniform spacing, font-weight hierarchy ---
+  const links = new Map(NAV.map((item) => [item.id, item]));
+  const chatBadge = el("span", { class: "badge badge-alert nav-badge", hidden: true });
+  const nav = el(
+    "nav",
+    { class: "nav", "aria-label": "Pages" },
+    ...NAV_MAIN.map((id) => {
+      const item = links.get(id);
+      const link = el(
+        "a",
+        {
+          class: "nav-link",
+          href: withToken(item.href),
+          "aria-current": item.id === page ? "page" : false,
+          title: item.label,
+        },
+        icon(item.icon, 18),
+        el("span", { class: "nav-label" }, item.label),
+      );
+      if (id === "viewers") link.append(chatBadge);
+      return link;
+    }),
+  );
+
+  // Solid red badge: chat messages on the current stream, counted since Viewers was last open.
+  let chatsSeen;
+  const updateBadge = (status) => {
+    const total = Number(status?.stats?.chats) || 0;
+    if (chatsSeen === undefined || page === "viewers") chatsSeen = total;
+    const fresh = Math.max(0, total - chatsSeen);
+    chatBadge.hidden = fresh === 0;
+    chatBadge.textContent = fresh > 999 ? "999+" : String(fresh);
+    chatBadge.setAttribute("aria-label", `${fresh} new chat messages`);
+  };
+  onStatus(updateBadge);
+
+  // --- Desktop-only System section: the update button and the sound player, no floating gears ---
+  const system = isDesktop
+    ? el(
+        "div",
+        { class: "sb-section" },
+        el("div", { class: "sb-section-label" }, "System"),
+        updatePanel(),
+        playerPanel(),
+      )
+    : null;
+
+  // --- Utilities (Settings, Support) grouped right above the account footer ---
+  const settings = links.get("settings");
+  const utils = el(
+    "nav",
+    { class: "nav sb-utils", "aria-label": "Utilities" },
+    el(
+      "a",
+      {
+        class: "nav-link",
+        href: withToken(settings.href),
+        "aria-current": page === "settings" ? "page" : false,
+        title: settings.label,
+      },
+      icon(settings.icon, 18),
+      el("span", { class: "nav-label" }, settings.label),
+    ),
+    el(
+      "a",
+      {
+        class: "nav-link",
+        href: SUPPORT_URL,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        title: "Support on GitHub",
+      },
+      icon("support", 18),
+      el("span", { class: "nav-label" }, "Support"),
+      el("span", { class: "sr-only" }, "(opens in new tab)"),
+    ),
+  );
+
+  // --- Footer: compact profile + rail collapse toggle ---
+  const collapseToggle = el("button", { type: "button", class: "sb-collapse" });
+  const renderCollapseToggle = () => {
+    collapseToggle.replaceChildren(icon(sidebarCollapsed ? "panelExpand" : "panelCollapse", 16));
+    collapseToggle.setAttribute("aria-label", sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar");
+  };
+  collapseToggle.addEventListener("click", () => setSidebarCollapsed(!sidebarCollapsed));
+  collapseItem.addEventListener("click", () => {
+    setSidebarCollapsed(true);
+    setBrandMenu(false);
+  });
+  applyCollapseUi = () => {
+    document.documentElement.toggleAttribute("data-sidebar-collapsed", sidebarCollapsed);
+    renderCollapseToggle();
+  };
+  renderCollapseToggle();
 
   const parts = [
-    el(
-      "div",
-      { class: "sb-top" },
-      el("a", { class: "brand", href: withToken("/") }, "tik", el("span", {}, "live")),
-    ),
-    account.link,
+    el("div", { class: "sb-head" }, brandToggle, brandMenu),
+    searchWrap,
     nav,
     el("div", { class: "sb-spacer" }),
   ];
-  if (isDesktop) {
-    parts.push(playerPanel());
-  }
+  if (system) parts.push(system);
+  parts.push(utils, el("div", { class: "sb-foot" }, account.link, collapseToggle));
   sidebar.replaceChildren(...parts);
+
+  sidebarRefs = {
+    focus: () => {
+      if (sidebarCollapsed) setSidebarCollapsed(false);
+      searchInput.focus();
+      searchInput.select();
+    },
+  };
+
+  applyCollapseUi();
   renderAccount();
   onStatus(() => renderAccount());
 }
@@ -1241,6 +1506,20 @@ export function mountShell({ page, crumbs = [], actions = [] } = {}) {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") setDrawer(false);
   });
+  // "/" focuses the sidebar search from anywhere outside a text field.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (window.innerWidth <= 860) setDrawer(true);
+    sidebarRefs?.focus();
+  });
   sidebar.addEventListener("click", (event) => {
     if (event.target instanceof Element && event.target.closest("a")) setDrawer(false);
   });
@@ -1266,12 +1545,17 @@ export function mountShell({ page, crumbs = [], actions = [] } = {}) {
 // ---------- Module setup (runs once per page) ----------
 
 applyTheme(getTheme());
+document.documentElement.toggleAttribute("data-sidebar-collapsed", sidebarCollapsed);
 connect(getUsername());
 window.addEventListener("tiklive:username", syncUsername);
 window.addEventListener("storage", (event) => {
   if (event.key === null || event.key === USERNAME_KEY) syncUsername();
   if (event.key === null || event.key === THEME_KEY) applyTheme(getTheme());
   if (event.key === null || event.key === APP_AUDIO_KEY) emit("audio", getAppAudio());
+  if (event.key === COLLAPSE_KEY) {
+    sidebarCollapsed = readCollapsed();
+    applyCollapseUi();
+  }
 });
 if (isDesktop) {
   channel = new BroadcastChannel("tiklive-player");
