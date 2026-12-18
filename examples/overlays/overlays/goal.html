@@ -34,7 +34,8 @@
         left: 50%;
         right: auto;
         transform: translateX(-50%);
-        width: var(--layout-goal-width);
+        width: var(--layout-goal-width, calc(100vw - var(--safe-left) - var(--safe-right)));
+        max-width: none;
         padding: 12px 16px 14px;
         border-radius: 18px;
         overflow: hidden;

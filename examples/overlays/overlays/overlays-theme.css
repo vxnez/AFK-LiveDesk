@@ -74,10 +74,11 @@
   --safe-left-portrait: 12px;
 
   /* Layout slots — landscape (16:9) defaults.
-     goal: top center; alerts: banner under goal; leaderboard: right edge
-     below alerts; chat: bottom-right, separated below the leaderboard. */
+     goal: top center, edge-to-edge (full viewport width minus safety margins);
+     alerts: banner under goal; leaderboard: right edge below alerts;
+     chat: bottom-right, separated below the leaderboard. */
   --layout-goal-top: var(--safe-top);
-  --layout-goal-width: min(760px, calc(100vw - var(--safe-left) - var(--safe-right)));
+  --layout-goal-width: calc(100vw - var(--safe-left) - var(--safe-right));
   --layout-alerts-top: calc(var(--safe-top) + 100px);
   --layout-alerts-width: min(560px, 82vw);
   --layout-alerts-height: 84px;
@@ -100,7 +101,7 @@
     --safe-bottom: var(--safe-bottom-portrait);
     --safe-left: var(--safe-left-portrait);
     --layout-goal-top: var(--safe-top-portrait);
-    --layout-goal-width: min(680px, calc(100vw - var(--safe-left-portrait) - var(--safe-right-portrait)));
+    --layout-goal-width: calc(100vw - var(--safe-left-portrait) - var(--safe-right-portrait));
     --layout-alerts-top: calc(var(--safe-top-portrait) + 100px);
     --layout-alerts-width: min(640px, 92vw);
     --layout-alerts-height: 80px;
@@ -124,7 +125,7 @@
   --safe-bottom: var(--safe-bottom-portrait);
   --safe-left: var(--safe-left-portrait);
   --layout-goal-top: var(--safe-top-portrait);
-  --layout-goal-width: min(680px, calc(100vw - var(--safe-left-portrait) - var(--safe-right-portrait)));
+  --layout-goal-width: calc(100vw - var(--safe-left-portrait) - var(--safe-right-portrait));
   --layout-alerts-top: calc(var(--safe-top-portrait) + 100px);
   --layout-alerts-width: min(640px, 92vw);
   --layout-alerts-height: 80px;
@@ -146,7 +147,7 @@
   --safe-bottom: 16px;
   --safe-left: 16px;
   --layout-goal-top: 16px;
-  --layout-goal-width: min(760px, calc(100vw - 32px));
+  --layout-goal-width: calc(100vw - 32px);
   --layout-alerts-top: calc(var(--safe-top) + 100px);
   --layout-alerts-width: min(560px, 82vw);
   --layout-alerts-height: 84px;

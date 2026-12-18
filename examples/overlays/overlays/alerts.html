@@ -52,7 +52,9 @@
         max-height: 88px;
         padding: 9px 14px 9px 11px;
         border-radius: 18px;
-        overflow: hidden;
+        /* The gift/event art leans out of the frame (see .alert-art); the card
+           itself must not clip it. */
+        overflow: visible;
         isolation: isolate;
         box-sizing: border-box;
         color: var(--studio-text);
@@ -127,7 +129,7 @@
       }
       .alert-content {
         position: relative;
-        z-index: 2;
+        z-index: 4;
         display: grid;
         grid-template-columns: 52px minmax(0, 1fr) auto;
         grid-template-areas:
@@ -148,6 +150,10 @@
         width: 52px;
         height: 52px;
         margin: 0;
+        overflow: visible;
+        /* Break the rigid rectangle: the whole art tile leans slightly out of
+           the card's left border and up past the tile line. */
+        transform: translate(-14px, -3px);
       }
       .alert-art::before {
         content: "";
@@ -163,11 +169,17 @@
         z-index: 1;
       }
       .alert img.main {
+        position: absolute;
+        left: 50%;
+        top: 50%;
         display: block;
-        width: 44px;
-        height: 44px;
+        width: 58px;
+        height: 58px;
         object-fit: contain;
-        filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.35));
+        /* Larger than the 52px tile, pulled up and left so the gift pokes out
+           of the frame instead of sitting flat inside a square. */
+        transform: translate(calc(-50% - 4px), calc(-50% - 8px));
+        filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.4));
       }
       .alert img.avatar {
         display: block;
@@ -274,6 +286,135 @@
         overflow: hidden;
         text-overflow: ellipsis;
       }
+      /* ---- Gift combos: one live card per (user + gift), xN counter bump ---- */
+      .combo-badge {
+        position: absolute;
+        right: 10px;
+        bottom: 8px;
+        z-index: 4;
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 9px;
+        border-radius: var(--radius-pill);
+        border: 1px solid color-mix(in srgb, var(--studio-alert-accent) 45%, transparent);
+        background: color-mix(in srgb, var(--studio-alert-accent) 14%, rgba(14, 15, 19, 0.55));
+        color: color-mix(in srgb, var(--studio-alert-accent) 85%, #fff);
+        font-family: var(--font-numeric);
+        font-size: 14px;
+        font-weight: 800;
+        line-height: 1.25;
+        letter-spacing: 0.02em;
+        font-variant-numeric: tabular-nums;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+        pointer-events: none;
+      }
+      .combo-badge.bump {
+        animation: tl-combo-bump 0.42s var(--ease-spring);
+      }
+      .alert.has-combo .title {
+        padding-right: 64px;
+      }
+      @keyframes tl-combo-bump {
+        0% {
+          transform: scale(1) rotate(0deg);
+        }
+        32% {
+          transform: scale(1.32) rotate(-2deg);
+        }
+        58% {
+          transform: scale(0.95) rotate(0.5deg);
+        }
+        100% {
+          transform: scale(1) rotate(0deg);
+        }
+      }
+      /* ---- Per-type icon micro-animations (entrance accents live below) ---- */
+      .alert[data-type="gift"] .alert-art {
+        animation: tl-art-pop 0.55s var(--ease-spring) both;
+      }
+      .alert[data-type="gift"] .alert-art img.main {
+        animation: tl-icon-float 2.6s ease-in-out 0.65s infinite;
+      }
+      .alert[data-type="gift"] .title b {
+        text-shadow: 0 0 14px color-mix(in srgb, var(--studio-alert-accent) 38%, transparent);
+      }
+      .alert[data-type="follow"] .alert-art :is(img.avatar, .art-fallback),
+      .alert[data-type="bits"] .alert-art :is(img.avatar, .art-fallback),
+      .alert[data-type="raid"] .alert-art :is(img.avatar, .art-fallback) {
+        animation: tl-icon-pulse 0.6s var(--ease-out) 0.5s 2;
+      }
+      .alert[data-type="share"] .alert-art :is(img.avatar, .art-fallback) {
+        animation: tl-icon-tilt 0.85s var(--ease-out) 0.5s 2;
+      }
+      .alert[data-type="subscribe"] .alert-art :is(img.avatar, .art-fallback) {
+        animation: tl-icon-pulse 0.6s var(--ease-out) 0.5s 1;
+      }
+      /* Subscribe: soft specular sheen sweeping the card outline once. */
+      .alert[data-type="subscribe"]::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 3;
+        border-radius: inherit;
+        pointer-events: none;
+        background: linear-gradient(115deg, transparent 44%, rgba(255, 255, 255, 0.16) 50%, transparent 56%);
+        background-size: 240% 100%;
+        background-position: 140% 0;
+        animation: tl-spec-flash 1.15s var(--ease-soft) 0.5s 1 both;
+      }
+      @keyframes tl-art-pop {
+        0% {
+          opacity: 0;
+          scale: 0.5;
+        }
+        70% {
+          opacity: 1;
+          scale: 1.08;
+        }
+        100% {
+          opacity: 1;
+          scale: 1;
+        }
+      }
+      @keyframes tl-icon-float {
+        0%,
+        100% {
+          translate: 0 0;
+        }
+        50% {
+          translate: 0 -3px;
+        }
+      }
+      @keyframes tl-icon-pulse {
+        0%,
+        100% {
+          scale: 1;
+        }
+        40% {
+          scale: 1.12;
+        }
+      }
+      @keyframes tl-icon-tilt {
+        0%,
+        100% {
+          rotate: 0deg;
+        }
+        30% {
+          rotate: -8deg;
+        }
+        65% {
+          rotate: 6deg;
+        }
+      }
+      @keyframes tl-spec-flash {
+        0% {
+          background-position: 140% 0;
+        }
+        100% {
+          background-position: -60% 0;
+        }
+      }
       @keyframes tl-alert-countdown {
         from {
           stroke-dashoffset: 0;
@@ -295,21 +436,25 @@
       @keyframes tl-alert-follow-in {
         0% {
           opacity: 0;
-          transform: translateY(10px);
+          transform: translateX(-26px);
         }
         100% {
           opacity: 1;
-          transform: translateY(0);
+          transform: translateX(0);
         }
       }
       @keyframes tl-alert-share-in {
         0% {
           opacity: 0;
-          transform: translateX(18px);
+          transform: translateX(18px) rotate(1.6deg) scale(0.98);
+        }
+        60% {
+          opacity: 1;
+          transform: translateX(-3px) rotate(-0.6deg) scale(1);
         }
         100% {
           opacity: 1;
-          transform: translateX(0);
+          transform: translateX(0) rotate(0deg) scale(1);
         }
       }
       @keyframes tl-alert-sub-in {
@@ -344,6 +489,17 @@
         }
         .alert.leaving {
           animation: tl-fade-out 0.2s linear forwards;
+        }
+        .alert[data-type="gift"] .alert-art,
+        .alert[data-type="gift"] .alert-art img.main,
+        .alert[data-type="follow"] .alert-art :is(img.avatar, .art-fallback),
+        .alert[data-type="bits"] .alert-art :is(img.avatar, .art-fallback),
+        .alert[data-type="raid"] .alert-art :is(img.avatar, .art-fallback),
+        .alert[data-type="share"] .alert-art :is(img.avatar, .art-fallback),
+        .alert[data-type="subscribe"] .alert-art :is(img.avatar, .art-fallback),
+        .alert[data-type="subscribe"]::after,
+        .combo-badge.bump {
+          animation: none !important;
         }
       }
     </style>
@@ -437,6 +593,28 @@
       let showTimer;
       let leaveTimer;
 
+      // ---- Gift combos ----
+      // A combo is keyed by (user + gift) while its card is visible: streak chunks
+      // (streaking: true, cumulative repeatCount/total) and consecutive gifts from
+      // the same sender merge into the live card instead of stacking. `comboProgress`
+      // records what was already announced so the closing (final) event of a TikTok
+      // streak does not render a duplicate alert after the live merge.
+      const comboProgress = new Map(); // key -> { count, at, streaked }
+      const comboFreshMs = () => Math.max(12000, duration + 5000);
+      function noteCombo(key, count, streaked) {
+        if (!key) return;
+        comboProgress.set(key, { count, at: Date.now(), streaked });
+        if (comboProgress.size > 80) {
+          const now = Date.now();
+          for (const [k, v] of comboProgress) if (now - v.at > comboFreshMs()) comboProgress.delete(k);
+        }
+      }
+      // A final (non-streaking) event whose cumulative count was already shown live.
+      function comboAlreadyAnnounced(key, count) {
+        const prev = comboProgress.get(key);
+        return Boolean(prev && prev.streaked && prev.count >= count && Date.now() - prev.at < comboFreshMs());
+      }
+
       // Tell the embedding dashboard (preview iframe) how many alerts are waiting.
       const reportQueue = () => {
         if (window.parent === window) return;
@@ -458,6 +636,17 @@
       };
 
       function enqueue(alert) {
+        // Combo hit: the same user+gift is on screen — update that card instead of
+        // queueing a repeated alert.
+        if (
+          alert.comboKey &&
+          currentEl &&
+          !currentEl.classList.contains("leaving") &&
+          currentEl.dataset.comboKey === alert.comboKey
+        ) {
+          mergeCombo(currentEl, alert);
+          return;
+        }
         queue.push(alert);
         reportQueue();
         if (!showing) next();
@@ -566,6 +755,81 @@
         return art;
       }
 
+      // ---- Combo merge machinery (keeps the existing single-card flow intact) ----
+      function comboBadge(el, count) {
+        let badge = el.querySelector(".combo-badge");
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.className = "combo-badge";
+          badge.setAttribute("aria-hidden", "true");
+          el.append(badge);
+          el.classList.add("has-combo");
+        }
+        badge.textContent = `x${count}`;
+        // Restart the bump keyframe with a light reflow so every increment hits.
+        badge.classList.remove("bump");
+        void badge.offsetWidth;
+        badge.classList.add("bump");
+      }
+
+      function restartLeaveTimer(el) {
+        if (showTimer) clearTimeout(showTimer);
+        scheduleLeave(el);
+      }
+
+      function scheduleLeave(el) {
+        showTimer = setTimeout(() => {
+          showTimer = undefined;
+          el.classList.add("leaving");
+          leaveTimer = setTimeout(() => {
+            leaveTimer = undefined;
+            if (currentEl === el) currentEl = undefined;
+            timerResize?.disconnect();
+            el.remove();
+            next();
+          }, 400);
+        }, duration);
+      }
+
+      function mergeCombo(el, a) {
+        const incoming = Math.max(1, finiteNumber(a.count, 1));
+        const incomingTotal = Math.max(0, finiteNumber(a.total, 0));
+        const cumulative = a.cumulative === true || el._comboCumulative === true;
+        const prevCount = Math.max(1, el._comboCount || 1);
+        const count = cumulative ? Math.max(prevCount, incoming) : prevCount + incoming;
+        const total = cumulative
+          ? Math.max(Math.max(0, el._comboTotal || 0), incomingTotal)
+          : Math.max(0, el._comboTotal || 0) + incomingTotal;
+        el._comboCount = count;
+        el._comboTotal = total;
+        if (a.cumulative === true) el._comboCumulative = true;
+        const title = el.querySelector(".title");
+        if (title && el._comboName && el._comboGift) {
+          title.replaceChildren(bold(el._comboName), ` envió ${count > 1 ? `${count}× ` : ""}${el._comboGift}`);
+        }
+        if (total > 0) {
+          let sub = el.querySelector(".sub");
+          if (!sub) {
+            sub = document.createElement("div");
+            sub.className = "sub";
+            el.querySelector(".alert-content")?.append(sub);
+          }
+          sub.textContent = `${total.toLocaleString()} monedas`;
+        }
+        if (count > 1) comboBadge(el, count);
+        // Restart the border countdown so it stays synced with a full duration.
+        const progress = el.querySelector(".timer-progress");
+        if (progress) {
+          progress.style.animation = "none";
+          void progress.getBoundingClientRect();
+          progress.style.animation = "";
+        }
+        // Only real cumulative (streak) traffic may suppress a later final event;
+        // additive one-off merges must not.
+        noteCombo(a.comboKey, count, cumulative);
+        restartLeaveTimer(el);
+      }
+
       // alert: { type, name, giftName?, image, title: (string|Node)[], sub?: string }
       function next() {
         const a = queue.shift();
@@ -616,17 +880,15 @@
         sizeTimer(el);
         timerResize?.disconnect();
         timerResize?.observe(el);
-        showTimer = setTimeout(() => {
-          showTimer = undefined;
-          el.classList.add("leaving");
-          leaveTimer = setTimeout(() => {
-            leaveTimer = undefined;
-            if (currentEl === el) currentEl = undefined;
-            timerResize?.disconnect();
-            el.remove();
-            next();
-          }, 400);
-        }, duration);
+        // Combo metadata: lets later packets from the same user+gift merge live.
+        el.dataset.comboKey = a.comboKey || "";
+        el._comboName = a.name || "";
+        el._comboGift = a.giftName || "";
+        el._comboCumulative = a.cumulative === true;
+        el._comboCount = Math.max(1, finiteNumber(a.count, 1));
+        el._comboTotal = Math.max(0, finiteNumber(a.total, 0));
+        if (a.comboKey && el._comboCount > 1) comboBadge(el, el._comboCount);
+        scheduleLeave(el);
       }
 
       // Skip the alert on screen (it finishes its exit animation); queued ones keep flowing.
@@ -735,17 +997,31 @@
 
         live.on("gift", (e) => {
           if (!e) return;
-          // Streakable gifts arrive repeatedly; alert once when the combo ends.
+          // Streakable gifts arrive repeatedly (streaking: true, cumulative repeatCount
+          // and totalDiamonds). Show them live as one combo card that bumps xN per
+          // increment, and drop the closing event when it only repeats what is on screen.
           const total = Math.max(0, finiteNumber(e.totalDiamonds, 0));
-          if (e.streaking || total < minCoins) return;
+          if (total < minCoins) return;
           const count = Math.max(0, finiteNumber(e.repeatCount, 0));
           const name = giftNameEs(e.giftName) || "Regalo";
+          const sender = nameOf(e.user);
+          const comboKey = `gift:${sender}:${name}`;
+          if (!e.streaking) {
+            if (comboAlreadyAnnounced(comboKey, count)) return;
+            comboProgress.delete(comboKey);
+          } else {
+            noteCombo(comboKey, Math.max(1, count), true);
+          }
           enqueue({
             type: "gift",
-            name: nameOf(e.user),
+            name: sender,
             giftName: name,
             image: e.giftImageUrl,
-            title: [bold(nameOf(e.user)), ` envió ${count > 1 ? `${count}× ` : ""}${name}`],
+            comboKey,
+            cumulative: e.streaking === true || count > 1,
+            count,
+            total,
+            title: [bold(sender), ` envió ${count > 1 ? `${count}× ` : ""}${name}`],
             sub: `${total.toLocaleString()} monedas`,
           });
         });
@@ -848,15 +1124,31 @@
             const coinValue = Math.max(0, finiteNumber(gift.coins ?? event.giftCoins, 0));
             const totalRaw = finiteNumber(gift.totalCoins ?? event.coins ?? event.totalCoins, 0);
             const total = totalRaw > 0 ? totalRaw : coinValue * count;
-            if (gift.streaking === true || event.streaking === true || total < minCoins) return;
+            if (total < minCoins) return;
             const image = gift.imageUrl ?? event.giftImageUrl;
             const name = giftNameEs(gift.name ?? event.giftName) || "Regalo";
+            const sender = nameOf(actor);
+            // TikTok normalizes cumulative streak counts; other platforms report the
+            // count of each event, so merges there add up instead of taking the max.
+            const streaking = gift.streaking === true || event.streaking === true;
+            const cumulative = streaking || event.platform === "tiktok" || count > 1;
+            const comboKey = `gift:${event.platform || ""}:${sender}:${name}`;
+            if (!streaking) {
+              if (comboAlreadyAnnounced(comboKey, count)) return;
+              comboProgress.delete(comboKey);
+            } else {
+              noteCombo(comboKey, Math.max(1, count), true);
+            }
             enqueue({
               type: "gift",
-              name: nameOf(actor),
+              name: sender,
               giftName: name,
               image,
-              title: [bold(nameOf(actor)), ` envió ${count > 1 ? `${count}× ` : ""}${name}`],
+              comboKey,
+              cumulative,
+              count,
+              total,
+              title: [bold(sender), ` envió ${count > 1 ? `${count}× ` : ""}${name}`],
               sub: total > 0 ? `${total.toLocaleString()} monedas` : "",
             });
           } else if (event.type === "follow" && enabled("follows")) {
