@@ -3103,6 +3103,29 @@ input[type="range"] {
   color: var(--muted);
   font-size: 12px;
 }
+.golive-port-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: 1 1 100%;
+}
+.golive-port-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.golive-port-field-key {
+  font-size: 11.5px;
+  color: var(--muted);
+  flex: 0 0 92px;
+}
+.golive-port-field .golive-url {
+  flex: 1 1 120px;
+}
 .golive-url {
   font-family: "Cascadia Mono", "Consolas", monospace;
   font-size: 11.5px;
@@ -3637,6 +3660,9 @@ body.media-dragging .media-content {
 @media (max-width: 720px) {
   .golive-port-label {
     min-width: 0;
+  }
+  .golive-port-field-key {
+    flex: 1 1 100%;
   }
   .media-grid {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

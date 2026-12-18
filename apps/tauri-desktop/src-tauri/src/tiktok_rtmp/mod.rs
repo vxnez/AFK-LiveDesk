@@ -93,6 +93,9 @@ impl From<RelayError> for TikTokLiveError {
 #[derive(Default)]
 struct RoomGuard {
     active_room_id: Option<String>,
+    /// Webcast stream id paired with the active room, when create carried it. The stop
+    /// flow sends it on the finish variants that require it. Never a credential.
+    active_stream_id: Option<String>,
     cookies_path: Option<PathBuf>,
     user_agent: String,
 }
@@ -218,10 +221,11 @@ async fn close_room(
     cookies_path: &Path,
     user_agent: &str,
     room_id: &str,
+    stream_id: Option<&str>,
 ) -> Result<(), TikTokLiveError> {
     let session = auth::TikTokSession::load_file(cookies_path)?;
     let client = session.build_client(user_agent)?;
-    room::finish_live_room(&client, user_agent, room_id).await?;
+    room::finish_live_room(&client, user_agent, room_id, stream_id).await?;
     Ok(())
 }
 
@@ -234,21 +238,24 @@ async fn after_failed_start(
     cookies_path: &str,
     user_agent: &str,
     room_id: &str,
+    stream_id: Option<&str>,
     original: RelayError,
 ) -> TikTokLiveError {
     {
         let mut guard = lock_slot(&state.room);
         guard.active_room_id = Some(room_id.to_string());
+        guard.active_stream_id = stream_id.map(str::to_string);
         guard.cookies_path = Some(PathBuf::from(cookies_path));
         guard.user_agent = user_agent.to_string();
     }
-    if close_room(Path::new(cookies_path), user_agent, room_id)
+    if close_room(Path::new(cookies_path), user_agent, room_id, stream_id)
         .await
         .is_ok()
     {
         let mut guard = lock_slot(&state.room);
         if guard.active_room_id.as_deref() == Some(room_id) {
             guard.active_room_id = None;
+            guard.active_stream_id = None;
         }
     }
     TikTokLiveError::Relay { source: original }
@@ -319,6 +326,7 @@ async fn start_stream_impl(
             cookies_path,
             &user_agent,
             &credentials.room_id,
+            credentials.stream_id.as_deref(),
             error,
         )
         .await);
@@ -327,6 +335,7 @@ async fn start_stream_impl(
     {
         let mut guard = lock_slot(&state.room);
         guard.active_room_id = Some(credentials.room_id.clone());
+        guard.active_stream_id = credentials.stream_id.clone();
         guard.cookies_path = Some(PathBuf::from(cookies_path));
         guard.user_agent = user_agent.clone();
     }
@@ -346,8 +355,9 @@ async fn start_stream_impl(
 
 /// Full stop flow behind the command: relays first (the encoder must stop as soon as
 /// the user asks, whatever webcast answers later), then room/finish if one is tracked.
-/// Idempotent: stopping an idle state is a success with roomFinished false. When the
-/// finish fails the room id is kept so calling stop again retries it.
+/// Idempotent: stopping an idle state is a success with roomFinished false. The room
+/// record is cleared after one attempt either way, so a stubborn webcast rejection can
+/// never wedge the app in "already active"; the reason is reported instead.
 async fn stop_stream_impl(state: &TikTokLiveState) -> Result<StopStreamResponse, TikTokLiveError> {
     let relays_stopped = {
         let mut relays = lock_slot(&state.relays);
@@ -358,12 +368,13 @@ async fn stop_stream_impl(state: &TikTokLiveState) -> Result<StopStreamResponse,
         guard.active_room_id.as_ref().map(|room_id| {
             (
                 room_id.clone(),
+                guard.active_stream_id.clone(),
                 guard.cookies_path.clone(),
                 guard.user_agent.clone(),
             )
         })
     };
-    let Some((room_id, cookies_path, user_agent)) = pending else {
+    let Some((room_id, stream_id, cookies_path, user_agent)) = pending else {
         return Ok(StopStreamResponse {
             room_id: None,
             relays_stopped,
@@ -383,18 +394,21 @@ async fn stop_stream_impl(state: &TikTokLiveState) -> Result<StopStreamResponse,
         });
     };
     let user_agent = resolve_user_agent(Some(user_agent));
-    // Measured on this machine: webcast answers room/finish with status_code 10013
-    // ("Url does not match") for every shape tried, while the relays are already dead.
-    // Propagating that failure used to leave the app stuck in "already active" with no
-    // way to start again, so the close attempt is reported, never fatal.
-    let finish_reason = match close_room(&cookies_path, &user_agent, &room_id).await {
-        Ok(()) => None,
-        Err(error) => Some(finish_reason_for(&error)),
-    };
+    // The finish ladder (room.rs) probes the shapes webcast may demand for this session:
+    // query, form body, stream_id pairing, alternative route and host variant. Measured
+    // baseline on this machine: every shape answered status_code 10013, so the close
+    // attempt stays reported, never fatal: the relays are already down and clearing the
+    // guard keeps "Detener" usable even if TikTok still needs the end action from its side.
+    let finish_reason =
+        match close_room(&cookies_path, &user_agent, &room_id, stream_id.as_deref()).await {
+            Ok(()) => None,
+            Err(error) => Some(finish_reason_for(&error)),
+        };
     {
         let mut guard = lock_slot(&state.room);
         if guard.active_room_id.as_deref() == Some(room_id.as_str()) {
             guard.active_room_id = None;
+            guard.active_stream_id = None;
         }
     }
     Ok(StopStreamResponse {

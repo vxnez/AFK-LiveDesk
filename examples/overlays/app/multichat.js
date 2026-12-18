@@ -7187,19 +7187,11 @@
     if (stop) stop.disabled = busy || !streaming;
     const dual = $("golive-dual");
     if (dual) {
-      // El backend decide al crear la sala (data.multi_stream_url); create_info no
-      // promete el doble formato, así que la opción no se bloquea por esa bandera.
-      dual.disabled = busy || streaming || !(caps && caps.canGoLive);
+      // El doble formato siempre está disponible: TikTok decide al crear la sala
+      // (data.multi_stream_url), así que la opción nunca se bloquea por create_info.
+      dual.disabled = busy || streaming;
       dual.setAttribute("aria-checked", goliveState.dual ? "true" : "false");
       dual.classList.toggle("is-on", goliveState.dual);
-    }
-    const hint = $("golive-dual-hint");
-    if (hint) {
-      if (!caps) hint.textContent = "Verifica la elegibilidad primero.";
-      else if (!caps.canGoLive) hint.textContent = "Sin permisos de DIRECTO: el doble formato no está disponible.";
-      else if (caps.allowMultiStream) hint.textContent = "Habilitado para esta cuenta.";
-      else if (goliveState.dual) hint.textContent = "Se comprobará al crear la sala; TikTok puede responder que no permite la transmisión doble.";
-      else hint.textContent = "TikTok no confirmó el doble formato para esta cuenta.";
     }
     goliveRenderChips();
     goliveRenderPorts();
@@ -7262,7 +7254,6 @@
       rawStatus: caps && caps.rawStatus !== undefined ? caps.rawStatus : null,
       blockedReason: caps && caps.blockedReason ? String(caps.blockedReason) : null,
     };
-    if (!goliveState.capabilities.allowMultiStream) goliveState.dual = false;
     if (!goliveState.capabilities.canGoLive) {
       goliveSetError(`No se puede iniciar el DIRECTO: ${goliveBlockedLabel(goliveState.capabilities.blockedReason)}.`);
       void goliveDiagnose(path);
@@ -7332,11 +7323,11 @@
     }
   }
 
-  function goliveCopyDone() {
-    toast("URL RTMP copiada al portapapeles.", "ok");
+  function goliveCopyDone(label) {
+    toast(`Copiado al portapapeles: ${label || "URL RTMP"}.`, "ok");
   }
 
-  function goliveCopyFallback(text) {
+  function goliveCopyFallback(text, label) {
     const area = document.createElement("textarea");
     area.value = text;
     area.setAttribute("readonly", "");
@@ -7346,19 +7337,21 @@
     area.select();
     try {
       document.execCommand("copy");
-      goliveCopyDone();
+      goliveCopyDone(label);
     } catch {
-      toast("No se pudo copiar la URL.", "error");
+      toast("No se pudo copiar el texto.", "error");
     }
     document.body.removeChild(area);
   }
 
-  function goliveCopy(text) {
+  function goliveCopy(text, label) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(goliveCopyDone, () => goliveCopyFallback(text));
+      navigator.clipboard
+        .writeText(text)
+        .then(() => goliveCopyDone(label), () => goliveCopyFallback(text, label));
       return;
     }
-    goliveCopyFallback(text);
+    goliveCopyFallback(text, label);
   }
 
   // ---------- Go Live: modos de obtención de sesión (QR / LIVE Studio / navegador) ----------
@@ -7605,7 +7598,7 @@
       });
     }
     document.querySelectorAll("[data-copy-rtmp]").forEach((button) => {
-      button.addEventListener("click", () => goliveCopy(button.dataset.copyRtmp || ""));
+      button.addEventListener("click", () => goliveCopy(button.dataset.copyRtmp || "", button.dataset.copyLabel));
     });
     goliveRefresh();
   }

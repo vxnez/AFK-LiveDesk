@@ -3,7 +3,7 @@
 // Three endpoints, executed with the reqwest client built from `auth::TikTokSession`:
 //   GET  /webcast/room/create_info/  -> account eligibility (can go live, multi-stream)
 //   POST /webcast/room/create/       -> room id + RTMP credentials (2 or 4 values)
-//   POST /webcast/room/finish/       -> end the stream
+//   POST /webcast/room/finish/       -> end the stream (with a controlled fallback ladder)
 //
 // Each call is signed through `signer::sign_url` when webmssdk.js is present, and sent
 // unsigned when it is not: live probes on this account returned HTTP 200 / status_code 0
@@ -107,6 +107,10 @@ pub struct RoomConfig {
 #[serde(rename_all = "camelCase")]
 pub struct StreamCredentials {
     pub room_id: String,
+    /// Webcast `stream_id_str` when the create body carries it. Not a secret; the finish
+    /// ladder adds it as a query parameter on accounts that require it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream_id: Option<String>,
     /// RTMP base ending in `/` (scheme + host + app), ready for ffmpeg.
     pub landscape_rtmp_url: String,
     pub landscape_stream_key: String,
@@ -192,9 +196,15 @@ fn common_params() -> Vec<(&'static str, String)> {
     ]
 }
 
-/// Full endpoint URL: base + path + common params + endpoint extras, percent-encoded.
-/// This exact string is what gets signed, so it must be built once per request.
+/// Full endpoint URL on the standard webcast base: common params + endpoint extras,
+/// percent-encoded. This exact string is what gets signed, so it must be built once
+/// per request.
 fn build_url(path: &str, extra: &[(&str, String)]) -> String {
+    build_url_on(WEBCAST_BASE, path, extra)
+}
+
+/// Same as [build_url] for an alternative host (the finish ladder probes a host variant).
+fn build_url_on(base: &str, path: &str, extra: &[(&str, String)]) -> String {
     let mut query = String::new();
     for (key, value) in common_params()
         .into_iter()
@@ -207,7 +217,7 @@ fn build_url(path: &str, extra: &[(&str, String)]) -> String {
         query.push('=');
         query.push_str(&encode_component(&value));
     }
-    format!("{WEBCAST_BASE}{path}?{query}")
+    format!("{base}{path}?{query}")
 }
 
 /// Origin the web player uses. Webcast accepts session-scoped calls only when they look
@@ -347,6 +357,22 @@ async fn webcast_json(
     user_agent: &str,
     stage: &'static str,
 ) -> Result<Value, RoomError> {
+    webcast_request(client, method, url, user_agent, stage, None, None).await
+}
+
+/// Same transport with two finish-ladder options: a form-encoded body (webcast write
+/// endpoints often read parameters from the body, not the query) and a per-request
+/// timeout, so a rejected variant cannot stall the whole stop flow behind the default
+/// connect timeout. The signed URL stays the query URL; the body is never signed.
+async fn webcast_request(
+    client: &reqwest::Client,
+    method: reqwest::Method,
+    url: &str,
+    user_agent: &str,
+    stage: &'static str,
+    form: Option<&[(&str, String)]>,
+    timeout: Option<std::time::Duration>,
+) -> Result<Value, RoomError> {
     let (request_url, headers, _sign_failure) = try_sign(url, user_agent);
     let mut request = client
         .request(method, request_url.as_str())
@@ -354,6 +380,14 @@ async fn webcast_json(
         .header(reqwest::header::REFERER, format!("{WEB_APP_ORIGIN}/"))
         .header(reqwest::header::ORIGIN, WEB_APP_ORIGIN)
         .header(reqwest::header::ACCEPT, "application/json, text/plain, */*");
+    if let Some(fields) = form {
+        if !fields.is_empty() {
+            request = request.form(fields);
+        }
+    }
+    if let Some(limit) = timeout {
+        request = request.timeout(limit);
+    }
     for header in &headers {
         request = request.header(header.name.as_str(), header.value.as_str());
     }
@@ -667,6 +701,35 @@ fn extract_room_id(data: &Value) -> Option<String> {
     None
 }
 
+/// Read the webcast stream id of a room/create body, if present. Live payloads carry it
+/// as `data.stream_id_str` (string) or `data.stream_id` (number), sometimes only inside
+/// `data.stream`. The finish ladder sends it when known because some sessions reject
+/// room/finish without the stream pairing.
+fn extract_stream_id(data: &Value) -> Option<String> {
+    for key in ["stream_id_str", "stream_id"] {
+        if let Some(value) = data.get(key) {
+            if let Some(text) = value.as_str().filter(|text| !text.is_empty()) {
+                return Some(text.to_string());
+            }
+            if let Some(number) = value.as_i64() {
+                return Some(number.to_string());
+            }
+        }
+    }
+    let stream = data.get("stream").filter(|stream| stream.is_object());
+    for key in ["id_str", "id"] {
+        if let Some(value) = stream.and_then(|stream| stream.get(key)) {
+            if let Some(text) = value.as_str().filter(|text| !text.is_empty()) {
+                return Some(text.to_string());
+            }
+            if let Some(number) = value.as_i64() {
+                return Some(number.to_string());
+            }
+        }
+    }
+    None
+}
+
 /// Pure parser for a room/create body: the 2-value standard set or the 4-value dual
 /// set. Landscape comes from `data.stream_url.rtmp_push_url`; the portrait pair lives in the
 /// sibling object `data.multi_stream_url` (older builds nest it inside `stream_url`).
@@ -732,6 +795,7 @@ fn parse_stream_credentials(body: &Value) -> Result<StreamCredentials, RoomError
 
     Ok(StreamCredentials {
         room_id,
+        stream_id: extract_stream_id(data),
         landscape_rtmp_url: landscape_url,
         landscape_stream_key: landscape_key,
         portrait_rtmp_url: portrait.0,
@@ -756,23 +820,16 @@ pub async fn check_eligibility(
     parse_capabilities(&body)
 }
 
-/// POST room/create. For dual layout the account is re-checked first (the task spec
-/// requires eligibility verification only on the dual path) and `multi_stream_scene=1` is
-/// added to the query. Whether the portrait pair is available is decided by the response,
-/// not by create_info: create_info exposes no multi-stream switch, so a missing
-/// `data.multi_stream_url.rtmp_push_url` is the authoritative "not allowed" signal.
+/// POST room/create. `multi_stream_scene=1` is added when the UI requested the dual
+/// layout. The account is never pre-rejected here: create_info does not expose a
+/// multi-stream switch, and gating the call on its flags blocked dual rooms that the
+/// create response would have granted. Whether the portrait pair exists is decided by
+/// the response alone (`data.multi_stream_url`), which is the authoritative signal.
 pub async fn create_live_room(
     client: &reqwest::Client,
     user_agent: &str,
     config: &RoomConfig,
 ) -> Result<StreamCredentials, RoomError> {
-    if config.dual_layout {
-        let capabilities = check_eligibility(client, user_agent).await?;
-        if !capabilities.can_go_live {
-            return Err(RoomError::NotEligible);
-        }
-    }
-
     let mut extra: Vec<(&str, String)> = vec![("title", config.title.clone())];
     if let Some(category_id) = config.category_id {
         extra.push(("category_id", category_id.to_string()));
@@ -797,41 +854,162 @@ pub async fn create_live_room(
     Ok(credentials)
 }
 
-/// POST room/finish for the given room. Success is any HTTP 2xx with status_code 0.
-///
-/// Evidence from a real room: this exact call (query `room_id`, aid 1988 / webcast_mate,
-/// signed or unsigned, with or without `enter_from`) answers `status_code 10013` with
-/// `status_msg "Url does not match"`; the `finish_url`/`finish_url_v2` fields in the create
-/// body are the web "end live" page assets, not an API. The webcast finish route therefore
-/// stays unconfirmed for this account family, so the error keeps code and stage and the
-/// interface tells the user to end the LIVE from TikTok.
+/// One shape the finish ladder tries against webcast. Every field is static except the
+/// room/stream ids; labels exist for the sanitized diagnostics hint.
+struct FinishAttempt {
+    label: &'static str,
+    base: &'static str,
+    path: &'static str,
+    method: reqwest::Method,
+    /// true = send room_id (and stream_id when known) as query parameters;
+    /// false = send them as a form-encoded body with a common-params-only query.
+    in_query: bool,
+    /// Include the `stream_id` parameter alongside `room_id`.
+    with_stream_id: bool,
+    /// Include the `enter_from=webcast_ls` parameter.
+    with_enter_from: bool,
+}
+
+/// Per-attempt ceiling: webcast answers the rejected shapes in well under a second, so
+/// a slow response means the variant is dead and the ladder should move on.
+const FINISH_ATTEMPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// The controlled fallback ladder, in order. Measured baseline: POST with `room_id` in
+/// the query answers `status_code 10013` "Url does not match" on this account family
+/// (that is the webcast route/URL validator, not the session: `create_info` and
+/// `room/create` succeed with the same cookies and parameters, and an expired session
+/// answers 20003 instead). The remaining shapes cover the untested possibilities the
+/// validator is known to reject: parameters read from the form body instead of the
+/// query, the `stream_id` pairing, the alternative `room/close` route name, GET, and the
+/// `www.tiktok.com` host variant that the browser creator page proxies through.
+fn finish_attempts() -> Vec<FinishAttempt> {
+    const WEB: &[(&str, &str)] = &[
+        ("post-query", "/webcast/room/finish/"),
+        ("post-form", "/webcast/room/finish/"),
+        ("post-query-stream", "/webcast/room/finish/"),
+        ("post-close", "/webcast/room/close/"),
+        ("get-query", "/webcast/room/finish/"),
+        ("post-host-variant", "/webcast/room/finish/"),
+    ];
+    WEB.iter()
+        .map(|(label, path)| FinishAttempt {
+            label,
+            base: match *label {
+                "post-host-variant" => "https://www.tiktok.com",
+                _ => WEBCAST_BASE,
+            },
+            path,
+            method: if *label == "get-query" {
+                reqwest::Method::GET
+            } else {
+                reqwest::Method::POST
+            },
+            in_query: *label != "post-form",
+            with_stream_id: *label == "post-query-stream",
+            with_enter_from: *label == "post-query-stream",
+        })
+        .collect()
+}
+
+/// Join the per-variant status codes into the sanitized hint of the final error:
+/// `query=10013 form=10013 ...`. Codes only, never URLs, never bodies.
+fn finish_attempts_hint(attempted: &[(&'static str, i64)]) -> String {
+    let text = attempted
+        .iter()
+        .map(|(label, code)| format!("{label}={code}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    sanitize_hint(&text)
+}
+
+/// End the live room. Success is any ladder variant answering status_code 0. A session
+/// rejection (expired cookies) or a verification challenge stops the ladder immediately:
+/// retrying other shapes cannot fix those. When every variant fails the error keeps the
+/// first webcast code and a code-per-variant hint, so the stop report says what TikTok
+/// answered without exposing any request URL.
 pub async fn finish_live_room(
     client: &reqwest::Client,
     user_agent: &str,
     room_id: &str,
+    stream_id: Option<&str>,
 ) -> Result<(), RoomError> {
-    let extra = vec![("room_id", room_id.to_string())];
-    let url = build_url("/webcast/room/finish/", &extra);
-    let body = webcast_json(
-        client,
-        reqwest::Method::POST,
-        &url,
-        user_agent,
-        STAGE_FINISH,
-    )
-    .await?;
-    let status_code = body
-        .get("status_code")
-        .and_then(Value::as_i64)
-        .unwrap_or(-1);
-    if status_code != 0 {
-        return Err(RoomError::Api {
-            code: status_code,
-            stage: STAGE_FINISH,
-            hint: rejection_hint(&body),
-        });
+    let mut attempted: Vec<(&'static str, i64)> = Vec::new();
+    let mut first_code: Option<i64> = None;
+    let mut first_typed: Option<RoomError> = None;
+    for attempt in finish_attempts() {
+        let mut ids: Vec<(&str, String)> = vec![("room_id", room_id.to_string())];
+        if attempt.with_stream_id {
+            if let Some(value) = stream_id {
+                ids.push(("stream_id", value.to_string()));
+            }
+        }
+        if attempt.with_enter_from {
+            ids.push(("enter_from", "webcast_ls".to_string()));
+        }
+        let query_extra: Vec<(&str, String)> = if attempt.in_query {
+            ids.clone()
+        } else {
+            Vec::new()
+        };
+        let form_body: Vec<(&str, String)> = if attempt.in_query { Vec::new() } else { ids };
+        let url = build_url_on(attempt.base, attempt.path, &query_extra);
+        match webcast_request(
+            client,
+            attempt.method.clone(),
+            &url,
+            user_agent,
+            STAGE_FINISH,
+            if form_body.is_empty() {
+                None
+            } else {
+                Some(form_body.as_slice())
+            },
+            Some(FINISH_ATTEMPT_TIMEOUT),
+        )
+        .await
+        {
+            Ok(_) => return Ok(()),
+            Err(error) => match error {
+                // A dead session or a challenge will not change between shapes: report
+                // it directly; the real cause the user needs is already typed.
+                RoomError::SessionInvalid { .. } | RoomError::Challenge { .. } => {
+                    return Err(error)
+                }
+                RoomError::Api { code, .. } => {
+                    attempted.push((attempt.label, code));
+                    if first_code.is_none() {
+                        first_code = Some(code);
+                    }
+                }
+                RoomError::Http { status, .. } => {
+                    let value = i64::from(status);
+                    attempted.push((attempt.label, value));
+                    if first_code.is_none() {
+                        first_code = Some(value);
+                    }
+                }
+                // A network failure or a non-JSON body is endpoint-independent; keep the
+                // first one as the fallback report and still try the remaining shapes.
+                other => {
+                    if first_typed.is_none() {
+                        first_typed = Some(other);
+                    }
+                }
+            },
+        }
     }
-    Ok(())
+    if attempted.is_empty() {
+        // Nothing ever produced a webcast code (all attempts failed at the network
+        // layer): surface the first typed failure instead of inventing an Api error.
+        return Err(first_typed.unwrap_or(RoomError::Network {
+            stage: STAGE_FINISH,
+        }));
+    }
+    Err(RoomError::Api {
+        code: first_code.unwrap_or(-1),
+        stage: STAGE_FINISH,
+        hint: finish_attempts_hint(&attempted),
+    })
 }
 
 #[cfg(test)]
@@ -1120,6 +1298,7 @@ mod tests {
     fn serialized_errors_never_contain_credentials() {
         let creds = StreamCredentials {
             room_id: "7".into(),
+            stream_id: None,
             landscape_rtmp_url: "rtmp://h/app/".into(),
             landscape_stream_key: "secret-land-1".into(),
             portrait_rtmp_url: Some("rtmp://h/app2/".into()),
@@ -1220,5 +1399,79 @@ mod tests {
         assert!(config.dual_layout);
         // Unknown keys are rejected so frontend typos fail fast in phase 3.
         assert!(serde_json::from_str::<RoomConfig>(r#"{"title":"h","foo":1}"#).is_err());
+    }
+
+    #[test]
+    fn stream_id_reads_the_real_create_shapes() {
+        let direct = json!({
+            "status_code": 0,
+            "data": {
+                "id_str": "7456",
+                "stream_id_str": "7000123",
+                "stream_url": { "rtmp_push_url": LANDSCAPE }
+            }
+        });
+        assert_eq!(
+            parse_stream_credentials(&direct)
+                .unwrap()
+                .stream_id
+                .as_deref(),
+            Some("7000123")
+        );
+
+        let nested = json!({
+            "status_code": 0,
+            "data": {
+                "id_str": "7456",
+                "stream": { "id": 5 },
+                "stream_url": { "rtmp_push_url": LANDSCAPE }
+            }
+        });
+        assert_eq!(
+            parse_stream_credentials(&nested)
+                .unwrap()
+                .stream_id
+                .as_deref(),
+            Some("5")
+        );
+
+        let missing = json!({
+            "status_code": 0,
+            "data": { "id_str": "7456", "stream_url": { "rtmp_push_url": LANDSCAPE } }
+        });
+        assert_eq!(parse_stream_credentials(&missing).unwrap().stream_id, None);
+    }
+
+    #[test]
+    fn finish_hint_reports_codes_never_urls() {
+        let hint = finish_attempts_hint(&[("post-query", 10013), ("post-form", 404)]);
+        assert_eq!(hint, "post-query=10013 post-form=404");
+        assert!(!hint.contains("http"));
+    }
+
+    #[test]
+    fn finish_ladder_covers_query_form_route_and_host_shapes() {
+        let attempts = finish_attempts();
+        let labels: Vec<&str> = attempts.iter().map(|a| a.label).collect();
+        assert_eq!(
+            labels,
+            vec![
+                "post-query",
+                "post-form",
+                "post-query-stream",
+                "post-close",
+                "get-query",
+                "post-host-variant",
+            ]
+        );
+        assert_eq!(attempts[0].base, "https://webcast.tiktok.com");
+        assert_eq!(attempts[5].base, "https://www.tiktok.com");
+        assert!(
+            !attempts[1].in_query,
+            "post-form must read ids from the body"
+        );
+        assert!(attempts[2].with_stream_id && attempts[2].with_enter_from);
+        assert_eq!(attempts[3].path, "/webcast/room/close/");
+        assert_eq!(attempts[4].method, reqwest::Method::GET);
     }
 }
