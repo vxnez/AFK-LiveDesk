@@ -7188,13 +7188,16 @@
     if (line) line.textContent = goliveState.sdkNote || goliveSdkLabel(goliveState.sdk);
   }
 
+  // Keys must match the backend's serialized `kind` tag (SdkSyncError in sdk.rs is
+  // snake_case). The old camelCase keys missed every variant and fell through to the
+  // generic "No se pudo actualizar el SDK (no_url)" line the user reported.
   const GOLIVE_SDK_SYNC_ERRORS = {
-    noUrl: "No se detectó la URL del SDK: abre la ventana de inicio de sesión de TikTok y reintenta.",
+    no_url: "No se detectó la URL del SDK: abre la ventana de inicio de sesión de TikTok y reintenta.",
     network: "Fallo de red al descargar el SDK. Revisa la conexión e inténtalo de nuevo.",
-    tooSmall: "El archivo descargado es demasiado pequeño para ser el SDK.",
-    badContent: "El archivo descargado no parece el SDK de firmado.",
+    too_small: "El archivo descargado es demasiado pequeño para ser el SDK.",
+    bad_content: "El archivo descargado no parece el SDK de firmado.",
     io: "No se pudo escribir la caché local del SDK.",
-    noAppDataDir: "No se pudo localizar la carpeta de datos de la aplicación.",
+    no_app_data_dir: "No se pudo localizar la carpeta de datos de la aplicación.",
     timeout: "La actualización del SDK superó el tiempo máximo.",
   };
 
@@ -7216,7 +7219,13 @@
       }
     } catch (err) {
       const kind = err && typeof err === "object" ? String(err.kind || "network") : "network";
-      goliveState.sdkNote = GOLIVE_SDK_SYNC_ERRORS[kind] || `No se pudo actualizar el SDK (${clipText(kind, 40)}).`;
+      // no_url now carries a concrete `detail` from Rust (window state, probe counts,
+      // page scan), so the panel says why instead of repeating a generic sentence.
+      const detail =
+        err && typeof err === "object" && err.detail ? clipText(String(err.detail), 160) : "";
+      const base =
+        GOLIVE_SDK_SYNC_ERRORS[kind] || `No se pudo actualizar el SDK (${clipText(kind, 40)}).`;
+      goliveState.sdkNote = detail ? `${base} Detalle: ${detail}.` : base;
     } finally {
       goliveState.sdkBusy = false;
       if (btn) btn.disabled = false;
@@ -7391,7 +7400,7 @@
     goliveState.capabilities = null;
     const stopped = result && typeof result.relaysStopped === "number" ? result.relaysStopped : 0;
     if (result && result.roomId && result.roomFinished === false) {
-      const reason = result.finishReason ? ` (${clipText(String(result.finishReason), 90)})` : "";
+      const reason = result.finishReason ? ` (${clipText(String(result.finishReason), 200)})` : "";
       goliveSetError(
         `El relé local se detuvo${stopped ? ` (procesos cerrados: ${stopped})` : ""}, pero TikTok no cerró la sala${reason}. Finaliza el DIRECTO desde TikTok o TikTok LIVE Studio.`,
       );

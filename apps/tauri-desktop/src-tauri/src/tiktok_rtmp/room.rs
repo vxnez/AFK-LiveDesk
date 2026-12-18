@@ -866,15 +866,7 @@ pub(crate) async fn ping_live_room(
     room_id: &str,
 ) -> Result<bool, RoomError> {
     let url = build_url("/webcast/room/ping/", &[("room_id", room_id.to_string())]);
-    match webcast_json(
-        client,
-        reqwest::Method::POST,
-        &url,
-        user_agent,
-        STAGE_PING,
-    )
-    .await
-    {
+    match webcast_json(client, reqwest::Method::POST, &url, user_agent, STAGE_PING).await {
         Ok(_body) => Ok(true),
         // Fatal for the session: the caller must tear the heartbeat down.
         Err(err @ RoomError::SessionInvalid { .. }) | Err(err @ RoomError::Challenge { .. }) => {
@@ -1082,6 +1074,32 @@ pub async fn finish_live_room(
         stage: STAGE_FINISH,
         hint: finish_attempts_hint(&attempted),
     })
+}
+
+/// Scheme-less host+path label of the finish endpoint. Used in the stop report so the
+/// user sees the exact endpoint TikTok rejected. It deliberately carries no scheme:
+/// [sanitize_hint] strips anything containing "http", and the serialized-hint tests
+/// assert no URL ever reaches the UI.
+pub(crate) const FINISH_ENDPOINT_LABEL: &str = "webcast.tiktok.com/webcast/room/finish/";
+
+/// Build the room/finish URL for the WebView2 fallback: the same base, common params
+/// (aid 1988 / app_name webcast_mate) and query shape as `create`, so the webcast URL
+/// validator sees the pairing that created the room. Returns None unless `room_id` (and
+/// `stream_id` when present) are pure ASCII digits: this URL is embedded into a script
+/// evaluated in the page, so nothing else may ever reach it.
+pub(crate) fn finish_url_for_webview(room_id: &str, stream_id: Option<&str>) -> Option<String> {
+    let numeric = |value: &str| !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
+    if !numeric(room_id) {
+        return None;
+    }
+    let mut extra: Vec<(&str, String)> = vec![("room_id", room_id.to_string())];
+    if let Some(value) = stream_id {
+        if numeric(value) {
+            extra.push(("stream_id", value.to_string()));
+        }
+    }
+    extra.push(("enter_from", "webcast_ls".to_string()));
+    Some(build_url("/webcast/room/finish/", &extra))
 }
 
 #[cfg(test)]
@@ -1484,7 +1502,10 @@ mod tests {
 
     #[test]
     fn sanitize_title_cleans_without_losing_meaning() {
-        assert_eq!(sanitize_title("  Hola   Live  ").as_deref(), Some("Hola Live"));
+        assert_eq!(
+            sanitize_title("  Hola   Live  ").as_deref(),
+            Some("Hola Live")
+        );
         // Control characters (tabs, newlines, bell) never reach webcast.
         assert_eq!(
             sanitize_title("a\u{1}\u{7}b\n c").as_deref(),
@@ -1572,5 +1593,25 @@ mod tests {
         assert!(attempts[2].with_stream_id && attempts[2].with_enter_from);
         assert_eq!(attempts[3].path, "/webcast/room/close/");
         assert_eq!(attempts[4].method, reqwest::Method::GET);
+    }
+
+    #[test]
+    fn webview_finish_url_mirrors_create_shape_and_rejects_non_numeric_ids() {
+        let url = finish_url_for_webview("7720443520846154516", Some("12345"))
+            .expect("numeric ids produce a URL");
+        // Same base and common identity params as `create` (the alignment the ladder
+        // already keeps): aid 1988, app_name webcast_mate, room_id in the query.
+        assert!(url.starts_with("https://webcast.tiktok.com/webcast/room/finish/?"));
+        assert!(url.contains("aid=1988"));
+        assert!(url.contains("app_name=webcast_mate"));
+        assert!(url.contains("room_id=7720443520846154516"));
+        assert!(url.contains("stream_id=12345"));
+        assert!(url.contains("enter_from=webcast_ls"));
+        // Only digits ever reach the embedded script.
+        assert!(finish_url_for_webview("7720';evil(", None).is_none());
+        assert!(finish_url_for_webview("", None).is_none());
+        // A non-numeric stream id is dropped, the URL still builds.
+        let url = finish_url_for_webview("123", Some("x?y")).expect("room id is numeric");
+        assert!(!url.contains("stream_id"));
     }
 }

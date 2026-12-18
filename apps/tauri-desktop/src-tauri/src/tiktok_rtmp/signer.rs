@@ -100,7 +100,8 @@ pub fn cache_path() -> Option<PathBuf> {
     #[cfg(windows)]
     let root = std::env::var_os("APPDATA").map(PathBuf::from);
     #[cfg(target_os = "macos")]
-    let root = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Application Support"));
+    let root = std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join("Library/Application Support"));
     #[cfg(not(any(windows, target_os = "macos")))]
     let root = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -137,7 +138,9 @@ fn candidate_paths() -> Vec<PathBuf> {
 static SDK_CACHE: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
 
 fn cache_slot() -> MutexGuard<'static, Option<(PathBuf, String)>> {
-    SDK_CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    SDK_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Resolves the SDK source (file contents) and caches the first successful read.
@@ -215,8 +218,13 @@ pub fn origin_of(path: &Path) -> SdkOrigin {
 
 /// Seconds since the file's last modification, when the filesystem reports one.
 fn age_secs(path: &Path) -> Option<u64> {
-    let modified = std::fs::metadata(path).and_then(|meta| meta.modified()).ok()?;
-    SystemTime::now().duration_since(modified).ok().map(|age| age.as_secs())
+    let modified = std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()?;
+    SystemTime::now()
+        .duration_since(modified)
+        .ok()
+        .map(|age| age.as_secs())
 }
 
 /// Resolves and returns only the SDK source text (contents stay in-process).
@@ -620,12 +628,17 @@ mod tests {
         let vendor_pos = paths
             .iter()
             .position(|path| {
-                path.components().any(|part| part.as_os_str() == "vendor")
-                    && path != &cache
+                path.components().any(|part| part.as_os_str() == "vendor") && path != &cache
             })
             .expect("the vendor checkout is a candidate");
-        assert!(cache_pos <= 1, "cache must be an early candidate: {cache_pos}");
-        assert!(cache_pos < vendor_pos, "the cache must outrank the dev vendor path");
+        assert!(
+            cache_pos <= 1,
+            "cache must be an early candidate: {cache_pos}"
+        );
+        assert!(
+            cache_pos < vendor_pos,
+            "the cache must outrank the dev vendor path"
+        );
         // The cache lives under the bundle identifier directory, never inside the repo.
         assert!(
             cache

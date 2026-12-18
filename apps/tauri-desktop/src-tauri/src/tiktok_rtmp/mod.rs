@@ -162,11 +162,7 @@ fn ping_loop(client: reqwest::Client, user_agent: String, room_id: String, stop:
         if stop.load(Ordering::Relaxed) {
             return;
         }
-        match tauri::async_runtime::block_on(room::ping_live_room(
-            &client,
-            &user_agent,
-            &room_id,
-        )) {
+        match tauri::async_runtime::block_on(room::ping_live_room(&client, &user_agent, &room_id)) {
             Ok(true) => failures = 0,
             Ok(false) => {
                 failures += 1;
@@ -314,10 +310,169 @@ async fn close_room(
     Ok(())
 }
 
+// ---------- WebView2 fallback for room/finish -------------------------------------
+//
+// When the reqwest ladder is rejected with a route/URL error (observed: status_code
+// 10013 "Url does not match" on this account family even with the create-room params
+// mirrored exactly), the last honest channel left is the page itself: a fetch issued
+// from inside a TikTok tab carries the browser's own cookie scope, origin and TLS
+// fingerprint. This uses the app's own WebView2 runtime (the same one the login flow
+// already drives), never an external headless browser and never a third-party signing
+// service. The request URL is the same shape room::finish_live_room's `post-query`
+// attempt builds (webcast base, common params, room_id and stream_id in the query), so
+// host/path/aid/app_name stay aligned with room/create.
+
+/// Title marker the finish script uses to report the fetch outcome back to Rust: the
+/// proven no-IPC eval channel (same mechanism as the SDK probe in sdk.rs).
+const FINISH_TITLE_MARKER: &str = "__TIKLIVE_FINISH__";
+/// Label of the hidden probe window, distinct from the SDK probe window label.
+const FINISH_PROBE_LABEL: &str = "tiktok-finish-probe";
+/// Poll rounds against an already-loaded login window (~7.5 s worst case).
+const FINISH_LOGIN_ROUNDS: usize = 25;
+const FINISH_LOGIN_TICK: std::time::Duration = std::time::Duration::from_millis(300);
+/// Poll rounds against a fresh hidden window, which must also load the page (~12 s).
+const FINISH_HIDDEN_ROUNDS: usize = 30;
+const FINISH_HIDDEN_TICK: std::time::Duration = std::time::Duration::from_millis(400);
+/// Hard ceiling for the whole fallback; the stop flow never waits longer than this.
+const FINISH_WEBVIEW_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Outcome of the in-page finish attempt. Metadata only: HTTP status and webcast
+/// status_code. Never bodies, cookies or the full signed URL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WebviewFinish {
+    /// The page fetch completed: `http` response status and webcast `code`
+    /// (status_code from the JSON body; -1 when the body was not parseable).
+    Done { http: u16, code: i64 },
+    /// Room/stream ids are not the numeric shape webcast expects; nothing was sent.
+    InvalidIds,
+    /// No usable WebView2 window could be opened.
+    NoChannel,
+    /// The window never reported a result inside the polling budget.
+    NoResponse,
+}
+
+/// Builds the privileged eval script for one finish URL. Unlike the SDK probe, this
+/// script may call fetch with the page's own cookies (`credentials:"include"`): it is
+/// the whole point of the channel, and it is scoped to a single webcast URL built by
+/// [room::finish_url_for_webview] from digit-only ids. The result travels out through
+/// document.title, and `window.__tlf` survives SPA title churn so the request is never
+/// issued twice for the same page session.
+fn finish_probe_script(url: &str) -> Option<String> {
+    // Defensive: the url comes from a digit-validated builder, but it is embedded in a
+    // string literal inside a privileged eval, so reject anything quote-like outright.
+    if url.contains(['"', '\\']) || url.chars().any(|c| c < ' ') {
+        return None;
+    }
+    Some(format!(
+        "(function(){{try{{var m=\"{marker}\";var t=document.title||\"\";if(window.__tlf){{document.title=m+window.__tlf;return}}if(t.indexOf(m)===0)return;document.title=m+\"pending\";fetch(\"{url}\",{{method:\"POST\",credentials:\"include\"}}).then(function(r){{return r.text().then(function(b){{var c=-1;try{{var j=JSON.parse(b);if(j&&typeof j.status_code===\"number\"){{c=j.status_code}}else if(j&&j.data&&typeof j.data.status_code===\"number\"){{c=j.data.status_code}}}}catch(e){{}}window.__tlf=encodeURIComponent(r.status+\"|\"+c);document.title=m+window.__tlf}})}}),function(){{window.__tlf=encodeURIComponent(\"0|-1\");document.title=m+window.__tlf}});}}catch(e){{try{{window.__tlf=encodeURIComponent(\"0|-1\");document.title=m+window.__tlf}}catch(e2){{}}}}}})();",
+        marker = FINISH_TITLE_MARKER,
+        url = url
+    ))
+}
+
+/// Reads the title channel: `__TIKLIVE_FINISH__` + percent-encoded `http|code`.
+/// "pending" (or anything unparsable) means the fetch has not answered yet.
+fn parse_finish_title(title: &str) -> Option<(u16, i64)> {
+    let rest = title.strip_prefix(FINISH_TITLE_MARKER)?;
+    let payload = sdk::percent_decode(rest.trim());
+    let (http, code) = payload.split_once('|')?;
+    Some((http.parse::<u16>().ok()?, code.parse::<i64>().ok()?))
+}
+
+/// The blocking half: runs on a dedicated thread (eval/title against a live WebView2
+/// deadlocks inside command handlers on Windows, the pattern documented in sdk.rs and
+/// the login watcher). Prefers the visible login window (its cookies are the freshest);
+/// otherwise opens and later closes the app's own hidden probe window.
+fn webview_finish_blocking(
+    app: &tauri::AppHandle,
+    room_id: &str,
+    stream_id: Option<&str>,
+) -> WebviewFinish {
+    use tauri::Manager;
+    let Some(url) = room::finish_url_for_webview(room_id, stream_id) else {
+        return WebviewFinish::InvalidIds;
+    };
+    let Some(script) = finish_probe_script(&url) else {
+        return WebviewFinish::InvalidIds;
+    };
+    let (window, rounds, tick, hidden) = match app.get_webview_window(login::BROWSER_WINDOW_LABEL) {
+        Some(window) => (window, FINISH_LOGIN_ROUNDS, FINISH_LOGIN_TICK, false),
+        None => {
+            if !sdk::ensure_hidden_tiktok_window(app, FINISH_PROBE_LABEL) {
+                return WebviewFinish::NoChannel;
+            }
+            let Some(window) = app.get_webview_window(FINISH_PROBE_LABEL) else {
+                sdk::close_probe_window(app, FINISH_PROBE_LABEL);
+                return WebviewFinish::NoChannel;
+            };
+            (window, FINISH_HIDDEN_ROUNDS, FINISH_HIDDEN_TICK, true)
+        }
+    };
+    let mut outcome = WebviewFinish::NoResponse;
+    for _ in 0..rounds {
+        // Fire-and-forget eval; the script itself guards against double issue.
+        let _ = window.eval(&script);
+        std::thread::sleep(tick);
+        if let Ok(title) = window.title() {
+            if let Some((http, code)) = parse_finish_title(&title) {
+                outcome = WebviewFinish::Done { http, code };
+                break;
+            }
+        }
+    }
+    if hidden {
+        sdk::close_probe_window(app, FINISH_PROBE_LABEL);
+    }
+    outcome
+}
+
+/// Async wrapper mirroring `tiktok_sdk_sync`: worker thread plus a bounded wait, so a
+/// wedged WebView2 can never stall the stop command past [FINISH_WEBVIEW_DEADLINE].
+async fn webview_finish(
+    app: &tauri::AppHandle,
+    room_id: &str,
+    stream_id: Option<&str>,
+) -> WebviewFinish {
+    let handle = app.clone();
+    let room_id = room_id.to_string();
+    let stream_id = stream_id.map(str::to_string);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(webview_finish_blocking(
+            &handle,
+            &room_id,
+            stream_id.as_deref(),
+        ));
+    });
+    let waiter =
+        tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(FINISH_WEBVIEW_DEADLINE));
+    match waiter.await {
+        Ok(Ok(result)) => result,
+        _ => WebviewFinish::NoResponse,
+    }
+}
+
+/// True when the reqwest ladder failed with a webcast route/URL rejection (an api
+/// status_code or an HTTP status), the family where an in-page fetch is worth trying.
+/// Session invalidity, challenges, signing and network failures gain nothing from the
+/// page channel, so they never trigger the fallback.
+fn is_webcast_rejection(error: &TikTokLiveError) -> bool {
+    let value = serde_json::to_value(error).unwrap_or(serde_json::Value::Null);
+    let kind = value
+        .get("source")
+        .and_then(|source| source.get("kind"))
+        .and_then(|kind| kind.as_str())
+        .unwrap_or("");
+    kind == "api" || kind == "http"
+}
+
 /// A relay failed to start after the room was already live. Record the room so the
 /// stop command can retry, attempt room/finish immediately so TikTok does not keep an
 /// orphan stream, and return the original error (the one thing the user needs to know).
 /// When the finish succeeds the record is cleared; when it fails, the room id stays.
+/// This path stays reqwest-only by design: the caller is a failed start (nothing is
+/// playing yet), the relays never came up, and the stop command will run the WebView2
+/// fallback later if the rejection persists.
 async fn after_failed_start(
     state: &TikTokLiveState,
     cookies_path: &str,
@@ -448,7 +603,17 @@ async fn start_stream_impl(
 /// Idempotent: stopping an idle state is a success with roomFinished false. The room
 /// record is cleared after one attempt either way, so a stubborn webcast rejection can
 /// never wedge the app in "already active"; the reason is reported instead.
-async fn stop_stream_impl(state: &TikTokLiveState) -> Result<StopStreamResponse, TikTokLiveError> {
+///
+/// `app` enables the WebView2 finish fallback: when the reqwest ladder is rejected on
+/// route/URL grounds (webcast api code or HTTP status), the same finish call is issued
+/// from inside a TikTok page (see the fallback block above). A close that succeeds
+/// there reports roomFinished true; a rejection that survives both channels reports the
+/// ladder codes plus the in-page HTTP status and the exact endpoint label, never a
+/// cookie, a token or a full URL.
+async fn stop_stream_impl(
+    state: &TikTokLiveState,
+    app: Option<&tauri::AppHandle>,
+) -> Result<StopStreamResponse, TikTokLiveError> {
     // Cancel the keepalive before anything else: a finished room must not keep pinging.
     state.stop_heartbeat();
     let relays_stopped = {
@@ -494,7 +659,44 @@ async fn stop_stream_impl(state: &TikTokLiveState) -> Result<StopStreamResponse,
     let finish_reason =
         match close_room(&cookies_path, &user_agent, &room_id, stream_id.as_deref()).await {
             Ok(()) => None,
-            Err(error) => Some(finish_reason_for(&error)),
+            Err(error) => {
+                let mut reason = finish_reason_for(&error);
+                // The reqwest ladder was rejected on route/URL grounds: ask the page
+                // itself. Best-effort only; whatever it reports is appended for the UI.
+                let mut closed_via_webview = false;
+                if let Some(app) = app {
+                    if is_webcast_rejection(&error) {
+                        match webview_finish(app, &room_id, stream_id.as_deref()).await {
+                            WebviewFinish::Done { http, code } => {
+                                if code == 0 {
+                                    closed_via_webview = true;
+                                } else {
+                                    reason.push_str(&format!(
+                                        "; webview {} -> HTTP {} code {}",
+                                        room::FINISH_ENDPOINT_LABEL,
+                                        http,
+                                        code
+                                    ));
+                                }
+                            }
+                            WebviewFinish::InvalidIds => {
+                                reason.push_str("; webview ids de sala no validos");
+                            }
+                            WebviewFinish::NoChannel => {
+                                reason.push_str("; webview sin ventana de sesion");
+                            }
+                            WebviewFinish::NoResponse => {
+                                reason.push_str("; webview sin respuesta");
+                            }
+                        }
+                    }
+                }
+                if closed_via_webview {
+                    None
+                } else {
+                    Some(reason)
+                }
+            }
         };
     {
         let mut guard = lock_slot(&state.room);
@@ -534,11 +736,14 @@ pub async fn tiktok_start_stream(
 }
 
 /// Tear the session down: kill both relays, then finish the active room on TikTok.
+/// The app handle unlocks the WebView2 finish fallback when webcast rejects the
+/// reqwest ladder on route/URL grounds; relays are killed before any of it.
 #[tauri::command]
 pub async fn tiktok_stop_stream(
     state: tauri::State<'_, TikTokLiveState>,
+    app: tauri::AppHandle,
 ) -> Result<StopStreamResponse, TikTokLiveError> {
-    stop_stream_impl(&state).await
+    stop_stream_impl(&state, Some(&app)).await
 }
 
 /// Read-only diagnostics for the Go Live panel.
@@ -783,11 +988,11 @@ mod tests {
     #[tokio::test]
     async fn stop_is_idempotent_when_idle() {
         let state = TikTokLiveState::default();
-        let first = stop_stream_impl(&state).await.unwrap();
+        let first = stop_stream_impl(&state, None).await.unwrap();
         assert_eq!(first.room_id, None);
         assert_eq!(first.relays_stopped, 0);
         assert!(!first.room_finished);
-        let second = stop_stream_impl(&state).await.unwrap();
+        let second = stop_stream_impl(&state, None).await.unwrap();
         assert_eq!(second, first);
     }
 
@@ -856,8 +1061,118 @@ mod tests {
             .enable_all()
             .build()
             .expect("runtime");
-        runtime.block_on(stop_stream_impl(&state)).expect("stop");
+        runtime
+            .block_on(stop_stream_impl(&state, None))
+            .expect("stop");
         assert!(lock_slot(&state.ping).is_none());
         std::thread::sleep(std::time::Duration::from_millis(400));
+    }
+
+    #[test]
+    fn finish_script_embeds_the_exact_url_and_never_refetches() {
+        let url = "https://webcast.tiktok.com/webcast/room/finish/?aid=1988&room_id=772";
+        let script = finish_probe_script(url).expect("clean url accepted");
+        assert!(script.contains(&format!("fetch(\"{url}\"")));
+        assert!(script.contains("credentials:\"include\""));
+        assert!(script.contains("method:\"POST\""));
+        // The __tlf guard makes a re-eval republish the cached result instead of
+        // issuing a second finish request.
+        assert!(script.contains("window.__tlf"));
+        assert!(script.contains(FINISH_TITLE_MARKER));
+    }
+
+    #[test]
+    fn finish_script_rejects_url_shaped_like_an_injection() {
+        // Defensive escape hatch: quotes or control characters never reach the eval.
+        assert!(finish_probe_script("https://x/\");alert(1;//").is_none());
+        assert!(finish_probe_script("https://x/a\nb").is_none());
+    }
+
+    #[test]
+    fn finish_title_channel_round_trip_and_pending_state() {
+        // "403|10013" percent-encoded as the JS encodeURIComponent would emit it.
+        let title = format!("{FINISH_TITLE_MARKER}403%7C10013");
+        assert_eq!(parse_finish_title(&title), Some((403, 10013)));
+        // The initial "pending" publish is not an answer yet.
+        let pending = format!("{FINISH_TITLE_MARKER}pending");
+        assert_eq!(parse_finish_title(&pending), None);
+        // Wrong marker, unparsable payload, or a bare network failure shape.
+        assert_eq!(parse_finish_title("__TIKLIVE_SDK__1|2"), None);
+        assert_eq!(
+            parse_finish_title(&format!("{FINISH_TITLE_MARKER}x|y")),
+            None
+        );
+        assert_eq!(
+            parse_finish_title(&format!("{FINISH_TITLE_MARKER}0%7C-1")),
+            Some((0, -1))
+        );
+    }
+
+    #[test]
+    fn webcast_rejections_trigger_the_fallback_and_other_kinds_do_not() {
+        let api = TikTokLiveError::Room {
+            source: RoomError::Api {
+                code: 10013,
+                stage: "finish",
+                hint: "post-query=10013".to_string(),
+            },
+        };
+        assert!(is_webcast_rejection(&api));
+        let http = TikTokLiveError::Room {
+            source: RoomError::Http {
+                status: 403,
+                stage: "finish",
+            },
+        };
+        assert!(is_webcast_rejection(&http));
+        // Session death, challenges, signing and transport failures: the page channel
+        // cannot fix any of them, so the fallback must not run.
+        assert!(!is_webcast_rejection(&TikTokLiveError::Room {
+            source: RoomError::SessionInvalid {
+                code: 20003,
+                stage: "finish",
+            },
+        }));
+        assert!(!is_webcast_rejection(&TikTokLiveError::Room {
+            source: RoomError::Challenge { stage: "finish" },
+        }));
+        assert!(!is_webcast_rejection(&TikTokLiveError::Room {
+            source: RoomError::Sign {
+                reason: "sdk missing".to_string(),
+            },
+        }));
+        assert!(!is_webcast_rejection(&TikTokLiveError::Room {
+            source: RoomError::Network { stage: "finish" },
+        }));
+        assert!(!is_webcast_rejection(&TikTokLiveError::AlreadyActive));
+    }
+
+    #[test]
+    fn finish_reason_with_webview_keeps_labels_never_secrets() {
+        // Shape of the string the UI shows after a double rejection: ladder hint plus the
+        // in-page HTTP outcome on the scheme-less endpoint label, nothing credential-like.
+        let api = TikTokLiveError::Room {
+            source: RoomError::Api {
+                code: 10013,
+                stage: "finish",
+                hint: "post-query=10013 post-form=404".to_string(),
+            },
+        };
+        let mut reason = finish_reason_for(&api);
+        reason.push_str(&format!(
+            "; webview {} -> HTTP {} code {}",
+            room::FINISH_ENDPOINT_LABEL,
+            200u16,
+            10013i64
+        ));
+        assert!(reason.contains("api: 10013"));
+        assert!(reason.contains("webcast.tiktok.com/webcast/room/finish/"));
+        assert!(reason.contains("HTTP 200 code 10013"));
+        // The label carries no scheme, so sanitize-style "http" scans (and the stop
+        // report) never surface a fetchable URL, a cookie or a key.
+        assert!(!reason.contains("https://"));
+        for banned in ["sessionid", "ttwid=", "rtmp://", "stream-", "cookie"] {
+            assert!(!reason.contains(banned), "reason leaked {banned}");
+        }
     }
 }
