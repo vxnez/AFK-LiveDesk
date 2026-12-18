@@ -68,6 +68,9 @@ commands.allow = [
   "tiktok_browser_login_start",
   "tiktok_browser_login_status",
   "tiktok_golive_diagnostics",
+  # Local webmssdk.js cache (status + refresh; never the asset itself)
+  "tiktok_sdk_status",
+  "tiktok_sdk_sync",
 ]
 
 [[permission]]
@@ -125,4 +128,7 @@ commands.allow = [
   "tiktok_browser_login_start",
   "tiktok_browser_login_status",
   "tiktok_golive_diagnostics",
+  # Local webmssdk.js cache (status + refresh; never the asset itself)
+  "tiktok_sdk_status",
+  "tiktok_sdk_sync",
 ]

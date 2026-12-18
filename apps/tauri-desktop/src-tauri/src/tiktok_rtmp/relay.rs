@@ -63,6 +63,16 @@ pub struct RelayStatus {
 
 /// Build the exact argv (after the program name) of one copy relay. Pure, so unit
 /// tests cover both layouts without ffmpeg installed and without any network traffic.
+///
+/// Stream copy only (`-c copy`): re-encoding would drop frames and drift A/V. The two
+/// extra flags are muxer-level and safe for RTMP output, targeting low latency without
+/// touching the codec pipeline:
+///   - `-flvflags no_duration_filesize` omits the duration/filesize header TikTok's
+///     edge re-muxes anyway, so a reconnect never inherits a stale value, and
+///   - `-max_muxing_queue_size 4096` absorbs upstream bursts instead of erroring out
+///     the relay on a transient interleave gap (which would desync audio and video).
+/// Deliberately absent: `-reconnect`/`-rw_timeout` (not supported for RTMP outputs and
+/// they kill the listen socket instead of retrying) and any bitrate/scaling flag.
 pub fn build_ffmpeg_args(listen_url: &str, target_url: &str) -> Vec<String> {
     vec![
         "-listen".to_string(),
@@ -71,6 +81,10 @@ pub fn build_ffmpeg_args(listen_url: &str, target_url: &str) -> Vec<String> {
         listen_url.to_string(),
         "-c".to_string(),
         "copy".to_string(),
+        "-flvflags".to_string(),
+        "no_duration_filesize".to_string(),
+        "-max_muxing_queue_size".to_string(),
+        "4096".to_string(),
         "-f".to_string(),
         "flv".to_string(),
         target_url.to_string(),
@@ -333,11 +347,12 @@ mod tests {
     #[test]
     fn build_ffmpeg_args_landscape_is_pure_copy() {
         let args = build_ffmpeg_args(LANDSCAPE_LISTEN_URL, LANDSCAPE_TARGET);
-        assert_eq!(args.len(), 9);
+        assert_eq!(args.len(), 13);
         assert_eq!(
             args.join(" "),
             format!(
-                "-listen 1 -i {} -c copy -f flv {}",
+                "-listen 1 -i {} -c copy -flvflags no_duration_filesize \
+                 -max_muxing_queue_size 4096 -f flv {}",
                 LANDSCAPE_LISTEN_URL, LANDSCAPE_TARGET
             )
         );
@@ -350,11 +365,38 @@ mod tests {
     }
 
     #[test]
+    fn build_ffmpeg_args_stays_reconnect_safe_for_rtmp() {
+        // Flags TikTok's RTMP edge does not tolerate (and that would kill the listen
+        // socket instead of retrying) must never appear; the copy pipeline must neither
+        // rescale nor retime.
+        let args = build_ffmpeg_args(LANDSCAPE_LISTEN_URL, LANDSCAPE_TARGET);
+        for banned in [
+            "-reconnect",
+            "-rw_timeout",
+            "-timeout",
+            "-vsync",
+            "-fps_mode",
+            "-vf",
+            "-s",
+        ] {
+            assert!(!args.contains(&banned.to_string()), "found {banned}");
+        }
+        // Muxer-level flags come before the output target, after the codec copy.
+        let copy_at = args.iter().position(|a| a == "copy").expect("-c copy");
+        let flv_flag_at = args
+            .iter()
+            .position(|a| a == "-flvflags")
+            .expect("no_duration_filesize set");
+        let target_at = args.len() - 1;
+        assert!(copy_at < flv_flag_at && flv_flag_at < target_at);
+    }
+
+    #[test]
     fn build_ffmpeg_args_portrait_uses_the_second_port() {
         let args = build_ffmpeg_args(PORTRAIT_LISTEN_URL, PORTRAIT_TARGET);
         assert_eq!(args[3], PORTRAIT_LISTEN_URL);
         assert!(args[3].contains("19351"));
-        assert_eq!(args[8], PORTRAIT_TARGET);
+        assert_eq!(args[12], PORTRAIT_TARGET);
         assert!(PORTRAIT_LISTEN_URL.contains(&PORTRAIT_PORT.to_string()));
         assert!(LANDSCAPE_LISTEN_URL.contains(&LANDSCAPE_PORT.to_string()));
     }

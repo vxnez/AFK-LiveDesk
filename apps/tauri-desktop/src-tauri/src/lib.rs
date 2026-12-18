@@ -244,6 +244,8 @@ pub fn run() {
             tiktok_rtmp::tiktok_browser_login_start,
             tiktok_rtmp::tiktok_browser_login_status,
             tiktok_rtmp::tiktok_golive_diagnostics,
+            tiktok_rtmp::tiktok_sdk_status,
+            tiktok_rtmp::tiktok_sdk_sync,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -811,7 +813,8 @@ mod tests {
     /// existing registrations, without touching them.
     /// Phase 5: the three extra login methods (QR, LIVE Studio import, native
     /// browser window) add commands that must be wired like the Phase 3 ones.
-    const TIKTOK_LOGIN_COMMANDS: [&str; 7] = [
+    /// The SDK cache commands (status/sync) join the same registration contract.
+    const TIKTOK_LOGIN_COMMANDS: [&str; 9] = [
         "tiktok_qr_start",
         "tiktok_qr_poll",
         "tiktok_qr_cancel",
@@ -819,6 +822,8 @@ mod tests {
         "tiktok_browser_login_start",
         "tiktok_browser_login_status",
         "tiktok_golive_diagnostics",
+        "tiktok_sdk_status",
+        "tiktok_sdk_sync",
     ];
 
     #[test]

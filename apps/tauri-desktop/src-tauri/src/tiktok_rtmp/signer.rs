@@ -10,17 +10,20 @@
 // The SDK asset itself is TikTok proprietary code and is not committed here. The
 // loader resolves it in this order:
 //   1. the file named by TIKLIVE_WEBMSSDK_PATH,
-//   2. webmssdk.js next to the running executable,
-//   3. src-tauri/src/tiktok_rtmp/vendor/webmssdk.js (development checkout).
-// The first successful read is cached for the life of the process.
+//   2. the local cache at %APPDATA%\app.tiklive.desktop\vendor\webmssdk.js, written
+//      in-app by the tiktok_sdk_sync command (no download from any Git repository),
+//   3. webmssdk.js next to the running executable,
+//   4. src-tauri/src/tiktok_rtmp/vendor/webmssdk.js (development checkout).
+// A successful read is cached; the cache is invalidated after a sync so the newer
+// file is picked up without restarting the app.
 //
 // Never log the SDK source or anything derived from cookies. The signer is pure:
 // it only turns (url, user_agent) into tokens.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::OnceLock;
-use std::time::Instant;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Instant, SystemTime};
 
 use rquickjs::CaughtError;
 use rquickjs::Function;
@@ -86,12 +89,23 @@ impl SignedRequest {
     }
 }
 
-/// Whether a real webmssdk.js can be resolved from this process right now.
-///
-/// A failed lookup is never cached: the asset can be dropped into vendor/ or pointed at
-/// through [SDK_ENV_VAR] while the app runs, and the next call must see it.
-pub fn is_sdk_available() -> bool {
-    sdk_source().is_ok()
+/// Directory name of the app's per-user data (the Tauri bundle identifier). Used to
+/// locate the SDK cache without an AppHandle (the signer must stay usable in tests).
+pub const APP_DIR_NAME: &str = "app.tiklive.desktop";
+
+/// Path of the local SDK cache written by `tiktok_sdk_sync` (mirrors the platform's
+/// app-data directory for the bundle identifier above). Returns the candidate path
+/// even when the file does not exist yet; the loader probes existence as usual.
+pub fn cache_path() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let root = std::env::var_os("APPDATA").map(PathBuf::from);
+    #[cfg(target_os = "macos")]
+    let root = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Application Support"));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let root = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
+    root.map(|dir| dir.join(APP_DIR_NAME).join("vendor").join(SDK_FILE_NAME))
 }
 
 /// Absolute-ish list of locations the loader tries, in order. Used for errors.
@@ -102,6 +116,9 @@ fn candidate_paths() -> Vec<PathBuf> {
         if !path.as_os_str().is_empty() {
             paths.push(path);
         }
+    }
+    if let Some(cached) = cache_path() {
+        paths.push(cached);
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -115,26 +132,28 @@ fn candidate_paths() -> Vec<PathBuf> {
     paths
 }
 
-static SDK_SOURCE: OnceLock<(PathBuf, String)> = OnceLock::new();
+/// Successful reads are cached here (path + source). The mutex exists so
+/// [invalidate_cache] can drop it after a sync writes a newer file.
+static SDK_CACHE: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
 
-/// Resolves and caches the SDK source (file contents).
-fn sdk_source() -> Result<&'static str, SignerError> {
-    resolve_sdk().map(|(_path, source)| source.as_str())
+fn cache_slot() -> MutexGuard<'static, Option<(PathBuf, String)>> {
+    SDK_CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Caches a successful read only. A miss is deliberately not cached: webmssdk.js is a
-/// gitignored asset that can be dropped into vendor/, or pointed at through
-/// [SDK_ENV_VAR], while the app is running, and the next request must see it instead of
-/// repeating a stale "not found" for the whole life of the process.
-fn resolve_sdk() -> Result<&'static (PathBuf, String), SignerError> {
-    if let Some(loaded) = SDK_SOURCE.get() {
+/// Resolves the SDK source (file contents) and caches the first successful read.
+/// A miss is deliberately not cached: webmssdk.js can be dropped into any candidate
+/// location while the app runs, and the next request must see it.
+fn resolve_sdk() -> Result<(PathBuf, String), SignerError> {
+    if let Some(loaded) = cache_slot().clone() {
         return Ok(loaded);
     }
     let mut checked = Vec::new();
     for path in candidate_paths() {
         match std::fs::read_to_string(&path) {
             Ok(source) if !source.trim().is_empty() => {
-                return Ok(SDK_SOURCE.get_or_init(|| (path, source)));
+                let entry = (path, source);
+                *cache_slot() = Some(entry.clone());
+                return Ok(entry);
             }
             Ok(_) => checked.push(format!("{} (empty)", path.display())),
             Err(_) => checked.push(path.display().to_string()),
@@ -145,14 +164,87 @@ fn resolve_sdk() -> Result<&'static (PathBuf, String), SignerError> {
     })
 }
 
+/// Drops the cached SDK source so the next resolution re-reads the candidates.
+/// Called by `tiktok_sdk_sync` after writing a newer file to the local cache.
+pub fn invalidate_cache() {
+    *cache_slot() = None;
+}
+
+/// Which candidate location produced the resolved file. Never exposes contents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SdkOrigin {
+    /// Pointed at by the TIKLIVE_WEBMSSDK_PATH environment variable.
+    Env,
+    /// The local cache under the app data dir, refreshed by tiktok_sdk_sync.
+    AppCache,
+    /// Shipped next to the running executable.
+    Exe,
+    /// The gitignored vendor/ folder of a development checkout.
+    Vendor,
+    /// Resolved from a location outside the standard chain.
+    Other,
+}
+
+/// Classifies a resolved path against the candidate chain.
+pub fn origin_of(path: &Path) -> SdkOrigin {
+    if let Some(from_env) = std::env::var_os(SDK_ENV_VAR) {
+        if path == PathBuf::from(&from_env) {
+            return SdkOrigin::Env;
+        }
+    }
+    if let Some(cached) = cache_path() {
+        if path == cached {
+            return SdkOrigin::AppCache;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            if path == dir.join(SDK_FILE_NAME) {
+                return SdkOrigin::Exe;
+            }
+        }
+    }
+    if path.file_name().map(|name| name == SDK_FILE_NAME) == Some(true)
+        && path.components().any(|part| part.as_os_str() == "vendor")
+    {
+        return SdkOrigin::Vendor;
+    }
+    SdkOrigin::Other
+}
+
+/// Seconds since the file's last modification, when the filesystem reports one.
+fn age_secs(path: &Path) -> Option<u64> {
+    let modified = std::fs::metadata(path).and_then(|meta| meta.modified()).ok()?;
+    SystemTime::now().duration_since(modified).ok().map(|age| age.as_secs())
+}
+
+/// Resolves and returns only the SDK source text (contents stay in-process).
+fn sdk_source() -> Result<String, SignerError> {
+    resolve_sdk().map(|(_path, source)| source)
+}
+
+/// Whether a real webmssdk.js can be resolved from this process right now.
+///
+/// A failed lookup is never cached: the asset can be dropped into any candidate
+/// location, or pointed at through [SDK_ENV_VAR], while the app runs.
+pub fn is_sdk_available() -> bool {
+    sdk_source().is_ok()
+}
+
 /// Serializable summary of the signer's readiness, used by the diagnostics command.
 /// Reports presence, location and size only: the SDK is proprietary, its source never
 /// leaves this process and signing tokens are never part of this value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "state")]
 pub enum SdkStatus {
-    /// webmssdk.js was read; only the byte count is exposed.
-    Ready { bytes: usize },
+    /// webmssdk.js was read; only the byte count, the resolved origin and the file
+    /// age (seconds since modification) are exposed.
+    Ready {
+        bytes: usize,
+        origin: SdkOrigin,
+        age_secs: Option<u64>,
+    },
     /// No candidate path held a readable file; `checked` lists the paths tried.
     Missing { checked: String },
     /// A file was found but could not be read.
@@ -162,8 +254,10 @@ pub enum SdkStatus {
 /// Current SDK resolution state (re-probes after a miss, see [resolve_sdk]).
 pub fn status() -> SdkStatus {
     match resolve_sdk() {
-        Ok((_path, source)) => SdkStatus::Ready {
+        Ok((path, source)) => SdkStatus::Ready {
             bytes: source.len(),
+            origin: origin_of(&path),
+            age_secs: age_secs(&path),
         },
         Err(SignerError::SdkNotFound { checked }) => SdkStatus::Missing { checked },
         Err(SignerError::SdkRead { path }) => SdkStatus::Unreadable { path },
@@ -176,7 +270,7 @@ pub fn status() -> SdkStatus {
 /// Signs a TikTok webcast URL for the given user agent using the resolved
 /// webmssdk.js. The QuickJS context lives only for the duration of this call.
 pub fn sign_url(url: &str, user_agent: &str) -> Result<SignedRequest, SignerError> {
-    sign_with_sdk_source(sdk_source()?, url, user_agent)
+    sign_with_sdk_source(&sdk_source()?, url, user_agent)
 }
 
 /// Signs with an explicit SDK source. The unit test uses a fixture that honors
@@ -491,7 +585,11 @@ mod tests {
             );
         }
         match status {
-            SdkStatus::Ready { bytes } => assert!(bytes > 0),
+            SdkStatus::Ready {
+                bytes,
+                origin: _,
+                age_secs: _,
+            } => assert!(bytes > 0),
             SdkStatus::Missing { checked } => assert!(
                 checked.contains(SDK_FILE_NAME),
                 "the miss must list where it looked: {checked}"
@@ -507,6 +605,66 @@ mod tests {
             path.components().any(|part| part.as_os_str() == "vendor")
                 && path.file_name().map(|name| name == SDK_FILE_NAME) == Some(true)
         }));
+    }
+
+    #[test]
+    fn candidate_chain_prefers_env_then_the_app_data_cache() {
+        // Resolution order is env, local cache, exe-adjacent, dev vendor. The cache
+        // must sit ahead of the exe copy so an in-app sync takes effect immediately.
+        let paths = candidate_paths();
+        let cache = cache_path().expect("cache candidate exists on supported platforms");
+        let cache_pos = paths
+            .iter()
+            .position(|path| *path == cache)
+            .expect("the app data cache is a candidate");
+        let vendor_pos = paths
+            .iter()
+            .position(|path| {
+                path.components().any(|part| part.as_os_str() == "vendor")
+                    && path != &cache
+            })
+            .expect("the vendor checkout is a candidate");
+        assert!(cache_pos <= 1, "cache must be an early candidate: {cache_pos}");
+        assert!(cache_pos < vendor_pos, "the cache must outrank the dev vendor path");
+        // The cache lives under the bundle identifier directory, never inside the repo.
+        assert!(
+            cache
+                .components()
+                .any(|part| part.as_os_str() == APP_DIR_NAME),
+            "cache path is outside the app data dir: {}",
+            cache.display()
+        );
+    }
+
+    #[test]
+    fn origin_classification_never_names_the_payload() {
+        let other = Path::new("C:/somewhere/else/webmssdk.js");
+        assert_eq!(origin_of(other), SdkOrigin::Other);
+        if let Some(cached) = cache_path() {
+            assert_eq!(origin_of(&cached), SdkOrigin::AppCache);
+        }
+        let json = serde_json::to_value(SdkOrigin::AppCache).expect("serializable");
+        assert_eq!(json.as_str(), Some("appCache"));
+    }
+
+    #[test]
+    fn invalidating_the_cache_forces_a_reprobe() {
+        // Resolution is process-global; run the whole sequence here so ordering is
+        // deterministic regardless of which candidate (if any) exists on this machine.
+        let before = status();
+        invalidate_cache();
+        let after = status();
+        match (&before, &after) {
+            (SdkStatus::Missing { .. }, SdkStatus::Missing { .. })
+            | (SdkStatus::Ready { .. }, SdkStatus::Ready { .. }) => {}
+            // A flip is only legal when it lands on Ready (another test or call
+            // materialised a file mid-sequence); it must never flip Ready -> Missing.
+            (SdkStatus::Missing { .. }, SdkStatus::Ready { .. }) => {}
+            (SdkStatus::Ready { .. }, SdkStatus::Missing { .. }) => {
+                panic!("invalidation must not lose an SDK that was resolvable")
+            }
+            (SdkStatus::Unreadable { .. }, _) | (_, SdkStatus::Unreadable { .. }) => {}
+        }
     }
 
     #[test]

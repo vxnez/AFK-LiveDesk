@@ -38,6 +38,7 @@ pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) 
 const STAGE_CREATE_INFO: &str = "create_info";
 const STAGE_CREATE: &str = "create";
 const STAGE_FINISH: &str = "finish";
+const STAGE_PING: &str = "ping";
 
 /// Errors for the room lifecycle. Same shape as SignerError: a `kind` tag for the
 /// frontend plus sanitized Display text.
@@ -72,6 +73,8 @@ pub enum RoomError {
     MissingField { field: &'static str },
     #[error("the RTMP push URL returned by webcast is malformed")]
     BadPushUrl,
+    #[error("the stream title is empty after validation")]
+    InvalidTitle,
 }
 
 /// What the account is allowed to do, parsed from create_info.
@@ -96,6 +99,10 @@ pub struct RoomConfig {
     pub title: String,
     #[serde(default)]
     pub category_id: Option<i64>,
+    /// Optional webcast game/content tag id sent as `game_tag_id` on room/create.
+    /// Validated like `category_id`: non-positive values are dropped, never forwarded.
+    #[serde(default)]
+    pub game_tag_id: Option<i64>,
     #[serde(default)]
     pub dual_layout: bool,
 }
@@ -820,6 +827,65 @@ pub async fn check_eligibility(
     parse_capabilities(&body)
 }
 
+/// Longest title forwarded to webcast. TikTok caps broadcast titles around 80 chars;
+/// truncating client-side keeps `room/create` from rejecting the whole request.
+const MAX_TITLE_CHARS: usize = 80;
+
+/// Validates and cleans a user-supplied stream title: trims whitespace and control
+/// characters, collapses internal runs of spaces, and truncates to [MAX_TITLE_CHARS].
+/// Returns None when nothing meaningful remains (the caller must not create a room
+/// with an empty title). Output is safe to log: it is user text, never credentials.
+pub fn sanitize_title(input: &str) -> Option<String> {
+    let mut cleaned = String::new();
+    let mut last_was_space = false;
+    for ch in input.chars().filter(|ch| !ch.is_control()) {
+        if ch.is_whitespace() {
+            if !cleaned.is_empty() && !last_was_space {
+                cleaned.push(' ');
+                last_was_space = true;
+            }
+        } else {
+            cleaned.push(ch);
+            last_was_space = false;
+        }
+    }
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(MAX_TITLE_CHARS).collect())
+}
+
+/// POST room/ping: the keepalive webcast expects while a stream is live. Best-effort
+/// by design: transient network/HTTP/API failures return `Ok(false)` and the caller
+/// keeps the cadence, while `SessionInvalid`/`Challenge` propagate so the heartbeat
+/// stops instead of hammering a dead or challenged session.
+pub(crate) async fn ping_live_room(
+    client: &reqwest::Client,
+    user_agent: &str,
+    room_id: &str,
+) -> Result<bool, RoomError> {
+    let url = build_url("/webcast/room/ping/", &[("room_id", room_id.to_string())]);
+    match webcast_json(
+        client,
+        reqwest::Method::POST,
+        &url,
+        user_agent,
+        STAGE_PING,
+    )
+    .await
+    {
+        Ok(_body) => Ok(true),
+        // Fatal for the session: the caller must tear the heartbeat down.
+        Err(err @ RoomError::SessionInvalid { .. }) | Err(err @ RoomError::Challenge { .. }) => {
+            Err(err)
+        }
+        // Everything else (network, HTTP status, non-zero status_code, parse) only
+        // means this one ping did not land; the next one may.
+        Err(_) => Ok(false),
+    }
+}
+
 /// POST room/create. `multi_stream_scene=1` is added when the UI requested the dual
 /// layout. The account is never pre-rejected here: create_info does not expose a
 /// multi-stream switch, and gating the call on its flags blocked dual rooms that the
@@ -830,9 +896,15 @@ pub async fn create_live_room(
     user_agent: &str,
     config: &RoomConfig,
 ) -> Result<StreamCredentials, RoomError> {
-    let mut extra: Vec<(&str, String)> = vec![("title", config.title.clone())];
-    if let Some(category_id) = config.category_id {
+    // Validate before touching the network: an empty title is the user's error, not an
+    // API failure, and non-positive ids are dropped rather than sent to webcast.
+    let title = sanitize_title(&config.title).ok_or(RoomError::InvalidTitle)?;
+    let mut extra: Vec<(&str, String)> = vec![("title", title)];
+    if let Some(category_id) = config.category_id.filter(|id| *id > 0) {
         extra.push(("category_id", category_id.to_string()));
+    }
+    if let Some(game_tag_id) = config.game_tag_id.filter(|id| *id > 0) {
+        extra.push(("game_tag_id", game_tag_id.to_string()));
     }
     if config.dual_layout {
         extra.push(("multi_stream_scene", "1".to_string()));
@@ -1396,9 +1468,36 @@ mod tests {
         let config: RoomConfig =
             serde_json::from_str(r#"{"title":"hola","categoryId":3,"dualLayout":true}"#).unwrap();
         assert_eq!(config.category_id, Some(3));
+        assert_eq!(config.game_tag_id, None, "gameTagId is optional");
         assert!(config.dual_layout);
         // Unknown keys are rejected so frontend typos fail fast in phase 3.
         assert!(serde_json::from_str::<RoomConfig>(r#"{"title":"h","foo":1}"#).is_err());
+    }
+
+    #[test]
+    fn room_config_accepts_an_optional_game_tag_id() {
+        let config: RoomConfig =
+            serde_json::from_str(r#"{"title":"hola","gameTagId":42}"#).unwrap();
+        assert_eq!(config.game_tag_id, Some(42));
+        assert_eq!(config.category_id, None);
+    }
+
+    #[test]
+    fn sanitize_title_cleans_without_losing_meaning() {
+        assert_eq!(sanitize_title("  Hola   Live  ").as_deref(), Some("Hola Live"));
+        // Control characters (tabs, newlines, bell) never reach webcast.
+        assert_eq!(
+            sanitize_title("a\u{1}\u{7}b\n c").as_deref(),
+            Some("ab c"),
+            "controls are stripped, text is collapsed"
+        );
+        assert_eq!(sanitize_title("   \n\t ").as_deref(), None);
+        assert_eq!(sanitize_title("").as_deref(), None);
+        // Truncation is by chars, so multi-byte titles are not cut mid-codepoint.
+        let long = "á".repeat(MAX_TITLE_CHARS + 20);
+        let capped = sanitize_title(&long).expect("non-empty");
+        assert_eq!(capped.chars().count(), MAX_TITLE_CHARS);
+        assert!(capped.chars().all(|ch| ch == 'á'));
     }
 
     #[test]
