@@ -5,23 +5,23 @@
     <title>AFK LiveDesk</title>
     <style>
       * { box-sizing: border-box; }
-      body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 2rem; background: #101014; color: #e8e8ee; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+      body { font-family: "Instrument Sans", system-ui, -apple-system, sans-serif; margin: 0; padding: 2rem; background: #121319; color: #e2e1eb; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
       .container { max-width: 600px; width: 100%; text-align: center; }
-      .spinner { width: 48px; height: 48px; border: 4px solid #2a2a30; border-top-color: #00d4aa; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 1.5rem; }
+      .spinner { width: 48px; height: 48px; border: 4px solid #33343b; border-top-color: #b6c4ff; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 1.5rem; }
       @keyframes spin { to { transform: rotate(360deg); } }
       h1 { font-size: 1.5rem; font-weight: 600; margin: 0 0 0.5rem; }
-      .status { color: #8b8b9a; font-size: 0.95rem; margin-bottom: 1.5rem; min-height: 1.5em; }
-      .details { background: #1a1a20; border: 1px solid #2a2a30; border-radius: 8px; padding: 1rem; margin: 1rem 0; text-align: left; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.8rem; color: #a0a0b0; max-height: 200px; overflow: auto; white-space: pre-wrap; display: none; }
+      .status { color: #c4c5d5; font-size: 0.95rem; margin-bottom: 1.5rem; min-height: 1.5em; }
+      .details { background: #1a1b22; border: 1px solid #444652; border-radius: 6px; padding: 1rem; margin: 1rem 0; text-align: left; font-family: "Spline Sans Mono", ui-monospace, SFMono-Regular, monospace; font-size: 0.8rem; color: #c4c5d5; max-height: 200px; overflow: auto; white-space: pre-wrap; display: none; }
       .details.visible { display: block; }
-      .error { color: #ff6b6b; }
-      .success { color: #00d4aa; }
-      .warning { color: #ffd93d; }
-      button { background: #00d4aa; color: #101014; border: none; padding: 0.75rem 1.5rem; border-radius: 6px; font-size: 1rem; font-weight: 600; cursor: pointer; transition: background 0.2s, transform 0.1s; margin-top: 1rem; display: none; }
-      button:hover { background: #00e8bb; }
+      .error { color: #e6a2a2; }
+      .success { color: #8fd3ae; }
+      .warning { color: #e8c48b; }
+      button { background: #3455b9; color: #ffffff; border: 1px solid rgba(182, 196, 255, 0.3); padding: 0.75rem 1.5rem; border-radius: 6px; font-size: 1rem; font-weight: 600; cursor: pointer; transition: background 0.12s cubic-bezier(0.2, 0, 0, 1), transform 0.1s; margin-top: 1rem; display: none; }
+      button:hover { background: #4a6bcf; }
       button:active { transform: scale(0.98); }
       button.visible { display: inline-block; }
-      button:disabled { background: #3a3a44; color: #6a6a7a; cursor: not-allowed; }
-      .port-badge { display: inline-block; background: #2a2a30; color: #00d4aa; padding: 0.2rem 0.6rem; border-radius: 4px; font-family: ui-monospace, monospace; font-size: 0.85rem; margin-left: 0.5rem; }
+      button:disabled { background: #282a30; color: #8e909e; cursor: not-allowed; }
+      .port-badge { display: inline-block; background: #282a30; color: #b6c4ff; padding: 0.2rem 0.6rem; border-radius: 4px; font-family: "Spline Sans Mono", ui-monospace, monospace; font-size: 0.85rem; margin-left: 0.5rem; }
     </style>
   </head>
   <body>
