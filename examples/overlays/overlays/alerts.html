@@ -14,87 +14,351 @@
 <html>
   <head>
     <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
     <title>AFK LiveDesk · alerts</title>
+    <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
       html,
       body {
         margin: 0;
         height: 100%;
         background: transparent;
-        font-family:
-          system-ui,
-          -apple-system,
-          "Segoe UI",
-          sans-serif;
+        font-family: var(--font-ui);
         overflow: hidden;
       }
       #stage {
         position: fixed;
         inset: 0;
         z-index: 1;
-        display: grid;
-        place-items: center;
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        padding: var(--layout-alerts-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+        box-sizing: border-box;
         overflow: hidden;
+        perspective: 1200px;
       }
       .alert {
+        --accent: var(--glass-gold);
+        --accent-2: var(--glass-gold);
+        --studio-alert-accent: var(--glass-gold);
+        --alert-duration: 5000ms;
+        position: relative;
         display: flex;
-        flex-direction: column;
         align-items: center;
-        gap: 10px;
-        max-width: 80vw;
-        max-height: 80vh;
+        width: var(--layout-alerts-width);
+        max-width: 100%;
+        height: var(--layout-alerts-height);
+        max-height: 88px;
+        padding: 9px 14px 9px 11px;
+        border-radius: 18px;
         overflow: hidden;
-        padding: 24px 40px;
-        border-radius: 24px;
-        background: rgba(16, 16, 22, 0.8);
-        color: #fff;
-        text-align: center;
-        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
-        animation: enter 0.5s cubic-bezier(0.2, 1.4, 0.4, 1);
+        isolation: isolate;
+        box-sizing: border-box;
+        color: var(--studio-text);
+        text-align: left;
+        background: var(--studio-surface);
+        border: 1px solid var(--studio-border);
+        box-shadow: var(--glass-shadow);
+        -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+        backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+        animation: tl-alert-gift-in 0.4s var(--ease-out) both;
+      }
+      .alert.type-follow {
+        --studio-alert-accent: var(--glass-cyan);
+        animation-name: tl-alert-follow-in;
+      }
+      .alert.type-share {
+        --studio-alert-accent: var(--glass-green);
+        animation-name: tl-alert-share-in;
+      }
+      .alert.type-subscribe {
+        --studio-alert-accent: var(--glass-violet);
+        animation-name: tl-alert-sub-in;
+      }
+      .alert.type-gift,
+      .alert.type-bits {
+        --studio-alert-accent: var(--glass-gold);
+        animation-name: tl-alert-gift-in;
+      }
+      .alert.type-raid {
+        --studio-alert-accent: var(--glass-cyan);
+        animation-name: tl-alert-follow-in;
       }
       .alert.leaving {
-        animation: leave 0.4s ease-in forwards;
+        animation: tl-alert-leave 0.32s var(--ease-soft) forwards;
+        pointer-events: none;
+      }
+      .alert.leaving .timer-ring {
+        opacity: 0;
+        transition: opacity 0.2s ease;
+      }
+      .alert.leaving .timer-progress {
+        animation-play-state: paused;
+      }
+      .timer-ring {
+        position: absolute;
+        inset: 0;
+        z-index: 3;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        pointer-events: none;
+      }
+      .timer-track,
+      .timer-progress {
+        fill: none;
+        vector-effect: non-scaling-stroke;
+        stroke-linecap: round;
+      }
+      .timer-track {
+        stroke: rgba(255, 255, 255, 0.08);
+        stroke-width: 2;
+      }
+      .timer-progress {
+        stroke: var(--studio-alert-accent);
+        stroke-width: 2.5;
+        stroke-dasharray: 100 100;
+        stroke-dashoffset: 0;
+        animation: tl-alert-countdown var(--alert-duration, 5000ms) linear forwards;
+      }
+      .alert-glow {
+        display: none;
+      }
+      .alert-content {
+        position: relative;
+        z-index: 2;
+        display: grid;
+        grid-template-columns: 52px minmax(0, 1fr) auto;
+        grid-template-areas:
+          "art kicker sub"
+          "art title title";
+        align-items: center;
+        column-gap: 12px;
+        row-gap: 2px;
+        width: 100%;
+        min-width: 0;
+      }
+      .alert-art {
+        grid-area: art;
+        position: relative;
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 52px;
+        height: 52px;
+        margin: 0;
+      }
+      .alert-art::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 12px;
+        border: 1px solid var(--studio-border);
+        background: var(--studio-surface-soft);
+        pointer-events: none;
+      }
+      .alert-art > * {
+        position: relative;
+        z-index: 1;
       }
       .alert img.main {
-        width: 120px;
-        height: 120px;
+        display: block;
+        width: 44px;
+        height: 44px;
         object-fit: contain;
+        filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.35));
       }
       .alert img.avatar {
-        width: 120px;
-        height: 120px;
+        display: block;
+        width: 42px;
+        height: 42px;
         border-radius: 50%;
-        border: 4px solid var(--accent);
+        object-fit: cover;
+        border: 1px solid var(--studio-border-strong);
+        background: #1b1e24;
+      }
+      .alert .art-fallback {
+        display: grid;
+        place-items: center;
+        width: 42px;
+        height: 42px;
+        border-radius: 50%;
+        border: 1px solid var(--studio-border-strong);
+        color: var(--studio-text);
+        font-family: var(--font-ui);
+        font-size: 17px;
+        font-weight: 700;
+        line-height: 1;
+        text-shadow: none;
+        background: color-mix(in srgb, var(--studio-alert-accent) 20%, #1b1e24);
+      }
+      .alert-emblem {
+        position: absolute;
+        right: -3px;
+        bottom: -3px;
+        z-index: 2;
+        display: grid;
+        place-items: center;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        color: #0e0f13;
+        background: var(--studio-alert-accent);
+        box-shadow: 0 0 0 2px rgba(14, 15, 19, 0.94);
+      }
+      .alert-emblem svg {
+        display: block;
+        width: 12px;
+        height: 12px;
+      }
+      .alert-kicker {
+        grid-area: kicker;
+        justify-self: start;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        max-width: 100%;
+        padding: 2px 7px;
+        border-radius: 5px;
+        border: 1px solid color-mix(in srgb, var(--studio-alert-accent) 28%, transparent);
+        background: color-mix(in srgb, var(--studio-alert-accent) 9%, transparent);
+        color: var(--studio-alert-accent);
+        font-family: var(--font-ui);
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1.3;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .alert-kicker svg {
+        display: block;
+        flex: none;
+        width: 11px;
+        height: 11px;
       }
       .alert .title {
-        font-size: 34px;
-        font-weight: 800;
+        grid-area: title;
+        min-width: 0;
+        width: auto;
+        margin: 0;
+        color: var(--studio-text);
+        font-size: clamp(15px, 1.4vw, 17px);
+        font-weight: 700;
+        line-height: 1.25;
+        letter-spacing: 0;
+        text-shadow: var(--glass-text-shadow);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       .alert .title b {
-        color: var(--accent);
+        color: var(--studio-alert-accent);
+        font-weight: 700;
       }
       .alert .sub {
-        font-size: 22px;
-        color: #d0d0e0;
+        grid-area: sub;
+        justify-self: end;
+        max-width: min(120px, 28vw);
+        color: var(--studio-muted);
+        font-family: var(--font-numeric);
+        font-size: 12.5px;
+        font-weight: 600;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
+        text-shadow: var(--glass-text-shadow);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
-      @keyframes enter {
+      @keyframes tl-alert-countdown {
         from {
-          transform: scale(0.5) translateY(40px);
-          opacity: 0;
+          stroke-dashoffset: 0;
+        }
+        to {
+          stroke-dashoffset: 100;
         }
       }
-      @keyframes leave {
-        to {
-          transform: scale(0.8) translateY(-30px);
+      @keyframes tl-alert-gift-in {
+        0% {
           opacity: 0;
+          transform: translateY(10px) scale(0.97);
+        }
+        100% {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+        }
+      }
+      @keyframes tl-alert-follow-in {
+        0% {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        100% {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+      @keyframes tl-alert-share-in {
+        0% {
+          opacity: 0;
+          transform: translateX(18px);
+        }
+        100% {
+          opacity: 1;
+          transform: translateX(0);
+        }
+      }
+      @keyframes tl-alert-sub-in {
+        0% {
+          opacity: 0;
+          transform: translateY(8px) scale(0.96);
+        }
+        100% {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+        }
+      }
+      @keyframes tl-alert-leave {
+        0% {
+          opacity: 1;
+          transform: translateY(0);
+        }
+        100% {
+          opacity: 0;
+          transform: translateY(-8px);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .alert,
+        .alert.type-follow,
+        .alert.type-share,
+        .alert.type-subscribe,
+        .alert.type-gift,
+        .alert.type-bits,
+        .alert.type-raid {
+          animation: tl-fade-in 0.2s ease-out both;
+        }
+        .alert.leaving {
+          animation: tl-fade-out 0.2s linear forwards;
         }
       }
     </style>
   </head>
   <body>
-    <div id="stage"></div>
+    <div id="stage" role="status" aria-live="polite" aria-atomic="true"></div>
     <script type="module">
+      import { safeHttpUrl, giftArt, finiteNumber } from "/overlays/overlays-fx.js";
+
       const params = new URLSearchParams(location.search);
+      // Optional layout override: ?layout=vertical|horizontal (auto-detects otherwise).
+      const layout = params.get("layout");
+      if (layout === "vertical" || layout === "portrait") document.documentElement.classList.add("is-portrait");
+      else if (layout === "horizontal" || layout === "landscape") document.documentElement.classList.add("is-landscape");
+
       // Numeric option with a default; a missing or non-numeric value falls back to `def`.
       const numParam = (k, def) =>
         params.has(k) && Number.isFinite(Number(params.get(k))) ? Number(params.get(k)) : def;
@@ -130,7 +394,7 @@
         const key = original.trim().toLowerCase().replace(/\s+/g, " ");
         return GIFT_NAMES_ES[key] ?? original;
       }
-      const duration = numParam("duration", 5) * 1000;
+      const duration = Math.max(0, numParam("duration", 5)) * 1000;
       const enabled = (k) => params.get(k) !== "0";
       const stage = document.getElementById("stage");
       const token = params.get("token") || "";
@@ -140,13 +404,30 @@
       const wsScheme = location.protocol === "https:" ? "wss:" : "ws:";
 
       // Only http(s) URLs may reach an <img>; anything else renders as nothing.
-      const safeUrl = (u) => {
-        try {
-          const url = new URL(String(u ?? ""));
-          return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
-        } catch {
-          return "";
-        }
+      const safeUrl = (u) => safeHttpUrl(u);
+
+      const ICONS = {
+        gift: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.4l2.1 4.8 5.2.6-3.9 3.5 1.1 5.1L12 13.9l-4.5 2.5 1.1-5.1L4.7 7.8l5.2-.6z"/></svg>',
+        follow:
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4" fill="currentColor"/><path d="M2.5 20c.6-3.6 3.7-6 7.5-6s6.9 2.4 7.5 6z" fill="currentColor"/><path d="M18.5 6v6M15.5 9h6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+        share:
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14 5l7 6-7 6v-3.6C8.8 13.4 5.3 15 3 19c.7-5.5 4.3-9.2 11-9.6z"/></svg>',
+        subscribe:
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.2l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.2l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>',
+        bits: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.5 1.8L4.6 13.2h5.3L9 22.2l10.4-12.6h-6.2z"/></svg>',
+        raid: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.4" fill="currentColor"/><circle cx="16.6" cy="9.2" r="2.5" fill="currentColor" opacity=".72"/><path d="M2 19.4c.6-3.3 3.3-5.5 7-5.5s6.4 2.2 7 5.5z" fill="currentColor"/><path d="M15.5 14.1c3.3-.7 5.8 1 6.5 4.1h-4.6c-.3-1.6-1-3-1.9-4.1z" fill="currentColor" opacity=".72"/></svg>',
+        alert: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.4l2.1 4.8 5.2.6-3.9 3.5 1.1 5.1L12 13.9l-4.5 2.5 1.1-5.1L4.7 7.8l5.2-.6z"/></svg>',
+      };
+
+      // Four clearly distinct event skins (accent, emblem, kicker, entrance).
+      const ALERT_TYPES = {
+        gift: { cls: "gift", kicker: "Regalo", icon: ICONS.gift, accent: "#ffd166" },
+        follow: { cls: "follow", kicker: "Nuevo seguidor", icon: ICONS.follow, accent: "#5ee7ff" },
+        share: { cls: "share", kicker: "Compartió", icon: ICONS.share, accent: "#86efac" },
+        subscribe: { cls: "subscribe", kicker: "Suscripción", icon: ICONS.subscribe, accent: "#f0abfc" },
+        bits: { cls: "bits", kicker: "Bits", icon: ICONS.bits, accent: "#ffd166" },
+        raid: { cls: "raid", kicker: "Raid", icon: ICONS.raid, accent: "#5ee7ff" },
+        alert: { cls: "gift", kicker: "Alerta", icon: ICONS.alert, accent: "#ffd166" },
       };
 
       // ---- Alert queue, cancelable so the dashboard can skip or clear alerts ----
@@ -182,7 +463,110 @@
         if (!showing) next();
       }
 
-      // alert: { accent, image, avatar, title: (string|Node)[], sub?: string }
+      const timerResize =
+        typeof ResizeObserver === "function"
+          ? new ResizeObserver((entries) => {
+              for (const entry of entries) {
+                if (entry.target === currentEl) sizeTimer(currentEl);
+              }
+            })
+          : null;
+
+      // The SVG ring uses the element's real pixel box so its stroke stays crisp and
+      // its rounded corners follow the card at any Browser Source size.
+      function sizeTimer(el) {
+        if (!el || !el.isConnected) return;
+        const w = el.offsetWidth;
+        const h = el.offsetHeight;
+        const svg = el.querySelector(".timer-ring");
+        if (!svg || !w || !h) return;
+        const inset = 2.5;
+        const rx = Math.max(0, Math.min(15.5, Math.min(w, h) / 2 - inset));
+        svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+        for (const rect of svg.querySelectorAll("rect")) {
+          rect.setAttribute("x", String(inset));
+          rect.setAttribute("y", String(inset));
+          rect.setAttribute("width", String(Math.max(0, w - inset * 2)));
+          rect.setAttribute("height", String(Math.max(0, h - inset * 2)));
+          rect.setAttribute("rx", String(rx));
+        }
+      }
+      window.addEventListener("resize", () => {
+        if (currentEl) sizeTimer(currentEl);
+      });
+
+      function emblemNode(spec) {
+        const emblem = document.createElement("span");
+        emblem.className = "alert-emblem";
+        emblem.setAttribute("aria-hidden", "true");
+        emblem.innerHTML = spec.icon;
+        return emblem;
+      }
+
+      function initialOf(name) {
+        const text = String(name ?? "").trim();
+        return text ? Array.from(text)[0].toUpperCase() : "?";
+      }
+
+      function fallbackAvatarNode(a) {
+        const node = document.createElement("span");
+        node.className = "art-fallback";
+        node.setAttribute("aria-hidden", "true");
+        node.textContent = initialOf(a.name);
+        return node;
+      }
+
+      function avatarArt(a, spec) {
+        const art = document.createElement("div");
+        art.className = "alert-art";
+        const url = safeUrl(a.image);
+        let media;
+        if (url) {
+          const pic = document.createElement("img");
+          pic.className = "avatar";
+          pic.alt = "";
+          pic.referrerPolicy = "no-referrer";
+          pic.decoding = "async";
+          pic.src = url;
+          pic.addEventListener(
+            "error",
+            () => {
+              pic.replaceWith(fallbackAvatarNode(a));
+            },
+            { once: true },
+          );
+          media = pic;
+        } else {
+          media = fallbackAvatarNode(a);
+        }
+        art.append(media, emblemNode(spec));
+        return art;
+      }
+
+      function giftArtNode(a, spec) {
+        const art = document.createElement("div");
+        art.className = "alert-art";
+        const name = a.giftName || "Regalo";
+        const source = giftArt(name, a.image);
+        const pic = document.createElement("img");
+        pic.className = "main";
+        pic.alt = name;
+        pic.referrerPolicy = "no-referrer";
+        pic.decoding = "async";
+        pic.src = source.src;
+        pic.addEventListener("error", () => {
+          if (pic.dataset.fallbackApplied !== "1") {
+            pic.dataset.fallbackApplied = "1";
+            pic.src = source.fallback;
+          } else {
+            pic.style.visibility = "hidden";
+          }
+        });
+        art.append(pic, emblemNode(spec));
+        return art;
+      }
+
+      // alert: { type, name, giftName?, image, title: (string|Node)[], sub?: string }
       function next() {
         const a = queue.shift();
         reportQueue();
@@ -190,39 +574,55 @@
           showing = false;
           return;
         }
+        const spec = ALERT_TYPES[a.type] ?? ALERT_TYPES.alert;
         showing = true;
         const el = document.createElement("div");
-        el.className = "alert";
-        el.style.setProperty("--accent", a.accent);
-        const url = safeUrl(a.image);
-        if (url) {
-          const pic = document.createElement("img");
-          pic.className = a.avatar ? "avatar" : "main";
-          pic.referrerPolicy = "no-referrer";
-          pic.src = url;
-          pic.addEventListener("error", () => {
-            pic.style.visibility = "hidden";
-          });
-          el.append(pic);
-        }
+        el.className = `alert glass-surface type-${spec.cls}`;
+        el.dataset.type = spec.cls;
+        el.style.setProperty("--accent", spec.accent);
+        el.style.setProperty("--alert-duration", `${Math.max(0, duration)}ms`);
+        // Static trusted markup only.
+        el.innerHTML =
+          '<svg class="timer-ring" aria-hidden="true"><rect class="timer-track"/><rect class="timer-progress" pathLength="100"/></svg>' +
+          '<div class="alert-glow" aria-hidden="true"></div>' +
+          '<div class="alert-content"></div>';
+        const content = el.querySelector(".alert-content");
+
+        content.append(spec.cls === "gift" && a.type !== "bits" && a.type !== "raid" ? giftArtNode(a, spec) : avatarArt(a, spec));
+
+        const kicker = document.createElement("div");
+        kicker.className = "alert-kicker";
+        const kickerIcon = document.createElement("span");
+        kickerIcon.setAttribute("aria-hidden", "true");
+        kickerIcon.innerHTML = spec.icon;
+        const kickerText = document.createElement("span");
+        kickerText.textContent = spec.kicker;
+        kicker.append(kickerIcon, kickerText);
+        content.append(kicker);
+
         const title = document.createElement("div");
         title.className = "title";
-        title.append(...a.title);
-        el.append(title);
+        title.append(...(Array.isArray(a.title) ? a.title : []));
+        content.append(title);
         if (a.sub) {
           const sub = document.createElement("div");
           sub.className = "sub";
           sub.textContent = a.sub;
-          el.append(sub);
+          content.append(sub);
         }
+
         stage.replaceChildren(el);
         currentEl = el;
+        sizeTimer(el);
+        timerResize?.disconnect();
+        timerResize?.observe(el);
         showTimer = setTimeout(() => {
           showTimer = undefined;
           el.classList.add("leaving");
           leaveTimer = setTimeout(() => {
             leaveTimer = undefined;
-            currentEl = undefined;
+            if (currentEl === el) currentEl = undefined;
+            timerResize?.disconnect();
             el.remove();
             next();
           }, 400);
@@ -236,6 +636,7 @@
           return;
         }
         clearTimers();
+        timerResize?.disconnect();
         const el = currentEl;
         currentEl = undefined;
         el.classList.add("leaving");
@@ -250,6 +651,7 @@
       function clearAllAlerts() {
         queue.length = 0;
         clearTimers();
+        timerResize?.disconnect();
         currentEl = undefined;
         showing = false;
         stage.replaceChildren();
@@ -266,7 +668,7 @@
         b.textContent = text;
         return b;
       };
-      const nameOf = (u) => u.nickname || u.uniqueId || "";
+      const nameOf = (u) => String(u?.nickname || u?.uniqueId || "").trim() || "Alguien";
 
       // ---- Control channels ----
       // Server broadcast: every /ws/multichat socket receives "overlay.control" without
@@ -332,47 +734,56 @@
         const live = new TikLive({ username, events: ["gift", "follow", "subscribe", "share"] });
 
         live.on("gift", (e) => {
+          if (!e) return;
           // Streakable gifts arrive repeatedly; alert once when the combo ends.
-          const total = Number(e.totalDiamonds) || 0;
+          const total = Math.max(0, finiteNumber(e.totalDiamonds, 0));
           if (e.streaking || total < minCoins) return;
-          const count = Number(e.repeatCount) || 0;
+          const count = Math.max(0, finiteNumber(e.repeatCount, 0));
+          const name = giftNameEs(e.giftName) || "Regalo";
           enqueue({
-            avatar: !e.giftImageUrl,
-            accent: "#ffd166",
-            image: e.giftImageUrl || e.user.profilePictureUrl,
-            title: [bold(nameOf(e.user)), ` envió ${count > 1 ? `${count}× ` : ""}${giftNameEs(e.giftName)}`],
+            type: "gift",
+            name: nameOf(e.user),
+            giftName: name,
+            image: e.giftImageUrl,
+            title: [bold(nameOf(e.user)), ` envió ${count > 1 ? `${count}× ` : ""}${name}`],
             sub: `${total.toLocaleString()} monedas`,
           });
         });
         if (enabled("follows"))
-          live.on("follow", (e) =>
+          live.on("follow", (e) => {
+            if (!e) return;
+            const name = nameOf(e.user);
             enqueue({
-              avatar: true,
-              accent: "#7fdcff",
-              image: e.user.profilePictureUrl,
-              title: [bold(nameOf(e.user)), " te siguió"],
-            }),
-          );
+              type: "follow",
+              name,
+              image: e.user?.profilePictureUrl,
+              title: [bold(name), " te siguió"],
+            });
+          });
         if (enabled("subs"))
           live.on("subscribe", (e) => {
-            const month = Number(e.subMonth) || 0;
+            if (!e) return;
+            const name = nameOf(e.user);
+            const month = Math.max(0, finiteNumber(e.subMonth, 0));
             enqueue({
-              avatar: true,
-              accent: "#ff7ad9",
-              image: e.user.profilePictureUrl,
-              title: [bold(nameOf(e.user)), " se suscribió"],
+              type: "subscribe",
+              name,
+              image: e.user?.profilePictureUrl,
+              title: [bold(name), " se suscribió"],
               sub: month > 1 ? `${month} meses` : "",
             });
           });
         if (enabled("shares"))
-          live.on("share", (e) =>
+          live.on("share", (e) => {
+            if (!e) return;
+            const name = nameOf(e.user);
             enqueue({
-              avatar: true,
-              accent: "#9dff9d",
-              image: e.user.profilePictureUrl,
-              title: [bold(nameOf(e.user)), " compartió la transmisión"],
-            }),
-          );
+              type: "share",
+              name,
+              image: e.user?.profilePictureUrl,
+              title: [bold(name), " compartió la transmisión"],
+            });
+          });
       }
 
       // `?multichat=1` alerts from the shared /ws/multichat feed (any platform, including
@@ -421,6 +832,8 @@
           }
           return true;
         };
+        const actorPicture = (event) =>
+          event.user?.avatarUrl || event.user?.profilePictureUrl || event.gifter?.avatarUrl || "";
         const handle = (event) => {
           if (!event || !event.type) return;
           const id = eventId(event);
@@ -431,63 +844,68 @@
           const actor = user(event.gifter ?? event.user);
           if (event.type === "gift") {
             const gift = event.gift ?? {};
-            const count = Number(gift.count ?? event.giftCount ?? event.repeatCount) || 0;
-            const coinValue = Number(gift.coins ?? event.giftCoins) || 0;
-            const total = Number(gift.totalCoins ?? event.coins ?? event.totalCoins) || coinValue * count;
+            const count = Math.max(0, finiteNumber(gift.count ?? event.giftCount ?? event.repeatCount, 0));
+            const coinValue = Math.max(0, finiteNumber(gift.coins ?? event.giftCoins, 0));
+            const totalRaw = finiteNumber(gift.totalCoins ?? event.coins ?? event.totalCoins, 0);
+            const total = totalRaw > 0 ? totalRaw : coinValue * count;
             if (gift.streaking === true || event.streaking === true || total < minCoins) return;
             const image = gift.imageUrl ?? event.giftImageUrl;
+            const name = giftNameEs(gift.name ?? event.giftName) || "Regalo";
             enqueue({
-              avatar: !image,
-              accent: "#ffd166",
-              image: image || event.user?.avatarUrl,
-              title: [
-                bold(nameOf(actor)),
-                ` envió ${count > 1 ? `${count}× ` : ""}${giftNameEs(gift.name ?? event.giftName)}`,
-              ],
+              type: "gift",
+              name: nameOf(actor),
+              giftName: name,
+              image,
+              title: [bold(nameOf(actor)), ` envió ${count > 1 ? `${count}× ` : ""}${name}`],
               sub: total > 0 ? `${total.toLocaleString()} monedas` : "",
             });
           } else if (event.type === "follow" && enabled("follows")) {
+            const name = nameOf(actor);
             enqueue({
-              avatar: true,
-              accent: "#7fdcff",
-              image: event.user?.avatarUrl,
-              title: [bold(nameOf(actor)), " te siguió"],
+              type: "follow",
+              name,
+              image: event.user?.avatarUrl || event.user?.profilePictureUrl,
+              title: [bold(name), " te siguió"],
             });
           } else if (
             (event.type === "subscribe" || event.type === "resubscribe" || event.type === "giftSubscribe") &&
             enabled("subs")
           ) {
-            const month = Number(event.months ?? event.count) || 0;
+            const name = nameOf(actor);
+            const month = Math.max(0, finiteNumber(event.months ?? event.count, 0));
             enqueue({
-              avatar: true,
-              accent: "#ff7ad9",
-              image: event.user?.avatarUrl,
+              type: "subscribe",
+              name,
+              image: event.user?.avatarUrl || event.user?.profilePictureUrl,
               title: [
-                bold(nameOf(actor)),
+                bold(name),
                 event.type === "giftSubscribe" ? " regaló una suscripción" : " se suscribió",
               ],
               sub: month > 1 ? `${month} meses` : "",
             });
           } else if (event.type === "share" && enabled("shares")) {
+            const name = nameOf(actor);
             enqueue({
-              avatar: true,
-              accent: "#9dff9d",
-              image: event.user?.avatarUrl,
-              title: [bold(nameOf(actor)), " compartió la transmisión"],
+              type: "share",
+              name,
+              image: event.user?.avatarUrl || event.user?.profilePictureUrl,
+              title: [bold(name), " compartió la transmisión"],
             });
           } else if (event.type === "bits") {
+            const name = nameOf(actor);
             enqueue({
-              avatar: true,
-              accent: "#ffd166",
-              image: event.user?.avatarUrl,
-              title: [bold(nameOf(actor)), ` envió ${Number(event.bits) || 0} bits`],
+              type: "bits",
+              name,
+              image: actorPicture(event),
+              title: [bold(name), ` envió ${Math.max(0, finiteNumber(event.bits, 0))} bits`],
             });
           } else if (event.type === "raid") {
+            const name = nameOf(actor);
             enqueue({
-              avatar: true,
-              accent: "#7fdcff",
-              image: event.user?.avatarUrl,
-              title: [bold(nameOf(actor)), ` llegó en raid (${Number(event.viewers) || 0})`],
+              type: "raid",
+              name,
+              image: actorPicture(event),
+              title: [bold(name), ` llegó en raid (${Math.max(0, finiteNumber(event.viewers, 0))})`],
             });
           }
         };
@@ -505,6 +923,7 @@
             } catch {
               return;
             }
+            if (!msg) return;
             if (msg.type === "snapshot" || msg.type === "events") (msg.events ?? []).forEach(handle);
           });
           socket.addEventListener("error", () => socket.close());

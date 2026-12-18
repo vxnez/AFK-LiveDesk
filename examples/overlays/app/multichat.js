@@ -7899,6 +7899,7 @@
     applyAppearance();
     await loadStatus();
     await loadSettings();
+    void window.AFKUpdateNotice?.init({ onDetails: () => showView("updates") });
     await loadHistory();
     await loadEventCatalog();
     await loadMediaLibrary();

@@ -15,182 +15,302 @@
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
     <title>AFK LiveDesk · leaderboard</title>
+    <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
       html,
       body {
         margin: 0;
         background: transparent;
-        font-family:
-          system-ui,
-          -apple-system,
-          "Segoe UI",
-          sans-serif;
-        color: #fff;
+        font-family: var(--font-ui);
+        color: var(--studio-text);
       }
       .board {
         position: fixed;
-        top: 16px;
-        right: 16px;
-        padding: 14px 16px;
-        border-radius: 20px;
-        background: rgba(16, 16, 22, 0.72);
-        min-width: 380px;
+        right: var(--layout-board-right);
+        top: var(--layout-board-top);
+        transform: translateY(var(--layout-board-translate));
+        width: var(--layout-board-width);
+        min-width: 0;
+        max-width: calc(100vw - var(--safe-left) - var(--safe-right));
+        max-height: var(--layout-board-max-height);
+        padding: 13px 14px 12px;
+        border-radius: 16px;
+        isolation: isolate;
+        overflow: hidden;
+        box-sizing: border-box;
+        background: var(--studio-surface);
+        border: 1px solid var(--studio-border);
+        box-shadow: var(--glass-shadow);
+        -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+        backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+      }
+      .board > * {
+        position: relative;
       }
       .title {
-        font-size: 22px;
-        font-weight: 800;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 1px 10px;
+        color: var(--glass-gold);
+        font-size: clamp(13px, 1.05vw, 16px);
+        font-weight: 700;
+        line-height: 1.2;
         letter-spacing: 0.1em;
         text-transform: uppercase;
-        color: #ffd166;
-        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
-        margin: 0 4px 10px;
+        text-shadow: var(--glass-text-shadow);
+        overflow-wrap: anywhere;
+      }
+      .title::before {
+        content: "";
+        flex: none;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
       }
       .columns {
         display: flex;
-        gap: 16px;
+        align-items: flex-start;
+        gap: 12px;
       }
       .column {
+        --col-accent: var(--glass-gold);
         flex: 1 1 0;
         min-width: 0;
       }
+      .column.likes {
+        --col-accent: var(--glass-pink);
+      }
+      .column.points {
+        --col-accent: var(--glass-cyan);
+      }
       .column h2 {
-        margin: 0 4px 6px;
-        font-size: 16px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: #b8b8c8;
-      }
-      .list {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        position: relative;
-      }
-      .row {
         display: flex;
         align-items: center;
-        gap: 10px;
-        height: 56px;
-        padding: 0 12px 0 10px;
-        border-radius: 14px;
-        background: rgba(255, 255, 255, 0.07);
+        gap: 6px;
+        margin: 0 3px 6px;
+        color: var(--col-accent);
+        font-family: var(--font-ui);
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1.2;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      .column h2::before {
+        content: "";
+        flex: none;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .list {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .row {
+        --user-color: var(--glass-cyan);
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        height: 48px;
+        min-width: 0;
+        padding: 0 10px 0 8px;
+        border-radius: 10px;
+        border: 1px solid var(--studio-border-soft);
+        background: var(--studio-surface-soft);
         box-sizing: border-box;
       }
       .row.enter {
-        animation: enter 0.4s ease-out;
+        animation: tl-lb-row-enter 0.35s var(--ease-out) both;
+        animation-delay: var(--enter-delay, 0ms);
       }
       .rank {
         flex: none;
-        width: 46px;
-        font-size: 22px;
-        font-weight: 800;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        width: 42px;
+        color: var(--studio-muted);
+        font-family: var(--font-numeric);
+        font-size: clamp(14px, 1.05vw, 17px);
+        font-weight: 700;
         font-variant-numeric: tabular-nums;
-        color: #b8b8c8;
+        line-height: 1;
         text-align: center;
-        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+      }
+      .row.rank-1 .rank::before {
+        content: "";
+        flex: none;
+        width: 12px;
+        height: 12px;
+        background: currentColor;
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2.5 18.5h19L23 6.8l-6.2 4.3L12 3.5 7.2 11.1 1 6.8z'/%3E%3C/svg%3E")
+          center / contain no-repeat;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2.5 18.5h19L23 6.8l-6.2 4.3L12 3.5 7.2 11.1 1 6.8z'/%3E%3C/svg%3E")
+          center / contain no-repeat;
       }
       .avatar {
         flex: none;
-        width: 40px;
-        height: 40px;
-        border-radius: 50%;
-        object-fit: cover;
-        background: #3a3a55;
-        display: flex;
+        display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-weight: 800;
-        font-size: 18px;
-        color: #fff;
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        border: 1px solid var(--studio-border);
+        object-fit: cover;
+        background: #1b1e24;
+        color: var(--studio-text);
+        font-family: var(--font-ui);
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 1;
+      }
+      span.avatar {
+        background: color-mix(in srgb, var(--user-color, var(--glass-cyan)) 22%, #1b1e24);
+        text-shadow: none;
       }
       .name {
         flex: 1 1 auto;
         min-width: 0;
-        font-size: 22px;
-        font-weight: 700;
+        color: var(--user-color);
+        font-size: clamp(14px, 1.05vw, 17px);
+        font-weight: 600;
+        line-height: 1.2;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+        text-shadow: var(--glass-text-shadow);
       }
       .value {
         flex: none;
-        font-size: 24px;
-        font-weight: 800;
+        display: inline-block;
+        min-width: 2.2ch;
+        color: var(--col-accent, var(--glass-gold));
+        font-family: var(--font-numeric);
+        font-size: clamp(15px, 1.15vw, 18px);
+        font-weight: 700;
         font-variant-numeric: tabular-nums;
-        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
-      }
-      .column.coins .value {
-        color: #ffd166;
-      }
-      .column.points .value {
-        color: #7dd3fc;
-      }
-      .column.likes .value {
-        color: #ff7ad9;
+        line-height: 1.1;
+        text-align: right;
+        text-shadow: var(--glass-text-shadow);
+        transform-origin: 100% 50%;
       }
       .row.rank-1 {
-        background: linear-gradient(90deg, rgba(255, 209, 102, 0.35), rgba(255, 255, 255, 0.07));
+        border-color: rgba(212, 184, 124, 0.28);
+        background: rgba(212, 184, 124, 0.08);
       }
       .row.rank-1 .rank {
-        color: #ffd166;
-      }
-      .row.rank-1 .rank::before {
-        content: "👑";
-        margin-right: 2px;
+        color: var(--glass-gold);
       }
       .row.rank-1 .avatar {
-        box-shadow: 0 0 0 3px #ffd166;
+        box-shadow: 0 0 0 1px rgba(212, 184, 124, 0.55);
       }
       .row.rank-2 .rank {
-        color: #d5dce6;
-      }
-      .row.rank-3 .rank {
-        color: #e0a06b;
+        color: #c3c7cf;
       }
       .row.rank-2 .avatar {
-        box-shadow: 0 0 0 2px #d5dce6;
+        box-shadow: 0 0 0 1px rgba(195, 199, 207, 0.48);
+      }
+      .row.rank-3 .rank {
+        color: #c49a78;
       }
       .row.rank-3 .avatar {
-        box-shadow: 0 0 0 2px #e0a06b;
+        box-shadow: 0 0 0 1px rgba(196, 154, 120, 0.48);
       }
       .empty {
-        height: 56px;
         display: flex;
         align-items: center;
+        height: 48px;
         padding: 0 12px;
-        border-radius: 14px;
-        background: rgba(255, 255, 255, 0.05);
-        color: #b8b8c8;
-        font-size: 18px;
+        border-radius: 10px;
+        border: 1px dashed var(--studio-border);
+        background: var(--studio-surface-soft);
+        color: var(--studio-faint);
+        font-size: 15px;
+        font-weight: 500;
         box-sizing: border-box;
       }
-      @keyframes enter {
+      .empty.enter {
+        animation: tl-lb-empty-in 0.3s var(--ease-out) both;
+      }
+      .board[data-cols="2"] .columns {
+        gap: 8px;
+      }
+      .board[data-cols="2"] .row {
+        gap: 5px;
+        padding: 0 6px 0 5px;
+      }
+      .board[data-cols="2"] .rank {
+        width: 25px;
+        font-size: 13px;
+      }
+      .board[data-cols="2"] .rank-1 .rank::before {
+        width: 9px;
+        height: 9px;
+      }
+      .board[data-cols="2"] .avatar {
+        width: 26px;
+        height: 26px;
+        font-size: 11px;
+      }
+      .board[data-cols="2"] .name {
+        font-size: 13px;
+      }
+      .board[data-cols="2"] .value {
+        font-size: 13px;
+      }
+      @keyframes tl-lb-row-enter {
+        0% {
+          opacity: 0;
+          transform: translateX(10px);
+        }
+        100% {
+          opacity: 1;
+          transform: translateX(0);
+        }
+      }
+      @keyframes tl-lb-empty-in {
         from {
           opacity: 0;
-          transform: translateX(16px);
+        }
+        to {
+          opacity: 1;
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        .row.enter {
+        .row.enter,
+        .empty.enter {
           animation: none;
         }
       }
     </style>
   </head>
   <body>
-    <div class="board" id="board">
+    <div class="board glass-surface" id="board">
       <div class="title" id="title"></div>
       <div class="columns" id="columns"></div>
     </div>
     <script type="module">
       import { TikLive } from "/tiklive.js";
+      import { userColor, safeHttpUrl, finiteNumber } from "/overlays/overlays-fx.js";
 
       const params = new URLSearchParams(location.search);
+      // Optional layout override: ?layout=vertical|horizontal (auto-detects otherwise).
+      const layout = params.get("layout");
+      if (layout === "vertical" || layout === "portrait") document.documentElement.classList.add("is-portrait");
+      else if (layout === "horizontal" || layout === "landscape") document.documentElement.classList.add("is-landscape");
+
       const METRICS = {
         gifts: "Top gifters",
         likes: "Top likers",
@@ -199,7 +319,9 @@
       };
       const metric = Object.hasOwn(METRICS, params.get("metric")) ? params.get("metric") : "gifts";
       const pointsMode = metric === "points";
-      const limit = Math.min(10, Math.max(1, Number(params.get("limit")) || 5));
+      let limitParam = Number(params.get("limit")) || 5;
+      if (!Number.isFinite(limitParam)) limitParam = limitParam > 0 ? 10 : 5;
+      const limit = Math.min(10, Math.max(1, Math.floor(limitParam)));
       const id = (params.get("id") || "default").replace(/[^\w-]/g, "_").slice(0, 40);
       const reset = params.get("reset") === "1";
       const title = params.get("title")?.trim().slice(0, 60) || METRICS[metric];
@@ -218,6 +340,9 @@
             ? ["points"]
             : [metric === "likes" ? "likes" : "coins"];
 
+      const boardEl = document.getElementById("board");
+      boardEl.dataset.metric = metric;
+      boardEl.dataset.cols = String(columnKeys.length);
       document.getElementById("title").textContent = title;
       const columnsEl = document.getElementById("columns");
       const boards = columnKeys.map((key) => {
@@ -268,11 +393,31 @@
       let pending = [];
       const seen = new Set();
 
+      function normalizeEntry(raw, fallbackSeq = 0) {
+        const userId = String(raw?.userId ?? raw?.uniqueId ?? "");
+        return {
+          userId,
+          nickname: String(raw?.nickname ?? raw?.uniqueId ?? ""),
+          avatar: String(raw?.avatar ?? raw?.profilePictureUrl ?? ""),
+          coins: Math.max(0, finiteNumber(raw?.coins, 0)),
+          likes: Math.max(0, finiteNumber(raw?.likes, 0)),
+          points: Math.max(0, finiteNumber(raw?.points, 0)),
+          seq: finiteNumber(raw?.seq, fallbackSeq),
+        };
+      }
+
       function load(key) {
         try {
           const saved = JSON.parse(localStorage.getItem(prefix + key) ?? "null");
           if (!Array.isArray(saved)) return new Map();
-          return new Map(saved.map((u) => [u.userId, u]));
+          const map = new Map();
+          let index = 0;
+          for (const raw of saved) {
+            if (!raw || !(raw.userId ?? raw.uniqueId)) continue;
+            const entry = normalizeEntry(raw, index++);
+            map.set(entry.userId, entry);
+          }
+          return map;
         } catch {
           return new Map();
         }
@@ -294,7 +439,7 @@
         streamKey = key;
         removeKeys(storageKeys().filter((k) => k !== prefix + key));
         users = load(key);
-        nextSeq = Math.max(0, ...[...users.values()].map((u) => u.seq + 1));
+        nextSeq = Math.max(0, ...[...users.values()].map((u) => finiteNumber(u.seq, 0) + 1));
       }
 
       function fresh(msgId) {
@@ -306,96 +451,174 @@
       }
 
       function tally(user, field, amount) {
-        const userId = user.userId || user.uniqueId;
+        const userId = String(user?.userId || user?.uniqueId || "");
+        if (!userId || !Number.isFinite(amount) || amount <= 0) return false;
         let entry = users.get(userId);
         if (!entry) {
-          entry = { userId, nickname: "", avatar: "", coins: 0, likes: 0, seq: nextSeq++ };
+          entry = { userId, nickname: "", avatar: "", coins: 0, likes: 0, points: 0, seq: nextSeq++ };
           users.set(userId, entry);
         }
-        entry.nickname = user.nickname || user.uniqueId || "";
-        entry.avatar = user.profilePictureUrl || "";
-        entry[field] += amount;
+        entry.nickname = String(user.nickname || user.uniqueId || "");
+        entry.avatar = String(user.profilePictureUrl || "");
+        entry[field] = Math.max(0, finiteNumber(entry[field], 0) + amount);
+        return true;
       }
 
       function apply(event) {
+        if (!event) return;
         if (event.type === "gift") {
           // Streakable gifts repeat while the combo runs. Count the combo once, when it ends.
           if (event.streaking) return;
-          const coins = Number(event.totalDiamonds) || 0;
-          if (coins <= 0) return;
-          tally(event.user, "coins", coins);
+          const coins = Math.max(0, finiteNumber(event.totalDiamonds, 0));
+          if (coins <= 0 || !tally(event.user, "coins", coins)) return;
         } else {
-          const likes = Number(event.likeCount) || 0;
-          if (likes <= 0) return;
-          tally(event.user, "likes", likes);
+          if (event.type !== "like") return;
+          const likes = Math.max(0, finiteNumber(event.likeCount, 0));
+          if (likes <= 0 || !tally(event.user, "likes", likes)) return;
         }
         save();
         render();
       }
 
       // Only http(s) URLs may reach an <img>.
-      const safeUrl = (u) => {
+      const safeUrl = (u) => safeHttpUrl(u);
+
+      const reduceMotion = () => {
         try {
-          const url = new URL(String(u ?? ""));
-          return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
+          return matchMedia("(prefers-reduced-motion: reduce)").matches;
         } catch {
-          return "";
+          return false;
         }
       };
 
-      const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const initial = (nick) => {
+        const text = String(nick ?? "").trim();
+        return text ? Array.from(text)[0].toUpperCase() : "?";
+      };
+
+      function initialBadge(nick) {
+        const span = document.createElement("span");
+        span.className = "avatar";
+        span.setAttribute("aria-hidden", "true");
+        span.textContent = initial(nick);
+        return span;
+      }
 
       function buildRow(entry) {
         const li = document.createElement("li");
-        li.className = "row enter";
-        li.addEventListener("animationend", () => li.classList.remove("enter"), { once: true });
+        li.className = reduceMotion() ? "row" : "row enter";
+        li.addEventListener(
+          "animationend",
+          (event) => {
+            if (event.target === li) li.classList.remove("enter");
+          },
+          { once: true },
+        );
         const rank = document.createElement("span");
         rank.className = "rank";
-        const avatar = document.createElement(safeUrl(entry.avatar) ? "img" : "span");
-        avatar.className = "avatar";
-        if (avatar.tagName === "IMG") {
-          avatar.src = safeUrl(entry.avatar);
+        const avatarUrl = safeUrl(entry.avatar);
+        let avatar;
+        if (avatarUrl) {
+          avatar = document.createElement("img");
+          avatar.className = "avatar";
+          avatar.src = avatarUrl;
           avatar.referrerPolicy = "no-referrer";
           avatar.alt = "";
-          avatar.addEventListener("error", () => avatar.replaceWith(initialBadge(entry.nickname)));
+          avatar.addEventListener(
+            "error",
+            () => {
+              avatar.replaceWith(initialBadge(entry.nickname));
+            },
+            { once: true },
+          );
         } else {
-          avatar.textContent = initial(entry.nickname);
+          avatar = initialBadge(entry.nickname);
         }
         const name = document.createElement("span");
         name.className = "name";
         const value = document.createElement("span");
         value.className = "value";
         li.append(rank, avatar, name, value);
-        li.dataset.userId = entry.userId;
+        li.dataset.userId = String(entry.userId);
+        li.style.setProperty("--user-color", userColor(entry.nickname || entry.userId || ""));
         return li;
       }
 
-      const initial = (nick) => (nick.trim()[0] ?? "?").toUpperCase();
-      function initialBadge(nick) {
-        const span = document.createElement("span");
-        span.className = "avatar";
-        span.textContent = initial(nick);
-        return span;
+      // Subtle score bump on the number only; does not touch row transforms used by FLIP.
+      function bumpValue(li) {
+        const value = li.querySelector(".value");
+        if (!value || typeof value.animate !== "function") return;
+        value.animate(
+          [
+            { transform: "scale(1.2)", filter: "brightness(1.5)" },
+            { transform: "scale(1.04)", filter: "brightness(1.18)", offset: 0.55 },
+            { transform: "scale(1)", filter: "brightness(1)" },
+          ],
+          { duration: 560, easing: "cubic-bezier(0.22, 1.36, 0.36, 1)" },
+        );
+      }
+
+      // Momentary flash for a rank move (cool cyan up, warm amber down) and/or value change.
+      function highlightChange(li, entry, field, rank) {
+        const hadRank = li.dataset.rank !== undefined && li.dataset.rank !== "";
+        const hadValue = li.dataset.value !== undefined && li.dataset.value !== "";
+        const prevRank = Number(li.dataset.rank || 0);
+        const prevValue = Number(li.dataset.value ?? NaN);
+        const nextValue = finiteNumber(entry[field], 0);
+        li.dataset.rank = String(rank);
+        li.dataset.value = String(nextValue);
+
+        if (typeof li.animate !== "function" || reduceMotion()) return;
+        const moved = hadRank && prevRank > 0 && rank !== prevRank;
+        const valueChanged = hadValue && Number.isFinite(prevValue) && prevValue !== nextValue;
+        if (moved) {
+          const rgb = rank < prevRank ? "125, 211, 252" : "251, 146, 60";
+          li.animate(
+            [
+              { boxShadow: `inset 0 0 0 999px rgba(${rgb}, 0.22)` },
+              { boxShadow: `inset 0 0 0 999px rgba(${rgb}, 0.08)`, offset: 0.55 },
+              { boxShadow: "inset 0 0 0 999px rgba(0, 0, 0, 0)" },
+            ],
+            { duration: 820, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+          );
+        }
+        if (valueChanged) bumpValue(li);
       }
 
       function updateRow(li, entry, field, rank) {
-        li.querySelector(".rank").textContent = String(rank);
-        li.querySelector(".name").textContent = entry.nickname;
-        li.querySelector(".value").textContent = entry[field].toLocaleString();
+        const rankEl = li.querySelector(".rank");
+        const nameEl = li.querySelector(".name");
+        const valueEl = li.querySelector(".value");
+        const rankText = String(rank);
+        const nameText = String(entry.nickname ?? "");
+        const valueText = finiteNumber(entry[field], 0).toLocaleString();
+        if (rankEl.textContent !== rankText) rankEl.textContent = rankText;
+        if (nameEl.textContent !== nameText) nameEl.textContent = nameText;
+        if (valueEl.textContent !== valueText) valueEl.textContent = valueText;
+
+        li.style.setProperty("--user-color", userColor(entry.nickname || entry.userId || ""));
+        const avatarEl = li.querySelector(".avatar");
+        if (avatarEl && avatarEl.tagName !== "IMG") avatarEl.textContent = initial(entry.nickname);
+
         li.classList.toggle("rank-1", rank === 1);
         li.classList.toggle("rank-2", rank === 2);
         li.classList.toggle("rank-3", rank === 3);
+        highlightChange(li, entry, field, rank);
       }
 
       // Rows move with FLIP: measure, reorder, then animate each row from its old spot.
+      // Rank/value changes get a brief, non-layout WAAPI highlight so rapid updates stay calm.
       function renderBoard({ col, list, rows }) {
+        const field = col.field;
+        const valueOf = (entry) => finiteNumber(entry?.[field], 0);
         const ranked = [...users.values()]
-          .filter((u) => u[col.field] > 0)
-          .sort((a, b) => b[col.field] - a[col.field] || a.seq - b.seq)
+          .filter((u) => u && valueOf(u) > 0)
+          .sort((a, b) => valueOf(b) - valueOf(a) || finiteNumber(a.seq, 0) - finiteNumber(b.seq, 0))
           .slice(0, limit);
 
+        const motion = !reduceMotion();
         const before = new Map();
-        if (!reduceMotion()) for (const [id, li] of rows) before.set(id, li.getBoundingClientRect().top);
+        if (motion) for (const [id, li] of rows) before.set(id, li.getBoundingClientRect().top);
 
         const keep = new Set();
         ranked.forEach((entry, i) => {
@@ -404,7 +627,8 @@
             li = buildRow(entry);
             rows.set(entry.userId, li);
           }
-          updateRow(li, entry, col.field, i + 1);
+          li.style.setProperty("--enter-delay", `${Math.min(i, 8) * 35}ms`);
+          updateRow(li, entry, field, i + 1);
           list.append(li);
           keep.add(entry.userId);
         });
@@ -414,23 +638,30 @@
             rows.delete(id);
           }
         }
-        list.querySelector(".empty")?.remove();
+
+        const oldEmpty = list.querySelector(".empty");
         if (ranked.length === 0) {
-          const empty = document.createElement("li");
-          empty.className = "empty";
-          empty.textContent = EMPTY[col.field];
-          list.append(empty);
+          if (!oldEmpty) {
+            const empty = document.createElement("li");
+            empty.className = motion ? "empty enter" : "empty";
+            empty.textContent = EMPTY[field];
+            list.append(empty);
+          } else if (oldEmpty.textContent !== EMPTY[field]) {
+            oldEmpty.textContent = EMPTY[field];
+          }
+        } else {
+          oldEmpty?.remove();
         }
 
-        if (reduceMotion()) return;
+        if (!motion) return;
         for (const [id, li] of rows) {
           const top = before.get(id);
           if (top === undefined) continue;
           const dy = top - li.getBoundingClientRect().top;
-          if (dy !== 0)
+          if (Math.abs(dy) > 0.5)
             li.animate([{ transform: `translateY(${dy}px)` }, { transform: "translateY(0)" }], {
               duration: 450,
-              easing: "ease-out",
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
             });
         }
       }
@@ -442,6 +673,7 @@
       // Status carries the stream's start. streamStartedAt doesn't change on reconnect, so it's the
       // preferred key. liveSince is used when TikTok doesn't say when the stream started.
       live?.on("status", (status) => {
+        if (!status) return;
         const start = status.streamStartedAt ?? status.liveSince;
         if (start === undefined && streamKey !== null) return;
         const key = start === undefined ? "default" : String(start);
@@ -454,7 +686,7 @@
 
       // Events that arrive before the first status wait for the stream key.
       const onEvent = (event, meta) => {
-        if (meta.replay || !fresh(event.msgId)) return;
+        if (!event || meta?.replay || !fresh(event.msgId)) return;
         if (streamKey === null) pending.push(event);
         else apply(event);
       };
@@ -468,7 +700,7 @@
         switchStream("multichat");
         render();
         const multichatUser = (user) => ({
-          userId: user ? `${user.platform}:${user.id ?? String(user.username).toLowerCase()}` : "unknown",
+          userId: user ? `${user.platform}:${user.id ?? String(user.username ?? "").toLowerCase()}` : "unknown",
           nickname: user?.displayName || user?.username || "",
           uniqueId: user?.username || "",
           profilePictureUrl: user?.avatarUrl || "",
@@ -479,17 +711,16 @@
           token ? `&token=${encodeURIComponent(token)}` : ""
         }`;
         const tallyUnified = (event) => {
+          if (!event) return;
           const user = multichatUser(event.user);
           if (!fresh(event.id)) return;
           if (event.type === "gift") {
             if (event.gift?.streaking) return;
-            const coins = Number(event.gift?.totalCoins) || 0;
-            if (coins <= 0) return;
-            tally(user, "coins", coins);
+            const coins = Math.max(0, finiteNumber(event.gift?.totalCoins, 0));
+            if (coins <= 0 || !tally(user, "coins", coins)) return;
           } else if (event.type === "like") {
-            const likes = Number(event.count) || 0;
-            if (likes <= 0) return;
-            tally(user, "likes", likes);
+            const likes = Math.max(0, finiteNumber(event.count, 0));
+            if (likes <= 0 || !tally(user, "likes", likes)) return;
           } else {
             return;
           }
@@ -510,6 +741,7 @@
             } catch {
               return;
             }
+            if (!message) return;
             if (message.type === "events") (message.events ?? []).forEach(tallyUnified);
           });
           socket.addEventListener("error", () => socket.close());
@@ -528,20 +760,22 @@
           const res = await fetch(url);
           if (!res.ok) return;
           const board = await res.json();
-          users = new Map(
-            board.viewers.map((v, i) => [
-              v.userId,
-              {
-                userId: v.userId,
-                nickname: v.nickname || v.uniqueId || "",
-                avatar: v.profilePictureUrl || "",
-                coins: 0,
-                likes: 0,
-                points: v.points,
-                seq: i,
-              },
-            ]),
-          );
+          const viewers = Array.isArray(board?.viewers) ? board.viewers : [];
+          const next = new Map();
+          viewers.forEach((v, i) => {
+            if (!v || !(v.userId ?? v.uniqueId)) return;
+            const userId = String(v.userId ?? v.uniqueId);
+            next.set(userId, {
+              userId,
+              nickname: String(v.nickname || v.uniqueId || ""),
+              avatar: String(v.profilePictureUrl || ""),
+              coins: 0,
+              likes: 0,
+              points: Math.max(0, finiteNumber(v.points, 0)),
+              seq: i,
+            });
+          });
+          users = next;
           render();
         } catch {
           // Keep the board on screen. The next poll tries again.

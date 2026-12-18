@@ -10,60 +10,273 @@
 <html>
   <head>
     <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
     <title>AFK LiveDesk · goal</title>
+    <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
       html,
       body {
         margin: 0;
         background: transparent;
-        font-family:
-          system-ui,
-          -apple-system,
-          "Segoe UI",
-          sans-serif;
+        font-family: var(--font-ui);
+      }
+      .goal,
+      .goal * {
+        box-sizing: border-box;
       }
       .goal {
+        --goal-color: var(--glass-red);
+        --goal-glow: rgba(199, 91, 104, 0.25);
+        --goal-soft: rgba(199, 91, 104, 0.12);
+        --goal-border: rgba(199, 91, 104, 0.3);
         position: fixed;
-        inset: 16px 16px auto 16px;
-        padding: 12px 16px;
-        border-radius: 16px;
-        background: rgba(16, 16, 22, 0.72);
-        color: #fff;
+        top: var(--layout-goal-top);
+        left: 50%;
+        right: auto;
+        transform: translateX(-50%);
+        width: var(--layout-goal-width);
+        padding: 12px 16px 14px;
+        border-radius: 18px;
+        overflow: hidden;
+        isolation: isolate;
+        font-family: var(--font-ui);
+        color: var(--studio-text);
+        transition:
+          border-color 0.4s var(--ease-soft),
+          box-shadow 0.4s var(--ease-soft);
       }
-      .row {
+      .goal > * {
+        position: relative;
+      }
+      .goal-head {
         display: flex;
+        align-items: center;
         justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        margin-bottom: 10px;
+      }
+      .goal-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: 1 1 160px;
+        min-width: 0;
+        font-size: 16px;
         font-weight: 700;
+        line-height: 1.2;
+        letter-spacing: 0.01em;
+      }
+      .goal-icon {
+        flex: none;
+        display: inline-grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 9px;
+        color: var(--goal-color);
+        background: color-mix(in srgb, var(--goal-color) 12%, transparent);
+        border: 1px solid color-mix(in srgb, var(--goal-color) 30%, var(--studio-border));
+        transition:
+          color 0.4s var(--ease-soft),
+          background-color 0.4s var(--ease-soft),
+          border-color 0.4s var(--ease-soft);
+      }
+      .goal-icon svg {
+        display: block;
+        width: 16px;
+        height: 16px;
+      }
+      #label {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        text-shadow: var(--glass-text-shadow);
+      }
+      .goal-readout {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        margin-left: auto;
+        max-width: 100%;
+        flex: none;
+      }
+      #count {
+        display: inline-block;
+        font-family: var(--font-numeric);
         font-size: 20px;
-        margin-bottom: 8px;
+        font-weight: 700;
+        line-height: 1.1;
+        letter-spacing: -0.01em;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        text-shadow: var(--glass-text-shadow);
+      }
+      .goal-pct {
+        display: inline-block;
+        padding: 3px 8px;
+        border-radius: 6px;
+        border: 1px solid color-mix(in srgb, var(--goal-color) 30%, var(--studio-border));
+        background: color-mix(in srgb, var(--goal-color) 10%, transparent);
+        color: color-mix(in srgb, var(--goal-color) 82%, #fff);
+        font-family: var(--font-numeric);
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1.2;
+        letter-spacing: 0.04em;
+        font-variant-numeric: tabular-nums;
+        transition:
+          color 0.4s var(--ease-soft),
+          background-color 0.4s var(--ease-soft),
+          border-color 0.4s var(--ease-soft);
       }
       .track {
-        height: 18px;
-        border-radius: 9px;
-        background: rgba(255, 255, 255, 0.15);
+        position: relative;
+        height: 14px;
+        border-radius: var(--radius-pill);
         overflow: hidden;
+        background: rgba(255, 255, 255, 0.08);
+        box-shadow:
+          inset 0 1px 2px rgba(0, 0, 0, 0.28),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+      }
+      .track::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 3px;
+        bottom: 3px;
+        width: 1.5px;
+        margin-left: -0.75px;
+        border-radius: 2px;
+        background: rgba(255, 255, 255, 0.18);
+        z-index: 2;
+        pointer-events: none;
       }
       .fill {
+        position: relative;
         height: 100%;
         width: 0;
-        border-radius: 9px;
-        background: linear-gradient(90deg, #ff4f8b, #ffd166);
-        transition: width 0.6s ease;
+        border-radius: inherit;
+        overflow: hidden;
+        background-color: var(--glass-red);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+        transition:
+          width 0.55s var(--ease-out),
+          background-color 0.4s var(--ease-soft);
       }
-      .done .fill {
-        background: linear-gradient(90deg, #44d17a, #b5ff7a);
+      .goal.done {
+        border-color: color-mix(in srgb, var(--glass-green) 55%, var(--studio-border));
+        box-shadow:
+          var(--glass-shadow),
+          0 0 0 1px rgba(114, 184, 146, 0.16);
+      }
+      .goal.just-done {
+        animation: tl-goal-complete 0.5s var(--ease-out);
+      }
+      .goal.follow-pulse {
+        animation: tl-goal-follow-pulse 0.7s var(--ease-out);
+      }
+      .goal.viewers-pulse {
+        animation: tl-goal-viewers-pulse 0.7s var(--ease-out);
+      }
+      #count.pulse {
+        animation: tl-count-pulse 0.5s var(--ease-out);
+      }
+      @keyframes tl-goal-complete {
+        0%,
+        100% {
+          transform: translateX(-50%) scale(1);
+        }
+        42% {
+          transform: translateX(-50%) scale(1.012);
+        }
+      }
+      @keyframes tl-goal-follow-pulse {
+        0% {
+          box-shadow:
+            var(--glass-shadow),
+            0 0 0 0 rgba(137, 183, 199, 0.28);
+        }
+        100% {
+          box-shadow:
+            var(--glass-shadow),
+            0 0 0 10px rgba(137, 183, 199, 0);
+        }
+      }
+      @keyframes tl-goal-viewers-pulse {
+        0% {
+          box-shadow:
+            var(--glass-shadow),
+            0 0 0 0 rgba(137, 183, 199, 0.24);
+        }
+        100% {
+          box-shadow:
+            var(--glass-shadow),
+            0 0 0 9px rgba(137, 183, 199, 0);
+        }
+      }
+      @keyframes tl-count-pulse {
+        0% {
+          transform: scale(1);
+          color: var(--studio-text);
+        }
+        40% {
+          transform: scale(1.06);
+          color: #fff;
+        }
+        100% {
+          transform: scale(1);
+          color: var(--studio-text);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .goal,
+        .goal * {
+          transition-duration: 0.01s !important;
+        }
+        .goal.just-done,
+        .goal.follow-pulse,
+        .goal.viewers-pulse,
+        #count.pulse {
+          animation: none !important;
+        }
       }
     </style>
   </head>
   <body>
-    <div class="goal" id="goal">
-      <div class="row"><span id="label"></span><span id="count"></span></div>
-      <div class="track"><div class="fill" id="fill"></div></div>
+    <div class="goal glass-surface" id="goal" data-metric="likes">
+      <div class="goal-head">
+        <div class="goal-title">
+          <span class="goal-icon" id="metric-icon" aria-hidden="true"></span>
+          <span id="label"></span>
+        </div>
+        <div class="goal-readout">
+          <span id="count"></span>
+          <span class="goal-pct" id="pct">0%</span>
+        </div>
+      </div>
+      <div
+        class="track"
+        id="track"
+        role="progressbar"
+        aria-label="Progreso de la meta"
+        aria-valuemin="0"
+        aria-valuemax="1000"
+        aria-valuenow="0"
+      >
+        <div class="fill" id="fill"></div>
+      </div>
     </div>
     <script type="module">
       import { TikLive } from "/tiklive.js";
+      import { ParticleField, goalColorAt, finiteNumber } from "/overlays/overlays-fx.js";
 
       const params = new URLSearchParams(location.search);
+      // Optional layout override: ?layout=vertical|horizontal (auto-detects otherwise).
+      const layout = params.get("layout");
+      if (layout === "vertical" || layout === "portrait") document.documentElement.classList.add("is-portrait");
+      else if (layout === "horizontal" || layout === "landscape") document.documentElement.classList.add("is-landscape");
+
       const METRICS = {
         likes: "Like goal",
         diamonds: "Coin goal",
@@ -71,16 +284,133 @@
         shares: "Share goal",
         viewers: "Viewer goal",
       };
+      const METRIC_ICONS = {
+        likes:
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>',
+        diamonds:
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="currentColor"/><circle cx="12" cy="12" r="7.2" fill="none" stroke="rgba(0,0,0,.28)" stroke-width="1.5"/><path d="M12 6.8l1.55 3.15 3.48.5-2.52 2.45.6 3.47L12 14.73l-3.11 1.64.6-3.47-2.52-2.45 3.48-.5z" fill="rgba(0,0,0,.3)"/></svg>',
+        follows:
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4" fill="currentColor"/><path d="M2.5 20c.6-3.6 3.7-6 7.5-6s6.9 2.4 7.5 6z" fill="currentColor"/><path d="M18.5 6v6M15.5 9h6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+        shares:
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14 5l7 6-7 6v-3.6C8.8 13.4 5.3 15 3 19c.7-5.5 4.3-9.2 11-9.6z"/></svg>',
+        viewers:
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M1.8 12S5.6 5.2 12 5.2 22.2 12 22.2 12 18.4 18.8 12 18.8 1.8 12 1.8 12z"/><circle cx="12" cy="12" r="3.1" fill="currentColor"/></svg>',
+      };
+      const FX_KIND = {
+        likes: "likes",
+        diamonds: "coins",
+        follows: "follows",
+        shares: "shares",
+        viewers: "viewers",
+      };
       const metric = Object.hasOwn(METRICS, params.get("metric")) ? params.get("metric") : "likes";
       const target = Math.max(1, Number(params.get("target")) || 1000);
       document.getElementById("label").textContent = params.get("label") ?? METRICS[metric];
 
+      const goalEl = document.getElementById("goal");
+      const countEl = document.getElementById("count");
+      const fillEl = document.getElementById("fill");
+      const pctEl = document.getElementById("pct");
+      const trackEl = document.getElementById("track");
+      goalEl.dataset.metric = metric;
+      document.getElementById("metric-icon").innerHTML = METRIC_ICONS[metric] ?? METRIC_ICONS.likes;
+
+      const reduceMotionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+      const field = new ParticleField({ max: 90, reducedMotion: Boolean(reduceMotionQuery?.matches) });
+      if (reduceMotionQuery?.addEventListener) {
+        reduceMotionQuery.addEventListener("change", (event) => {
+          field.reducedMotion = event.matches;
+          if (event.matches) field.clear();
+        });
+      }
+      window.addEventListener("pagehide", () => field.clear(), { once: true });
+
+      const prefersReducedMotion = () => Boolean(reduceMotionQuery?.matches);
+      const hexToRgba = (hex, alpha) => {
+        const raw = String(hex).replace("#", "");
+        const r = parseInt(raw.slice(0, 2), 16) || 0;
+        const g = parseInt(raw.slice(2, 4), 16) || 0;
+        const b = parseInt(raw.slice(4, 6), 16) || 0;
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      };
+
+      let lastValue = 0;
+      let initialized = false;
+      let pendingBurst = 0;
+      let burstTimer = 0;
+      let pulseTimer = 0;
+
+      // Coalesce event bursts (replay snapshots, like trains) into one wave.
+      function queueBurst(delta) {
+        pendingBurst += Math.max(1, delta);
+        if (burstTimer) return;
+        burstTimer = window.setTimeout(() => {
+          burstTimer = 0;
+          const amount = pendingBurst;
+          pendingBurst = 0;
+          field.burst(FX_KIND[metric], { amount });
+        }, 80);
+      }
+
+      function restartClass(el, className) {
+        el.classList.remove(className);
+        void el.offsetWidth;
+        el.classList.add(className);
+      }
+
+      function pulseGoal(kind) {
+        if (prefersReducedMotion()) return;
+        restartClass(goalEl, kind === "viewers" ? "viewers-pulse" : "follow-pulse");
+      }
+
+      function pulseCounter() {
+        if (prefersReducedMotion()) return;
+        window.clearTimeout(pulseTimer);
+        restartClass(countEl, "pulse");
+        pulseTimer = window.setTimeout(() => countEl.classList.remove("pulse"), 750);
+      }
+
+      countEl.addEventListener("animationend", () => countEl.classList.remove("pulse"));
+      goalEl.addEventListener("animationend", (event) => {
+        if (event.target !== goalEl) return;
+        goalEl.classList.remove("just-done", "follow-pulse", "viewers-pulse");
+      });
+
       function render(value) {
-        const pct = Math.min(100, (value / target) * 100);
-        document.getElementById("count").textContent =
-          `${value.toLocaleString()} / ${target.toLocaleString()}`;
-        document.getElementById("fill").style.width = `${pct}%`;
-        document.getElementById("goal").classList.toggle("done", pct >= 100);
+        const safe = Math.max(0, finiteNumber(value, 0));
+        const rawPct = (safe / target) * 100;
+        const pct = Math.min(100, rawPct);
+        const done = rawPct >= 100;
+        const displayPct = done ? 100 : Math.max(0, Math.floor(rawPct));
+        const color = goalColorAt(pct / 100);
+
+        countEl.textContent = `${safe.toLocaleString()} / ${target.toLocaleString()}`;
+        fillEl.style.width = `${pct}%`;
+        fillEl.style.backgroundColor = color;
+        goalEl.style.setProperty("--goal-color", color);
+        goalEl.style.setProperty("--goal-glow", hexToRgba(color, 0.5));
+        goalEl.style.setProperty("--goal-soft", hexToRgba(color, 0.16));
+        goalEl.style.setProperty("--goal-border", hexToRgba(color, 0.36));
+        pctEl.textContent = `${displayPct}%`;
+        trackEl.setAttribute("aria-valuemax", String(target));
+        trackEl.setAttribute("aria-valuenow", String(Math.min(safe, target)));
+        trackEl.setAttribute("aria-valuetext", `${displayPct}% (${safe.toLocaleString()} / ${target.toLocaleString()})`);
+
+        const wasDone = goalEl.classList.contains("done");
+        goalEl.classList.toggle("done", done);
+        if (done && !wasDone && initialized && !prefersReducedMotion()) restartClass(goalEl, "just-done");
+
+        if (initialized && safe > lastValue) {
+          queueBurst(safe - lastValue);
+          if (metric === "viewers") {
+            pulseCounter();
+            pulseGoal("viewers");
+          } else if (metric === "follows") {
+            pulseGoal("follow");
+          }
+        }
+        lastValue = safe;
+        initialized = true;
       }
       render(0);
 
@@ -98,7 +428,11 @@
               ? "gift"
               : metric === "likes"
                 ? "like"
-                : metric;
+                : metric === "follows"
+                  ? "follow"
+                  : metric === "shares"
+                    ? "share"
+                    : metric;
         const wsUrl = `${scheme}//${location.host}/ws/multichat?subscribe=1&replay=1&types=${types}${
           token ? `&token=${encodeURIComponent(token)}` : ""
         }`;
@@ -107,20 +441,30 @@
         const handle = (event) => {
           if (!event || !event.id || seen.has(event.id)) return;
           seen.add(event.id);
+          if (seen.size > 4000) {
+            const oldest = seen.values().next().value;
+            if (oldest !== undefined) seen.delete(oldest);
+          }
           switch (event.type) {
-            case "like":
-              value += Number(event.count) || 1;
+            case "like": {
+              const count = Number(event.count);
+              value += Number.isFinite(count) && count > 0 ? count : 1;
               break;
-            case "gift":
-              if (!event.gift?.streaking) value += Number(event.gift?.totalCoins) || 0;
+            }
+            case "gift": {
+              const coins = Number(event.gift?.totalCoins);
+              if (!event.gift?.streaking && Number.isFinite(coins) && coins > 0) value += coins;
               break;
+            }
             case "follow":
             case "share":
               value += 1;
               break;
-            case "viewers":
-              value = Number(event.viewers) || 0;
+            case "viewers": {
+              const viewers = Number(event.viewers);
+              value = Number.isFinite(viewers) && viewers > 0 ? viewers : 0;
               break;
+            }
             default:
               return;
           }

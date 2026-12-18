@@ -71,6 +71,11 @@ igual y el panel indica la ruta del instalador para ejecutarlo a mano. El servid
 nunca ejecuta nada por sí solo: solo la app de escritorio lanza el instalador, y
 solo acepta archivos `tiklive*` descargados en la carpeta temporal.
 
+Al arrancar la app, si el canal elegido tiene una actualización disponible, aparece
+un aviso flotante con la versión actual y la nueva: **Actualizar ahora** descarga e
+inicia el instalador, **Ver detalles** abre este panel y **Más tarde** lo descarta
+hasta la próxima sesión. Si no hay novedad o la comprobación falla, no se muestra nada.
+
 ## 3. TikTok LIVE
 
 En **Configuración → Cuentas**, escribe el usuario o la URL del LIVE y pulsa
