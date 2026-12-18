@@ -864,12 +864,40 @@ export function getTheme() {
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
+  emit("theme", theme);
+  window.dispatchEvent(new CustomEvent("tiklive:theme", { detail: theme }));
+}
+
+// Resolved base colors for JS consumers (canvas drawing, third-party widgets)
+// that cannot read CSS variables from a stylesheet.
+export function themeColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const out = {};
+  for (const name of ["bg", "surface", "text", "muted", "faint", "accent", "focus", "live", "danger"]) {
+    out[name] = cs.getPropertyValue(`--${name}`).trim();
+  }
+  return out;
+}
+
+// Transient crossfade of color/background-color/border-color only (the
+// .theme-anim rule in app.css / multichat.css). The view is never reloaded,
+// so session state, forms and scroll positions survive the switch. Skipped
+// under prefers-reduced-motion.
+function withThemeCrossfade(fn) {
+  const root = document.documentElement;
+  if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    root.classList.add("theme-anim");
+    fn();
+    window.setTimeout(() => root.classList.remove("theme-anim"), 260);
+    return;
+  }
+  fn();
 }
 
 export function setTheme(theme) {
   if (!THEMES.includes(theme)) throw new Error(`Unknown theme: ${theme}`);
   writeStore(THEME_KEY, theme);
-  applyTheme(theme);
+  withThemeCrossfade(() => applyTheme(theme));
 }
 
 // ---------- Desktop: app sound and the player ----------
@@ -1550,13 +1578,28 @@ connect(getUsername());
 window.addEventListener("tiklive:username", syncUsername);
 window.addEventListener("storage", (event) => {
   if (event.key === null || event.key === USERNAME_KEY) syncUsername();
-  if (event.key === null || event.key === THEME_KEY) applyTheme(getTheme());
+  if (event.key === null || event.key === THEME_KEY) withThemeCrossfade(() => applyTheme(getTheme()));
   if (event.key === null || event.key === APP_AUDIO_KEY) emit("audio", getAppAudio());
   if (event.key === COLLAPSE_KEY) {
     sidebarCollapsed = readCollapsed();
     applyCollapseUi();
   }
 });
+
+// Live system-scheme changes: CSS media queries flip the palette on their own;
+// this listener re-announces the theme so JS consumers (bus subscribers, the
+// "theme-resolved" colors event) stay in sync without a reload.
+const darkScheme = window.matchMedia?.("(prefers-color-scheme: dark)");
+if (darkScheme) {
+  const onSchemeChange = () => {
+    if (getTheme() === "system") withThemeCrossfade(() => applyTheme("system"));
+    const colors = themeColors();
+    emit("theme-resolved", colors);
+    window.dispatchEvent(new CustomEvent("tiklive:theme-resolved", { detail: colors }));
+  };
+  if (darkScheme.addEventListener) darkScheme.addEventListener("change", onSchemeChange);
+  else if (darkScheme.addListener) darkScheme.addListener(onSchemeChange);
+}
 if (isDesktop) {
   channel = new BroadcastChannel("tiklive-player");
   channel.addEventListener("message", (event) => {

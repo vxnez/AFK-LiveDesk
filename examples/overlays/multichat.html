@@ -12,6 +12,10 @@
         if (saved.accent) document.documentElement.dataset.accent = saved.accent;
         if (saved.compact) document.documentElement.dataset.compact = "1";
       } catch {}
+      try {
+        const t = localStorage.getItem("tiklive.theme");
+        document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : "system";
+      } catch {}
     </script>
   </head>
   <body>
