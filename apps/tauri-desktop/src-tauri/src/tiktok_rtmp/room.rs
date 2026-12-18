@@ -39,6 +39,7 @@ const STAGE_CREATE_INFO: &str = "create_info";
 const STAGE_CREATE: &str = "create";
 const STAGE_FINISH: &str = "finish";
 const STAGE_PING: &str = "ping";
+const STAGE_UPDATE: &str = "update";
 
 /// Errors for the room lifecycle. Same shape as SignerError: a `kind` tag for the
 /// frontend plus sanitized Display text.
@@ -105,6 +106,17 @@ pub struct RoomConfig {
     pub game_tag_id: Option<i64>,
     #[serde(default)]
     pub dual_layout: bool,
+}
+
+/// Fields accepted when updating an active room in place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RoomUpdate {
+    pub title: String,
+    #[serde(default)]
+    pub category_id: Option<i64>,
+    #[serde(default)]
+    pub game_tag_id: Option<i64>,
 }
 
 /// The publishing credentials. Standard layout fills the two landscape fields; dual
@@ -912,10 +924,140 @@ pub async fn create_live_room(
     )
     .await?;
     let credentials = parse_stream_credentials(&body)?;
-    if config.dual_layout && !credentials.is_dual() {
-        return Err(RoomError::MultiStreamNotAllowed);
-    }
+    // A dual request TikTok answers without the portrait pair degrades to landscape-only:
+    // the room already exists, so failing here would leave it orphaned on TikTok. The
+    // start response reports `isDual: false` and the panel tells the user what happened.
     Ok(credentials)
+}
+
+/// One shape the live-update ladder tries. TikTok has no documented public endpoint for
+/// editing an active room; the webcast family exposes these route names, so each is
+/// tried with the ids in the query and in a form body. The first status_code 0 wins.
+struct UpdateAttempt {
+    label: &'static str,
+    path: &'static str,
+    in_query: bool,
+}
+
+/// Per-attempt ceiling for the update ladder, same reasoning as the finish ladder.
+const UPDATE_ATTEMPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
+fn update_attempts() -> Vec<UpdateAttempt> {
+    vec![
+        UpdateAttempt {
+            label: "update-query",
+            path: "/webcast/room/update/",
+            in_query: true,
+        },
+        UpdateAttempt {
+            label: "update-form",
+            path: "/webcast/room/update/",
+            in_query: false,
+        },
+        UpdateAttempt {
+            label: "update-info-query",
+            path: "/webcast/room/update_info/",
+            in_query: true,
+        },
+        UpdateAttempt {
+            label: "update-info-form",
+            path: "/webcast/room/update_info/",
+            in_query: false,
+        },
+    ]
+}
+
+/// Join the per-variant status codes into the sanitized hint of the final error:
+/// `update-query=10013 ...`. Codes only, never URLs, never bodies.
+fn update_attempts_hint(attempted: &[(&'static str, i64)]) -> String {
+    let text = attempted
+        .iter()
+        .map(|(label, code)| format!("{label}={code}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    sanitize_hint(&text)
+}
+
+/// Update the title and category of an active room in place. Never stops the stream or
+/// touches the local relays: the caller keeps its session on any error. Returns the
+/// sanitized title that was sent.
+pub async fn update_live_room(
+    client: &reqwest::Client,
+    user_agent: &str,
+    room_id: &str,
+    update: &RoomUpdate,
+) -> Result<String, RoomError> {
+    let title = sanitize_title(&update.title).ok_or(RoomError::InvalidTitle)?;
+    let mut fields: Vec<(&str, String)> =
+        vec![("room_id", room_id.to_string()), ("title", title.clone())];
+    if let Some(category_id) = update.category_id.filter(|id| *id > 0) {
+        fields.push(("category_id", category_id.to_string()));
+    }
+    if let Some(game_tag_id) = update.game_tag_id.filter(|id| *id > 0) {
+        fields.push(("game_tag_id", game_tag_id.to_string()));
+    }
+    let mut attempted: Vec<(&'static str, i64)> = Vec::new();
+    let mut first_code: Option<i64> = None;
+    let mut first_typed: Option<RoomError> = None;
+    for attempt in update_attempts() {
+        let (query_extra, form_body): (Vec<(&str, String)>, Vec<(&str, String)>) =
+            if attempt.in_query {
+                (fields.clone(), Vec::new())
+            } else {
+                (Vec::new(), fields.clone())
+            };
+        let url = build_url(attempt.path, &query_extra);
+        match webcast_request(
+            client,
+            reqwest::Method::POST,
+            &url,
+            user_agent,
+            STAGE_UPDATE,
+            if form_body.is_empty() {
+                None
+            } else {
+                Some(form_body.as_slice())
+            },
+            Some(UPDATE_ATTEMPT_TIMEOUT),
+        )
+        .await
+        {
+            Ok(_) => return Ok(title),
+            Err(error) => match error {
+                RoomError::SessionInvalid { .. } | RoomError::Challenge { .. } => {
+                    return Err(error)
+                }
+                RoomError::Api { code, .. } => {
+                    attempted.push((attempt.label, code));
+                    if first_code.is_none() {
+                        first_code = Some(code);
+                    }
+                }
+                RoomError::Http { status, .. } => {
+                    let value = i64::from(status);
+                    attempted.push((attempt.label, value));
+                    if first_code.is_none() {
+                        first_code = Some(value);
+                    }
+                }
+                other => {
+                    if first_typed.is_none() {
+                        first_typed = Some(other);
+                    }
+                }
+            },
+        }
+    }
+    if attempted.is_empty() {
+        return Err(first_typed.unwrap_or(RoomError::Network {
+            stage: STAGE_UPDATE,
+        }));
+    }
+    Err(RoomError::Api {
+        code: first_code.unwrap_or(-1),
+        stage: STAGE_UPDATE,
+        hint: update_attempts_hint(&attempted),
+    })
 }
 
 /// One shape the finish ladder tries against webcast. Every field is static except the
@@ -1498,6 +1640,29 @@ mod tests {
             serde_json::from_str(r#"{"title":"hola","gameTagId":42}"#).unwrap();
         assert_eq!(config.game_tag_id, Some(42));
         assert_eq!(config.category_id, None);
+    }
+
+    #[test]
+    fn room_update_wire_shape_is_camel_case_and_rejects_unknown_keys() {
+        let update: RoomUpdate =
+            serde_json::from_str(r#"{"title":"Nuevo título","categoryId":103}"#).unwrap();
+        assert_eq!(update.title, "Nuevo título");
+        assert_eq!(update.category_id, Some(103));
+        assert_eq!(update.game_tag_id, None);
+        assert!(serde_json::from_str::<RoomUpdate>(r#"{"title":"x","extra":1}"#).is_err());
+    }
+
+    #[test]
+    fn update_ladder_probes_query_and_form_shapes_with_sanitized_hints() {
+        let attempts = update_attempts();
+        assert!(attempts.iter().any(|attempt| attempt.in_query));
+        assert!(attempts.iter().any(|attempt| !attempt.in_query));
+        assert!(attempts
+            .iter()
+            .any(|attempt| attempt.path == "/webcast/room/update/"));
+        let hint = update_attempts_hint(&[("update-query", 10013), ("update-form", 403)]);
+        assert_eq!(hint, "update-query=10013 update-form=403");
+        assert!(!hint.contains("http"));
     }
 
     #[test]

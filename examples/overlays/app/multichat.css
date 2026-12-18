@@ -3071,6 +3071,28 @@ input[type="range"] {
 .update-card.update-latest {
   border-color: var(--success);
 }
+.update-latest-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.update-latest-head strong {
+  margin-bottom: 0;
+  color: var(--success);
+}
+.update-latest-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--success);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  flex: none;
+}
 .update-card.update-error {
   border-color: var(--danger);
 }
@@ -3371,6 +3393,13 @@ input[type="range"] {
   word-break: break-word;
 }
 .golive-error[hidden] {
+  display: none;
+}
+.golive-live-update {
+  margin-top: 12px;
+}
+.golive-live-update .btn[hidden],
+#golive-update-hint[hidden] {
   display: none;
 }
 

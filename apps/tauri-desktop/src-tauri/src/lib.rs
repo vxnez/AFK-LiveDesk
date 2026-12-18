@@ -237,6 +237,7 @@ pub fn run() {
             tiktok_rtmp::tiktok_check_eligibility,
             tiktok_rtmp::tiktok_start_stream,
             tiktok_rtmp::tiktok_stop_stream,
+            tiktok_rtmp::tiktok_update_stream,
             tiktok_rtmp::tiktok_qr_start,
             tiktok_rtmp::tiktok_qr_poll,
             tiktok_rtmp::tiktok_qr_cancel,
@@ -832,6 +833,7 @@ mod tests {
             "tiktok_check_eligibility",
             "tiktok_start_stream",
             "tiktok_stop_stream",
+            "tiktok_update_stream",
         ]
         .into_iter()
         .chain(TIKTOK_LOGIN_COMMANDS)
@@ -852,6 +854,7 @@ mod tests {
             "tiktok_check_eligibility",
             "tiktok_start_stream",
             "tiktok_stop_stream",
+            "tiktok_update_stream",
         ]
         .into_iter()
         .chain(TIKTOK_LOGIN_COMMANDS)

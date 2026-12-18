@@ -164,7 +164,7 @@
     hud: ["HUD Flotante", "Ventana flotante y transparente con el feed y los espectadores en vivo."],
     chat: ["Multichat", "TikTok, Twitch, Kick y YouTube en una sola línea temporal."],
     alertas: ["Alertas y eventos", "Reglas unificadas y eventos especiales en tiempo real."],
-    golive: ["Go Live", "Inicia el directo de TikTok desde el escritorio con relés RTMP locales."],
+    golive: ["RTMP TikTok", "Inicia el directo de TikTok desde el escritorio con relés RTMP locales."],
     media: ["Biblioteca", "Sonidos, imágenes y clips que usan tus reglas y pads."],
     obs: ["OBS Studio", "Conexión WebSocket, escenas y overlays."],
     stats: ["Estadísticas", "Actividad real recibida durante esta sesión."],
@@ -6017,17 +6017,19 @@
       }
       if (!r.available) {
         const card = el("div", "update-card update-latest");
+        const head = el("div", "update-latest-head");
+        head.append(
+          el("span", "update-latest-icon", "✓"),
+          el("strong", "", "Ya tienes la última versión disponible"),
+        );
         card.append(
-          el(
-            "strong",
-            "",
-            `Ya estás al día (${labelVersion(r.currentVersion)})`,
-          ),
+          head,
+          el("p", "card-note", `Versión instalada: ${labelVersion(r.currentVersion)}.`),
           el(
             "p",
             "card-note",
             r.latestTag
-              ? `La última versión del canal ${r.channel} es ${r.latestTag}.`
+              ? `Última versión del canal ${r.channel}: ${labelVersion(r.latestTag)}.`
               : `El canal ${r.channel} aún no tiene versiones publicadas.`,
           ),
         );
@@ -6091,11 +6093,16 @@
       checkButton.disabled = true;
       showCard(el("p", "card-note", "Consultando GitHub…"));
       try {
-        renderCheck(
-          await withRetry(() =>
-            api(`/api/updates/check?channel=${encodeURIComponent(channel.value)}`),
-          ),
+        const result = await withRetry(() =>
+          api(`/api/updates/check?channel=${encodeURIComponent(channel.value)}`),
         );
+        renderCheck(result);
+        if (result && !result.available && !result.error) {
+          toast(
+            `Ya tienes la última versión disponible (${labelVersion(result.currentVersion)}).`,
+            "ok",
+          );
+        }
       } catch (error) {
         showCard(
           el("div", "update-card update-error", `No se pudo contactar el servidor: ${errorMessage(error)}`),
@@ -6987,7 +6994,7 @@
     ffmpeg_not_found: () =>
       "Hace falta ffmpeg.exe para el relé RTMP local y no se encontró junto a la aplicación ni en PATH. Define TIKLIVE_FFMPEG_PATH con su ruta absoluta.",
     spawn_failed: (s) => `No se pudo iniciar el relé RTMP${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
-    already_running: () => "Ya hay una sesión de Go Live en curso.",
+    already_running: () => "Ya hay una sesión de RTMP TikTok en curso.",
     invalid_target: () => "El destino del relé no está permitido.",
     // Sesion de login.rs (QR, LIVE Studio, ventana nativa)
     malformed: () => "La respuesta del servicio de QR no tiene un formato esperado.",
@@ -7013,6 +7020,7 @@
 
   const GOLIVE_TOP_MESSAGES = {
     already_active: "Ya hay una transmisión de TikTok activa en este servidor.",
+    no_active_room: "No hay una transmisión activa para actualizar en vivo.",
     auth: "Las cookies de TikTok no son válidas o han caducado.",
     room: "No se pudo abrir la sala en TikTok.",
     sign: "El firmado de TikTok falló. Actualiza las cookies e inténtalo de nuevo.",
@@ -7051,7 +7059,7 @@
 
   function goliveInvoke(command, args) {
     if (!IS_DESKTOP_APP || !window.__tikliveTauri) {
-      return Promise.reject(new Error("Go Live solo está disponible en la aplicación de escritorio."));
+      return Promise.reject(new Error("RTMP TikTok solo está disponible en la aplicación de escritorio."));
     }
     return window.__tikliveTauri.invoke(command, args);
   }
@@ -7294,6 +7302,13 @@
       dual.setAttribute("aria-checked", goliveState.dual ? "true" : "false");
       dual.classList.toggle("is-on", goliveState.dual);
     }
+    const updateBtn = $("golive-update");
+    if (updateBtn) {
+      updateBtn.hidden = !streaming;
+      updateBtn.disabled = busy || !streaming;
+    }
+    const updateHint = $("golive-update-hint");
+    if (updateHint) updateHint.hidden = !streaming;
     goliveRenderChips();
     goliveRenderPorts();
     goliveRenderSession();
@@ -7374,26 +7389,28 @@
       goliveSetError("El título de la transmisión es obligatorio.");
       return;
     }
-    const catInput = $("golive-category");
-    const rawCat = ((catInput && catInput.value) || "").trim();
-    let categoryId = 0;
-    if (rawCat) {
-      const parsed = Number(rawCat);
-      if (!Number.isInteger(parsed) || parsed < 1) {
-        goliveSetError("La categoría debe ser un número entero positivo.");
-        return;
-      }
-      categoryId = parsed;
+    const catSelect = $("golive-category");
+    const rawCat = ((catSelect && catSelect.value) || "").trim();
+    const categoryId = Number(rawCat);
+    if (!rawCat || !Number.isInteger(categoryId) || categoryId < 1) {
+      goliveSetError("Selecciona una categoría para iniciar la transmisión.");
+      return;
     }
     goliveSavePath(path);
-    const config = { title: title, dualLayout: goliveState.dual };
-    if (categoryId) config.categoryId = categoryId;
+    const config = { title: title, dualLayout: goliveState.dual, categoryId: categoryId };
     goliveSetStatus("connecting", "Abriendo la sala en TikTok...");
     try {
       const session = await goliveInvoke("tiktok_start_stream", { cookiesPath: path, config: config });
       goliveState.streaming = true;
       goliveState.session = session || null;
-      toast("La sala de transmisión está abierta. Configura OBS hacia el relé activo.", "ok");
+      if (goliveState.dual && session && session.isDual === false) {
+        goliveSetError(
+          "TikTok no concedió la señal vertical al crear la sala. El directo continúa en formato horizontal; puedes detenerlo y reintentar con doble formato.",
+        );
+        toast("TikTok no concedió el doble formato. El directo sigue en horizontal.", "warn");
+      } else {
+        toast("La sala de transmisión está abierta. Configura OBS hacia el relé activo.", "ok");
+      }
     } catch (err) {
       const data = err && err.data && typeof err.data === "object" ? err.data : err;
       if (data && String(data.kind) === "already_active") {
@@ -7402,6 +7419,41 @@
         goliveState.session = null;
       }
       throw err;
+    }
+  }
+
+  async function goliveUpdateLive() {
+    if (!goliveState.streaming) {
+      goliveSetError("Inicia una transmisión para actualizar el título y la categoría en vivo.");
+      return;
+    }
+    const titleInput = $("golive-title");
+    const title = ((titleInput && titleInput.value) || "").trim();
+    if (!title) {
+      goliveSetError("El título de la transmisión es obligatorio.");
+      return;
+    }
+    const catSelect = $("golive-category");
+    const rawCat = ((catSelect && catSelect.value) || "").trim();
+    const categoryId = Number(rawCat);
+    if (!rawCat || !Number.isInteger(categoryId) || categoryId < 1) {
+      goliveSetError("Selecciona una categoría para actualizar la transmisión.");
+      return;
+    }
+    goliveState.busy = true;
+    goliveSetError("");
+    goliveRefresh();
+    try {
+      await goliveInvoke("tiktok_update_stream", { title: title, categoryId: categoryId });
+      toast("Título y categoría actualizados en vivo.", "ok");
+    } catch (err) {
+      goliveSetError(
+        `No se pudo actualizar el título y la categoría en vivo: ${describeGoLiveError(err)} La transmisión y los relés siguen activos.`,
+      );
+      toast("No se pudo actualizar en vivo; el directo sigue activo.", "warn");
+    } finally {
+      goliveState.busy = false;
+      goliveRefresh();
     }
   }
 
@@ -7692,6 +7744,8 @@
     if (start) start.addEventListener("click", () => void goliveRunCommand(goliveStart));
     const stop = $("golive-stop");
     if (stop) stop.addEventListener("click", () => void goliveRunCommand(goliveStop));
+    const updateLive = $("golive-update");
+    if (updateLive) updateLive.addEventListener("click", () => void goliveUpdateLive());
     const sdkSyncBtn = $("golive-sdk-sync");
     if (sdkSyncBtn) sdkSyncBtn.addEventListener("click", () => void goliveSdkSync());
     const dual = $("golive-dual");

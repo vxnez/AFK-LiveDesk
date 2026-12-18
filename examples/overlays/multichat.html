@@ -584,7 +584,7 @@
                 <span class="nav-badge tone-azure"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-golive"></use></svg
                 ></span>
-                <span>Go Live</span>
+                <span>RTMP TikTok</span>
               </button>
               <button class="nav-item" data-view="media" type="button">
                 <span class="nav-badge tone-indigo"
@@ -1916,7 +1916,7 @@
             </div>
           </section>
 
-          <!-- ============ GO LIVE ============ -->
+          <!-- ============ RTMP TIKTOK ============ -->
           <section class="view" data-panel="golive">
             <div class="grid grid-2 wide-left">
               <div class="stack">
@@ -1932,7 +1932,7 @@
                     >
                   </div>
                   <p class="card-note" id="golive-bridge-note" hidden>
-                    Go Live requiere la aplicación de escritorio: esta vista necesita el puente nativo de
+                    RTMP TikTok requiere la aplicación de escritorio: esta vista necesita el puente nativo de
                     TikTok LIVE y no está disponible en el navegador.
                   </p>
                   <div id="golive-desktop">
@@ -2004,7 +2004,7 @@
                     </div>
                     <div class="golive-chips" id="golive-chips" hidden>
                       <span class="golive-chip" id="golive-chip-golive"
-                        ><span class="status-dot" id="golive-cap-dot"></span><span>Go live</span></span
+                        ><span class="status-dot" id="golive-cap-dot"></span><span>RTMP TikTok</span></span
                       >
                       <span class="golive-chip" id="golive-chip-multi" hidden
                         ><span class="golive-chip-label">Doble formato</span></span
@@ -2029,8 +2029,30 @@
                     placeholder="De que estamos hablando hoy"
                     autocomplete="off"
                   />
-                  <label class="field-label" for="golive-category">Categoría (opcional)</label>
-                  <input class="input" id="golive-category" type="number" min="1" placeholder="Ej. 1011" />
+                  <label class="field-label" for="golive-category">CATEGORÍA</label>
+                  <select class="input" id="golive-category" required>
+                    <option value="" disabled selected>Selecciona una categoría</option>
+                    <option value="100">Anime y cómics</option>
+                    <option value="101">Programas</option>
+                    <option value="102">Belleza y cuidado</option>
+                    <option value="103">Juegos</option>
+                    <option value="104">Comedia</option>
+                    <option value="105">Vida diaria</option>
+                    <option value="106">Familia</option>
+                    <option value="107">Relaciones</option>
+                    <option value="108">Drama</option>
+                    <option value="109">Moda</option>
+                    <option value="110">Lipsync</option>
+                    <option value="111">Comida</option>
+                    <option value="112">Deportes</option>
+                    <option value="113">Animales</option>
+                    <option value="114">Sociedad</option>
+                    <option value="115">Automóviles</option>
+                    <option value="116">Educación</option>
+                    <option value="117">Fitness y salud</option>
+                    <option value="118">Tecnología</option>
+                    <option value="119">Canto y baile</option>
+                  </select>
                   <div class="golive-dual-row">
                     <span class="golive-dual-label"
                       ><span>Doble formato (horizontal + vertical)</span></span
@@ -2044,7 +2066,16 @@
                     ></button>
                   </div>
                   <p class="form-note" id="golive-dual-hint">
-                    Actívalo para pedir el doble formato. TikTok entrega la señal vertical al crear la sala.
+                    Actívalo para pedir el doble formato. TikTok entrega la señal vertical al crear la sala; si no
+                    la concede, el directo sigue en horizontal.
+                  </p>
+                  <div class="card-actions wrap golive-live-update">
+                    <button class="btn" id="golive-update" type="button" hidden>
+                      Actualizar datos en vivo
+                    </button>
+                  </div>
+                  <p class="form-note" id="golive-update-hint" hidden>
+                    Edita el título o la categoría y pulsa este botón sin detener el directo.
                   </p>
                 </article>
               </div>

@@ -60,6 +60,7 @@ commands.allow = [
   "tiktok_check_eligibility",
   "tiktok_start_stream",
   "tiktok_stop_stream",
+  "tiktok_update_stream",
   # TikTok session acquisition (phase 5: QR, LIVE Studio import, browser window)
   "tiktok_qr_start",
   "tiktok_qr_poll",
@@ -121,6 +122,7 @@ commands.allow = [
   "tiktok_check_eligibility",
   "tiktok_start_stream",
   "tiktok_stop_stream",
+  "tiktok_update_stream",
   "tiktok_qr_start",
   "tiktok_qr_poll",
   "tiktok_qr_cancel",

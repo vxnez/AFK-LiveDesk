@@ -60,6 +60,8 @@ pub enum TikTokLiveError {
     Login { source: login::LoginError },
     #[error("a TikTok LIVE session is already active; stop it before starting a new one")]
     AlreadyActive,
+    #[error("there is no active TikTok LIVE stream to update")]
+    NoActiveRoom,
 }
 
 impl From<AuthError> for TikTokLiveError {
@@ -713,6 +715,47 @@ async fn stop_stream_impl(
     })
 }
 
+/// Response of a successful in-place title/category update.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateStreamResponse {
+    pub room_id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category_id: Option<i64>,
+}
+
+/// Update the active room's title/category in place. The guard only supplies the room
+/// id and session path; on failure nothing in the session or the local relays changes.
+async fn update_stream_impl(
+    state: &TikTokLiveState,
+    update: &room::RoomUpdate,
+) -> Result<UpdateStreamResponse, TikTokLiveError> {
+    let (room_id, cookies_path, guard_agent) = {
+        let guard = lock_slot(&state.room);
+        let Some(room_id) = guard.active_room_id.clone() else {
+            return Err(TikTokLiveError::NoActiveRoom);
+        };
+        let Some(cookies_path) = guard.cookies_path.clone() else {
+            return Err(TikTokLiveError::NoActiveRoom);
+        };
+        (room_id, cookies_path, guard.user_agent.clone())
+    };
+    let agent = if guard_agent.trim().is_empty() {
+        resolve_user_agent(None)
+    } else {
+        guard_agent
+    };
+    let session = auth::TikTokSession::load_file(&cookies_path)?;
+    let client = session.build_client(&agent)?;
+    let title = room::update_live_room(&client, &agent, &room_id, update).await?;
+    Ok(UpdateStreamResponse {
+        room_id,
+        title,
+        category_id: update.category_id.filter(|id| *id > 0),
+    })
+}
+
 /// Report whether the signed-in account can go live and whether dual layout is
 /// allowed. Reads the cookie export locally; the only network call is create_info.
 #[tauri::command]
@@ -744,6 +787,23 @@ pub async fn tiktok_stop_stream(
     app: tauri::AppHandle,
 ) -> Result<StopStreamResponse, TikTokLiveError> {
     stop_stream_impl(&state, Some(&app)).await
+}
+
+/// Update title/category of the active room without restarting the stream. TikTok's
+/// answer is authoritative; failures surface to the panel and leave relays untouched.
+#[tauri::command]
+pub async fn tiktok_update_stream(
+    state: tauri::State<'_, TikTokLiveState>,
+    title: String,
+    category_id: Option<i64>,
+    game_tag_id: Option<i64>,
+) -> Result<UpdateStreamResponse, TikTokLiveError> {
+    let update = room::RoomUpdate {
+        title,
+        category_id,
+        game_tag_id,
+    };
+    update_stream_impl(&state, &update).await
 }
 
 /// Read-only diagnostics for the Go Live panel.
