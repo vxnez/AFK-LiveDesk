@@ -1,4 +1,4 @@
-# Especificación del creador de reglas unificadas — TikLive Multichat
+# Especificación del creador de reglas unificadas — AfkLiveDesk Multichat
 
 > **Alcance:** sección **Alertas y eventos** (`examples/overlays/multichat.html`, `examples/overlays/app/multichat.js`, `examples/overlays/app/multichat.css`), contratos en `packages/contracts/src/multichat.ts` y `packages/contracts/src/rules.ts`, persistencia/migración en `packages/server/src/multichat/store.ts` y motor en `packages/server/src/multichat/MultichatService.ts`.
 

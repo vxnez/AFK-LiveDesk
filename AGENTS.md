@@ -5,7 +5,7 @@ Protocol details are in [docs/PROTOCOL.md](docs/PROTOCOL.md). Design notes are i
 
 ## What this is
 
-tiklive is an open-source TikTok LIVE connector and event server. It turns TikTok's LIVE WebSocket
+afklivedesk is an open-source TikTok LIVE connector and event server. It turns TikTok's LIVE WebSocket
 into typed JSON events for stream overlays. It's MIT licensed.
 
 The hard rule: **no third-party signing services, no login, no headless browser.** The connector uses
@@ -16,21 +16,21 @@ that needs one, even if it would make something easier. If you think one is need
 
 ```
 packages/contracts   Event and wire-protocol schemas (Effect Schema). PROTOCOL_VERSION lives here.
-                     Private: bundled into `tiklive` as `tiklive/contracts`.
+                     Private: bundled into `afklivedesk` as `afklivedesk/contracts`.
 packages/core        TikTok connector: LiveConnection (Stream), TikTokWeb (service), errors,
                      proto/ decoders, demoEvents, testing.ts fakes. Private: bundled as
-                     `tiklive/core` and `tiklive/testing`.
+                     `afklivedesk/core` and `afklivedesk/testing`.
 packages/server      SessionManager, Session, HTTP/WS routes (http.ts), Server.layer,
-                     platform/ (Bun and Node HTTP layers), bin.ts (the `tiklive` CLI).
-                     Publishes to npm as `tiklive`, and bundles the other three packages.
-packages/client      TikLive browser/Node client, built to dist/tiklive.js (served as /tiklive.js).
+                     platform/ (Bun and Node HTTP layers), bin.ts (the `afklivedesk` CLI).
+                     Publishes to npm as `afklivedesk`, and bundles the other three packages.
+packages/client      AfkLiveDesk browser/Node client, built to dist/afklivedesk.js (served as /afklivedesk.js).
                      No Effect, no runtime deps.
 apps/tauri-desktop   Tauri v2 shell (Rust): server sidecar on 127.0.0.1:8090, tray, global soundboard
                      shortcuts. The desktop app; the old Electron shell was removed.
-crates/tiklive-native Optional Rust engine (Piper TTS + ZIP) invoked by packages/server through
+crates/afklivedesk-native Optional Rust engine (Piper TTS + ZIP) invoked by packages/server through
                      src/native/nativeEngine.ts. The server falls back to pure TypeScript when absent.
 examples/overlays    Dashboard and OBS overlays (plain HTML, no build step)
-docs/                Index in docs/README.md. user/ (using tiklive), operations/ (releases),
+docs/                Index in docs/README.md. user/ (using afklivedesk), operations/ (releases),
                      PROTOCOL.md, ARCHITECTURE.md
 patches/             Patch to @effect/vitest (see Gotchas)
 .repos/              Gitignored reference repos. Read-only, never committed.
@@ -52,7 +52,7 @@ Bun 1.4.3 (pinned in `package.json` `packageManager`). Use `bun`, not `npm`, `pn
 | `bun run tauri:dev`            | Launch the Tauri v2 shell (dev sidecar: the repo server through bun on :8090)               |
 | `bun run tauri:sidecars`       | Build the server + native sidecar binaries into `apps/tauri-desktop/src-tauri/binaries/`    |
 | `bun run tauri:build`          | Bundle the Tauri app (NSIS/MSI under `src-tauri/target/release/bundle/`)                    |
-| `bun run native:build`         | `cargo build --release -p tiklive-native` (optional TTS/ZIP accelerator)                    |
+| `bun run native:build`         | `cargo build --release -p afklivedesk-native` (optional TTS/ZIP accelerator)                    |
 | `bun run build`                | Build packages that have a `build` script (currently the client)                            |
 | `bun run test`                 | Tests on the Bun runtime (`bun --bun vp test run`)                                          |
 | `bun run test:node`            | Tests on Node (`vp test run`)                                                               |
@@ -149,17 +149,17 @@ Patterns used here:
   `vitest`. Keep it. If you bump `@effect/vitest`, re-check the patch against the new version.
 - **`minimumReleaseAge` in `bunfig.toml`** (3 days) blocks very new package versions as a supply-chain guard.
   Don't disable it. If an install fails on a new version, wait, or pin the older one.
-- **`packages/client/dist/` is built output** (gitignored). The server looks for `@tiklive/client/tiklive.js`
-  through `import.meta.resolve`. If it's missing, `/tiklive.js` returns a 404 explaining how to build it.
+- **`packages/client/dist/` is built output** (gitignored). The server looks for `@afklivedesk/client/afklivedesk.js`
+  through `import.meta.resolve`. If it's missing, `/afklivedesk.js` returns a 404 explaining how to build it.
   Run `bun run build` after changing the client.
 - **Host and Origin checks** apply to `/api` and `/ws`. Static files are not guarded, by design. Don't put
   secrets in the static directory.
 - **Stats reset per stream.** `Session` resets stats when `Connected` brings a new room ID (a new stream).
   Reconnects to the same room keep running totals.
-- **No resume cursor.** tiklive doesn't send the signed `im/fetch` request, so reconnects can drop events.
+- **No resume cursor.** afklivedesk doesn't send the signed `im/fetch` request, so reconnects can drop events.
   Don't add retries that pretend otherwise. Duplicates are de-duplicated by `msgId` (a bounded set of the last 5000).
-- **Package exports are public API.** `tiklive` exports `.`, `./core`, `./contracts`, `./client`, `./testing`,
-  `./bun`, `./node` (the platform layers) and `./tiklive.js`. The `@tiklive/source` condition maps them to `src/`
+- **Package exports are public API.** `afklivedesk` exports `.`, `./core`, `./contracts`, `./client`, `./testing`,
+  `./bun`, `./node` (the platform layers) and `./afklivedesk.js`. The `@afklivedesk/source` condition maps them to `src/`
   for local dev.
 - The Bun-only code path: `bin.ts` picks `platform/bun.ts` when `Bun` is defined, otherwise `platform/node.ts`.
   Don't import Bun-only modules from shared code.
@@ -171,9 +171,9 @@ Patterns used here:
 
 - **Small and boring.** Fewer moving parts beats cleverness. Don't add a dependency, a service or a new
   abstraction without a concrete need in this repo.
-- **Read-only.** tiklive observes streams. Don't add anything that sends messages or actions to TikTok.
-- **Stable public surface.** The exported names of `tiklive` and its subpaths (`tiklive/core`, `tiklive/client`,
-  `tiklive/contracts`, `tiklive/testing`, `tiklive/bun`, `tiklive/node`) are public. Changing them is a breaking
+- **Read-only.** afklivedesk observes streams. Don't add anything that sends messages or actions to TikTok.
+- **Stable public surface.** The exported names of `afklivedesk` and its subpaths (`afklivedesk/core`, `afklivedesk/client`,
+  `afklivedesk/contracts`, `afklivedesk/testing`, `afklivedesk/bun`, `afklivedesk/node`) are public. Changing them is a breaking
   change for library users.
 - **Keep the client dependency-free.** Overlays are plain pages. The client must stay plain TypeScript with no
   imports beyond types.
@@ -238,7 +238,7 @@ Patterns used here:
 | Remote        | URL                                               | Purpose               |
 | ------------- | ------------------------------------------------- | --------------------- |
 | `origin`      | `https://github.com/vxnez/AFK-LiveDesk`  | Primary GitHub remote |
-| `local-audit` | `C:\Users\vaan.afk\Documents\LIVE\_audit\tiklive` | Local disk backup     |
+| `local-audit` | `C:\Users\vaan.afk\Documents\LIVE\_audit\afklivedesk` | Local disk backup     |
 
 Both remotes receive pushes from `sync:canary` and `promote:stable`.
 

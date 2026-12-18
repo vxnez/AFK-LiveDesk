@@ -2,7 +2,7 @@
 # workspace (packages/*, apps/*) so neither toolchain interferes with the other.
 [workspace]
 resolver = "2"
-members = ["crates/tiklive-native", "apps/tauri-desktop/src-tauri"]
+members = ["crates/afklivedesk-native", "apps/tauri-desktop/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

@@ -29,7 +29,7 @@ Notes:
 - Chat messages are counted even when they don't earn points, so the **Messages** column is the viewer's total.
 - Questions, emotes and viewer counts don't earn points.
 - A viewer whose user id TikTok doesn't send is skipped.
-- Points start counting when the server sees the event. Events that happen while tiklive isn't connected
+- Points start counting when the server sees the event. Events that happen while afklivedesk isn't connected
   aren't counted, the same as the rest of the overlays.
 
 Changing a setting applies to points earned from then on. It doesn't change points already earned.

@@ -25,7 +25,7 @@ turn sounds and speech on or off, a volume slider, what's playing and how many a
 ## 2. Create an action
 
 Click **New action**. Each action has a name, a trigger (**When…**), one or more steps (**Then…**) and
-optional cooldowns. If you leave the name empty, tiklive names it from the trigger and steps, for example
+optional cooldowns. If you leave the name empty, afklivedesk names it from the trigger and steps, for example
 "When someone sends Rose (100+ coins) → Sound · Speak".
 
 ### Start from a preset
@@ -82,10 +82,10 @@ Chat and join triggers have a **From** setting and a **Minimum followers** setti
 ### Once per stream
 
 A join trigger with **Once per viewer per stream** on (the default) fires at most once for each viewer while the
-stream runs. tiklive remembers who has fired in memory. The list clears when TikTok reports that the stream has
+stream runs. afklivedesk remembers who has fired in memory. The list clears when TikTok reports that the stream has
 ended or when a connection discovers a different room, including after an unused session expires, so the same
 viewer fires again the next time you go live. A brief connection drop doesn't clear it. Restarting
-tiklive does, because the list isn't saved to disk.
+afklivedesk does, because the list isn't saved to disk.
 
 Expired cooldown timestamps and state for removed or disabled rules are pruned once a minute. Rules without
 per-viewer cooldowns do not retain per-viewer cooldown timestamps.
@@ -151,11 +151,11 @@ These are filled in when the action fires. Anything else you type is left as it 
 | `{points}`    | The viewer's [points](./points.md), including what this event just earned    | Every trigger |
 
 For example, a chat rule for the command `!points` that says "{nickname}, you have {points} points!" answers
-viewers who ask. tiklive can't post in TikTok's chat, so the answer is spoken or shown on stream.
+viewers who ask. afklivedesk can't post in TikTok's chat, so the answer is spoken or shown on stream.
 
 ### Webhook steps
 
-A **Webhook** step sends an HTTP request when the action runs. Use it to start something outside tiklive:
+A **Webhook** step sends an HTTP request when the action runs. Use it to start something outside afklivedesk:
 Streamer.bot, a Minecraft plugin, Home Assistant or Zapier.
 
 - **Address.** An `http://` or `https://` address. Placeholders work in the path and the query, such as
@@ -172,15 +172,15 @@ Streamer.bot, a Minecraft plugin, Home Assistant or Zapier.
   other body is plain text, sent exactly as you wrote it with
   values inserted as-is. A body with no placeholders is sent as JSON if it parses.
 
-The request comes from the computer running tiklive, not from OBS or the browser. So a LAN address such as
-`http://192.168.1.20:8080/...` works, and `127.0.0.1` means the computer running tiklive. A webhook step can
+The request comes from the computer running afklivedesk, not from OBS or the browser. So a LAN address such as
+`http://192.168.1.20:8080/...` works, and `127.0.0.1` means the computer running afklivedesk. A webhook step can
 run next to the other steps; if it fails or takes longer than 5 seconds, the rest of the action still plays.
-tiklive doesn't retry, and it writes a warning to the server log. At most four requests run at once.
+afklivedesk doesn't retry, and it writes a warning to the server log. At most four requests run at once.
 
 **Home Assistant.** Create an automation that starts from the **Webhook** trigger, with the webhook ID
-`tiklive-gift`. Then set the step to:
+`afklivedesk-gift`. Then set the step to:
 
-- Address: `http://homeassistant.local:8123/api/webhook/tiklive-gift`
+- Address: `http://homeassistant.local:8123/api/webhook/afklivedesk-gift`
 - Method: `POST`
 - Body: `{"viewer": "{nickname}", "gift": "{giftName}", "count": "{count}"}`
 
@@ -225,14 +225,14 @@ Speech depends on the voices and speech engine of the computer that plays it: th
 one running OBS with the command-line server. With the command line, if speech is silent in OBS, open the player in
 a normal browser tab with `&visuals=0&obs=0` added to its URL, for example
 `http://127.0.0.1:8080/overlays/actions.html?username=yourname&visuals=0&obs=0`. If speech plays in that tab, the
-problem is OBS's audio or browser source, not tiklive.
+problem is OBS's audio or browser source, not afklivedesk.
 
 ## Where rules and uploads are stored
 
 - **Desktop app.** Rules are kept in the app's data folder, and uploaded sounds and media in its `media` folder:
-  `~/Library/Application Support/tiklive/media` on macOS, and `%APPDATA%\tiklive\media` on Windows.
-- **Command line.** They're kept in `~/.tiklive`, or in the folder you give with `--data-dir <dir>` (or the
-  `TIKLIVE_DATA_DIR` environment variable). Uploads and sounds go in its `media` folder. See
+  `~/Library/Application Support/afklivedesk/media` on macOS, and `%APPDATA%\afklivedesk\media` on Windows.
+- **Command line.** They're kept in `~/.afklivedesk`, or in the folder you give with `--data-dir <dir>` (or the
+  `AFKLIVEDESK_DATA_DIR` environment variable). Uploads and sounds go in its `media` folder. See
   [Run the server](./server.md).
 
 Uploads need a data folder. Without one, the server turns uploads off and the library says so.

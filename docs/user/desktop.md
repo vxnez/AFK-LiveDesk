@@ -1,12 +1,12 @@
 # Desktop app
 
-> **This repository is the AFK LiveDesk fork.** It adds Twitch, a unified
-> chat, a new dashboard and OBS WebSocket scene control. See
-> [multichat.md](./multichat.md) for the Windows installer, setup and known
-> limitations. The upstream notes below describe the original dashboard, which
-> the fork keeps.
+> **AFK LiveDesk** incluye Twitch, un chat unificado, un dashboard propio y
+> control de escenas de OBS por WebSocket. Ver
+> [multichat.md](./multichat.md) para el instalador de Windows, la configuración
+> y las limitaciones conocidas. Las notas siguientes describen el dashboard
+> incluido.
 
-The desktop app is a Tauri v2 shell (`apps/tauri-desktop`, Rust + WebView2). It starts the tiklive server as a
+The desktop app is a Tauri v2 shell (`apps/tauri-desktop`, Rust + WebView2). It starts the afklivedesk server as a
 sidecar process on `127.0.0.1:8090` and shows the Multichat dashboard in its window. OBS browser sources keep
 working while the app is open. The old Electron shell was removed; Tauri is the only desktop app in this repo.
 
@@ -17,7 +17,7 @@ There is no published installer feed yet. Build the installer locally (see
 installer and an MSI under `apps/tauri-desktop/src-tauri/target/release/bundle/`. The builds are not code-signed
 yet, so Windows SmartScreen warns when you run them. Click **More info**, then **Run anyway**.
 
-Your data lives in `%APPDATA%\app.tiklive.desktop` (server state, media, settings), separate from the
+Your data lives in `%APPDATA%\app.afklivedesk.desktop` (server state, media, settings), separate from the
 command-line server's directory.
 
 The app is single-instance: starting it a second time does not open another one. Closing the window quits the app
@@ -27,15 +27,15 @@ global shortcuts.
 ## Port 8090
 
 The app serves on `127.0.0.1:8090`, deliberately different from the command-line server's 8080 so both can run
-side by side. Set `TIKLIVE_DESKTOP_PORT` to change it. If the sidecar cannot bind the port, the window shows an
+side by side. Set `AFKLIVEDESK_DESKTOP_PORT` to change it. If the sidecar cannot bind the port, the window shows an
 error; free the port or change the variable.
 
 ## Stable or nightly
 
 The project has two release channels (see [the release runbook](../operations/release.md)): **stable** releases
 and **nightly** prereleases, published on GitHub Releases and as the `latest` / `nightly` dist-tags of the
-`tiklive` npm package. There is no in-app updater: to move between channels, download and run the installer for
-the version you want from [GitHub Releases](https://github.com/talkaboutdesign/tiklive/releases).
+`afklivedesk` npm package. There is no in-app updater: to move between channels, download and run the installer for
+the version you want from [GitHub Releases](https://github.com/vxnez/AFK-LiveDesk/releases).
 
 ## Dashboard
 
@@ -54,12 +54,12 @@ your chat in the middle, and gifts on the right. Likes, joins and other noise st
   and up stands out.
 - **Resize the right column** by dragging its left edge. Double-click the edge to reset it. With the keyboard, tab to
   the edge and use the arrow keys. The width is remembered.
-- **Silence** (the eye button on a message): hides that person in tiklive only. They can still chat on TikTok, and
+- **Silence** (the eye button on a message): hides that person in afklivedesk only. They can still chat on TikTok, and
   everyone else still sees their messages. Undo it from the Silenced list under Filters.
 - **Preview** (the video button, top right): plays your stream the way viewers see it, a few seconds behind. It's
   muted until you turn the sound on.
 
-tiklive doesn't log in to TikTok, so it can't delete comments or block people. Do that in TikTok LIVE Studio or the
+afklivedesk doesn't log in to TikTok, so it can't delete comments or block people. Do that in TikTok LIVE Studio or the
 TikTok app, or ask a moderator.
 
 ## Floating HUD

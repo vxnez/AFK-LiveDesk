@@ -2,13 +2,13 @@
 
 > **Rama:** `feature/sdd-rules-and-visual-refinement`  
 > **Fecha:** 2026-12-03  
-> **Base:** `talkaboutdesign/tiklive` v0.6.0 (`a290dd4`) + integración TikLive Multichat
+> **Base:** `vxnez/AFK-LiveDesk` v0.6.0 (`a290dd4`) + integración AfkLiveDesk Multichat
 
 ---
 
 ## 1. Estado actual comprobado del sistema
 
-TikLive Multichat es un monorepo Bun + TypeScript 7 + Effect 4.0.2 que extiende `tiklive` de forma aditiva sin alterar el motor original de TikTok LIVE (`packages/core`, `SessionManager`, `RuleEngine`, `PointsStore` ni las rutas `/api/sessions/*` y `/ws`).
+AfkLiveDesk Multichat es un monorepo Bun + TypeScript 7 + Effect 4.0.2 que extiende `afklivedesk` de forma aditiva sin alterar el motor original de TikTok LIVE (`packages/core`, `SessionManager`, `RuleEngine`, `PointsStore` ni las rutas `/api/sessions/*` y `/ws`).
 
 ### 1.1 Mapa de componentes relevantes
 
@@ -23,7 +23,7 @@ TikLive Multichat es un monorepo Bun + TypeScript 7 + Effect 4.0.2 que extiende 
 | Adaptadores             | `packages/server/src/multichat/normalizeTikTok.ts`, `packages/server/src/twitch/*`, `packages/server/src/obs/ObsClient.ts` | Normalización sin pérdida (`source` intacto), OAuth Device Code + EventSub + Helix de Twitch, y OBS WebSocket v5.                                                                                                                |
 | Interfaz Multichat      | `examples/overlays/multichat.html`, `examples/overlays/app/multichat.js`, `examples/overlays/app/multichat.css`            | Panel en 7 vistas (`inicio`, `chat`, `alertas`, `obs`, `stats`, `points`, `config`) sin build step ni frameworks externos.                                                                                                       |
 | Reproductor de acciones | `examples/overlays/overlays/actions.html`                                                                                  | Consume `/ws` (TikTok clásico) y `/ws/multichat?subscribe=1&platforms=twitch&replay=0` (reglas unificadas de Twitch), ejecutando `pitch`, `rate`, `volume` y `voice`.                                                            |
-| Escritorio              | `apps/desktop/src/main.ts`, `apps/desktop/src/migrate.ts`, `apps/desktop/src/secrets.ts`                                   | Cifrado DPAPI/safeStorage, migración única desde `%APPDATA%\tiklive` (`points`, `media`, `rules.json`) y puente `openExternal`.                                                                                                  |
+| Escritorio              | `apps/desktop/src/main.ts`, `apps/desktop/src/migrate.ts`, `apps/desktop/src/secrets.ts`                                   | Cifrado DPAPI/safeStorage, migración única desde `%APPDATA%\afklivedesk` (`points`, `media`, `rules.json`) y puente `openExternal`.                                                                                                  |
 
 ---
 

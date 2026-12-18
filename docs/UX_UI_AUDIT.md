@@ -1,4 +1,4 @@
-# Auditoría UX/UI y funcional — TikLive Multichat
+# Auditoría UX/UI y funcional — AfkLiveDesk Multichat
 
 Fecha: 3 de diciembre de 2026  
 Alcance: dashboard multichat, estados de conexión, simulador local, reglas/alertas, OBS, estadísticas, puntos, configuración y TTS.  

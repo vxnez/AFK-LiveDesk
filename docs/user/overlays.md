@@ -10,7 +10,7 @@ Every overlay takes `username` (required, unless you use `demo`) and `token` (on
 
 ## Set up OBS
 
-1. Run tiklive, with the desktop app or `npx tiklive`.
+1. Run afklivedesk, with the desktop app or `npx afklivedesk`.
 2. In OBS, add a **Browser Source** and paste an overlay URL. Copy it from the Overlays page, or write it by hand,
    for example `http://127.0.0.1:8080/overlays/chat.html?username=yourname`.
 3. Set the source size to something like 1920×1080. Tick **Shutdown source when not visible** if you don't
@@ -75,8 +75,8 @@ el servidor la sirve en lugar de `/overlays/alerts.html`. Comprueba que su `<scr
 sigue conectando a la sesión real: sin `username` (o con `?username=<tu canal>`) la página elige el
 canal que el servidor está viendo y solo reproduce eventos de prueba con `?demo=1` o
 `?username=demo`. Si un override antiguo hardcodeaba `username=demo` o usa un `<script>` distinto al
-que importa `/tiklive.js`, restaura el overlay original desde el dashboard (tarjeta Alertas →
-**Personalizar** → restaurar) o migra el script a `import { TikLive } from "/tiklive.js"` leyendo
+que importa `/afklivedesk.js`, restaura el overlay original desde el dashboard (tarjeta Alertas →
+**Personalizar** → restaurar) o migra el script a `import { AfkLiveDesk } from "/afklivedesk.js"` leyendo
 `?username=` y `?token=` de la URL, para no disparar alertas `demo` falsas.
 
 Example: `/overlays/alerts.html?username=yourname&min=100&duration=4`
@@ -170,12 +170,12 @@ Plays the actions you set up on the Actions page: sounds, images, GIFs and video
 switches. Each action runs its steps together. Actions play one at a time, in the order they fired. See
 [actions.md](./actions.md) for setting up actions.
 
-The player depends on how you run tiklive:
+The player depends on how you run afklivedesk:
 
 - **Desktop app:** the app plays sounds and speech itself, through the computer's audio. The link on the Actions
   page leaves them out (`sounds=0&speech=0`), so the player in OBS shows pictures, GIFs, videos and scene switches
   only. Sounds and speech don't need anything set up in OBS.
-- **Command-line server (`npx tiklive`):** there's no app to play them, so the player in OBS plays everything.
+- **Command-line server (`npx afklivedesk`):** there's no app to play them, so the player in OBS plays everything.
   Tick **Control audio via OBS** for its sounds and speech.
 
 | Param      | Default | Meaning                                                 |
@@ -246,8 +246,8 @@ The buttons at the bottom of the section keep the window healthy:
 
 ## Dashboard: `/`
 
-The first time you open the dashboard, it asks for your TikTok username. tiklive saves it in this browser, so
-later visits go straight to the dashboard. You don't need to be live for this: tiklive waits and connects when
+The first time you open the dashboard, it asks for your TikTok username. afklivedesk saves it in this browser, so
+later visits go straight to the dashboard. You don't need to be live for this: afklivedesk waits and connects when
 you go live. To switch to another username, use **Settings** in the sidebar.
 
 The dashboard is a live view of your room: your status and totals at the top, your chat with filters (followers,
@@ -269,9 +269,9 @@ URL, so `?username=` and `?token=` work without any code:
 
 ```html
 <script type="module">
-  import { TikLive } from "/tiklive.js";
+  import { AfkLiveDesk } from "/afklivedesk.js";
 
-  const live = new TikLive(); // reads ?username= and ?token= from the page URL
+  const live = new AfkLiveDesk(); // reads ?username= and ?token= from the page URL
 
   live.on("chat", (e, meta) => {
     console.log(`${e.user.nickname}: ${e.comment}`);

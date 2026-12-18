@@ -1,7 +1,7 @@
 # AFK LiveDesk (Windows)
 
-AFK LiveDesk es un fork de escritorio de [tiklive](https://github.com/talkaboutdesign/tiklive)
-para Windows. Conserva el motor original de TikTok LIVE y añade Twitch, un chat
+AFK LiveDesk es una aplicación de escritorio para Windows
+con motor propio de TikTok LIVE que añade Twitch, un chat
 unificado, una interfaz nueva y control de OBS por WebSocket. El shell de
 escritorio es **Tauri v2** (`apps/tauri-desktop`): un ejecutable Rust que lanza
 el servidor como proceso hijo (_sidecar_). El instalador se genera con NSIS y no
@@ -36,15 +36,15 @@ necesita Bun ni una terminal para funcionar.
 4. Abre **AFK LiveDesk**. La app inicia el servidor sidecar en
    `127.0.0.1:8090` y carga el panel nuevo.
 
-La app usa el puerto 8090 (`TIKLIVE_DESKTOP_PORT` para cambiarlo), deliberadamente
+La app usa el puerto 8090 (`AFKLIVEDESK_DESKTOP_PORT` para cambiarlo), deliberadamente
 distinto del 8080 del servidor de línea de comandos, para que ambos puedan
 convivir. Si otro proceso ocupa el puerto, la app muestra un error; libera el
 puerto o cambia la variable.
 
 ### Datos de una instalación anterior
 
-La app original guardaba sus datos en `%APPDATA%\tiklive`. La versión Tauri usa
-`%APPDATA%\app.tiklive.desktop`. No hay migración automática: si vienes de una
+La app original guardaba sus datos en `%APPDATA%\afklivedesk`. La versión Tauri usa
+`%APPDATA%\app.afklivedesk.desktop`. No hay migración automática: si vienes de una
 instalación anterior, copia a mano `points/` (puntos y rankings de TikTok),
 `media/` (sonidos, imágenes y vídeos subidos) y `rules.json` (reglas TikTok
 originales) desde la carpeta vieja a la nueva con la app cerrada. Las
@@ -69,7 +69,7 @@ credenciales de Twitch no se migran y hay que volver a autorizar la cuenta.
 Si abres el panel en un navegador (sin la app de escritorio), la descarga funciona
 igual y el panel indica la ruta del instalador para ejecutarlo a mano. El servidor
 nunca ejecuta nada por sí solo: solo la app de escritorio lanza el instalador, y
-solo acepta archivos `tiklive*` descargados en la carpeta temporal.
+solo acepta archivos `afklivedesk*` descargados en la carpeta temporal.
 
 Al arrancar la app, si el canal elegido tiene una actualización disponible, aparece
 un aviso flotante con la versión actual y la nueva: **Actualizar ahora** descarga e
@@ -79,7 +79,7 @@ hasta la próxima sesión. Si no hay novedad o la comprobación falla, no se mue
 ## 3. TikTok LIVE
 
 En **Configuración → Cuentas**, escribe el usuario o la URL del LIVE y pulsa
-**Conectar TikTok**. La conexión es de solo lectura, igual que en tiklive: se
+**Conectar TikTok**. La conexión es de solo lectura, igual que en afklivedesk: se
 reciben chat, regalos, likes, follows, shares, entradas, suscripciones,
 preguntas, espectadores y fin de stream.
 
@@ -367,7 +367,7 @@ OBS captura el proceso, así que la ventana del panel puede estar minimizada.
 
 ## 9. Persistencia y seguridad
 
-Carpeta de datos: `%APPDATA%\app.tiklive.desktop`.
+Carpeta de datos: `%APPDATA%\app.afklivedesk.desktop`.
 
 - Ajustes de Multichat: `multichat/settings.json` (cuentas, chat, OBS y
   preferencias).
@@ -378,7 +378,7 @@ Carpeta de datos: `%APPDATA%\app.tiklive.desktop`.
   `SecretStorage`; sin almacén cifrado configurado (el caso actual del sidecar)
   viven solo en memoria y hay que re-autorizar tras cada arranque.
 
-El sidecar Rust lanza `tiklive-server.exe` con `--data-dir` apuntando a esa
+El sidecar Rust lanza `afklivedesk-server.exe` con `--data-dir` apuntando a esa
 carpeta. La UI corre en el WebView2 del shell, sin acceso directo al sistema de
 archivos. Las rutas `/api` y `/ws` validan Host/Origin y el token opcional. Los
 tokens no se registran en logs ni se devuelven por la API.
@@ -389,12 +389,12 @@ Desde la raíz del repositorio, con Bun instalado:
 
 ```sh
 bun install
-bun run --filter @tiklive/client build
+bun run --filter @afklivedesk/client build
 bun run dev                 # servidor + panel clásico en 127.0.0.1:8080
 bun run tauri:dev           # app Tauri en modo desarrollo (sidecar en 127.0.0.1:8090)
 bun run test                # suite de pruebas
 bun run typecheck           # typecheck de todos los paquetes
-bun run tauri:sidecars      # prepara los binarios sidecar (servidor + tiklive-native)
+bun run tauri:sidecars      # prepara los binarios sidecar (servidor + afklivedesk-native)
 bun run tauri:build         # instalador NSIS + MSI
 ```
 
@@ -402,7 +402,7 @@ El instalador se escribe en
 `apps/tauri-desktop/src-tauri/target/release/bundle/nsis/` (y el MSI en
 `../bundle/msi/`). La compilación de Windows se puede ejecutar desde Windows; no
 requiere firma para probarla. `tauri:sidecars` compila el servidor con
-`bun build --compile` y `tiklive-native` con cargo, y los copia a
+`bun build --compile` y `afklivedesk-native` con cargo, y los copia a
 `apps/tauri-desktop/src-tauri/binaries/` con el sufijo del objetivo.
 
 ## 11. Limitaciones conocidas
@@ -426,11 +426,11 @@ requiere firma para probarla. `tauri:sidecars` compila el servidor con
 
 | Problema                                 | Comprobación                                                                                                                                                                                                                                        |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| La app no abre o muestra error de puerto | Cierra otro proceso en `127.0.0.1:8090` o ajusta `TIKLIVE_DESKTOP_PORT`.                                                                                                                                                                            |
+| La app no abre o muestra error de puerto | Cierra otro proceso en `127.0.0.1:8090` o ajusta `AFKLIVEDESK_DESKTOP_PORT`.                                                                                                                                                                            |
 | Twitch no conecta                        | Comprueba el Client ID, que la app sea Public, que el canal exista y que hayas completado la autorización.                                                                                                                                          |
 | Twitch no envía mensajes                 | La cuenta debe tener los scopes `user:write:chat` y `user:bot`/`channel:bot`; el destino debe ser Twitch.                                                                                                                                           |
 | OBS no conecta                           | Activa WebSocket v5 en OBS, usa el puerto 4455 y la contraseña correcta.                                                                                                                                                                            |
 | No se oyen alertas                       | Revisa el volumen del reproductor y que la regla esté activa; la ventana de la app debe estar abierta (o un overlay de OBS reproduciendo). En la app de escritorio usa una voz `piper:...`: las voces del sistema no se reproducen de forma nativa. |
 | OBS no captura el audio de la app        | Agrega **Captura de audio de aplicación (BETA)**, elige **AFK LiveDesk** y reproduce un sonido para que Windows registre la sesión. No uses **Captura de audio del escritorio** ni `msedgewebview2.exe`.                                       |
-| No aparecen los puntos antiguos          | Comprueba que la app usa `%APPDATA%\app.tiklive.desktop`; copia `points/` desde `%APPDATA%\tiklive` si vienes de una versión anterior.                                                                                                              |
-| Desinstalar                              | Usa **Configuración de Windows → Aplicaciones** o el desinstalador del menú Inicio. Los datos de `%APPDATA%\app.tiklive.desktop` se conservan; bórralos manualmente si quieres empezar de cero.                                                       |
+| No aparecen los puntos antiguos          | Comprueba que la app usa `%APPDATA%\app.afklivedesk.desktop`; copia `points/` desde `%APPDATA%\afklivedesk` si vienes de una versión anterior.                                                                                                              |
+| Desinstalar                              | Usa **Configuración de Windows → Aplicaciones** o el desinstalador del menú Inicio. Los datos de `%APPDATA%\app.afklivedesk.desktop` se conservan; bórralos manualmente si quieres empezar de cero.                                                       |

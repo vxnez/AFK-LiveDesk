@@ -1,7 +1,7 @@
-# Informe de implementación UX/UI — TikLive Multichat
+# Informe de implementación UX/UI — AfkLiveDesk Multichat
 
 Fecha: 2026-12-03  
-Alcance: modernización visual y funcional del fork TikLive Multichat (TikTok LIVE + Twitch + OBS).  
+Alcance: modernización visual y funcional del panel AfkLiveDesk Multichat (TikTok LIVE + Twitch + OBS).  
 Estado: implementación integrada en el árbol de trabajo, sin commit.
 
 ## 1. Problemas encontrados

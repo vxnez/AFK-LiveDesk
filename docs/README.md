@@ -1,6 +1,6 @@
-# tiklive docs
+# afklivedesk docs
 
-## Using tiklive
+## Using afklivedesk
 
 - [Run the server](./user/server.md): command-line options, watching streamers, tokens, security, embedding
 - [Overlays](./user/overlays.md): OBS setup and the built-in overlays
@@ -12,7 +12,7 @@
 
 ---
 
-## Working on tiklive
+## Working on afklivedesk
 
 - [Contributing](../CONTRIBUTING.md): setup, checks, tests, protocol and event changes
 - [Architecture](./ARCHITECTURE.md): packages, data flow, design notes, known gaps

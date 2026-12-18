@@ -1,6 +1,6 @@
 # Próximas implementaciones
 
-Documento vivo de retroalimentación de **TikLive Multichat**.
+Documento vivo de retroalimentación de **AfkLiveDesk Multichat**.
 
 Aquí se registra cada mejora, corrección o idea que vayas dando al usar la aplicación. La lista se conserva como historial: los puntos implementados no se borran, se marcan como completados con su evidencia.
 
@@ -84,7 +84,7 @@ Aquí se registra cada mejora, corrección o idea que vayas dando al usar la apl
 
 **Respaldo portátil** (`packages/server/src/multichat/backup.ts`, 100% nativo Bun/Node — `node:zlib`, sin binarios ni dependencias):
 
-- `GET /api/backup/export` → `tiklive-backup-YYYY-MM-DD.zip` (deflate/STORE compatible con el Explorer de Windows y `unzip`) con `manifest.json` (versión de esquema, fecha, conteos por sección) y todo `<dataDir>`: `rules.json`, `multichat/` (settings, rules, counters, soundboard, wheel, rewards), `media/` (index + audios/imágenes subidos), `points/` y `custom-overlays/`, excluyendo temporales `*.tmp`.
+- `GET /api/backup/export` → `afklivedesk-backup-YYYY-MM-DD.zip` (deflate/STORE compatible con el Explorer de Windows y `unzip`) con `manifest.json` (versión de esquema, fecha, conteos por sección) y todo `<dataDir>`: `rules.json`, `multichat/` (settings, rules, counters, soundboard, wheel, rewards), `media/` (index + audios/imágenes subidos), `points/` y `custom-overlays/`, excluyendo temporales `*.tmp`.
 - `POST /api/backup/import` (binario `application/zip`, tope 64 MB) — valida `manifest.json` (app/versión), **anti Zip Slip** (rechaza rutas absolutas, con unidad, `..` y extensiones o ubicaciones no permitidas), verifica CRC de cada entrada, crea la copia de seguridad automática en `<dataDir>/.backup-pre-import/` (conserva 3), escribe de forma atómica (tmp+rename) con **rollback** desde esa copia si algo falla, y recarga en caliente los stores vivos (`settings`, `rules`, `counters`, `soundboard`, `wheel`, `rewards`, `points`, `media`; los overlays personalizados se releen por petición).
 - Nuevos `reload()` en todos los stores y servicios de datos; `MultichatService.reloadFromDisk` los sincroniza tras importar.
 

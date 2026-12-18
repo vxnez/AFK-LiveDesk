@@ -1,12 +1,12 @@
 # AFK LiveDesk — arquitectura
 
 > Estado: documento de diseño y registro de la auditoría inicial.
-> Repositorio base: `talkaboutdesign/tiklive` v0.6.0 (`a290dd4`).
+> Repositorio base: `vxnez/AFK-LiveDesk` v0.6.0 (`a290dd4`).
 > Producto: **AFK LiveDesk** para Windows.
 
 ## 1. Resumen ejecutivo
 
-`tiklive` es un monorepo Bun + TypeScript + Effect que conecta un servidor local al
+`afklivedesk` es un monorepo Bun + TypeScript + Effect que conecta un servidor local al
 WebSocket público de TikTok LIVE, normaliza los eventos y los publica por REST y
 WebSocket para dashboards y overlays de OBS. La aplicación de escritorio
 (shell Tauri v2 en Rust, `apps/tauri-desktop`) arranca ese servidor como
@@ -49,7 +49,7 @@ Decisiones principales:
 | `packages/contracts` | Esquemas Effect de eventos, reglas, puntos y protocolo WS               | Existe, estable                                          |
 | `packages/core`      | Conector TikTok: `TikTokWeb`, `LiveConnection`, decodificación protobuf | Existe, solo lectura                                     |
 | `packages/server`    | Sesiones, reglas, media, puntos, HTTP, WebSocket, bin CLI               | Existe                                                   |
-| `packages/client`    | Cliente JS sin dependencias, genera `dist/tiklive.js`                   | Existe                                                   |
+| `packages/client`    | Cliente JS sin dependencias, genera `dist/afklivedesk.js`                   | Existe                                                   |
 | `apps/desktop`       | Electron + electron-builder + updater                                   | Eliminado (2026-12); sustituido por `apps/tauri-desktop` |
 | `examples/overlays`  | Dashboard, editor de reglas, overlays OBS                               | Existe, HTML/JS sin build                                |
 | `docs/`              | Arquitectura, protocolo y guías                                         | Existe                                                   |
@@ -157,7 +157,7 @@ flowchart TB
   end
 
   subgraph Main["Shell Tauri (Rust)"]
-    Server["Servidor sidecar 127.0.0.1:8090\n(tiklive-server.exe)"]
+    Server["Servidor sidecar 127.0.0.1:8090\n(afklivedesk-server.exe)"]
     Secrets["SecretStorage\n(memoria por defecto)"]
     NativeAudio["Reproductor nativo\nWASAPI (rodio)"]
     Opener["Abrir enlaces en el navegador"]
@@ -369,7 +369,7 @@ Los tokens no se incluyen en los JSON ordinarios.
 ### Existentes
 
 - Bun 1.4.3, TypeScript 7.0.2, Effect 4.0.2, Tauri v2 (Rust) + WebView2, crate
-  `tiklive-native` (Piper TTS + ZIP) en `crates/tiklive-native`.
+  `afklivedesk-native` (Piper TTS + ZIP) en `crates/afklivedesk-native`.
 - Node HTTP/WebSocket, `node:crypto`.
 
 ### Nuevas
@@ -377,7 +377,7 @@ Los tokens no se incluyen en los JSON ordinarios.
 - Ninguna dependencia externa obligatoria. Se usan `fetch`, `WebSocket` global y
   `node:crypto` en el servidor, y el crate Rust nativo en el shell. Esto evita
   supply-chain y mantiene el instalador pequeño.
-- `packages/twitch` y `packages/obs` dependen solo de `@tiklive/contracts` y de
+- `packages/twitch` y `packages/obs` dependen solo de `@afklivedesk/contracts` y de
   APIs estándar.
 
 ## 5. Plan de migración
@@ -412,7 +412,7 @@ Cada paso debe dejar `bun run typecheck`, `bun test` y `bun run build` en verde.
 
 ### Integración
 
-- Servidor con TikTok falso (`tiklive/testing`) y Twitch HTTP/WS falsos.
+- Servidor con TikTok falso (`afklivedesk/testing`) y Twitch HTTP/WS falsos.
 - REST + `/ws/multichat` con ambos flujos.
 - Envío Twitch con respuesta `is_sent=false` y error 401/403.
 - Desconexión de Twitch sin afectar a TikTok.
@@ -430,17 +430,17 @@ Las pruebas simuladas y reales se marcarán por separado en el informe final.
 ## 7. Estrategia de empaquetado
 
 - `bun run tauri:sidecars` (`scripts/stage-tauri-binaries.ts`): compila
-  `tiklive-native` con cargo y `tiklive-server` con `bun build --compile`
+  `afklivedesk-native` con cargo y `afklivedesk-server` con `bun build --compile`
   (incluye los overlays embebidos vía `scripts/embed-assets.ts`), y los copia a
   `apps/tauri-desktop/src-tauri/binaries/` con el sufijo del target
-  (p. ej. `tiklive-server-x86_64-pc-windows-msvc.exe`).
+  (p. ej. `afklivedesk-server-x86_64-pc-windows-msvc.exe`).
 - `bun run tauri:build`: `tauri build` produce NSIS + MSI en
   `apps/tauri-desktop/src-tauri/target/release/bundle/`.
-- `productName: AFK LiveDesk`, `identifier: app.tiklive.desktop`
+- `productName: AFK LiveDesk`, `identifier: app.afklivedesk.desktop`
   (`src-tauri/tauri.conf.json`); iconos en `src-tauri/icons`.
 - `bundle.resources` incluye `packages/server/vendor` (piper.exe y la voz
   `es_MX-claude-high.onnx`) como `vendor/`, junto a los sidecars
-  (`bundle.externalBin`: `tiklive-server`, `tiklive-native`).
+  (`bundle.externalBin`: `afklivedesk-server`, `afklivedesk-native`).
 - Firma opcional; sin firma el instalador funciona pero SmartScreen puede avisar.
 - El sidecar es un ejecutable autónomo (Bun compilado) y WebView2 viene con
   Windows; el usuario final no necesita Bun ni Node.

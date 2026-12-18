@@ -1,4 +1,4 @@
-# Matriz de compatibilidad de eventos — TikLive Multichat
+# Matriz de compatibilidad de eventos — AfkLiveDesk Multichat
 
 > **Fuente única de verdad:** `EVENT_CATALOG`, `EVENT_CATALOG_PARAMETERS` y `EVENT_CATALOG_AMOUNT_LABELS` en `packages/contracts/src/multichat.ts` (servidos en `GET /api/multichat/event-catalog`, versión `1`).
 

@@ -1,27 +1,27 @@
 # Library
 
-tiklive has four parts you can use from your own code. Install the package and the Effect peer:
+afklivedesk has four parts you can use from your own code. Install the package and the Effect peer:
 
 ```sh
-npm install tiklive effect
+npm install afklivedesk effect
 ```
 
 | Import              | Use it for                                                     |
 | ------------------- | -------------------------------------------------------------- |
-| `tiklive/core`      | Streaming a TikTok LIVE room from an Effect program, no server |
-| `tiklive/client`    | Following a running tiklive server from a page, Bun or Node    |
-| `tiklive/contracts` | Event and protocol schemas, for validation and types           |
-| `tiklive/testing`   | Fakes for tests, so tests never reach tiktok.com               |
+| `afklivedesk/core`      | Streaming a TikTok LIVE room from an Effect program, no server |
+| `afklivedesk/client`    | Following a running afklivedesk server from a page, Bun or Node    |
+| `afklivedesk/contracts` | Event and protocol schemas, for validation and types           |
+| `afklivedesk/testing`   | Fakes for tests, so tests never reach tiktok.com               |
 
-`tiklive/tiklive.js` is the browser client bundle, the same code as `tiklive/client`, served at `/tiklive.js`.
+`afklivedesk/afklivedesk.js` is the browser client bundle, the same code as `afklivedesk/client`, served at `/afklivedesk.js`.
 The server and the CLI are described in [server.md](./server.md).
 
-## Connector (`tiklive/core`)
+## Connector (`afklivedesk/core`)
 
 No server needed. Stream a TikTok LIVE from your own Effect program:
 
 ```ts
-import { LiveConnection } from "tiklive/core";
+import { LiveConnection } from "afklivedesk/core";
 import { Effect, Stream } from "effect";
 
 LiveConnection.events("someone").pipe(
@@ -55,22 +55,22 @@ Other exports:
 - `TikTokWeb`: the service behind the room lookup (`getRoomStatus`) and the gift catalog (`getGifts`).
   `TikTokWeb.layer()` uses `fetch`. `TikTokWeb.layerWith()` takes your own `HttpClient`, for example a proxy.
 - `decodeLiveEvent(rawMessage)` and `isSupportedMethod(method)`: decode a raw webcast message yourself, for
-  types tiklive doesn't normalize (see `includeRaw`).
+  types afklivedesk doesn't normalize (see `includeRaw`).
 - `demoEvents`: an endless stream of fake events, for building overlays without a live stream.
 - Types: `LiveEvent`, `LiveEventOf`, `LiveEventType`, `LiveUser`, `RawMessage`, `RoomStatus`.
 
-## Client (`tiklive/client`)
+## Client (`afklivedesk/client`)
 
-The client talks to a running tiklive server. It has no runtime dependencies and no Effect code. Its types
+The client talks to a running afklivedesk server. It has no runtime dependencies and no Effect code. Its types
 are erased at build time, so the browser bundle has no Effect code either.
 
-In a page, served by the server at `/tiklive.js`:
+In a page, served by the server at `/afklivedesk.js`:
 
 ```html
 <script type="module">
-  import { TikLive } from "/tiklive.js";
+  import { AfkLiveDesk } from "/afklivedesk.js";
 
-  const live = new TikLive(); // reads ?username= and ?token= from the page URL
+  const live = new AfkLiveDesk(); // reads ?username= and ?token= from the page URL
   live.on("chat", (e) => console.log(`${e.user.nickname}: ${e.comment}`));
   live.on("gift", (e) => {
     if (e.streaking) return; // wait until the combo finishes
@@ -83,9 +83,9 @@ In a page, served by the server at `/tiklive.js`:
 From Node or Bun, with a global `WebSocket`:
 
 ```ts
-import { TikLive } from "tiklive/client";
+import { AfkLiveDesk } from "afklivedesk/client";
 
-const live = new TikLive({ username: "demo", server: "ws://127.0.0.1:8080/ws" });
+const live = new AfkLiveDesk({ username: "demo", server: "ws://127.0.0.1:8080/ws" });
 live.on("*", (e) => console.log(e.type));
 ```
 
@@ -126,10 +126,10 @@ caches the catalog for an hour. The promise rejects if the request fails.
 
 The client doesn't validate events at runtime. It trusts the server.
 
-To build the bundle from a checkout, run `bun run build`. It writes `packages/client/dist/tiklive.js`, which the
+To build the bundle from a checkout, run `bun run build`. It writes `packages/client/dist/afklivedesk.js`, which the
 server serves.
 
-## Contracts (`tiklive/contracts`)
+## Contracts (`afklivedesk/contracts`)
 
 Event and wire-protocol schemas. Each schema is an [Effect `Schema`](https://effect.website), so it works as a
 runtime validator and as the source of the TypeScript types.
@@ -140,7 +140,7 @@ runtime validator and as the source of the TypeScript types.
 - Helpers: `normalizeUsername("@SomeOne")` returns `"someone"`, and `Username` is the validated handle schema.
 
 ```ts
-import { LiveEvent, normalizeUsername } from "tiklive/contracts";
+import { LiveEvent, normalizeUsername } from "afklivedesk/contracts";
 import * as Schema from "effect/Schema";
 
 normalizeUsername("https://www.tiktok.com/@SomeOne/live"); // "someone"
@@ -153,7 +153,7 @@ The field-by-field reference is in [PROTOCOL.md](../PROTOCOL.md). The sources ar
 [`packages/contracts/src/events.ts`](../../packages/contracts/src/events.ts) and
 [`packages/contracts/src/protocol.ts`](../../packages/contracts/src/protocol.ts).
 
-## Testing fakes (`tiklive/testing`)
+## Testing fakes (`afklivedesk/testing`)
 
 Use these in your tests instead of hitting TikTok:
 
@@ -194,17 +194,17 @@ The TypeScript definitions are in [`packages/contracts/src/events.ts`](../../pac
 
 ## Migrating from the old packages
 
-Earlier versions shipped four npm packages. Each one is now a path in `tiklive`:
+Earlier versions shipped four npm packages. Each one is now a path in `afklivedesk`:
 
 | Before                       | After                |
 | ---------------------------- | -------------------- |
-| `@tiklive/server`            | `tiklive`            |
-| `@tiklive/server/node`       | `tiklive/node`       |
-| `@tiklive/server/bun`        | `tiklive/bun`        |
-| `@tiklive/core`              | `tiklive/core`       |
-| `@tiklive/core/testing`      | `tiklive/testing`    |
-| `@tiklive/contracts`         | `tiklive/contracts`  |
-| `@tiklive/client`            | `tiklive/client`     |
-| `@tiklive/client/tiklive.js` | `tiklive/tiklive.js` |
+| `@afklivedesk/server`            | `afklivedesk`            |
+| `@afklivedesk/server/node`       | `afklivedesk/node`       |
+| `@afklivedesk/server/bun`        | `afklivedesk/bun`        |
+| `@afklivedesk/core`              | `afklivedesk/core`       |
+| `@afklivedesk/core/testing`      | `afklivedesk/testing`    |
+| `@afklivedesk/contracts`         | `afklivedesk/contracts`  |
+| `@afklivedesk/client`            | `afklivedesk/client`     |
+| `@afklivedesk/client/afklivedesk.js` | `afklivedesk/afklivedesk.js` |
 
-The `tiklive` command is unchanged.
+The `afklivedesk` command is unchanged.

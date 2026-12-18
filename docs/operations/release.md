@@ -1,8 +1,8 @@
 # Release runbook
 
-> For maintainers. Using tiklive? See [docs/user](../user/).
+> For maintainers. Using afklivedesk? See [docs/user](../user/).
 
-tiklive ships as one npm package, `tiklive`, and a Tauri v2 desktop installer (Windows NSIS/MSI).
+afklivedesk ships as one npm package, `afklivedesk`, and a Tauri v2 desktop installer (Windows NSIS/MSI).
 Releases use a **dual-channel architecture** with automated CI/CD on GitHub Actions.
 
 **Code vs binaries — hard separation:**
@@ -163,7 +163,7 @@ For `canary` (Development):
 | Remote        | URL                                               | Purpose           |
 | ------------- | ------------------------------------------------- | ----------------- |
 | `origin`      | `https://github.com/vxnez/AFK-LiveDesk`  | Primary GitHub    |
-| `local-audit` | `C:\Users\vaan.afk\Documents\LIVE\_audit\tiklive` | Local disk backup |
+| `local-audit` | `C:\Users\vaan.afk\Documents\LIVE\_audit\afklivedesk` | Local disk backup |
 
 Both remotes receive all pushes from `sync:canary` and `promote:stable`.
 

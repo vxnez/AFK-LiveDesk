@@ -1,6 +1,6 @@
 # AFK LiveDesk
 
-**AFK LiveDesk** es un fork Windows de [tiklive](https://github.com/talkaboutdesign/tiklive) que
+**AFK LiveDesk** es una plataforma Windows nativa que
 convierte los chats de **TikTok LIVE, Twitch, Kick y YouTube** en un solo sistema unificado de eventos
 JSON tipados para overlays de OBS Studio, con motor de reglas y alertas, localización oficial al español
 de México (`es-MX`), síntesis de voz neural **100 % offline** (Piper TTS), interactividad en vivo
@@ -33,15 +33,15 @@ El análisis estructural del repositorio (4712 nodos, 10006 aristas, 202 comunid
 │                        packages/server (Bun/TypeScript)                      │
 │  SessionManager • HTTP/WS routes • multichat/ (4 conectores + hub) •        │
 │  rules/ (RuleEngine) • tts/ (PiperTTS) • points/ • twitch/ • native/        │
-│  CLI `tiklive` (bin.ts)                                                     │
+│  CLI `afklivedesk` (bin.ts)                                                     │
 └────────┬───────────────────────────┬───────────────────────┬───────────────┘
          │                           │                       │
          ▼                           ▼                       ▼
 ┌─────────────────┐       ┌─────────────────┐       ┌─────────────────┐
 │ packages/core   │       │ packages/client │       │ crates/         │
-│ (TypeScript)    │       │ (TypeScript)    │       │ tiklive-native  │
-│ LiveConnection  │       │ TikLive client  │       │ (Rust)          │
-│ TikTokWeb       │       │ dist/tiklive.js │       │ Piper TTS + ZIP │
+│ (TypeScript)    │       │ (TypeScript)    │       │ afklivedesk-native  │
+│ LiveConnection  │       │ AfkLiveDesk client  │       │ (Rust)          │
+│ TikTokWeb       │       │ dist/afklivedesk.js │       │ Piper TTS + ZIP │
 │ proto/ decoders │       │ zero-runtime-deps                  │
 └────────┬────────┘       └─────────────────┘       └────────┬────────┘
          │                                                  (opcional)
@@ -72,7 +72,7 @@ El análisis estructural del repositorio (4712 nodos, 10006 aristas, 202 comunid
 | **Interactividad** | `PollManager.ts`, `wheel.ts`, `rewards.ts` | Encuestas, ruleta, tienda de canjes | 0.12–0.14 |
 | **TikTok Core** | `LiveConnection.ts`, `core/src/testing.ts` | Conector WebSocket TikTok LIVE, protobuf decoders | 0.09 |
 | **Tauri Desktop** | `src-tauri/src/lib.rs`, `audio.rs`, `hud.rs` | Shell Rust, sidecar, tray, HUD, audio, shortcuts | 0.07–0.11 |
-| **Native Engine** | `crates/tiklive-native/src/lib.rs`, `bundle.rs`, `zip.rs` | Piper TTS Rust + ZIP import/export | 0.11–0.17 |
+| **Native Engine** | `crates/afklivedesk-native/src/lib.rs`, `bundle.rs`, `zip.rs` | Piper TTS Rust + ZIP import/export | 0.11–0.17 |
 | **Overlays Web** | `examples/overlays/` (multichat.js, overlays-fx.js) | Dashboard + 7 overlays OBS (HTML plano, sin build) | 0.05–0.13 |
 | **Releases/CI** | `release-channel.ts`, `.github/workflows/channels.yml` | Dual canal canary/main, NSIS/MSI, GitHub Releases | 0.08–0.39 |
 
@@ -86,10 +86,10 @@ El análisis estructural del repositorio (4712 nodos, 10006 aristas, 202 comunid
 |------|-----------|
 | `packages/contracts` | Esquemas de eventos y protocolo (Effect Schema). `PROTOCOL_VERSION` y `sanitizeTtsNickname`. |
 | `packages/core` | Conector TikTok LIVE: `LiveConnection`, `TikTokWeb`, errores, decodificadores protobuf (`proto/`), `demoEvents`, fakes. |
-| `packages/server` | `SessionManager`, `Session`, rutas HTTP/WS (`http.ts`), `multichat/` (4 conectores + hub, localización, encuestas, ruleta, tienda, recompensas), `twitch/`, `rules/`, `tts/`, `points/`, `native/`, `platform/` (Bun y Node), CLI `tiklive` (`bin.ts`). |
-| `packages/client` | Cliente `TikLive` para navegador/Node/Bun, compilado a `dist/tiklive.js` (servido como `/tiklive.js`). Sin Effect, sin dependencias de runtime. |
+| `packages/server` | `SessionManager`, `Session`, rutas HTTP/WS (`http.ts`), `multichat/` (4 conectores + hub, localización, encuestas, ruleta, tienda, recompensas), `twitch/`, `rules/`, `tts/`, `points/`, `native/`, `platform/` (Bun y Node), CLI `afklivedesk` (`bin.ts`). |
+| `packages/client` | Cliente `AfkLiveDesk` para navegador/Node/Bun, compilado a `dist/afklivedesk.js` (servido como `/afklivedesk.js`). Sin Effect, sin dependencias de runtime. |
 | `apps/tauri-desktop` | Shell Tauri v2 (Rust): sidecar del servidor, tray, atajos globales soundboard, HUD. Instaladores en `src-tauri/target/release/bundle/`. |
-| `crates/tiklive-native` | Motor Rust opcional: Piper TTS y ZIP. El servidor funciona sin él (fallback TypeScript). |
+| `crates/afklivedesk-native` | Motor Rust opcional: Piper TTS y ZIP. El servidor funciona sin él (fallback TypeScript). |
 | `examples/overlays` | Dashboard y suite de overlays OBS (HTML plano, sin paso de build). |
 | `scripts` | `release-channel.ts` (canales), `stage-tauri-binaries.ts` (sidecars), `build-binaries.ts`, `release.ts`, `embed-assets.ts`. |
 | `docs` | Índices en `docs/README.md`: `user/`, `operations/release.md`, `PROTOCOL.md`, `MULTICHAT_ARCHITECTURE.md`, `ARCHITECTURE.md`, `SDD/`. |
@@ -126,7 +126,7 @@ unificado con insignias oficiales de cada plataforma, visible en el dashboard y 
 - **Variables dinámicas** en plantillas de TTS (nickname, mensaje, regalo, cantidad, plataforma, etc.).
 - **Filtro heurístico opcional** (`packages/server/src/tts/languageFilter.ts`): detector determinista
   español/inglés para leer solo los comentarios mayormente en español.
-- **Acelerador nativo opcional:** `crates/tiklive-native` ejecuta Piper en Rust; sin él, el servidor usa
+- **Acelerador nativo opcional:** `crates/afklivedesk-native` ejecuta Piper en Rust; sin él, el servidor usa
   el binario `piper.exe` del vendor o la ruta TypeScript puro.
 
 ### Interactividad, estadísticas y puntos/ranking multiplataforma
@@ -163,7 +163,7 @@ Agrega `&token=…` si el servidor corre con `--token`.
 | Requisito | Detalle |
 |-----------|---------|
 | **Bun 1.4.3** | Fijado en `package.json` (`packageManager`). Usa `bun`, no npm/pnpm/yarn. |
-| **Rust/Cargo** | Necesario para `apps/tauri-desktop` y `crates/tiklive-native` (sidecars, `native:build`). |
+| **Rust/Cargo** | Necesario para `apps/tauri-desktop` y `crates/afklivedesk-native` (sidecars, `native:build`). |
 | **WebView2** | Runtime del escritorio Tauri en Windows (incluido en Windows 10/11 actuales). |
 | **Node 22+** | Opcional: ejecutar el servidor o las pruebas en runtime Node (`bun run test:node`). |
 
@@ -206,7 +206,7 @@ TypeScript puro).
 bun run dev                    # compila el cliente y corre el servidor con --watch en http://127.0.0.1:8080
 bun run start                  # igual, sin watch
 bun run tauri:dev              # app de escritorio Tauri (sidecar de servidor en 127.0.0.1:8090)
-bun run build                  # construye los paquetes con script build (cliente -> dist/tiklive.js)
+bun run build                  # construye los paquetes con script build (cliente -> dist/afklivedesk.js)
 ```
 
 ### Validación
@@ -215,7 +215,7 @@ bun run build                  # construye los paquetes con script build (client
 bun run typecheck              # tsc --noEmit en todos los paquetes del workspace
 bun run test                   # pruebas en runtime Bun (bun --bun vp test run)
 bun run test:node              # mismas pruebas en runtime Node
-bun run native:test            # cargo test -p tiklive-native (motor Rust)
+bun run native:test            # cargo test -p afklivedesk-native (motor Rust)
 bun run lint                   # vp lint
 bun run fmt                    # vp fmt (print width 110)
 bun run check                  # vp check + typecheck
@@ -295,27 +295,27 @@ en `origin` + `local-audit`) y se re-ejecuta solo el paso de release.
 | Remote | URL | Propósito |
 |--------|-----|-----------|
 | `origin` | `https://github.com/vxnez/AFK-LiveDesk` | GitHub principal |
-| `local-audit` | `C:\Users\vaan.afk\Documents\LIVE\_audit\tiklive` | Respaldo en disco |
+| `local-audit` | `C:\Users\vaan.afk\Documents\LIVE\_audit\afklivedesk` | Respaldo en disco |
 
 ---
 
 ## Uso como librería
 
-Los subpaths de `tiklive` (publicados desde `packages/server`) son API pública:
+Los subpaths de `afklivedesk` (publicados desde `packages/server`) son API pública:
 
 | Import | Qué es |
 |--------|--------|
-| `tiklive` | El servidor: `Server.layer`, `SessionManager`, `Session`, `routes` |
-| `tiklive/bun` | Servidor sobre el HTTP server de Bun: `layer`, `runMain` |
-| `tiklive/node` | Servidor sobre el HTTP server de Node: `layer`, `runMain` |
-| `tiklive/core` | Conector TikTok: `LiveConnection`, `TikTokWeb`, errores, `demoEvents` |
-| `tiklive/client` | Cliente `TikLive` para navegador/Bun/Node. Sin dependencias de runtime |
-| `tiklive/contracts` | Esquemas y tipos de eventos y protocolo |
-| `tiklive/testing` | Dobles de prueba: socket programable, búsquedas de sala, constructores de frames |
-| `tiklive/tiklive.js` | Bundle del cliente, servido en `/tiklive.js` |
+| `afklivedesk` | El servidor: `Server.layer`, `SessionManager`, `Session`, `routes` |
+| `afklivedesk/bun` | Servidor sobre el HTTP server de Bun: `layer`, `runMain` |
+| `afklivedesk/node` | Servidor sobre el HTTP server de Node: `layer`, `runMain` |
+| `afklivedesk/core` | Conector TikTok: `LiveConnection`, `TikTokWeb`, errores, `demoEvents` |
+| `afklivedesk/client` | Cliente `AfkLiveDesk` para navegador/Bun/Node. Sin dependencias de runtime |
+| `afklivedesk/contracts` | Esquemas y tipos de eventos y protocolo |
+| `afklivedesk/testing` | Dobles de prueba: socket programable, búsquedas de sala, constructores de frames |
+| `afklivedesk/afklivedesk.js` | Bundle del cliente, servido en `/afklivedesk.js` |
 
 ```ts
-import { LiveConnection } from "tiklive/core";
+import { LiveConnection } from "afklivedesk/core";
 import { Effect, Stream } from "effect";
 
 LiveConnection.events("someone").pipe(
@@ -326,9 +326,9 @@ LiveConnection.events("someone").pipe(
 ```
 
 ```ts
-import { TikLive } from "tiklive/client";
+import { AfkLiveDesk } from "afklivedesk/client";
 
-const live = new TikLive({ username: "demo", server: "ws://127.0.0.1:8080/ws" });
+const live = new AfkLiveDesk({ username: "demo", server: "ws://127.0.0.1:8080/ws" });
 live.on("gift", (e) => {
   if (!e.streaking) console.log(`${e.user.nickname} envio ${e.repeatCount}x ${e.giftName}`);
 });
@@ -366,7 +366,7 @@ live.on("gift", (e) => {
 
 ## Licencia
 
-[MIT](LICENSE). Basado en tiklive, Copyright 2026 Talkabout Design LLC. Los assets de `vendor/`
+[MIT](LICENSE). Copyright 2026 vxnez. Los assets de `vendor/`
 (Piper y modelos de voz) se rigen por sus propias licencias.
 
 ---

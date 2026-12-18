@@ -1,6 +1,6 @@
 # Wire protocol
 
-This is the JSON protocol between a tiklive server and its clients (overlays, dashboards,
+This is the JSON protocol between a afklivedesk server and its clients (overlays, dashboards,
 apps). The schemas live in [`packages/contracts`](../packages/contracts/src); this page
 describes them. If the two disagree, the schemas win and this page needs a fix.
 
@@ -98,7 +98,7 @@ or `msgId` in separate publications does not merge them. With `replay: false`, a
 Replay is sent oldest first, before the live queue is drained. Queued events evicted from history and likes
 or viewer-count updates can therefore arrive after newer replayed events.
 
-The browser client (`TikLive`) re-sends `replay: true` on every reconnect, so events missed during
+The browser client (`AfkLiveDesk`) re-sends `replay: true` on every reconnect, so events missed during
 the gap can arrive if they are still in history. It skips a **replayed** event (`replay: true`) whose `msgId`
 it has already delivered, so a reconnect doesn't show old events twice. Live events are never filtered.
 Missing, empty, and `"0"` ids are never skipped.
@@ -250,9 +250,9 @@ falling back to the local `gh` CLI when the repository is private or the API is 
     "latestTitle": "0.7.0",
     "publishedAt": "2026-12-01T10:00:00Z",
     "notes": "Release notes (markdown body)",
-    "assetName": "tiklive_0.7.0_x64-setup.exe",
+    "assetName": "afklivedesk_0.7.0_x64-setup.exe",
     "assetSize": 12345678,
-    "downloadUrl": "https://github.com/.../download/v0.7.0/tiklive_0.7.0_x64-setup.exe",
+    "downloadUrl": "https://github.com/.../download/v0.7.0/afklivedesk_0.7.0_x64-setup.exe",
     "source": "github"
   }
   ```
@@ -279,7 +279,7 @@ falling back to the local `gh` CLI when the repository is private or the API is 
 
 When the state is `downloaded`, the Tauri shell runs the command `install_update_package` with
 `{ path: filePath }`. The Rust side validates that the file lives in the temp directory and its
-name contains `tiklive`, launches the installer detached and interactive (so Windows can show
+name contains `afklivedesk`, launches the installer detached and interactive (so Windows can show
 its UAC prompt and progress; silent flags made failures invisible) and exits the app so the
 installer can replace the binaries. The dashboard can also call `open_installer_folder` with
 `{ path: filePath }` — it passes the same guards and only reveals the file in the OS file
@@ -288,7 +288,7 @@ manager; it never executes it.
 ## Event types
 
 Every event has `type`, `timestamp` (unix ms, when TikTok created the message, or when
-tiklive received it if TikTok didn't say), and usually `msgId` (TikTok's message ID, used for
+afklivedesk received it if TikTok didn't say), and usually `msgId` (TikTok's message ID, used for
 de-duplication). `user` is a `LiveUser`:
 
 ```ts
