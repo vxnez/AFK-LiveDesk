@@ -4,10 +4,10 @@ import {
   type FiredAction,
   type LiveEvent,
   type SessionStatus,
-} from "@tiklive/contracts";
-import { PROTOCOL_VERSION, TikLive } from "./index.ts";
+} from "@afklivedesk/contracts";
+import { PROTOCOL_VERSION, AfkLiveDesk } from "./index.ts";
 
-/** Minimal stand-in for the WebSocket API surface used by TikLive. */
+/** Minimal stand-in for the WebSocket API surface used by AfkLiveDesk. */
 class FakeSocket {
   static instances: FakeSocket[] = [];
 
@@ -87,7 +87,7 @@ afterEach(() => {
 
 describe("subscribe", () => {
   it("sends subscribe on open, omitting events when not given", () => {
-    const live = new TikLive({ server, username: "alice", WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, username: "alice", WebSocket: FakeWebSocket });
     const ws = lastSocket();
     expect(ws.sent).toHaveLength(0);
     ws.open();
@@ -99,7 +99,7 @@ describe("subscribe", () => {
   });
 
   it("sends events and replay when given", () => {
-    const live = new TikLive({
+    const live = new AfkLiveDesk({
       server,
       username: "alice",
       events: ["chat", "gift"],
@@ -117,7 +117,7 @@ describe("subscribe", () => {
   });
 
   it("sends an empty events array for status-only subscriptions", () => {
-    const live = new TikLive({ server, username: "alice", events: [], WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, username: "alice", events: [], WebSocket: FakeWebSocket });
     lastSocket().open();
     expect(JSON.parse(lastSocket().sent[0] ?? "").events).toEqual([]);
     live.close();
@@ -129,7 +129,7 @@ describe("subscribe", () => {
       host: "overlays.test",
       search: "?username=bob&token=t0k",
     });
-    const live = new TikLive({ WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ WebSocket: FakeWebSocket });
     expect(live.username).toBe("bob");
     expect(live.server).toBe("wss://overlays.test/ws");
     expect(lastSocket().url).toBe("wss://overlays.test/ws?token=t0k");
@@ -137,20 +137,20 @@ describe("subscribe", () => {
   });
 
   it("falls back to the demo username without a page location", () => {
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
     expect(live.username).toBe("demo");
     live.close();
   });
 
   it("throws a clear error when there is no server and no page location", () => {
     vi.stubGlobal("location", undefined);
-    expect(() => new TikLive({ WebSocket: FakeWebSocket })).toThrow(/Pass one explicitly/);
+    expect(() => new AfkLiveDesk({ WebSocket: FakeWebSocket })).toThrow(/Pass one explicitly/);
   });
 });
 
 describe("events", () => {
   it("dispatches typed events to type handlers and '*' with meta", () => {
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
     const onChat = vi.fn();
     const onAll = vi.fn();
     const onGift = vi.fn();
@@ -167,7 +167,7 @@ describe("events", () => {
   });
 
   it("reports replay as false for live events", () => {
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
     const onFollow = vi.fn();
     live.on("follow", onFollow);
     lastSocket().open();
@@ -177,7 +177,7 @@ describe("events", () => {
   });
 
   it("unsubscribes with the returned function", () => {
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
     const handler = vi.fn();
     const off = live.on("chat", handler);
     lastSocket().open();
@@ -189,7 +189,7 @@ describe("events", () => {
 
   it("isolates handler exceptions", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
     const after = vi.fn();
     live.on("chat", () => {
       throw new Error("boom");
@@ -203,7 +203,7 @@ describe("events", () => {
   });
 
   it("ignores unknown message types and invalid JSON", () => {
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
     const all = vi.fn();
     live.on("*", all);
     lastSocket().open();
@@ -218,7 +218,7 @@ describe("events", () => {
 
 describe("status, hello and error", () => {
   it("updates .status and notifies 'status' handlers", () => {
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
     const onStatus = vi.fn();
     live.on("status", onStatus);
     expect(live.status).toBeNull();
@@ -231,7 +231,7 @@ describe("status, hello and error", () => {
 
   it("passes hello and error messages to their handlers", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
     const onHello = vi.fn();
     const onError = vi.fn();
     live.on("hello", onHello);
@@ -251,7 +251,7 @@ describe("status, hello and error", () => {
 
   it("warns once when the server speaks a different protocol version", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
     lastSocket().open();
     lastSocket().receive({ type: "hello", protocolVersion: PROTOCOL_VERSION + 1, serverVersion: "x" });
     lastSocket().receive({ type: "hello", protocolVersion: PROTOCOL_VERSION + 1, serverVersion: "x" });
@@ -263,7 +263,7 @@ describe("status, hello and error", () => {
 describe("reconnect", () => {
   it("reconnects with exponential backoff and re-subscribes", () => {
     vi.useFakeTimers();
-    const live = new TikLive({ server, username: "alice", WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, username: "alice", WebSocket: FakeWebSocket });
     expect(FakeSocket.instances).toHaveLength(1);
 
     lastSocket().open();
@@ -287,7 +287,7 @@ describe("reconnect", () => {
 
   it("resets the backoff once a connection opens", () => {
     vi.useFakeTimers();
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
     lastSocket().drop(); // 500 ms
     vi.advanceTimersByTime(500);
     lastSocket().drop(); // 1000 ms
@@ -303,7 +303,7 @@ describe("reconnect", () => {
 
   it("caps the backoff at 10 seconds", () => {
     vi.useFakeTimers();
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
     for (let i = 0; i < 10; i++) {
       lastSocket().drop();
       vi.advanceTimersByTime(10_000);
@@ -319,7 +319,7 @@ describe("reconnect", () => {
 
   it("close() stops reconnecting", () => {
     vi.useFakeTimers();
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
     const onClose = vi.fn();
     live.on("close", onClose);
     lastSocket().open();
@@ -331,7 +331,7 @@ describe("reconnect", () => {
 
   it("close() cancels a pending reconnect", () => {
     vi.useFakeTimers();
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
     lastSocket().drop(); // reconnect scheduled
     live.close();
     vi.advanceTimersByTime(60_000);
@@ -340,7 +340,7 @@ describe("reconnect", () => {
 
   it("does not reconnect when reconnect: false", () => {
     vi.useFakeTimers();
-    const live = new TikLive({ server, reconnect: false, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, reconnect: false, WebSocket: FakeWebSocket });
     lastSocket().drop();
     vi.advanceTimersByTime(60_000);
     expect(FakeSocket.instances).toHaveLength(1);
@@ -354,7 +354,7 @@ describe("replay after reconnect", () => {
 
   it("does not deliver a replayed event again when its msgId was already delivered", () => {
     vi.useFakeTimers();
-    const live = new TikLive({ server, replay: true, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, replay: true, WebSocket: FakeWebSocket });
     const onChat = vi.fn();
     live.on("chat", onChat);
     lastSocket().open();
@@ -374,7 +374,7 @@ describe("replay after reconnect", () => {
 
   it("delivers a replayed event with a new msgId, one missed during the gap", () => {
     vi.useFakeTimers();
-    const live = new TikLive({ server, replay: true, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, replay: true, WebSocket: FakeWebSocket });
     const onChat = vi.fn();
     live.on("chat", onChat);
     lastSocket().open();
@@ -392,7 +392,7 @@ describe("replay after reconnect", () => {
   });
 
   it("delivers a live event even when its msgId repeats", () => {
-    const live = new TikLive({ server, replay: true, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, replay: true, WebSocket: FakeWebSocket });
     const onAll = vi.fn();
     live.on("*", onAll);
     lastSocket().open();
@@ -408,7 +408,7 @@ describe("replay after reconnect", () => {
 
   it("never skips a replayed event whose msgId is '0' or missing", () => {
     vi.useFakeTimers();
-    const live = new TikLive({ server, replay: true, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, replay: true, WebSocket: FakeWebSocket });
     const onChat = vi.fn();
     live.on("chat", onChat);
     lastSocket().open();
@@ -427,7 +427,7 @@ describe("replay after reconnect", () => {
 
   it("keeps a chat's msgId through a long run of likes, which the server never replays", () => {
     vi.useFakeTimers();
-    const live = new TikLive({ server, replay: true, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, replay: true, WebSocket: FakeWebSocket });
     const onChat = vi.fn();
     live.on("chat", onChat);
     lastSocket().open();
@@ -451,7 +451,7 @@ describe("replay after reconnect", () => {
 
   it("always delivers events without a msgId, even when repeated", () => {
     vi.useFakeTimers();
-    const live = new TikLive({ server, replay: true, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, replay: true, WebSocket: FakeWebSocket });
     const onFollow = vi.fn();
     live.on("follow", onFollow);
     lastSocket().open();
@@ -479,7 +479,7 @@ describe("actions", () => {
   };
 
   it("asks for actions in the subscribe message only when actions is set", () => {
-    const live = new TikLive({ server, username: "alice", actions: true, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, username: "alice", actions: true, WebSocket: FakeWebSocket });
     lastSocket().open();
     expect(JSON.parse(lastSocket().sent[0] ?? "")).toEqual({
       action: "subscribe",
@@ -491,7 +491,7 @@ describe("actions", () => {
   });
 
   it("passes action messages to 'action' handlers with the username, but not to '*'", () => {
-    const live = new TikLive({ server, actions: true, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, actions: true, WebSocket: FakeWebSocket });
     const onAction = vi.fn();
     const onAll = vi.fn();
     live.on("action", onAction);
@@ -516,7 +516,7 @@ describe("gifts", () => {
     const gift = { giftId: 5655, name: "Rose", diamondCount: 1, imageUrl: "", streakable: true };
     const fetchMock = vi.fn(async (_input: URL | string) => new Response(JSON.stringify({ gifts: [gift] })));
     vi.stubGlobal("fetch", fetchMock);
-    const live = new TikLive({ server: "wss://overlays.test/ws", token: "t0k", WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server: "wss://overlays.test/ws", token: "t0k", WebSocket: FakeWebSocket });
 
     expect(await live.gifts()).toEqual([gift]);
     expect(String(fetchMock.mock.calls[0]![0])).toBe("https://overlays.test/api/gifts?token=t0k");
@@ -526,7 +526,7 @@ describe("gifts", () => {
   it("uses http for a ws server and rejects on an error status", async () => {
     const fetchMock = vi.fn(async (_input: URL | string) => new Response("nope", { status: 502 }));
     vi.stubGlobal("fetch", fetchMock);
-    const live = new TikLive({ server, WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({ server, WebSocket: FakeWebSocket });
 
     await expect(live.gifts()).rejects.toThrow("HTTP 502");
     expect(String(fetchMock.mock.calls[0]![0])).toBe("http://test.local/api/gifts");

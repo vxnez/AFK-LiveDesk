@@ -12,7 +12,7 @@
  * Plain TypeScript with injected clocks/timers (like MultichatHub) so tests run
  * without real waiting.
  */
-import type { Platform, SpeakStep, TtsQueueState, TtsSettings } from "@tiklive/contracts";
+import type { Platform, SpeakStep, TtsQueueState, TtsSettings } from "@afklivedesk/contracts";
 
 export interface TtsSpeakContext {
   readonly source: Platform;

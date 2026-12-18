@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { LIVE_EVENT_TYPES, LiveEvent } from "@tiklive/contracts";
+import { LIVE_EVENT_TYPES, LiveEvent } from "@afklivedesk/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";

@@ -31,8 +31,8 @@ pub const LANDSCAPE_LISTEN_URL: &str = "rtmp://127.0.0.1:19350/live/landscape";
 /// Local RTMP url OBS uses for the portrait layout (dual streams only).
 pub const PORTRAIT_LISTEN_URL: &str = "rtmp://127.0.0.1:19351/live/portrait";
 /// Environment variable pointing at the ffmpeg binary. Without it ffmpeg is probed
-/// on PATH. Same override style as TIKLIVE_WEBMSSDK_PATH from the signer.
-pub const FFMPEG_ENV_VAR: &str = "TIKLIVE_FFMPEG_PATH";
+/// on PATH. Same override style as AFKLIVEDESK_WEBMSSDK_PATH from the signer.
+pub const FFMPEG_ENV_VAR: &str = "AFKLIVEDESK_FFMPEG_PATH";
 
 /// Relay lifecycle errors. Same wire shape as SignerError/AuthError/RoomError: a
 /// `kind` tag for the frontend plus sanitized Display text. No variant carries a URL,
@@ -40,7 +40,7 @@ pub const FFMPEG_ENV_VAR: &str = "TIKLIVE_FFMPEG_PATH";
 #[derive(Debug, Error, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RelayError {
-    #[error("ffmpeg was not found. Install it or set TIKLIVE_FFMPEG_PATH to its absolute path.")]
+    #[error("ffmpeg was not found. Install it or set AFKLIVEDESK_FFMPEG_PATH to its absolute path.")]
     FfmpegNotFound,
     #[error("ffmpeg could not be started: {reason}")]
     SpawnFailed { reason: String },
@@ -117,12 +117,12 @@ fn is_valid_rtmp_target(url: &str) -> bool {
     !authority.is_empty() && !path.is_empty()
 }
 
-/// Resolve the ffmpeg program. Precedence: an explicit TIKLIVE_FFMPEG_PATH file,
+/// Resolve the ffmpeg program. Precedence: an explicit AFKLIVEDESK_FFMPEG_PATH file,
 /// otherwise a `ffmpeg -version` probe on PATH with all stdio discarded so the probe
 /// output cannot reach the app logs.
 /// Every place ffmpeg is looked for, in priority order.
 ///
-/// The old lookup was `TIKLIVE_FFMPEG_PATH` else PATH, and it stopped on the first
+/// The old lookup was `AFKLIVEDESK_FFMPEG_PATH` else PATH, and it stopped on the first
 /// answer: a set-but-wrong variable returned FfmpegNotFound without ever trying PATH,
 /// and on a machine where ffmpeg is not on PATH at all (the measured case here: only
 /// Kdenlive and Stremio ship one) the relays could never start. The scan now continues
@@ -470,7 +470,7 @@ mod tests {
     #[test]
     fn ffmpeg_path_is_a_resolved_binary_or_none() {
         // Never mutates the environment: the other tests in this module run in
-        // parallel and would race on TIKLIVE_FFMPEG_PATH.
+        // parallel and would race on AFKLIVEDESK_FFMPEG_PATH.
         if let Some(program) = ffmpeg_path() {
             assert!(!program.as_os_str().is_empty());
             assert!(check_ffmpeg_available().is_ok());

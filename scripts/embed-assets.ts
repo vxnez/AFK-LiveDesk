@@ -1,6 +1,6 @@
 /**
  * Generates packages/server/src/generated/assets.ts: the dashboard and overlays
- * from examples/overlays plus the built client (/tiklive.js), as base64 strings
+ * from examples/overlays plus the built client (/afklivedesk.js), as base64 strings
  * decoded at module load. The standalone binary serves these.
  *
  * Run: bun scripts/embed-assets.ts (needs the client built first).
@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const overlaysDir = join(root, "examples", "overlays");
-const clientBundle = join(root, "packages", "client", "dist", "tiklive.js");
+const clientBundle = join(root, "packages", "client", "dist", "afklivedesk.js");
 const outFile = join(root, "packages", "server", "src", "generated", "assets.ts");
 
 const listFiles = (dir: string): Array<string> =>
@@ -27,11 +27,11 @@ export const embedAssets = (): { readonly count: number; readonly bytes: number 
     bundle = readFileSync(clientBundle);
   } catch {
     throw new Error(
-      `Client bundle not found at ${clientBundle}. Build it first: bun run --filter @tiklive/client build`,
+      `Client bundle not found at ${clientBundle}. Build it first: bun run --filter @afklivedesk/client build`,
     );
   }
 
-  const entries = new Map<string, Uint8Array>([["/tiklive.js", bundle]]);
+  const entries = new Map<string, Uint8Array>([["/afklivedesk.js", bundle]]);
   for (const file of listFiles(overlaysDir).sort()) {
     if (relative(overlaysDir, file) === "package.json") continue;
     const urlPath = "/" + relative(overlaysDir, file).split(sep).join("/");

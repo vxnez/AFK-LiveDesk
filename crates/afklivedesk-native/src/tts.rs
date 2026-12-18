@@ -1,6 +1,6 @@
 //! Piper TTS runner with immediate, orphan-free cancellation.
 //!
-//! The server spawns `tiklive-native tts` and kills it on skip/clear. Killing the native
+//! The server spawns `afklivedesk-native tts` and kills it on skip/clear. Killing the native
 //! process must also kill the `piper.exe` child it started — otherwise a stream of
 //! cancelled requests would leave a pile of CPU-eating orphans. On Windows the child is
 //! bound to a kill-on-close Job Object, so the OS reaps it even when our process is
@@ -281,7 +281,7 @@ mod tests {
     #[test]
     fn reports_missing_piper_binary() {
         let mut req = request();
-        req.piper = "definitely-not-here-tiklive".into();
+        req.piper = "definitely-not-here-afklivedesk".into();
         let error = run_piper(&req).expect_err("missing piper must fail");
         assert!(error.message.contains("Piper no está instalado"));
     }

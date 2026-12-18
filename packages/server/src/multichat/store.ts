@@ -11,7 +11,7 @@ import {
   MultichatSettings,
   UnifiedRuleSet,
   type Platform,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import * as Schema from "effect/Schema";
 import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -127,7 +127,7 @@ export class MultichatSettingsStore {
       return new MultichatSettingsStore(path, parsed);
     } catch (cause) {
       if (isObject(await readJson(path).catch(() => undefined))) await backupInvalid(path, Date.now());
-      console.warn("TikLive Multichat: could not read settings; using defaults.", cause);
+      console.warn("AfkLiveDesk Multichat: could not read settings; using defaults.", cause);
       return new MultichatSettingsStore(path, DEFAULT_MULTICHAT_SETTINGS);
     }
   }
@@ -188,14 +188,14 @@ export class UnifiedRulesStore {
         try {
           await writeJson(path, next);
         } catch (cause) {
-          console.warn("TikLive Multichat: could not persist migrated unified rules.", cause);
+          console.warn("AfkLiveDesk Multichat: could not persist migrated unified rules.", cause);
         }
         return new UnifiedRulesStore(path, next);
       }
       return new UnifiedRulesStore(path, parsed);
     } catch (cause) {
       if (isObject(await readJson(path).catch(() => undefined))) await backupInvalid(path, Date.now());
-      console.warn("TikLive Multichat: could not read unified rules; using an empty set.", cause);
+      console.warn("AfkLiveDesk Multichat: could not read unified rules; using an empty set.", cause);
       return new UnifiedRulesStore(path, DEFAULT_UNIFIED_RULES);
     }
   }

@@ -1,5 +1,5 @@
 /**
- * tiklive media helpers: the pure parts of the Media Library page (media.html). Plain ES module, no
+ * afklivedesk media helpers: the pure parts of the Media Library page (media.html). Plain ES module, no
  * imports and no DOM, so it can be tested under any runtime. Network calls live in media.html.
  *
  * Exports

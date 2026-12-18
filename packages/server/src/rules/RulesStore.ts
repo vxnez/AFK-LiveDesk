@@ -3,7 +3,7 @@
  * `<dataDir>/rules.json`; the in-memory one is for tests and for servers
  * started without a data directory.
  */
-import { type Rule, RuleSet } from "@tiklive/contracts";
+import { type Rule, RuleSet } from "@afklivedesk/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -47,7 +47,7 @@ export class RulesStore extends Context.Service<
      */
     readonly reload: Effect.Effect<RuleSet>;
   }
->()("@tiklive/server/RulesStore") {}
+>()("@afklivedesk/server/RulesStore") {}
 
 const FILE = "rules.json";
 const EMPTY: RuleSet = { revision: 0, rules: [] };

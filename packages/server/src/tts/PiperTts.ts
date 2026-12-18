@@ -246,7 +246,7 @@ const runPiper = (
   });
 
 /**
- * Same synthesis through the optional Rust engine (`crates/tiklive-native tts`). The native
+ * Same synthesis through the optional Rust engine (`crates/afklivedesk-native tts`). The native
  * process supervises Piper with a job object / process group, so aborting the Effect kills
  * the whole tree. Falls back to plain `runPiper` when the binary cannot be launched.
  */
@@ -293,10 +293,10 @@ const runPiperNative = async (
 };
 
 const make = (options: PiperOptions) => {
-  const piperDir = options.piperDir ?? process.env.TIKLIVE_PIPER_DIR?.trim() ?? DEFAULT_PIPER_DIR;
+  const piperDir = options.piperDir ?? process.env.AFKLIVEDESK_PIPER_DIR?.trim() ?? DEFAULT_PIPER_DIR;
   const voicesDirs =
     options.voicesDirs ??
-    (process.env.TIKLIVE_VOICES_DIR?.trim() ? [process.env.TIKLIVE_VOICES_DIR.trim()] : [DEFAULT_VOICES_DIR]);
+    (process.env.AFKLIVEDESK_VOICES_DIR?.trim() ? [process.env.AFKLIVEDESK_VOICES_DIR.trim()] : [DEFAULT_VOICES_DIR]);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const binary = join(piperDir, process.platform === "win32" ? "piper.exe" : "piper");
   const espeakData = join(piperDir, "espeak-ng-data");
@@ -349,7 +349,7 @@ const make = (options: PiperOptions) => {
         return yield* Effect.fail(ttsError("unknownVoice", `Voice "${voiceId}" was not found.`));
       }
 
-      const outputPath = join(tmpdir(), `tiklive-tts-${randomUUID()}.wav`);
+      const outputPath = join(tmpdir(), `afklivedesk-tts-${randomUUID()}.wav`);
       const args = [
         "--model",
         located.modelPath,
@@ -416,4 +416,4 @@ export class PiperTts extends Context.Service<
       lengthScale: number,
     ) => Effect.Effect<Uint8Array, TtsError>;
   }
->()("@tiklive/server/PiperTts") {}
+>()("@afklivedesk/server/PiperTts") {}

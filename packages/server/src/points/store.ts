@@ -7,7 +7,7 @@ import {
   type LiveUser,
   Platform,
   type UnifiedEvent,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

@@ -1,10 +1,10 @@
 import { mergeConfig } from "vite-plus";
 import root from "../../vite.config.ts";
 
-// The published `tiklive` package. contracts, core and client are private
+// The published `afklivedesk` package. contracts, core and client are private
 // workspace packages bundled in here, code and types, from their src/.
-const SOURCE_CONDITION = "@tiklive/source";
-const WORKSPACE = /^@tiklive\//;
+const SOURCE_CONDITION = "@afklivedesk/source";
+const WORKSPACE = /^@afklivedesk\//;
 
 export default mergeConfig(root, {
   pack: {

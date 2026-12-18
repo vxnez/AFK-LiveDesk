@@ -302,7 +302,7 @@
       <div class="columns" id="columns"></div>
     </div>
     <script type="module">
-      import { TikLive } from "/tiklive.js";
+      import { AfkLiveDesk } from "/afklivedesk.js";
       import { userColor, safeHttpUrl, finiteNumber } from "/overlays/overlays-fx.js";
 
       const params = new URLSearchParams(location.search);
@@ -363,8 +363,8 @@
 
       // Points mode doesn't use the live connection. Everything else is gifts and likes from events.
       const multichat = params.get("multichat") === "1";
-      const live = pointsMode || multichat ? null : new TikLive({ events: ["gift", "like"] });
-      const prefix = `tiklive.leaderboard.${live ? live.username : multichat ? "multichat" : "points"}.${id}.`;
+      const live = pointsMode || multichat ? null : new AfkLiveDesk({ events: ["gift", "like"] });
+      const prefix = `afklivedesk.leaderboard.${live ? live.username : multichat ? "multichat" : "points"}.${id}.`;
 
       // Storage can be unavailable (private windows), so every access is optional.
       const storageKeys = () => {

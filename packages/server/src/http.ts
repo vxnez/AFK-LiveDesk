@@ -1,10 +1,10 @@
 /**
- * HTTP + WebSocket surface of the tiklive server: the overlay WebSocket
- * (`/ws`), the REST API (`/api/*`), the client bundle (`/tiklive.js`) and
+ * HTTP + WebSocket surface of the afklivedesk server: the overlay WebSocket
+ * (`/ws`), the REST API (`/api/*`), the client bundle (`/afklivedesk.js`) and
  * optional static files. See docs/PROTOCOL.md.
  */
 import pkg from "../package.json" with { type: "json" };
-import { TikTokWeb } from "@tiklive/core";
+import { TikTokWeb } from "@afklivedesk/core";
 import {
   ClientMessage,
   ConnectTikTokRequest,
@@ -48,7 +48,7 @@ import {
   type ErrorCode,
   type LiveEventType as LiveEventTypeT,
   type ServerMessage,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import { timingSafeEqual } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
@@ -115,11 +115,11 @@ export interface HttpOptions {
    * are available. Without it the source endpoints are read-only.
    */
   readonly dataDir?: string;
-  /** Path to the built browser client, served at `/tiklive.js`. */
+  /** Path to the built browser client, served at `/afklivedesk.js`. */
   readonly clientBundle?: string;
   /**
-   * Files held in memory, keyed by URL path (e.g. "/index.html", "/overlays/chat.html", "/tiklive.js").
-   * Used when `staticDir` is not set; `/tiklive.js` falls back to it when `clientBundle` is missing.
+   * Files held in memory, keyed by URL path (e.g. "/index.html", "/overlays/chat.html", "/afklivedesk.js").
+   * Used when `staticDir` is not set; `/afklivedesk.js` falls back to it when `clientBundle` is missing.
    * Directory URLs map to their `index.html`. The filesystem is never read for these.
    */
   readonly assets?: ReadonlyMap<string, Uint8Array>;
@@ -922,7 +922,7 @@ export const routes = (options: HttpOptions = {}) => {
         const username = parseUsername(params.username ?? "");
         if (!username) return jsonError(400, "Invalid username");
         const points = yield* PointsStore;
-        const platform = url.searchParams.get("platform") as import("@tiklive/contracts").Platform | null;
+        const platform = url.searchParams.get("platform") as import("@afklivedesk/contracts").Platform | null;
         const validPlatforms = ["tiktok", "twitch", "kick", "youtube"] as const;
         if (platform && !validPlatforms.includes(platform)) {
           return jsonError(400, "Invalid platform. Must be one of: tiktok, twitch, kick, youtube");
@@ -991,7 +991,7 @@ export const routes = (options: HttpOptions = {}) => {
         const username = parseUsername(params.username ?? "");
         if (!username) return jsonError(400, "Invalid username");
         const userId = params.userId ?? "";
-        const platform = url.searchParams.get("platform") as import("@tiklive/contracts").Platform | null;
+        const platform = url.searchParams.get("platform") as import("@afklivedesk/contracts").Platform | null;
         const validPlatforms = ["tiktok", "twitch", "kick", "youtube"] as const;
         if (platform && !validPlatforms.includes(platform)) {
           return jsonError(400, "Invalid platform. Must be one of: tiktok, twitch, kick, youtube");
@@ -1979,10 +1979,10 @@ export const routes = (options: HttpOptions = {}) => {
 
   // ---- Static files ----
 
-  const clientBundle = HttpRouter.add("GET", "/tiklive.js", () => {
+  const clientBundle = HttpRouter.add("GET", "/afklivedesk.js", () => {
     const path = options.clientBundle;
     if (!path || !existsSync(path)) {
-      const bundled = assets?.get("/tiklive.js");
+      const bundled = assets?.get("/afklivedesk.js");
       if (bundled) {
         return Effect.succeed(
           HttpServerResponse.uint8Array(bundled, { contentType: MIME[".js"]!, headers: STATIC_HEADERS }),
@@ -1990,7 +1990,7 @@ export const routes = (options: HttpOptions = {}) => {
       }
       return Effect.succeed(
         HttpServerResponse.text(
-          "// tiklive client bundle not built. Run: bun run --filter @tiklive/client build\n",
+          "// afklivedesk client bundle not built. Run: bun run --filter @afklivedesk/client build\n",
           {
             status: 404,
             contentType: "text/javascript; charset=utf-8",

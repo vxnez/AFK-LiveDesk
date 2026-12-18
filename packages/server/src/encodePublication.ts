@@ -1,5 +1,5 @@
 /** Internal live-message encoder shared by all sockets served by one router. */
-import type { ServerMessage } from "@tiklive/contracts";
+import type { ServerMessage } from "@afklivedesk/contracts";
 import type { SessionMessage } from "./Session.ts";
 
 export const makePublicationEncoder = () => {

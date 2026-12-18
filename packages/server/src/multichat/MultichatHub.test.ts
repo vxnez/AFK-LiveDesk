@@ -2,7 +2,7 @@
  * Bounded unified feed: dedupe, ordering, late-event rejection and batching.
  */
 import { describe, expect, it, vi } from "@effect/vitest";
-import type { UnifiedEvent } from "@tiklive/contracts";
+import type { UnifiedEvent } from "@afklivedesk/contracts";
 import { MultichatHub } from "./MultichatHub.ts";
 
 const user = {

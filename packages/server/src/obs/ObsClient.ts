@@ -3,7 +3,7 @@
  * scenes without depending on a browser source. The original overlays keep using
  * `window.obsstudio`, so this is additive.
  */
-import type { ObsStatus } from "@tiklive/contracts";
+import type { ObsStatus } from "@afklivedesk/contracts";
 import { createHash, createHmac } from "node:crypto";
 
 export interface ObsSocket {

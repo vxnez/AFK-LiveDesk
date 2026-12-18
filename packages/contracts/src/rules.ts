@@ -183,7 +183,7 @@ export const WebhookUrl = Schema.String.check(
 export type WebhookUrl = typeof WebhookUrl.Type;
 
 /**
- * Sends an HTTP request from the computer running tiklive when the action runs. The server
+ * Sends an HTTP request from the computer running afklivedesk when the action runs. The server
  * sends it; the browser player skips this step. Requests time out after 5 seconds and are
  * not retried.
  */

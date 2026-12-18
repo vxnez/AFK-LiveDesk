@@ -1,7 +1,7 @@
 /**
  * The native bridge must stay honest about absence: binary lookup respects the
  * environment switches, and the TLNB bundle codec round-trips the container the
- * Rust side writes (crates/tiklive-native/src/bundle.rs).
+ * Rust side writes (crates/afklivedesk-native/src/bundle.rs).
  */
 import { describe, expect, it } from "@effect/vitest";
 import { mkdtemp, writeFile } from "node:fs/promises";
@@ -64,11 +64,11 @@ describe("nativeEngine bundle codec", () => {
 
 describe("nativeEngine binary lookup", () => {
   it("is disabled on demand and honors an explicit path", async () => {
-    await withEnv({ TIKLIVE_NATIVE_DISABLED: "1" }, () => {
+    await withEnv({ AFKLIVEDESK_NATIVE_DISABLED: "1" }, () => {
       expect(nativeBinaryPath()).toBeUndefined();
     });
     await withEnv(
-      { TIKLIVE_NATIVE_DISABLED: undefined, TIKLIVE_NATIVE_BIN: join(tmpdir(), "definitely-missing-xyz") },
+      { AFKLIVEDESK_NATIVE_DISABLED: undefined, AFKLIVEDESK_NATIVE_BIN: join(tmpdir(), "definitely-missing-xyz") },
       () => {
         expect(nativeBinaryPath()).toBeUndefined();
       },
@@ -76,17 +76,17 @@ describe("nativeEngine binary lookup", () => {
   });
 
   it("rejects with NativeUnavailableError when nothing can run", async () => {
-    await withEnv({ TIKLIVE_NATIVE_DISABLED: "1" }, async () => {
+    await withEnv({ AFKLIVEDESK_NATIVE_DISABLED: "1" }, async () => {
       const outcome = await runNative(["tts", "--help"]).catch((error) => error);
       expect(outcome).toBeInstanceOf(NativeUnavailableError);
     });
   });
 
   it("treats an unlaunchable binary as unavailable (fallback contract)", async () => {
-    const root = await mkdtemp(join(tmpdir(), "tiklive-native-lookup-"));
-    const fake = join(root, "tiklive-native-fake");
+    const root = await mkdtemp(join(tmpdir(), "afklivedesk-native-lookup-"));
+    const fake = join(root, "afklivedesk-native-fake");
     await writeFile(fake, "not a program");
-    await withEnv({ TIKLIVE_NATIVE_DISABLED: undefined, TIKLIVE_NATIVE_BIN: fake }, async () => {
+    await withEnv({ AFKLIVEDESK_NATIVE_DISABLED: undefined, AFKLIVEDESK_NATIVE_BIN: fake }, async () => {
       expect(nativeBinaryPath()).toBe(fake);
       // Whatever the OS says about the bogus file, the bridge surfaces it as
       // NativeUnavailableError (spawn error) or a failed run — both fall back.

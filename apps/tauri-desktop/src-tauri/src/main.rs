@@ -3,5 +3,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    tiklive_tauri_desktop::run()
+    afklivedesk_tauri_desktop::run()
 }

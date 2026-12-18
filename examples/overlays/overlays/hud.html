@@ -785,10 +785,10 @@
     <div class="hud-toast" id="hudToast" role="status" aria-live="polite"></div>
 
     <script type="module">
-      // The shared HUD helpers live in the client bundle (`/tiklive.js`). The import is
+      // The shared HUD helpers live in the client bundle (`/afklivedesk.js`). The import is
       // dynamic and optional: when the bundle is missing the overlay keeps working with
       // permissive defaults instead of breaking.
-      const hudHelpers = await import("/tiklive.js")
+      const hudHelpers = await import("/afklivedesk.js")
         .then((mod) => ({
           normalize: typeof mod.normalizeHudConfig === "function" ? mod.normalizeHudConfig : null,
           allowed: typeof mod.hudEventAllowed === "function" ? mod.hudEventAllowed : null,
@@ -1640,8 +1640,8 @@
         if (!notify) return;
 
         // Notify Tauri
-        if (window.__tikliveTauri?.invoke) {
-          window.__tikliveTauri
+        if (window.__afklivedeskTauri?.invoke) {
+          window.__afklivedeskTauri
             .invoke("hud_set_click_through", { clickThrough: enabled })
             .catch((error) => {
               console.error("[HUD] hud_set_click_through", error);
@@ -1657,8 +1657,8 @@
 
       // ---- Close button ----
       btnClose.addEventListener("click", () => {
-        if (window.__tikliveTauri?.invoke) {
-          window.__tikliveTauri.invoke("hud_hide").catch((error) => {
+        if (window.__afklivedeskTauri?.invoke) {
+          window.__afklivedeskTauri.invoke("hud_hide").catch((error) => {
             console.error("[HUD] hud_hide", error);
             hudNotice("No se pudo ocultar el HUD.", "error");
           });
@@ -1683,8 +1683,8 @@
         if (e.button !== 0) return;
         if (e.target.closest(".hud-drag-btn")) return; // Don't drag when clicking buttons
         e.preventDefault();
-        if (window.__tikliveTauri?.invoke && !state.nativeDragUnavailable) {
-          window.__tikliveTauri.invoke("hud_start_drag").catch(() => {
+        if (window.__afklivedeskTauri?.invoke && !state.nativeDragUnavailable) {
+          window.__afklivedeskTauri.invoke("hud_start_drag").catch(() => {
             state.nativeDragUnavailable = true;
             hudNotice("El arrastre nativo falló; se usa el arrastre clásico.", "error");
             beginJsDrag(e);
@@ -1708,8 +1708,8 @@
           drag.x = move.screenX;
           drag.y = move.screenY;
           if (dx === 0 && dy === 0) return;
-          if (window.__tikliveTauri?.invoke) {
-            window.__tikliveTauri
+          if (window.__afklivedeskTauri?.invoke) {
+            window.__afklivedeskTauri
               .invoke("hud_set_position", {
                 x: (window.screenX || 0) + dx,
                 y: (window.screenY || 0) + dy,
@@ -1742,8 +1742,8 @@
         if (e.button !== 0) return;
         e.preventDefault();
         let anchor = { x: window.screenX || 0, y: window.screenY || 0 };
-        if (window.__tikliveTauri?.invoke) {
-          anchor = await window.__tikliveTauri
+        if (window.__afklivedeskTauri?.invoke) {
+          anchor = await window.__afklivedeskTauri
             .invoke("hud_get_position")
             .then((pos) => ({ x: pos.x, y: pos.y }))
             .catch(() => anchor);
@@ -1772,8 +1772,8 @@
           resize.frame = 0;
           const newW = Math.max(320, resize.startW + (resize.event.clientX - resize.startX));
           const newH = Math.max(400, resize.startH + (resize.event.clientY - resize.startY));
-          if (window.__tikliveTauri?.invoke) {
-            window.__tikliveTauri
+          if (window.__afklivedeskTauri?.invoke) {
+            window.__afklivedeskTauri
               .invoke("hud_set_position", {
                 x: resize.anchorX,
                 y: resize.anchorY,
@@ -1820,8 +1820,8 @@
       // ---- Init ----
       // Load the saved configuration (filters, opacity, click-through and the custom
       // HTML/CSS/JS). A failure here never stops the overlay: it keeps the defaults.
-      if (window.__tikliveTauri?.invoke) {
-        window.__tikliveTauri
+      if (window.__afklivedeskTauri?.invoke) {
+        window.__afklivedeskTauri
           .invoke("hud_get_config")
           .then((config) => {
             applyHudConfig(config);

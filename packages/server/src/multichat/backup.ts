@@ -13,7 +13,7 @@
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
-import { MEDIA_TYPES } from "@tiklive/contracts";
+import { MEDIA_TYPES } from "@afklivedesk/contracts";
 import { isOverlayName } from "./overlayOverrides.ts";
 import {
   decodeBundle,
@@ -35,7 +35,7 @@ export const MAX_BACKUP_ENTRIES = 5_000;
 
 export interface BackupManifest {
   readonly schemaVersion: number;
-  readonly app: "tiklive";
+  readonly app: "afklivedesk";
   readonly createdAt: string;
   readonly counts: {
     readonly files: number;
@@ -350,7 +350,7 @@ export const backupFileName = (when: Date = new Date()): string => {
   const year = when.getUTCFullYear();
   const month = String(when.getUTCMonth() + 1).padStart(2, "0");
   const day = String(when.getUTCDate()).padStart(2, "0");
-  return `tiklive-backup-${year}-${month}-${day}.zip`;
+  return `afklivedesk-backup-${year}-${month}-${day}.zip`;
 };
 
 export interface BackupExportResult {
@@ -359,7 +359,7 @@ export interface BackupExportResult {
   readonly manifest: BackupManifest;
 }
 
-// ---- optional Rust acceleration (crates/tiklive-native; TS codecs are the fallback) ----
+// ---- optional Rust acceleration (crates/afklivedesk-native; TS codecs are the fallback) ----
 
 /** Packs with the native `zip-export` subcommand; `undefined` means "use the TS codec". */
 const packZipNative = async (payload: ZipEntryInput[]): Promise<Uint8Array | undefined> => {
@@ -441,7 +441,7 @@ export const createBackupZip = async (
   }
   const manifest: BackupManifest = {
     schemaVersion: BACKUP_SCHEMA_VERSION,
-    app: "tiklive",
+    app: "afklivedesk",
     createdAt: when.toISOString(),
     counts: { files: entries.length, bytes, sections },
   };
@@ -468,13 +468,13 @@ const parseManifest = (bytes: Uint8Array | undefined): BackupManifest => {
     throw new Error("El respaldo tiene una versión de esquema no válida.");
   }
   if (manifest.schemaVersion > BACKUP_SCHEMA_VERSION) {
-    throw new Error(`El respaldo usa una versión más nueva (${manifest.schemaVersion}). Actualiza tiklive.`);
+    throw new Error(`El respaldo usa una versión más nueva (${manifest.schemaVersion}). Actualiza afklivedesk.`);
   }
-  if (manifest.app !== "tiklive") throw new Error("El archivo no es un respaldo de tiklive.");
+  if (manifest.app !== "afklivedesk") throw new Error("El archivo no es un respaldo de afklivedesk.");
   const counts = manifest.counts;
   return {
     schemaVersion: manifest.schemaVersion,
-    app: "tiklive",
+    app: "afklivedesk",
     createdAt: typeof manifest.createdAt === "string" ? manifest.createdAt : "",
     counts:
       counts !== undefined && typeof counts === "object" && counts !== null
@@ -534,7 +534,7 @@ export const importBackupZip = async (
   // Safety snapshot of whatever these files currently are.
   const snapshotDir = join(dataDir, ".backup-pre-import");
   const stamp = when.toISOString().replace(/[:.]/g, "-");
-  const snapshotPath = join(snapshotDir, `tiklive-pre-import-${stamp}.zip`);
+  const snapshotPath = join(snapshotDir, `afklivedesk-pre-import-${stamp}.zip`);
   const snapshotEntries: ZipEntryInput[] = [];
   for (const file of files) {
     const existing = await readIfExists(join(dataDir, file.path));
@@ -551,7 +551,7 @@ export const importBackupZip = async (
             `${JSON.stringify(
               {
                 schemaVersion: BACKUP_SCHEMA_VERSION,
-                app: "tiklive",
+                app: "afklivedesk",
                 createdAt: when.toISOString(),
                 counts: {
                   files: snapshotEntries.length,

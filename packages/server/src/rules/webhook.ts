@@ -3,7 +3,7 @@
  * check the exact request. Webhooks run on the server, not in the browser player: a page can't
  * make cross-origin requests to LAN addresses (CSP and CORS).
  */
-import type { FiredAction, LiveEvent, TemplateVariable, WebhookStep } from "@tiklive/contracts";
+import type { FiredAction, LiveEvent, TemplateVariable, WebhookStep } from "@afklivedesk/contracts";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { type TemplateValues, webhookBodyMode } from "./evaluate.ts";
 

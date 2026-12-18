@@ -8,7 +8,7 @@
 // ffmpeg -c copy processes on 127.0.0.1:19350 (landscape) and 127.0.0.1:19351 (portrait),
 // the managed TikTokLiveState, and the three commands the dashboard calls in phase 4:
 // tiktok_check_eligibility, tiktok_start_stream and tiktok_stop_stream. The phase 4 panel
-// landed, so permissions/tiklive.toml lists these commands in both permission sets and the
+// landed, so permissions/afklivedesk.toml lists these commands in both permission sets and the
 // dashboard's Go Live overlay invokes them through the Tauri bridge.
 //
 // Privacy rule for the whole module: no command returns or logs cookies, stream keys or
@@ -203,7 +203,7 @@ impl TikTokLiveState {
         let stop = Arc::new(AtomicBool::new(false));
         let worker_flag = stop.clone();
         let spawned = std::thread::Builder::new()
-            .name("tiklive-ping".to_string())
+            .name("afklivedesk-ping".to_string())
             .spawn(move || ping_loop(client, user_agent, room_id, &worker_flag));
         // A failure to spawn leaves the session working without the keepalive; webcast
         // tolerates short idle gaps, and the stop flow stays correct either way.
@@ -326,7 +326,7 @@ async fn close_room(
 
 /// Title marker the finish script uses to report the fetch outcome back to Rust: the
 /// proven no-IPC eval channel (same mechanism as the SDK probe in sdk.rs).
-const FINISH_TITLE_MARKER: &str = "__TIKLIVE_FINISH__";
+const FINISH_TITLE_MARKER: &str = "__AFKLIVEDESK_FINISH__";
 /// Label of the hidden probe window, distinct from the SDK probe window label.
 const FINISH_PROBE_LABEL: &str = "tiktok-finish-probe";
 /// Poll rounds against an already-loaded login window (~7.5 s worst case).
@@ -372,7 +372,7 @@ fn finish_probe_script(url: &str) -> Option<String> {
     ))
 }
 
-/// Reads the title channel: `__TIKLIVE_FINISH__` + percent-encoded `http|code`.
+/// Reads the title channel: `__AFKLIVEDESK_FINISH__` + percent-encoded `http|code`.
 /// "pending" (or anything unparsable) means the fetch has not answered yet.
 fn parse_finish_title(title: &str) -> Option<(u16, i64)> {
     let rest = title.strip_prefix(FINISH_TITLE_MARKER)?;
@@ -893,7 +893,7 @@ mod tests {
 
     #[test]
     fn diagnostics_report_the_real_blockers_without_secrets() {
-        let dir = std::env::temp_dir().join(format!("tiklive-diag-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("afklivedesk-diag-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let file = dir.join("cookies.json");
         std::fs::write(
@@ -926,7 +926,7 @@ mod tests {
 
     #[test]
     fn diagnostics_name_a_file_that_cannot_open_a_session() {
-        let dir = std::env::temp_dir().join(format!("tiklive-diag-bad-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("afklivedesk-diag-bad-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let file = dir.join("cookies.json");
         std::fs::write(
@@ -1157,7 +1157,7 @@ mod tests {
         let pending = format!("{FINISH_TITLE_MARKER}pending");
         assert_eq!(parse_finish_title(&pending), None);
         // Wrong marker, unparsable payload, or a bare network failure shape.
-        assert_eq!(parse_finish_title("__TIKLIVE_SDK__1|2"), None);
+        assert_eq!(parse_finish_title("__AFKLIVEDESK_SDK__1|2"), None);
         assert_eq!(
             parse_finish_title(&format!("{FINISH_TITLE_MARKER}x|y")),
             None

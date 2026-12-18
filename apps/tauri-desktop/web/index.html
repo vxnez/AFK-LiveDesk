@@ -165,7 +165,7 @@
 
       // Also listen for the server port to be ready (dashboard will open)
       window.addEventListener('message', (event) => {
-        if (event.data?.type === 'tiklive:server-ready') {
+        if (event.data?.type === 'afklivedesk:server-ready') {
           document.getElementById('status').textContent = 'Servidor listo. Redirigiendo…';
           document.getElementById('status').className = 'status success';
           document.getElementById('spinner').style.display = 'none';

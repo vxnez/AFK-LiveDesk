@@ -42,7 +42,7 @@ import {
   type UpdateChannel,
   type WheelSegment,
   type WheelSpin,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -135,7 +135,7 @@ export interface MultichatServiceShape {
   ) => Effect.Effect<RedeemOutcome, Error>;
   readonly connectTikTok: (
     input: string,
-  ) => Effect.Effect<import("@tiklive/contracts").MultichatStatus, Error>;
+  ) => Effect.Effect<import("@afklivedesk/contracts").MultichatStatus, Error>;
   readonly disconnectTikTok: Effect.Effect<void>;
   readonly connectTwitch: Effect.Effect<unknown, Error>;
   readonly disconnectTwitch: Effect.Effect<void>;
@@ -145,11 +145,11 @@ export interface MultichatServiceShape {
   ) => Effect.Effect<MultichatSettings, Error>;
   readonly connectKick: (
     channel?: string,
-  ) => Effect.Effect<import("@tiklive/contracts").MultichatStatus, Error>;
+  ) => Effect.Effect<import("@afklivedesk/contracts").MultichatStatus, Error>;
   readonly disconnectKick: Effect.Effect<void>;
   readonly connectYouTube: (
     source?: string,
-  ) => Effect.Effect<import("@tiklive/contracts").MultichatStatus, Error>;
+  ) => Effect.Effect<import("@afklivedesk/contracts").MultichatStatus, Error>;
   readonly disconnectYouTube: Effect.Effect<void>;
   readonly startTwitchAuth: Effect.Effect<DeviceAuthStart, Error>;
   readonly twitchAuthState: Effect.Effect<unknown>;
@@ -159,13 +159,13 @@ export interface MultichatServiceShape {
   readonly disconnectObs: Effect.Effect<void>;
   readonly refreshObsScenes: Effect.Effect<ReadonlyArray<string>, Error>;
   readonly setObsScene: (scene: string) => Effect.Effect<void, Error>;
-  readonly getRules: Effect.Effect<import("@tiklive/contracts").UnifiedRuleSet>;
+  readonly getRules: Effect.Effect<import("@afklivedesk/contracts").UnifiedRuleSet>;
   /** Current values of the persistent named counters (`{count:clave}`). */
   readonly getCounters: Effect.Effect<import("../rules/counters.ts").CounterValues>;
   readonly saveRules: (
     revision: number,
     rules: ReadonlyArray<UnifiedRule>,
-  ) => Effect.Effect<import("@tiklive/contracts").UnifiedRuleSet, Error>;
+  ) => Effect.Effect<import("@afklivedesk/contracts").UnifiedRuleSet, Error>;
   /** Evaluates a local test event. It never enters history, points or real stats. */
   readonly simulateEvent: (request: SimulateEventRequest) => Effect.Effect<SimulateEventResult, Error>;
   /**
@@ -173,11 +173,11 @@ export interface MultichatServiceShape {
    * take effect on the next explicit connect; live connections keep running untouched.
    */
   readonly reloadFromDisk: Effect.Effect<void, Error>;
-  readonly status: import("@tiklive/contracts").MultichatStatus;
+  readonly status: import("@afklivedesk/contracts").MultichatStatus;
 }
 
 export class MultichatService extends Context.Service<MultichatService, MultichatServiceShape>()(
-  "@tiklive/server/MultichatService",
+  "@afklivedesk/server/MultichatService",
 ) {}
 
 /** Runs an async adapter call and normalizes thrown values into Error. */
@@ -1053,7 +1053,7 @@ export const make = (options: MultichatOptions = {}) =>
       });
     });
 
-    const stateFromSession = (status: import("@tiklive/contracts").SessionStatus): PlatformStatusPatch => ({
+    const stateFromSession = (status: import("@afklivedesk/contracts").SessionStatus): PlatformStatusPatch => ({
       state:
         status.state === "live"
           ? "connected"
@@ -1142,7 +1142,7 @@ export const make = (options: MultichatOptions = {}) =>
         ...(request.isSubscriber ? { isSubscriber: true } : {}),
         ...(request.isFollower ? { isFollower: true } : {}),
         ...(request.isBroadcaster ? { isBroadcaster: true } : {}),
-      } satisfies import("@tiklive/contracts").UnifiedUser;
+      } satisfies import("@afklivedesk/contracts").UnifiedUser;
       const base = {
         id: `simulation:${request.platform}:${timestamp}:${simulationSequence}`,
         platform: request.platform,

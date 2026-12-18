@@ -8,8 +8,8 @@
  * line) runs when the spin animation ends, so the effect follows the pointer
  * instead of spoiling the suspense.
  */
-import { WheelSegment } from "@tiklive/contracts";
-import type { Platform, SaveWheelRequest, WheelSpin } from "@tiklive/contracts";
+import { WheelSegment } from "@afklivedesk/contracts";
+import type { Platform, SaveWheelRequest, WheelSpin } from "@afklivedesk/contracts";
 import { randomBytes, randomInt } from "node:crypto";
 import { join } from "node:path";
 import * as Schema from "effect/Schema";
@@ -46,7 +46,7 @@ export class WheelStore {
       const state = decodeSegments(isObject(raw) ? raw : { segments: [] });
       return new WheelStore(path, [...state.segments]);
     } catch (cause) {
-      console.warn("TikLive Multichat: could not read the wheel; starting empty.", cause);
+      console.warn("AfkLiveDesk Multichat: could not read the wheel; starting empty.", cause);
       return new WheelStore(path, []);
     }
   }

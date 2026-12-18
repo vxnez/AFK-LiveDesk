@@ -1,7 +1,7 @@
 //! Fast, safe ZIP packaging for backups.
 //!
-//! `tiklive zip-export` turns a bundle container (see [`crate::bundle`]) into a standard
-//! deflate ZIP. `tiklive zip-import` reads a ZIP back into a bundle, applying the same
+//! `afklivedesk zip-export` turns a bundle container (see [`crate::bundle`]) into a standard
+//! deflate ZIP. `afklivedesk zip-import` reads a ZIP back into a bundle, applying the same
 //! hard limits and zip-slip rules the TypeScript codec enforces, so either engine can
 //! read the other's output. Errors split in two kinds: `Data` means the archive itself is
 //! invalid (the caller must surface it), `Infra` means an I/O problem on this machine
@@ -205,7 +205,7 @@ mod tests {
     fn temp_path(tag: &str) -> PathBuf {
         let mut path = std::env::temp_dir();
         let unique = format!(
-            "tiklive-native-test-{tag}-{}-{}",
+            "afklivedesk-native-test-{tag}-{}-{}",
             std::process::id(),
             uuid_like_suffix()
         );
@@ -266,7 +266,7 @@ mod tests {
         let entries = vec![
             BundleEntry {
                 name: "manifest.json".into(),
-                data: b"{\"app\":\"tiklive\"}".to_vec(),
+                data: b"{\"app\":\"afklivedesk\"}".to_vec(),
             },
             BundleEntry {
                 name: "multichat/settings.json".into(),

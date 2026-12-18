@@ -5,7 +5,7 @@
  * no client secret is shipped or requested. The user approves the app in their
  * browser and the app polls Twitch until the authorization completes.
  */
-import type { PlatformAccount } from "@tiklive/contracts";
+import type { PlatformAccount } from "@afklivedesk/contracts";
 
 export const TWITCH_ID_BASE = "https://id.twitch.tv";
 export const TWITCH_API_BASE = "https://api.twitch.tv";

@@ -13,7 +13,7 @@ import type {
   UnifiedEvent,
   UnifiedMessageFragment,
   UnifiedUser,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import type { WebSocketFactory, WebSocketLike } from "../../twitch/TwitchClient.ts";
 
 const PUSHER_URL =

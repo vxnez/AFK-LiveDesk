@@ -489,9 +489,9 @@ push(
 const readmeSummary = summarizeReadme(readmeText);
 if (readmeSummary) push(readmeSummary, ``);
 push(
-  `- Paquete principal del servidor: \`tiklive\` (\`packages/server\`).`,
+  `- Paquete principal del servidor: \`afklivedesk\` (\`packages/server\`).`,
   `- Shell de escritorio: \`apps/tauri-desktop\` (Tauri v2, Rust).`,
-  `- Acelerador nativo opcional: \`crates/tiklive-native\` (Piper TTS + ZIP).`,
+  `- Acelerador nativo opcional: \`crates/afklivedesk-native\` (Piper TTS + ZIP).`,
   `- Overlays sin build: \`examples/overlays\`.`,
   ``,
 );

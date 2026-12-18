@@ -10,13 +10,13 @@
 
 use std::path::{Path, PathBuf};
 
-/// Script injected into the dashboard webview. It exposes a tiny `window.__tikliveTauri`
-/// handle; shell.js turns it into the full `window.tikliveDesktop` bridge. IPC from a
+/// Script injected into the dashboard webview. It exposes a tiny `window.__afklivedeskTauri`
+/// handle; shell.js turns it into the full `window.afklivedeskDesktop` bridge. IPC from a
 /// remote (http://127.0.0.1) origin requires the `remote` block in capabilities/default.json
 /// plus `withGlobalTauri` in tauri.conf.json.
 const BRIDGE_SCRIPT: &str = r#"
 (() => {
-  if (window.__tikliveTauri) return;
+  if (window.__afklivedeskTauri) return;
   const invoke = (command, args) => {
     const core = window.__TAURI__ && window.__TAURI__.core;
     if (core && typeof core.invoke === "function") return core.invoke(command, args);
@@ -24,7 +24,7 @@ const BRIDGE_SCRIPT: &str = r#"
     if (internals && typeof internals.invoke === "function") return Promise.resolve(internals.invoke(command, args));
     return Promise.reject(new Error("Tauri IPC no disponible"));
   };
-  window.__tikliveTauri = { invoke, platform: "__TIKLIVE_PLATFORM__" };
+  window.__afklivedeskTauri = { invoke, platform: "__AFKLIVEDESK_PLATFORM__" };
 })();
 "#;
 
@@ -40,7 +40,7 @@ fn platform_label() -> &'static str {
 }
 
 pub fn bridge_script() -> String {
-    BRIDGE_SCRIPT.replace("__TIKLIVE_PLATFORM__", platform_label())
+    BRIDGE_SCRIPT.replace("__AFKLIVEDESK_PLATFORM__", platform_label())
 }
 
 /// Normalizes a directory for comparison: lowercase, without trailing separators.
@@ -55,7 +55,8 @@ fn normalize_dir(path: &Path) -> String {
 /// arbitrary executables or peeking at unrelated folders):
 /// - the file must exist;
 /// - it must sit directly in the system temp dir;
-/// - its name must contain "tiklive" or "afk".
+/// - its name must contain "afk" (the installer ships as "AFK LiveDesk_..._setup.exe",
+///   which contains a space, so match on the "afk" prefix alone).
 /// Returns the lowercased file name so callers can branch on the extension.
 fn checked_package_file(path: &Path) -> Result<String, String> {
     if !path.is_file() {
@@ -66,7 +67,7 @@ fn checked_package_file(path: &Path) -> Result<String, String> {
         .and_then(|name| name.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    if !file_name.contains("tiklive") && !file_name.contains("afk") {
+    if !file_name.contains("afk") {
         return Err("El archivo no parece un instalador de AFK LiveDesk".to_string());
     }
     let parent_matches = path
@@ -190,7 +191,7 @@ mod tests {
 
     #[test]
     fn rejects_missing_file() {
-        let path = std::env::temp_dir().join("tiklive-does-not-exist-setup.exe");
+        let path = std::env::temp_dir().join("afklivedesk-does-not-exist-setup.exe");
         let error = installer_command(&path).unwrap_err();
         assert!(error.contains("no existe"), "{error}");
     }
@@ -205,7 +206,7 @@ mod tests {
 
     #[test]
     fn rejects_other_extensions() {
-        let path = temp_installer("tiklive-notes.txt");
+        let path = temp_installer("afklivedesk-notes.txt");
         let error = installer_command(&path).unwrap_err();
         assert!(error.contains(".exe o .msi"), "{error}");
         let _ = std::fs::remove_file(path);
@@ -213,7 +214,7 @@ mod tests {
 
     #[test]
     fn rejects_paths_outside_temp() {
-        let path = PathBuf::from(std::env::current_dir().unwrap().join("tiklive-setup.exe"));
+        let path = PathBuf::from(std::env::current_dir().unwrap().join("afklivedesk-setup.exe"));
         // The file does not exist here, so we hit the existence guard first; that is fine
         // because both guards reject the call. Use a real file in the project dir instead.
         if !path.is_file() {
@@ -226,31 +227,31 @@ mod tests {
 
     #[test]
     fn nsis_exe_runs_interactively_via_start() {
-        let path = temp_installer("tiklive-test-setup.exe");
+        let path = temp_installer("afklivedesk-test-setup.exe");
         let (program, args) = installer_command(&path).expect("exe accepted");
         assert_eq!(program, "cmd");
         assert_eq!(args.first().map(String::as_str), Some("/C"));
         assert_eq!(args.get(1).map(String::as_str), Some("start"));
         assert_eq!(args.get(2).map(String::as_str), Some(""));
         assert_eq!(args.len(), 4);
-        assert!(args.get(3).map(|a| a.ends_with("tiklive-test-setup.exe")).unwrap_or(false));
+        assert!(args.get(3).map(|a| a.ends_with("afklivedesk-test-setup.exe")).unwrap_or(false));
         let _ = std::fs::remove_file(path);
     }
 
     #[test]
     fn msi_runs_msiexec_interactively() {
-        let path = temp_installer("tiklive-test.msi");
+        let path = temp_installer("afklivedesk-test.msi");
         let (program, args) = installer_command(&path).expect("msi accepted");
         assert_eq!(program, "msiexec");
         assert_eq!(args.first().map(String::as_str), Some("/i"));
         assert_eq!(args.len(), 2);
-        assert!(args.get(1).map(|a| a.ends_with("tiklive-test.msi")).unwrap_or(false));
+        assert!(args.get(1).map(|a| a.ends_with("afklivedesk-test.msi")).unwrap_or(false));
         let _ = std::fs::remove_file(path);
     }
 
     #[test]
     fn reveal_shares_the_installer_guards() {
-        let missing = std::env::temp_dir().join("tiklive-reveal-missing.exe");
+        let missing = std::env::temp_dir().join("afklivedesk-reveal-missing.exe");
         let error = reveal_command(&missing).unwrap_err();
         assert!(error.contains("no existe"), "{error}");
 
@@ -259,7 +260,7 @@ mod tests {
         assert!(error.contains("AFK LiveDesk"), "{error}");
         let _ = std::fs::remove_file(foreign);
 
-        let wrong_extension = temp_installer("tiklive-reveal-notes.txt");
+        let wrong_extension = temp_installer("afklivedesk-reveal-notes.txt");
         let error = reveal_command(&wrong_extension).unwrap_err();
         assert!(error.contains(".exe o .msi"), "{error}");
         let _ = std::fs::remove_file(wrong_extension);
@@ -267,10 +268,10 @@ mod tests {
 
     #[test]
     fn reveal_points_at_the_temp_installer() {
-        let path = temp_installer("tiklive-test-reveal-setup.exe");
+        let path = temp_installer("afklivedesk-test-reveal-setup.exe");
         let (program, args) = reveal_command(&path).expect("reveal accepted");
         let joined = args.join(" ");
-        assert!(joined.contains("tiklive-test-reveal-setup.exe"), "{joined}");
+        assert!(joined.contains("afklivedesk-test-reveal-setup.exe"), "{joined}");
         #[cfg(windows)]
         {
             assert_eq!(program, "explorer");
@@ -291,8 +292,8 @@ mod tests {
     #[test]
     fn bridge_script_embeds_platform() {
         let script = bridge_script();
-        assert!(script.contains("window.__tikliveTauri"));
-        assert!(!script.contains("__TIKLIVE_PLATFORM__"));
+        assert!(script.contains("window.__afklivedeskTauri"));
+        assert!(!script.contains("__AFKLIVEDESK_PLATFORM__"));
         assert!(script.contains(platform_label()));
     }
 }

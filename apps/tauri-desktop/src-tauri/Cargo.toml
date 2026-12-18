@@ -1,12 +1,12 @@
 [package]
-name = "tiklive-tauri-desktop"
-description = "Lightweight Tauri v2 shell: supervises the tiklive server sidecar, tray, single instance and global soundboard shortcuts"
+name = "afklivedesk-tauri-desktop"
+description = "Lightweight Tauri v2 shell: supervises the afklivedesk server sidecar, tray, single instance and global soundboard shortcuts"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "tiklive_tauri_desktop"
+name = "afklivedesk_tauri_desktop"
 path = "src/lib.rs"
 
 [build-dependencies]

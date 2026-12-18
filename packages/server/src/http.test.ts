@@ -21,9 +21,9 @@ import {
 } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TikTokRequestError, TikTokWeb } from "@tiklive/core";
-import { fakeTikTokWebLayer, fakeWebSocketLayer } from "@tiklive/core/testing";
-import type { LiveEvent, SoundSearchResponse } from "@tiklive/contracts";
+import { TikTokRequestError, TikTokWeb } from "@afklivedesk/core";
+import { fakeTikTokWebLayer, fakeWebSocketLayer } from "@afklivedesk/core/testing";
+import type { LiveEvent, SoundSearchResponse } from "@afklivedesk/contracts";
 import * as Server from "./server.ts";
 import { layer as multichatLayer } from "./multichat/MultichatService.ts";
 import type * as Session from "./Session.ts";
@@ -126,7 +126,7 @@ const racingServerLayer = (
         points,
         tiktok,
         soundSearchLayer(),
-        PiperTts.layer({ piperDir: join(tmpdir(), "tiklive-no-piper"), voicesDirs: [] }),
+        PiperTts.layer({ piperDir: join(tmpdir(), "afklivedesk-no-piper"), voicesDirs: [] }),
       ),
     ),
     Layer.provideMerge(
@@ -1033,7 +1033,7 @@ describe("WebSocket protocol", () => {
 
 describe("static files and client bundle", () => {
   const makeSite = () => {
-    const root = mkdtempSync(join(tmpdir(), "tiklive-static-"));
+    const root = mkdtempSync(join(tmpdir(), "afklivedesk-static-"));
     tmpDirs.push(root);
     const site = join(root, "site");
     mkdirSync(site);
@@ -1074,23 +1074,23 @@ describe("static files and client bundle", () => {
     });
   });
 
-  it.live("returns a comment with 404 for /tiklive.js when no bundle is configured", () =>
+  it.live("returns a comment with 404 for /afklivedesk.js when no bundle is configured", () =>
     serve({}, async (base) => {
-      const res = await fetch(`${base.http}/tiklive.js`);
+      const res = await fetch(`${base.http}/afklivedesk.js`);
       expect(res.status).toBe(404);
       expect(await res.text()).toContain("client bundle not built");
     }),
   );
 
-  it.live("serves the client bundle at /tiklive.js when configured", () => {
+  it.live("serves the client bundle at /afklivedesk.js when configured", () => {
     const { root } = makeSite();
-    const bundle = join(root, "tiklive.js");
-    writeFileSync(bundle, "window.tiklive = {};");
+    const bundle = join(root, "afklivedesk.js");
+    writeFileSync(bundle, "window.afklivedesk = {};");
     return serve({ clientBundle: bundle }, async (base) => {
-      const res = await fetch(`${base.http}/tiklive.js`);
+      const res = await fetch(`${base.http}/afklivedesk.js`);
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toContain("javascript");
-      expect(await res.text()).toBe("window.tiklive = {};");
+      expect(await res.text()).toBe("window.afklivedesk = {};");
     });
   });
 
@@ -1098,7 +1098,7 @@ describe("static files and client bundle", () => {
   const embedded = new Map<string, Uint8Array>([
     ["/index.html", encoder.encode("<h1>embedded dashboard</h1>")],
     ["/overlays/chat.html", encoder.encode("<p>chat overlay</p>")],
-    ["/tiklive.js", encoder.encode("window.tiklive = { embedded: true };")],
+    ["/afklivedesk.js", encoder.encode("window.afklivedesk = { embedded: true };")],
   ]);
 
   it.live("serves in-memory assets with the content type and hardening headers", () =>
@@ -1130,12 +1130,12 @@ describe("static files and client bundle", () => {
     }),
   );
 
-  it.live("serves /tiklive.js from assets when no bundle file is configured", () =>
+  it.live("serves /afklivedesk.js from assets when no bundle file is configured", () =>
     serve({ assets: embedded }, async (base) => {
-      const res = await fetch(`${base.http}/tiklive.js`);
+      const res = await fetch(`${base.http}/afklivedesk.js`);
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toContain("javascript");
-      expect(await res.text()).toBe("window.tiklive = { embedded: true };");
+      expect(await res.text()).toBe("window.afklivedesk = { embedded: true };");
     }),
   );
 
@@ -1164,15 +1164,15 @@ describe("overlay customization", () => {
   <body>
     <div id="chat"></div>
     <script type="module">
-      import { TikLive } from "/tiklive.js";
-      new TikLive("demo").on("chat", () => {});
+      import { AfkLiveDesk } from "/afklivedesk.js";
+      new AfkLiveDesk("demo").on("chat", () => {});
     </script>
   </body>
 </html>
 `;
 
   const makeOverlaySite = () => {
-    const root = mkdtempSync(join(tmpdir(), "tiklive-overlay-site-"));
+    const root = mkdtempSync(join(tmpdir(), "afklivedesk-overlay-site-"));
     tmpDirs.push(root);
     mkdirSync(join(root, "overlays"));
     writeFileSync(join(root, "overlays", "chat.html"), factoryChat);
@@ -1180,7 +1180,7 @@ describe("overlay customization", () => {
   };
 
   const makeOverlayDataDir = () => {
-    const dir = mkdtempSync(join(tmpdir(), "tiklive-overlay-data-"));
+    const dir = mkdtempSync(join(tmpdir(), "afklivedesk-overlay-data-"));
     tmpDirs.push(dir);
     return dir;
   };
@@ -1200,11 +1200,11 @@ describe("overlay customization", () => {
       const body = (await res.json()) as Msg;
       expect(body).toMatchObject({ name: "chat", customized: false });
       expect(String(body.css)).toContain(".chat { color: red; }");
-      expect(String(body.js)).toContain('import { TikLive } from "/tiklive.js"');
+      expect(String(body.js)).toContain('import { AfkLiveDesk } from "/afklivedesk.js"');
       expect(String(body.html)).toContain('<div id="chat"></div>');
       // The parts stay injectable back into the structure.
-      expect(String(body.html)).toContain("/*__TIKLIVE_CSS__*/");
-      expect(String(body.html)).toContain("//__TIKLIVE_JS__");
+      expect(String(body.html)).toContain("/*__AFKLIVEDESK_CSS__*/");
+      expect(String(body.html)).toContain("//__AFKLIVEDESK_JS__");
     });
   });
 
@@ -1215,7 +1215,7 @@ describe("overlay customization", () => {
       const saved = await putSource(base, "chat", {
         html: '<!doctype html><html><head></head><body><div id="chat"></div></body></html>',
         css: ".chat { color: lime; }",
-        js: 'import { TikLive } from "/tiklive.js";\nnew TikLive("demo");',
+        js: 'import { AfkLiveDesk } from "/afklivedesk.js";\nnew AfkLiveDesk("demo");',
       });
       expect(saved.status).toBe(200);
       expect(await saved.json()).toMatchObject({ ok: true, customized: true });
@@ -1229,7 +1229,7 @@ describe("overlay customization", () => {
       const body = await served.text();
       expect(body).toContain(".chat { color: lime; }");
       expect(body).toContain('<script type="module">');
-      expect(body).toContain('import { TikLive } from "/tiklive.js"');
+      expect(body).toContain('import { AfkLiveDesk } from "/afklivedesk.js"');
       expect(body).not.toContain("color: red");
 
       const source = (await (await fetch(`${base.http}/api/overlays/chat/source`)).json()) as Msg;
@@ -1473,7 +1473,7 @@ describe("GET and PUT /api/rules", () => {
 
   it.live("answers 500 when the rules cannot be saved", () => {
     // A regular file where the data directory should be: the rules can't be written.
-    const root = mkdtempSync(join(tmpdir(), "tiklive-rules-"));
+    const root = mkdtempSync(join(tmpdir(), "afklivedesk-rules-"));
     tmpDirs.push(root);
     const notADir = join(root, "not-a-dir");
     writeFileSync(notADir, "x");
@@ -1643,7 +1643,7 @@ describe("actions on the WebSocket", () => {
 describe("media library", () => {
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]);
   const newDataDir = () => {
-    const dir = mkdtempSync(join(tmpdir(), "tiklive-media-"));
+    const dir = mkdtempSync(join(tmpdir(), "afklivedesk-media-"));
     tmpDirs.push(dir);
     return dir;
   };
@@ -1808,7 +1808,7 @@ describe("media library", () => {
 });
 
 describe("local TTS API", () => {
-  const missingPiper = () => join(tmpdir(), `tiklive-no-piper-${Date.now()}-${Math.random()}`);
+  const missingPiper = () => join(tmpdir(), `afklivedesk-no-piper-${Date.now()}-${Math.random()}`);
 
   it.live("reports Piper as unavailable when the runtime is missing", () => {
     const root = missingPiper();
@@ -1850,7 +1850,7 @@ describe("local TTS API", () => {
         const status = (await (await fetch(`${base.http}/api/tts/voices`)).json()) as Msg;
         if (!status.available) return;
         const res = await fetch(
-          `${base.http}/api/tts/speak?voice=es_MX-claude-high&text=${encodeURIComponent("Hola desde TikLive")}`,
+          `${base.http}/api/tts/speak?voice=es_MX-claude-high&text=${encodeURIComponent("Hola desde AfkLiveDesk")}`,
         );
         expect(res.status).toBe(200);
         expect(res.headers.get("content-type")).toBe("audio/wav");
@@ -2092,7 +2092,7 @@ describe("viewer points API", () => {
 
   it.live("answers 500 when the points can't be saved", () => {
     // A regular file where the data directory should be: nothing can be written.
-    const root = mkdtempSync(join(tmpdir(), "tiklive-points-"));
+    const root = mkdtempSync(join(tmpdir(), "afklivedesk-points-"));
     tmpDirs.push(root);
     const notADir = join(root, "not-a-dir");
     writeFileSync(notADir, "x");
@@ -2109,7 +2109,7 @@ describe("sound search", () => {
   const MP3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0x21]);
   const PAGE_URL = "https://www.myinstants.com/en/instant/dj-airhorn/";
   const newDataDir = () => {
-    const dir = mkdtempSync(join(tmpdir(), "tiklive-sounds-"));
+    const dir = mkdtempSync(join(tmpdir(), "afklivedesk-sounds-"));
     tmpDirs.push(dir);
     return dir;
   };

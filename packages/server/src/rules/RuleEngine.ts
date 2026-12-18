@@ -4,7 +4,7 @@
  * `evaluate` in ./evaluate.ts; this service adds the clock, ids and state, and sends
  * the webhook steps of the actions it fires.
  */
-import type { FiredAction, LiveEvent, WebhookStep } from "@tiklive/contracts";
+import type { FiredAction, LiveEvent, WebhookStep } from "@afklivedesk/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -60,7 +60,7 @@ export class RuleEngine extends Context.Service<
      */
     readonly test: (username: string, ruleId: string) => Effect.Effect<Option.Option<FiredAction>>;
   }
->()("@tiklive/server/RuleEngine") {}
+>()("@afklivedesk/server/RuleEngine") {}
 
 // The kind of failure only. HTTP client error messages can include the full URL, and webhook
 // query strings often hold tokens.

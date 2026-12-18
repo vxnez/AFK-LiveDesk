@@ -2,7 +2,7 @@
  * Kick connector: public API parsing, Pusher frame mapping and socket lifecycle.
  * These tests never touch the network.
  */
-import type { PlatformStatus, UnifiedEvent } from "@tiklive/contracts";
+import type { PlatformStatus, UnifiedEvent } from "@afklivedesk/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   buildKickEvent,

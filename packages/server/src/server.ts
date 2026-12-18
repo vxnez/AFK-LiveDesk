@@ -1,8 +1,8 @@
 /**
- * Composes the tiklive server: routes + sessions + TikTok connectivity.
+ * Composes the afklivedesk server: routes + sessions + TikTok connectivity.
  * Provide an `HttpServer` (see ./platform/bun.ts and ./platform/node.ts) to run it.
  */
-import { LiveConnection, type TikTokWeb } from "@tiklive/core";
+import { LiveConnection, type TikTokWeb } from "@afklivedesk/core";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";

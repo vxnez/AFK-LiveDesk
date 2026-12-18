@@ -3,7 +3,7 @@
  * deterministic angles and deferred winner actions.
  */
 import { describe, expect, it } from "@effect/vitest";
-import type { SaveWheelRequest, WheelSegment, WheelSpin } from "@tiklive/contracts";
+import type { SaveWheelRequest, WheelSegment, WheelSpin } from "@afklivedesk/contracts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -67,7 +67,7 @@ const managerWith = async (
 
 describe("WheelStore", () => {
   it("round-trips segments through disk and survives a reload", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "tiklive-wheel-"));
+    const dir = mkdtempSync(join(tmpdir(), "afklivedesk-wheel-"));
     try {
       const store = await WheelStore.load(dir);
       const segments: Array<WheelSegment> = [

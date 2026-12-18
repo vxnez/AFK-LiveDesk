@@ -3,12 +3,12 @@
  * history and offline/not-found handling. TikTok and WebSocket are faked.
  */
 import { describe, expect, it } from "@effect/vitest";
-import type { FiredAction, LiveEvent, SessionStatus } from "@tiklive/contracts";
-import * as Core from "@tiklive/core";
+import type { FiredAction, LiveEvent, SessionStatus } from "@afklivedesk/contracts";
+import * as Core from "@afklivedesk/core";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
-import { fakeTikTokWebLayer, fakeWebSocketLayer } from "@tiklive/core/testing";
+import { fakeTikTokWebLayer, fakeWebSocketLayer } from "@afklivedesk/core/testing";
 import * as Session from "./Session.ts";
 
 const USER = { userId: "1", uniqueId: "viewer", nickname: "Viewer", profilePictureUrl: "" };

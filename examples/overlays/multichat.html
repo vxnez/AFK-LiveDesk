@@ -13,7 +13,7 @@
         if (saved.compact) document.documentElement.dataset.compact = "1";
       } catch {}
       try {
-        const t = localStorage.getItem("tiklive.theme");
+        const t = localStorage.getItem("afklivedesk.theme");
         document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : "system";
       } catch {}
     </script>
@@ -3399,7 +3399,7 @@
       ></textarea>
       <p class="form-note">
         El CSS y el JS se inyectan en sus bloques originales del documento, así el overlay sigue conectado a
-        <code>/tiklive.js</code> y admite los parámetros de la URL. Guardar actualiza la vista previa al
+        <code>/afklivedesk.js</code> y admite los parámetros de la URL. Guardar actualiza la vista previa al
         instante.
       </p>
       <div class="card-actions wrap">

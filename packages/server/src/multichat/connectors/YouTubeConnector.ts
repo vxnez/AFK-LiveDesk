@@ -7,7 +7,7 @@
  * YouTube itself asks for (`timeoutMs`). No browser, no cookies, no signing.
  * Failures are reported through the connector status only.
  */
-import type { PlatformStatus, UnifiedBadge, UnifiedEvent, UnifiedUser } from "@tiklive/contracts";
+import type { PlatformStatus, UnifiedBadge, UnifiedEvent, UnifiedUser } from "@afklivedesk/contracts";
 
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";

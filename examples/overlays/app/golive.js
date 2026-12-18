@@ -8,14 +8,14 @@
 
 import { el, icon, toast } from "./shell.js";
 
-const bridge = window.__tikliveTauri;
+const bridge = window.__afklivedeskTauri;
 
 if (bridge && typeof bridge.invoke === "function") {
   mountPanel(bridge.invoke);
 }
 
 function mountPanel(invoke) {
-  const LS_PATH = "tiklive.golive.cookiesPath";
+  const LS_PATH = "afklivedesk.golive.cookiesPath";
   const LANDSCAPE_URL = "rtmp://127.0.0.1:19350/live/landscape";
   const PORTRAIT_URL = "rtmp://127.0.0.1:19351/live/portrait";
 

@@ -64,14 +64,14 @@ const QR_SWITCH_JS: &str = r#"(function () {
       var code = codes[i];
       if (!visible(code)) continue;
       var cls = code.getAttribute("class") || "";
-      if (/qr[-_]?code/i.test(cls)) { window.__tikliveQr = "shown"; return; }
-      if (code.tagName === "CANVAS") { window.__tikliveQr = "shown"; return; }
+      if (/qr[-_]?code/i.test(cls)) { window.__afklivedeskQr = "shown"; return; }
+      if (code.tagName === "CANVAS") { window.__afklivedeskQr = "shown"; return; }
       if (code.tagName === "IMG" && (code.naturalWidth || 0) > 90) {
-        window.__tikliveQr = "shown";
+        window.__afklivedeskQr = "shown";
         return;
       }
     }
-    var tries = window.__tikliveQrTries || 0;
+    var tries = window.__afklivedeskQrTries || 0;
     if (tries >= 8) return;
     var words = ["use qr", "codigo qr", "qr code", "qr"];
     var nodes = d.querySelectorAll('button, a, [role="button"], [aria-label], [data-e2e]');
@@ -87,7 +87,7 @@ const QR_SWITCH_JS: &str = r#"(function () {
       ].filter(Boolean).join(" ").toLowerCase();
       for (var k = 0; k < words.length; k += 1) {
         if (label.indexOf(words[k]) !== -1) {
-          window.__tikliveQrTries = tries + 1;
+          window.__afklivedeskQrTries = tries + 1;
           node.click();
           return;
         }
@@ -1239,7 +1239,7 @@ mod tests {
             );
         }
         assert!(script.contains("querySelectorAll"));
-        assert!(script.contains("__tikliveQr"));
+        assert!(script.contains("__afklivedeskQr"));
         assert!(script.contains("tries >= 8"));
         assert!(script.len() < 4096, "helper script grew past its budget");
     }
@@ -1427,7 +1427,7 @@ mod tests {
 
     #[test]
     fn saved_file_round_trips_through_the_session_loader() {
-        let dir = std::env::temp_dir().join(format!("tiklive-login-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("afklivedesk-login-{}", std::process::id()));
         let cookies = vec![
             cookie("sessionid", "S3CRET", ".tiktok.com"),
             cookie("ttwid", "wide", "tiktok.com"),
@@ -1441,7 +1441,7 @@ mod tests {
 
     #[test]
     fn save_refuses_sessionless_cookie_lists() {
-        let dir = std::env::temp_dir().join(format!("tiklive-login-none-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("afklivedesk-login-none-{}", std::process::id()));
         let err = save_cookies_file(&dir, &[cookie("ttwid", "w", ".tiktok.com")]).unwrap_err();
         assert!(matches!(err, LoginError::NoSessionCookies));
         assert!(!dir.join("cookies.json").exists());
@@ -1449,7 +1449,7 @@ mod tests {
 
     #[test]
     fn studio_candidates_prefer_json_and_are_ordered() {
-        let root = std::env::temp_dir().join(format!("tiklive-studio-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("afklivedesk-studio-{}", std::process::id()));
         let local = root.join("Local");
         let roaming = root.join("Roam");
         let json = local.join("TikTok LIVE Studio").join("cookies.json");
@@ -1470,7 +1470,7 @@ mod tests {
 
     #[test]
     fn studio_read_classifies_sqlite_and_bad_json() {
-        let dir = std::env::temp_dir().join(format!("tiklive-sniff-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("afklivedesk-sniff-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let sqlite = dir.join("Cookies");
         std::fs::write(&sqlite, SQLITE_MAGIC).unwrap();
@@ -1497,7 +1497,7 @@ mod tests {
 
     #[test]
     fn studio_import_prefers_working_store_and_reports_absence() {
-        let base = std::env::temp_dir().join(format!("tiklive-import-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("afklivedesk-import-{}", std::process::id()));
         let app_data = base.join("appdata-out");
         let local = base.join("local");
         let store = local.join("TikTok LIVE Studio");

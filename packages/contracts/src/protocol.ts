@@ -1,5 +1,5 @@
 /**
- * The JSON protocol spoken between a tiklive server and its clients
+ * The JSON protocol spoken between a afklivedesk server and its clients
  * (overlays, apps) over `ws://host/ws`. See docs/PROTOCOL.md.
  */
 import * as Schema from "effect/Schema";
@@ -63,7 +63,7 @@ export const SessionStatus = Schema.Struct({
   owner: Schema.optionalKey(RoomOwner),
   /** Unix ms when the current stream connection started. */
   liveSince: Schema.optionalKey(Schema.Finite),
-  /** Unix ms when TikTok says the stream started. Unlike `liveSince`, it doesn't reset when tiklive reconnects. */
+  /** Unix ms when TikTok says the stream started. Unlike `liveSince`, it doesn't reset when afklivedesk reconnects. */
   streamStartedAt: Schema.optionalKey(Schema.Finite),
   /** Stream cover image URL. */
   coverUrl: Schema.optionalKey(Schema.String),

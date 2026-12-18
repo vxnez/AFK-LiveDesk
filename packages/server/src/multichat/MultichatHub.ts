@@ -14,7 +14,7 @@ import type {
   TtsQueueState,
   UnifiedEvent,
   WheelSpin,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 
 export interface MultichatAction {
   readonly source: Platform;

@@ -3,7 +3,7 @@
  * atomic redemption flow (cooldown, balance, history).
  */
 import { describe, expect, it } from "@effect/vitest";
-import type { SaveRewardRequest } from "@tiklive/contracts";
+import type { SaveRewardRequest } from "@afklivedesk/contracts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,7 +56,7 @@ describe("RewardStore", () => {
   });
 
   it("persists rewards and history across reloads", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "tiklive-rewards-"));
+    const dir = mkdtempSync(join(tmpdir(), "afklivedesk-rewards-"));
     try {
       const store = await RewardStore.load(dir);
       await store.upsert(rewardRequest());

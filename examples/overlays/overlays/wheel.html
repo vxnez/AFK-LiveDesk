@@ -318,7 +318,7 @@
         window.addEventListener("message", (event) => {
           if (event.origin !== location.origin) return;
           const data = event.data;
-          if (!data || data.source !== "tiklive:overlay-demo") return;
+          if (!data || data.source !== "afklivedesk:overlay-demo") return;
           if (data.overlay !== "wheel" || data.action !== "spin") return;
           spinRandom();
         });

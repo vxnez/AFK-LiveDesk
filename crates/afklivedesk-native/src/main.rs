@@ -13,16 +13,16 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use serde_json::json;
 
-use tiklive_native::tts::{run_piper, TtsRequest};
-use tiklive_native::zip::{
+use afklivedesk_native::tts::{run_piper, TtsRequest};
+use afklivedesk_native::zip::{
     zip_export, zip_import, ZipError, DEFAULT_MAX_ENTRIES, DEFAULT_MAX_ENTRY_BYTES,
 };
 
 #[derive(Parser)]
 #[command(
-    name = "tiklive-native",
+    name = "afklivedesk-native",
     version,
-    about = "Native helpers for tiklive: Piper TTS and fast ZIP backups"
+    about = "Native helpers for afklivedesk: Piper TTS and fast ZIP backups"
 )]
 struct Cli {
     #[command(subcommand)]

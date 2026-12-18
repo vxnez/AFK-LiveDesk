@@ -1,6 +1,6 @@
 # Changesets
 
-Every PR that changes a published package (`@tiklive/*`) should include a changeset:
+Every PR that changes a published package (`@afklivedesk/*`) should include a changeset:
 
 ```sh
 bunx changeset

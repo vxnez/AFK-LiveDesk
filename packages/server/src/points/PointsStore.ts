@@ -11,7 +11,7 @@ import {
   type ViewerPoints,
   type LiveEvent,
   type PointsLeaderboard,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -32,7 +32,7 @@ export interface LeaderboardPage {
   readonly offset: number;
   readonly query: string;
   /** Optional platform filter. When omitted, returns all platforms. */
-  readonly platform?: import("@tiklive/contracts").Platform;
+  readonly platform?: import("@afklivedesk/contracts").Platform;
 }
 
 /** Exactly one of: add `delta` (negative takes points away), or set the total to `set`. */
@@ -57,13 +57,13 @@ export class PointsStore extends Context.Service<
      */
     readonly recordUnified: (
       username: string,
-      event: import("@tiklive/contracts").UnifiedEvent,
+      event: import("@afklivedesk/contracts").UnifiedEvent,
     ) => Effect.Effect<void>;
     /** One viewer's totals. None when the viewer has no points yet. */
     readonly get: (
       username: string,
       userId: string,
-      platform?: import("@tiklive/contracts").Platform,
+      platform?: import("@afklivedesk/contracts").Platform,
     ) => Effect.Effect<Option.Option<ViewerPoints>>;
     readonly leaderboard: (username: string, page: LeaderboardPage) => Effect.Effect<PointsLeaderboard>;
     readonly settings: (username: string) => Effect.Effect<PointsSettings>;
@@ -79,7 +79,7 @@ export class PointsStore extends Context.Service<
       username: string,
       userId: string,
       change: PointsChange,
-      platform?: import("@tiklive/contracts").Platform,
+      platform?: import("@afklivedesk/contracts").Platform,
     ) => Effect.Effect<Option.Option<ViewerPoints>, PointsWriteError>;
     /**
      * Atomically debits `amount` from one viewer (points-shop redemptions): the balance is
@@ -90,12 +90,12 @@ export class PointsStore extends Context.Service<
       username: string,
       userId: string,
       amount: number,
-      platform?: import("@tiklive/contracts").Platform,
+      platform?: import("@afklivedesk/contracts").Platform,
     ) => Effect.Effect<DebitResult, PointsWriteError>;
     /** Clears every viewer's points for this streamer. Settings stay. Written to disk before it returns. */
     readonly reset: (
       username: string,
-      platform?: import("@tiklive/contracts").Platform,
+      platform?: import("@afklivedesk/contracts").Platform,
     ) => Effect.Effect<void, PointsWriteError>;
     /**
      * Drops every cached board so the next read goes back to the backing files, picking up
@@ -103,7 +103,7 @@ export class PointsStore extends Context.Service<
      */
     readonly reload: Effect.Effect<void>;
   }
->()("@tiklive/server/PointsStore") {}
+>()("@afklivedesk/server/PointsStore") {}
 
 const memoryPersistence: Persistence = {
   load: () => Effect.succeed(undefined),

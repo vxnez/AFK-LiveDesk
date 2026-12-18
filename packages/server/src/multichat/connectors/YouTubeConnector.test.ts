@@ -2,7 +2,7 @@
  * YouTube Live Chat connector: InnerTube parsing and polling lifecycle.
  * These tests never touch the network (fake fetch + fake timers).
  */
-import type { PlatformStatus, UnifiedEvent } from "@tiklive/contracts";
+import type { PlatformStatus, UnifiedEvent } from "@afklivedesk/contracts";
 import { describe, expect, it, vi } from "@effect/vitest";
 import {
   buildYouTubeEvent,

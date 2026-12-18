@@ -8,7 +8,7 @@
  * command exposed to the dashboard. Plain async code (no Effect) so it stays unit-testable;
  * http.ts wraps it. See docs/PROTOCOL.md.
  */
-import type { UpdateChannel } from "@tiklive/contracts";
+import type { UpdateChannel } from "@afklivedesk/contracts";
 import { execFile } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -199,7 +199,7 @@ const defaultFetch = (url: string, init?: RequestInit): Promise<Response> =>
     ...init,
     headers: {
       accept: "application/vnd.github+json",
-      "user-agent": "tiklive-desktop-updater",
+      "user-agent": "afklivedesk-desktop-updater",
       ...init?.headers,
     },
   });

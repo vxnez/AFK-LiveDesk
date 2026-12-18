@@ -20,7 +20,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{Shortcut, ShortcutState};
 
 /// Desktop default port. 8090 keeps the sidecar clear of the CLI server's 8080
-/// (set TIKLIVE_DESKTOP_PORT to change).
+/// (set AFKLIVEDESK_DESKTOP_PORT to change).
 pub const DEFAULT_PORT: u16 = 8090;
 
 pub struct DesktopState {
@@ -140,7 +140,7 @@ impl Default for HudSettings {
 pub fn run() {
     configure_webview2_audio();
 
-    let port = std::env::var("TIKLIVE_DESKTOP_PORT")
+    let port = std::env::var("AFKLIVEDESK_DESKTOP_PORT")
         .ok()
         .and_then(|value| value.trim().parse::<u16>().ok())
         .unwrap_or(DEFAULT_PORT);
@@ -249,6 +249,10 @@ pub fn run() {
             tiktok_rtmp::tiktok_sdk_sync,
         ])
         .setup(move |app| {
+            // Run before anything reads app data (HUD settings, sidecar --data-dir): a
+            // one-time rename so persistence survives the identifier change. This and the
+            // server's ~/.tiklive move are the only intentional legacy-name references.
+            migrate_legacy_app_dir(app.handle());
             let handle = app.handle().clone();
             build_tray(&handle);
 
@@ -328,7 +332,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("error while building tiklive desktop")
+        .expect("error while building afklivedesk desktop")
         .run(|app, event| match event {
             RunEvent::ExitRequested { .. } | RunEvent::Exit => stop_sidecar(app),
             _ => {}
@@ -357,11 +361,24 @@ fn configure_webview2_audio() {
     }
 }
 
+/// One-time migration from the previous identifier: renames
+/// `%APPDATA%\app.tiklive.desktop` to the current app-data directory when the old one
+/// exists and the new one does not (server state, media, cookies, SDK cache, HUD
+/// settings). Best-effort: any error leaves a fresh directory, never a deleted one.
+fn migrate_legacy_app_dir(app: &tauri::AppHandle) {
+    let Ok(new_dir) = app.path().app_data_dir() else { return };
+    let Some(parent) = new_dir.parent() else { return };
+    let old_dir = parent.join("app.tiklive.desktop");
+    if old_dir.exists() && !new_dir.exists() {
+        let _ = std::fs::rename(&old_dir, &new_dir);
+    }
+}
+
 fn boot(app: tauri::AppHandle, port: u16) {
     let data_dir = app
         .path()
         .app_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("tiklive-desktop"));
+        .unwrap_or_else(|_| std::env::temp_dir().join("afklivedesk-desktop"));
     let _ = std::fs::create_dir_all(&data_dir);
 
     let state = app.state::<DesktopState>();
@@ -382,7 +399,7 @@ fn boot(app: tauri::AppHandle, port: u16) {
     
     if let Err(error) = started {
         boot_state.set_error(error.clone());
-        eprintln!("tiklive: could not start the local server: {error}");
+        eprintln!("afklivedesk: could not start the local server: {error}");
         return;
     }
 
@@ -392,7 +409,7 @@ fn boot(app: tauri::AppHandle, port: u16) {
     if !healthy {
         let error = format!("the local server did not become healthy on port {actual_port}");
         boot_state.set_error(error.clone());
-        eprintln!("tiklive: {error}");
+        eprintln!("afklivedesk: {error}");
         return;
     }
     
@@ -401,7 +418,7 @@ fn boot(app: tauri::AppHandle, port: u16) {
     // The HUD overlay needs the real port, so it is created once the server answers.
     let hud_settings = app.state::<DesktopState>().hud.lock().unwrap().clone();
     if let Err(error) = hud::configure_hud_window(&app, &hud_settings, actual_port) {
-        eprintln!("tiklive: could not create the HUD window: {error}");
+        eprintln!("afklivedesk: could not create the HUD window: {error}");
     }
 
     // The dashboard itself only shows what the server queues. The hidden player is the
@@ -411,12 +428,12 @@ fn boot(app: tauri::AppHandle, port: u16) {
         "http://127.0.0.1:{actual_port}/overlays/actions.html?app=1&visuals=0&obs=0&sounds=1&speech=1"
     );
     if let Err(error) = open_player(&app, &player_url) {
-        eprintln!("tiklive: could not open the audio player window: {error}");
+        eprintln!("afklivedesk: could not open the audio player window: {error}");
     }
 
     let url = format!("http://127.0.0.1:{actual_port}/multichat.html");
     if let Err(error) = show_dashboard(&app, &url) {
-        eprintln!("tiklive: could not open the dashboard window: {error}");
+        eprintln!("afklivedesk: could not open the dashboard window: {error}");
     }
 
     // Initial sync, then keep pads fresh without stealing focus from a game: refresh is
@@ -737,7 +754,7 @@ mod tests {
     use super::*;
 
     /// The ACL of the desktop app. A command missing here is rejected by Tauri v2.
-    const PERMISSIONS: &str = include_str!("../permissions/tiklive.toml");
+    const PERMISSIONS: &str = include_str!("../permissions/afklivedesk.toml");
     /// The source of this file, used to check the invoke handler registration.
     const LIB_SOURCE: &str = include_str!("lib.rs");
 
@@ -775,14 +792,14 @@ mod tests {
         for command in HUD_COMMANDS {
             assert!(
                 PERMISSIONS.contains(&format!("\"{command}\"")),
-                "the HUD command {command} is not authorized in permissions/tiklive.toml"
+                "the HUD command {command} is not authorized in permissions/afklivedesk.toml"
             );
         }
     }
 
     #[test]
     fn permissions_define_the_app_and_the_default_set() {
-        assert!(PERMISSIONS.contains("identifier = \"allow-tiklive-app\""));
+        assert!(PERMISSIONS.contains("identifier = \"allow-afklivedesk-app\""));
         assert!(PERMISSIONS.contains("identifier = \"default\""));
     }
 
@@ -801,7 +818,7 @@ mod tests {
         for command in ["install_update_package", "open_installer_folder"] {
             assert!(
                 PERMISSIONS.contains(&format!("\"{command}\"")),
-                "the update command {command} is not authorized in permissions/tiklive.toml"
+                "the update command {command} is not authorized in permissions/afklivedesk.toml"
             );
             assert!(
                 LIB_SOURCE.contains(&format!("updates::{command},")),

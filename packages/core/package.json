@@ -1,23 +1,23 @@
 {
-  "name": "@tiklive/core",
+  "name": "@afklivedesk/core",
   "version": "0.3.0",
   "private": true,
   "description": "Connect to TikTok LIVE and receive typed events. No signing service required.",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/talkaboutdesign/tiklive.git",
+    "url": "git+https://github.com/vxnez/AFK-LiveDesk.git",
     "directory": "packages/core"
   },
   "type": "module",
   "exports": {
     ".": {
-      "@tiklive/source": "./src/index.ts",
+      "@afklivedesk/source": "./src/index.ts",
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     },
     "./testing": {
-      "@tiklive/source": "./src/testing.ts",
+      "@afklivedesk/source": "./src/testing.ts",
       "types": "./dist/testing.d.mts",
       "default": "./dist/testing.mjs"
     }
@@ -28,7 +28,7 @@
     "build": "vp pack"
   },
   "dependencies": {
-    "@tiklive/contracts": "workspace:*"
+    "@afklivedesk/contracts": "workspace:*"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

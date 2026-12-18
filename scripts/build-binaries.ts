@@ -1,11 +1,11 @@
 /**
- * Builds standalone tiklive executables with `bun build --compile`.
+ * Builds standalone afklivedesk executables with `bun build --compile`.
  *
  *   bun scripts/build-binaries.ts              current platform only
  *   bun scripts/build-binaries.ts --all        every target below
  *   bun scripts/build-binaries.ts bun-linux-x64 bun-darwin-arm64
  *
- * Output: dist/bin/tiklive-<os>-<arch>[.exe]
+ * Output: dist/bin/afklivedesk-<os>-<arch>[.exe]
  */
 import { mkdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -37,7 +37,7 @@ const currentTarget = (): Target => {
 
 const outputName = (target: Target) => {
   const [, os, arch] = target.split("-");
-  return `tiklive-${os}-${arch}${os === "windows" ? ".exe" : ""}`;
+  return `afklivedesk-${os}-${arch}${os === "windows" ? ".exe" : ""}`;
 };
 
 const run = async (cmd: Array<string>) => {
@@ -56,7 +56,7 @@ const targets: ReadonlyArray<Target> = explicit.length
     ? TARGETS
     : [currentTarget()];
 
-await run(["bun", "run", "--filter", "@tiklive/client", "build"]);
+await run(["bun", "run", "--filter", "@afklivedesk/client", "build"]);
 const embedded = embedAssets();
 console.log(`embedded ${embedded.count} files`);
 
@@ -71,7 +71,7 @@ for (const target of targets) {
     "--compile",
     "--minify",
     "--sourcemap",
-    "--conditions=@tiklive/source",
+    "--conditions=@afklivedesk/source",
     `--target=${target}`,
     entry,
     "--outfile",

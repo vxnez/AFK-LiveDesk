@@ -19,7 +19,7 @@ secrets/
 credentials*.json
 
 # TikTok session data: cookies, captured traffic, browser profiles
-.tiklive/
+.afklivedesk/
 cookies*.json
 *cookies*.txt
 *.har

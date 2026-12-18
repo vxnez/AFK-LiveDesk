@@ -27,7 +27,7 @@ export const layer = (
       const server = Context.get(ctx, HttpServer);
       const address = server.address;
       const port = "port" in address ? address.port : 8080;
-      console.log(`TIKLIVE_READY_PORT=${port}`);
+      console.log(`AFKLIVEDESK_READY_PORT=${port}`);
       console.log(`Listening on http://127.0.0.1:${port}`);
     }),
   );

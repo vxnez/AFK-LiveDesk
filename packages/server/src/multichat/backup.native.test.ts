@@ -1,5 +1,5 @@
 /**
- * Native-accelerated backup behavior, only when crates/tiklive-native was built
+ * Native-accelerated backup behavior, only when crates/afklivedesk-native was built
  * (CI without the binary skips this file and the fallback suite in backup.test.ts
  * covers the same semantics). These tests cross the codecs: a zip written by the
  * TypeScript encoder must import through Rust, and vice versa.
@@ -23,19 +23,19 @@ const test = hasNative ? it : it.skip;
 
 const encoder = new TextEncoder();
 
-const tempDir = async () => mkdtemp(join(tmpdir(), "tiklive-backup-native-"));
+const tempDir = async () => mkdtemp(join(tmpdir(), "afklivedesk-backup-native-"));
 
 const manifestBytes = (files: number) =>
   encoder.encode(
     JSON.stringify({
       schemaVersion: BACKUP_SCHEMA_VERSION,
-      app: "tiklive",
+      app: "afklivedesk",
       createdAt: new Date().toISOString(),
       counts: { files, bytes: 2, sections: { points: files } },
     }),
   );
 
-describe("backup via tiklive-native", () => {
+describe("backup via afklivedesk-native", () => {
   test("imports a TS-encoded zip through the Rust unzipper", async () => {
     const dir = await tempDir();
     try {

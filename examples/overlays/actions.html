@@ -6,7 +6,7 @@
     <title>Actions · AFK LiveDesk</title>
     <script>
       try {
-        var t = localStorage.getItem("tiklive.theme");
+        var t = localStorage.getItem("afklivedesk.theme");
         document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : "system";
       } catch {}
     </script>
@@ -966,7 +966,7 @@
     </dialog>
 
     <script type="module">
-      import { TikLive } from "/tiklive.js";
+      import { AfkLiveDesk } from "/afklivedesk.js";
       import {
         api,
         el,
@@ -1029,7 +1029,7 @@
         followers: "1200",
         points: "100",
       };
-      // Same rule as `sanitizeTtsNickname` in @tiklive/contracts: letters with Spanish
+      // Same rule as `sanitizeTtsNickname` in @afklivedesk/contracts: letters with Spanish
       // accents, digits, emoji and single spaces. Keep both copies in sync.
       const TTS_EMOJI = String.raw`(?:\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|[\uFE0E\uFE0F])?(?:\u200D\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|[\uFE0E\uFE0F])?)*|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3)`;
       const TTS_SPEAKABLE = new RegExp(`(?:${TTS_EMOJI})|[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9\\s]`, "gu");
@@ -1449,7 +1449,7 @@
           renderRules();
           $("load-error-text").textContent =
             err.status === 404
-              ? "This tiklive server doesn't have actions yet. Update tiklive, then retry."
+              ? "This afklivedesk server doesn't have actions yet. Update afklivedesk, then retry."
               : `Couldn't load your actions. ${err.message}`;
           $("load-error").hidden = false;
         }
@@ -1459,7 +1459,7 @@
       // The activity feed is one connection. It also keeps the streamer's session running, so Test works.
       function connectActivity() {
         activity?.close();
-        activity = new TikLive({ username, token, events: [], actions: true });
+        activity = new AfkLiveDesk({ username, token, events: [], actions: true });
         activity.on("action", (action) => addFeed(action));
       }
 
@@ -2437,7 +2437,7 @@
           el(
             "p",
             { class: "hint" },
-            "tiklive's server sends this request when the action runs. Use it for Streamer.bot, Minecraft plugins, Home Assistant or Zapier.",
+            "afklivedesk's server sends this request when the action runs. Use it for Streamer.bot, Minecraft plugins, Home Assistant or Zapier.",
           ),
         ];
       }
@@ -3081,7 +3081,7 @@
               code === 502
                 ? "Couldn't reach MyInstants. Try again in a moment."
                 : code === 404
-                  ? "This tiklive server can't search MyInstants. Update tiklive, then retry."
+                  ? "This afklivedesk server can't search MyInstants. Update afklivedesk, then retry."
                   : "Couldn't search. Try again.";
             const retry = el("button", { type: "button", class: "btn btn-small" }, "Retry");
             retry.onclick = () => fetchSounds(page);
@@ -3216,7 +3216,7 @@
           failed = true;
           state.importErrors.set(
             result.url,
-            Number.isInteger(err?.status) ? err.message : "Couldn't reach tiklive. Try again.",
+            Number.isInteger(err?.status) ? err.message : "Couldn't reach afklivedesk. Try again.",
           );
         } finally {
           state.importing.delete(result.url);

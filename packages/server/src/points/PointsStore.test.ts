@@ -11,7 +11,7 @@ import {
   type PointsSettings,
   type UnifiedEvent,
   type UnifiedUser,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -305,7 +305,7 @@ describe("PointsStore: leaderboard and settings", () => {
 /** A fresh directory, removed when the test ends. */
 const withTempDir = <A, E, R>(body: (dir: string) => Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
-    const dir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "tiklive-points-")));
+    const dir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "afklivedesk-points-")));
     return yield* body(dir).pipe(
       Effect.ensuring(Effect.promise(() => rm(dir, { recursive: true, force: true }))),
     );

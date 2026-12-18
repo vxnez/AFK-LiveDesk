@@ -1,11 +1,11 @@
 // Startup update notice for AFK LiveDesk.
-// Reuses the desktop bridge shim (window.tikliveDesktop.updates), so the check, download and
+// Reuses the desktop bridge shim (window.afklivedeskDesktop.updates), so the check, download and
 // installer launch stay in the existing update flow. Any failure stays silent: the notice is
 // only shown when the server reports an available release for the configured channel.
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "tiklive.updateNoticeDismissed";
+  const STORAGE_KEY = "afklivedesk.updateNoticeDismissed";
   let dismissed = false;
   let started = false;
 
@@ -242,7 +242,7 @@
 
   async function init(options = {}) {
     if (started || isDismissed()) return;
-    const updates = window.tikliveDesktop?.updates;
+    const updates = window.afklivedeskDesktop?.updates;
     if (!updates || typeof updates.check !== "function") return;
     started = true;
     try {

@@ -1,18 +1,18 @@
 {
-  "name": "@tiklive/contracts",
+  "name": "@afklivedesk/contracts",
   "version": "0.3.0",
   "private": true,
-  "description": "Event and wire-protocol schemas shared by tiklive packages",
+  "description": "Event and wire-protocol schemas shared by afklivedesk packages",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/talkaboutdesign/tiklive.git",
+    "url": "git+https://github.com/vxnez/AFK-LiveDesk.git",
     "directory": "packages/contracts"
   },
   "type": "module",
   "exports": {
     ".": {
-      "@tiklive/source": "./src/index.ts",
+      "@afklivedesk/source": "./src/index.ts",
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     }

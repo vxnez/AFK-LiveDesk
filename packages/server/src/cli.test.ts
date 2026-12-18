@@ -3,42 +3,42 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseCli } from "./cli.ts";
 
-/** Runs `fn` with TIKLIVE_DATA_DIR set to `value` (or unset), then restores it. */
+/** Runs `fn` with AFKLIVEDESK_DATA_DIR set to `value` (or unset), then restores it. */
 const withDataDirEnv = <A>(value: string | undefined, fn: () => A): A => {
-  const previous = process.env.TIKLIVE_DATA_DIR;
-  if (value === undefined) delete process.env.TIKLIVE_DATA_DIR;
-  else process.env.TIKLIVE_DATA_DIR = value;
+  const previous = process.env.AFKLIVEDESK_DATA_DIR;
+  if (value === undefined) delete process.env.AFKLIVEDESK_DATA_DIR;
+  else process.env.AFKLIVEDESK_DATA_DIR = value;
   try {
     return fn();
   } finally {
-    if (previous === undefined) delete process.env.TIKLIVE_DATA_DIR;
-    else process.env.TIKLIVE_DATA_DIR = previous;
+    if (previous === undefined) delete process.env.AFKLIVEDESK_DATA_DIR;
+    else process.env.AFKLIVEDESK_DATA_DIR = previous;
   }
 };
 
-/** Runs `fn` with TIKLIVE_TOKEN set to `value` (or unset), then restores it. */
+/** Runs `fn` with AFKLIVEDESK_TOKEN set to `value` (or unset), then restores it. */
 const withTokenEnv = <A>(value: string | undefined, fn: () => A): A => {
-  const previous = process.env.TIKLIVE_TOKEN;
-  if (value === undefined) delete process.env.TIKLIVE_TOKEN;
-  else process.env.TIKLIVE_TOKEN = value;
+  const previous = process.env.AFKLIVEDESK_TOKEN;
+  if (value === undefined) delete process.env.AFKLIVEDESK_TOKEN;
+  else process.env.AFKLIVEDESK_TOKEN = value;
   try {
     return fn();
   } finally {
-    if (previous === undefined) delete process.env.TIKLIVE_TOKEN;
-    else process.env.TIKLIVE_TOKEN = previous;
+    if (previous === undefined) delete process.env.AFKLIVEDESK_TOKEN;
+    else process.env.AFKLIVEDESK_TOKEN = previous;
   }
 };
 
-/** Runs `fn` with TIKLIVE_PORT set to `value` (or unset), then restores it. */
-const withTiklivePortEnv = <A>(value: string | undefined, fn: () => A): A => {
-  const previous = process.env.TIKLIVE_PORT;
-  if (value === undefined) delete process.env.TIKLIVE_PORT;
-  else process.env.TIKLIVE_PORT = value;
+/** Runs `fn` with AFKLIVEDESK_PORT set to `value` (or unset), then restores it. */
+const withAfkLiveDeskPortEnv = <A>(value: string | undefined, fn: () => A): A => {
+  const previous = process.env.AFKLIVEDESK_PORT;
+  if (value === undefined) delete process.env.AFKLIVEDESK_PORT;
+  else process.env.AFKLIVEDESK_PORT = value;
   try {
     return fn();
   } finally {
-    if (previous === undefined) delete process.env.TIKLIVE_PORT;
-    else process.env.TIKLIVE_PORT = previous;
+    if (previous === undefined) delete process.env.AFKLIVEDESK_PORT;
+    else process.env.AFKLIVEDESK_PORT = previous;
   }
 };
 
@@ -99,7 +99,7 @@ describe("parseCli", () => {
       const result = captureExit(() => parseCli(["--host", "0.0.0.0"]));
       expect(result.code).toBe(1);
       expect(result.errors).toEqual([
-        "error: --host 0.0.0.0 exposes tiklive beyond this computer. Set --token <secret> (or TIKLIVE_TOKEN), or pass --allow-no-token if that is really what you want.",
+        "error: --host 0.0.0.0 exposes afklivedesk beyond this computer. Set --token <secret> (or AFKLIVEDESK_TOKEN), or pass --allow-no-token if that is really what you want.",
       ]);
     });
   });
@@ -126,7 +126,7 @@ describe("parseCli", () => {
     });
   });
 
-  it("accepts a non-loopback host when TIKLIVE_TOKEN is set", () => {
+  it("accepts a non-loopback host when AFKLIVEDESK_TOKEN is set", () => {
     withTokenEnv("secret", () => {
       const result = captureExit(() => parseCli(["--host", "0.0.0.0"]));
       expect(result.code).toBeUndefined();
@@ -194,9 +194,9 @@ describe("parseCli", () => {
     expect(parseCli([]).staticDir).toBeUndefined();
   });
 
-  it("keeps data in ~/.tiklive by default", () => {
+  it("keeps data in ~/.afklivedesk by default", () => {
     withDataDirEnv(undefined, () => {
-      expect(parseCli([]).dataDir).toBe(join(homedir(), ".tiklive"));
+      expect(parseCli([]).dataDir).toBe(join(homedir(), ".afklivedesk"));
     });
   });
 
@@ -206,16 +206,16 @@ describe("parseCli", () => {
     });
   });
 
-  it("takes the data directory from TIKLIVE_DATA_DIR, and --data-dir wins over it", () => {
-    withDataDirEnv("/srv/tiklive", () => {
-      expect(parseCli([]).dataDir).toBe("/srv/tiklive");
+  it("takes the data directory from AFKLIVEDESK_DATA_DIR, and --data-dir wins over it", () => {
+    withDataDirEnv("/srv/afklivedesk", () => {
+      expect(parseCli([]).dataDir).toBe("/srv/afklivedesk");
       expect(parseCli(["--data-dir", "./data"]).dataDir).toBe("./data");
     });
   });
 
-  // Port priority tests: --port > TIKLIVE_PORT > PORT > 8080
+  // Port priority tests: --port > AFKLIVEDESK_PORT > PORT > 8080
   it("defaults to port 8080 when nothing is specified", () => {
-    withTiklivePortEnv(undefined, () => {
+    withAfkLiveDeskPortEnv(undefined, () => {
       withPortEnv(undefined, () => {
         expect(parseCli([]).port).toBe(8080);
       });
@@ -223,15 +223,15 @@ describe("parseCli", () => {
   });
 
   it("uses PORT env var when set", () => {
-    withTiklivePortEnv(undefined, () => {
+    withAfkLiveDeskPortEnv(undefined, () => {
       withPortEnv("9000", () => {
         expect(parseCli([]).port).toBe(9000);
       });
     });
   });
 
-  it("uses TIKLIVE_PORT env var when set (overrides PORT)", () => {
-    withTiklivePortEnv("9001", () => {
+  it("uses AFKLIVEDESK_PORT env var when set (overrides PORT)", () => {
+    withAfkLiveDeskPortEnv("9001", () => {
       withPortEnv("9000", () => {
         expect(parseCli([]).port).toBe(9001);
       });
@@ -239,7 +239,7 @@ describe("parseCli", () => {
   });
 
   it("uses --port flag over env vars (highest priority)", () => {
-    withTiklivePortEnv("9001", () => {
+    withAfkLiveDeskPortEnv("9001", () => {
       withPortEnv("9000", () => {
         expect(parseCli(["--port", "9002"]).port).toBe(9002);
       });
@@ -247,7 +247,7 @@ describe("parseCli", () => {
   });
 
   it("uses -p short flag over env vars", () => {
-    withTiklivePortEnv("9001", () => {
+    withAfkLiveDeskPortEnv("9001", () => {
       withPortEnv("9000", () => {
         expect(parseCli(["-p", "9003"]).port).toBe(9003);
       });
@@ -255,7 +255,7 @@ describe("parseCli", () => {
   });
 
   it("accepts port 0 as an ephemeral port", () => {
-    withTiklivePortEnv(undefined, () => {
+    withAfkLiveDeskPortEnv(undefined, () => {
       withPortEnv(undefined, () => {
         expect(parseCli(["--port", "0"]).port).toBe(0);
       });
@@ -263,7 +263,7 @@ describe("parseCli", () => {
   });
 
   it("accepts an ephemeral port from the environment", () => {
-    withTiklivePortEnv("0", () => {
+    withAfkLiveDeskPortEnv("0", () => {
       withPortEnv("9000", () => {
         expect(parseCli([]).port).toBe(0);
       });
@@ -271,7 +271,7 @@ describe("parseCli", () => {
   });
 
   it("exits 1 for a port that is not a number", () => {
-    withTiklivePortEnv(undefined, () => {
+    withAfkLiveDeskPortEnv(undefined, () => {
       withPortEnv(undefined, () => {
         const result = captureExit(() => parseCli(["--port", "abc"]));
         expect(result.code).toBe(1);
@@ -283,7 +283,7 @@ describe("parseCli", () => {
   });
 
   it("exits 1 for a port out of range", () => {
-    withTiklivePortEnv(undefined, () => {
+    withAfkLiveDeskPortEnv(undefined, () => {
       withPortEnv(undefined, () => {
         expect(captureExit(() => parseCli(["--port", "70000"])).code).toBe(1);
       });

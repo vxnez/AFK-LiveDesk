@@ -3,7 +3,7 @@
  * state, the editor's Test button, and webhook steps (sent through a fake HttpClient).
  */
 import { describe, expect, it } from "@effect/vitest";
-import type { LiveEvent, LiveUser, Rule, WebhookStep } from "@tiklive/contracts";
+import type { LiveEvent, LiveUser, Rule, WebhookStep } from "@afklivedesk/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as HttpClientError from "effect/http/HttpClientError";
@@ -83,7 +83,7 @@ const engineWith = (rules: ReadonlyArray<Rule>, http: Layer.Layer<HttpClient.Htt
     Layer.provide(Layer.mergeAll(RulesStore.layerMemory({ revision: 0, rules: [...rules] }), http)),
   );
 
-const HOOK = "https://hooks.example.test/tiklive";
+const HOOK = "https://hooks.example.test/afklivedesk";
 const hookRule = (step: Partial<Omit<WebhookStep, "kind">> = {}): Rule =>
   giftRule({ id: "hook", name: "Hook", steps: [{ kind: "webhook", url: HOOK, ...step }] });
 

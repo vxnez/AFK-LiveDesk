@@ -4,7 +4,7 @@
  * `connect` without a network.
  */
 import { gzipSync } from "node:zlib";
-import type { GiftInfo } from "@tiklive/contracts";
+import type { GiftInfo } from "@afklivedesk/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Socket from "effect/socket/Socket";

@@ -1,5 +1,5 @@
 /** Storage used for credentials. Hosts can back this with OS-encrypted storage. */
-import type { PlatformAccount } from "@tiklive/contracts";
+import type { PlatformAccount } from "@afklivedesk/contracts";
 import type { TwitchSecretStore, TwitchTokenSet } from "../twitch/oauth.ts";
 
 export interface SecretStorage {

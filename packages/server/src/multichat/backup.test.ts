@@ -30,7 +30,7 @@ const encoder = new TextEncoder();
 
 const directories: string[] = [];
 const tempDir = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), "tiklive-backup-"));
+  const dir = mkdtempSync(join(tmpdir(), "afklivedesk-backup-"));
   directories.push(dir);
   return dir;
 };
@@ -41,7 +41,7 @@ afterAll(() => {
 const manifestJson = (overrides: Record<string, unknown> = {}): string =>
   JSON.stringify({
     schemaVersion: BACKUP_SCHEMA_VERSION,
-    app: "tiklive",
+    app: "afklivedesk",
     createdAt: "2026-12-07T00:00:00.000Z",
     counts: { files: 1, bytes: 1, sections: { root: 1 } },
     ...overrides,
@@ -161,7 +161,7 @@ describe("createBackupZip", () => {
     writeFileSync(join(dir, "custom-overlays", "chat", "template.html"), "<html></html>");
 
     const result = await createBackupZip(dir, new Date(Date.UTC(2026, 11, 7)));
-    expect(result.fileName).toBe("tiklive-backup-2026-12-07.zip");
+    expect(result.fileName).toBe("afklivedesk-backup-2026-12-07.zip");
     expect(backupFileName(new Date(Date.UTC(2026, 11, 7)))).toBe(result.fileName);
     expect(result.manifest.schemaVersion).toBe(1);
     expect(result.manifest.counts.files).toBe(7);
@@ -181,7 +181,7 @@ describe("createBackupZip", () => {
     );
     expect(new TextDecoder().decode(entries.get("media/audio.mp3") ?? new Uint8Array())).toBe("ID3-bytes");
     const manifest = JSON.parse(new TextDecoder().decode(entries.get("manifest.json") ?? new Uint8Array()));
-    expect(manifest.app).toBe("tiklive");
+    expect(manifest.app).toBe("afklivedesk");
     expect(manifest.counts.sections.multichat).toBe(2);
   }, 15_000);
 });
@@ -212,7 +212,7 @@ describe("importBackupZip", () => {
     ]);
     const result = await importBackupZip(dir, zip, new Date(Date.UTC(2026, 11, 7)));
     expect(result.restored).toEqual(["multichat/settings.json", "rules.json"]);
-    expect(result.manifest.app).toBe("tiklive");
+    expect(result.manifest.app).toBe("afklivedesk");
     expect(JSON.parse(readFileSync(join(dir, "multichat", "settings.json"), "utf8")).twitch.channel).toBe(
       "restaurado",
     );
@@ -220,7 +220,7 @@ describe("importBackupZip", () => {
     // Safety snapshot of the previous state lives under .backup-pre-import.
     expect(existsSync(result.snapshot)).toBe(true);
     expect(result.snapshot).toContain(
-      join(".backup-pre-import", "tiklive-pre-import-2026-12-07T00-00-00-000Z.zip"),
+      join(".backup-pre-import", "afklivedesk-pre-import-2026-12-07T00-00-00-000Z.zip"),
     );
     const snapshotEntries = decodeZip(new Uint8Array(readFileSync(result.snapshot)));
     expect(
@@ -242,7 +242,7 @@ describe("importBackupZip", () => {
 
   it("rejects zip-slip entries before writing anything", async () => {
     const dir = tempDir();
-    const outside = join(dir, "..", `tiklive-escape-${Date.now().toString(36)}.txt`);
+    const outside = join(dir, "..", `afklivedesk-escape-${Date.now().toString(36)}.txt`);
     const bytes = encodeZip([
       { name: "manifest.json", data: encoder.encode(manifestJson()) },
       { name: "../" + outside.split(/[\\/]/).pop(), data: encoder.encode("pwned") },
@@ -270,7 +270,7 @@ describe("importBackupZip", () => {
         dir,
         encodeZip([{ name: "manifest.json", data: encoder.encode(manifestJson({ app: "otro" })) }]),
       ),
-    ).rejects.toThrow(/no es un respaldo de tiklive/);
+    ).rejects.toThrow(/no es un respaldo de afklivedesk/);
     await expect(
       importBackupZip(
         dir,

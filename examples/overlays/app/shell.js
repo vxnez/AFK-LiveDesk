@@ -1,12 +1,12 @@
 /**
- * tiklive app shell: the shared module for the dashboard, actions and settings pages.
+ * afklivedesk app shell: the shared module for the dashboard, actions and settings pages.
  * Plain ES module, no build step. Styles are in ./app.css.
  *
  * ## Page setup
  *
  * Put this in <head>, before the stylesheet, so the saved theme applies with no flash:
  *
- *   <script>try{var t=localStorage.getItem("tiklive.theme");document.documentElement.dataset.theme=t==="light"||t==="dark"?t:"system"}catch{}</script>
+ *   <script>try{var t=localStorage.getItem("afklivedesk.theme");document.documentElement.dataset.theme=t==="light"||t==="dark"?t:"system"}catch{}</script>
  *   <link rel="stylesheet" href="/app/app.css" />
  *
  * (The same text is exported as THEME_SNIPPET.) Then, in <body>, this skeleton:
@@ -34,7 +34,7 @@
  *   NAV                   The sidebar's nav items: { id, label, href, icon }.
  *   THEME_SNIPPET         The head script above, as a string.
  *   token                 The page's ?token= value, or "".
- *   isDesktop             True inside the desktop app (window.tikliveDesktop exists).
+ *   isDesktop             True inside the desktop app (window.afklivedeskDesktop exists).
  *
  * DOM helpers
  *   el(tag, props, ...children)   Builds an element. Strings become text nodes, never HTML.
@@ -106,9 +106,9 @@
  * search ("/" shortcut); main nav (max 5 items, solid red badge for new chat messages); desktop only: a
  * "System" section with the update button and the sound player; utilities (Settings, Support) right above the
  * compact account footer (opens your TikTok profile, or / when no name). The rail collapse persists under
- * localStorage "tiklive.sidebar.collapsed".
+ * localStorage "afklivedesk.sidebar.collapsed".
  */
-import { TikLive } from "/tiklive.js";
+import { AfkLiveDesk } from "/afklivedesk.js";
 
 export const USERNAME = /^[a-z0-9._]{1,32}$/;
 export const INVALID_USERNAME =
@@ -136,12 +136,12 @@ const SEARCH_TARGETS = Object.freeze([
 ]);
 
 export const THEME_SNIPPET =
-  '<script>try{var t=localStorage.getItem("tiklive.theme");document.documentElement.dataset.theme=t==="light"||t==="dark"?t:"system"}catch{}</script>';
+  '<script>try{var t=localStorage.getItem("afklivedesk.theme");document.documentElement.dataset.theme=t==="light"||t==="dark"?t:"system"}catch{}</script>';
 
-const USERNAME_KEY = "tiklive.username";
-const THEME_KEY = "tiklive.theme";
-const APP_AUDIO_KEY = "tiklive.appAudio";
-const COLLAPSE_KEY = "tiklive.sidebar.collapsed";
+const USERNAME_KEY = "afklivedesk.username";
+const THEME_KEY = "afklivedesk.theme";
+const APP_AUDIO_KEY = "afklivedesk.appAudio";
+const COLLAPSE_KEY = "afklivedesk.sidebar.collapsed";
 const THEMES = ["system", "light", "dark"];
 const PLAYER_OFFLINE_MS = 5000;
 const PLAYER_POLL_MS = 1000;
@@ -150,8 +150,8 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 export const token = new URLSearchParams(location.search).get("token") ?? "";
 
 // ---------- Desktop bridge (Tauri v2) ----------
-// The Tauri shell injects window.__tikliveTauri through initialization_script. Pages still
-// speak through window.tikliveDesktop (the contract the old Electron shell left behind), so
+// The Tauri shell injects window.__afklivedeskTauri through initialization_script. Pages still
+// speak through window.afklivedeskDesktop (the contract the old Electron shell left behind), so
 // build that facade here and back its `updates` object with the server's /api/updates
 // endpoints. Browser sessions get no bridge: isDesktop stays false and the updates panel
 // keeps working without install (it can still check and download).
@@ -281,7 +281,7 @@ function makeUpdatesShim() {
       }
     },
     async install() {
-      if (!window.__tikliveTauri?.invoke) {
+      if (!window.__afklivedeskTauri?.invoke) {
         return setState({
           status: "error",
           errorContext: "install",
@@ -291,25 +291,25 @@ function makeUpdatesShim() {
         });
       }
       if (!downloadedPath) throw new Error("Primero descarga el instalador.");
-      await window.__tikliveTauri.invoke("install_update_package", { path: downloadedPath });
+      await window.__afklivedeskTauri.invoke("install_update_package", { path: downloadedPath });
       return setState({ status: "downloaded", message: "Instalando… la aplicación se cerrará." });
     },
   };
 }
 
 /**
- * The desktop shell injects `window.__tikliveTauri` in every window it builds. The
+ * The desktop shell injects `window.__afklivedeskTauri` in every window it builds. The
  * loading screen is created by Tauri itself and only exposes the global API, so the
  * bridge is rebuilt on top of `window.__TAURI__.core` when it is missing.
  */
 function ensureTauriBridge() {
-  if (window.__tikliveTauri) return;
+  if (window.__afklivedeskTauri) return;
   const core = window.__TAURI__ && window.__TAURI__.core;
   if (!core || typeof core.invoke !== "function") return;
   const platformName = window.__TAURI__?.platform?.name;
   const platform =
     platformName === "windows" ? "win32" : platformName === "macos" ? "darwin" : "linux";
-  window.__tikliveTauri = {
+  window.__afklivedeskTauri = {
     invoke: (command, args) => core.invoke(command, args),
     platform,
   };
@@ -317,9 +317,9 @@ function ensureTauriBridge() {
 
 function installDesktopBridge() {
   ensureTauriBridge();
-  if (window.tikliveDesktop || !window.__tikliveTauri) return;
-  const tauri = window.__tikliveTauri;
-  window.tikliveDesktop = {
+  if (window.afklivedeskDesktop || !window.__afklivedeskTauri) return;
+  const tauri = window.__afklivedeskTauri;
+  window.afklivedeskDesktop = {
     platform: tauri.platform ?? "win32",
     openExternal: (url) => {
       window.open(url, "_blank", "noopener");
@@ -332,7 +332,7 @@ function installDesktopBridge() {
 
 installDesktopBridge();
 
-export const isDesktop = Boolean(window.tikliveDesktop);
+export const isDesktop = Boolean(window.afklivedeskDesktop);
 
 // ---------- Storage (falls back to memory when localStorage is unavailable) ----------
 
@@ -751,7 +751,7 @@ export function saveUsername(input) {
     url.searchParams.delete("username");
     history.replaceState(history.state, "", url);
   }
-  window.dispatchEvent(new CustomEvent("tiklive:username", { detail: name }));
+  window.dispatchEvent(new CustomEvent("afklivedesk:username", { detail: name }));
   return name;
 }
 
@@ -760,10 +760,10 @@ export function onUsernameChange(cb) {
   const onStorage = (event) => {
     if (event.key === null || event.key === USERNAME_KEY) cb(getUsername());
   };
-  window.addEventListener("tiklive:username", onSame);
+  window.addEventListener("afklivedesk:username", onSame);
   window.addEventListener("storage", onStorage);
   return () => {
-    window.removeEventListener("tiklive:username", onSame);
+    window.removeEventListener("afklivedesk:username", onSame);
     window.removeEventListener("storage", onStorage);
   };
 }
@@ -799,7 +799,7 @@ function connect(name) {
     setStatus(null);
     return;
   }
-  const own = new TikLive({ username: name, token, events: [] });
+  const own = new AfkLiveDesk({ username: name, token, events: [] });
   client = own;
   // Messages from a socket that has since been replaced are ignored.
   const mine = (handler) => (value) => {
@@ -865,7 +865,7 @@ export function getTheme() {
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   emit("theme", theme);
-  window.dispatchEvent(new CustomEvent("tiklive:theme", { detail: theme }));
+  window.dispatchEvent(new CustomEvent("afklivedesk:theme", { detail: theme }));
 }
 
 // Resolved base colors for JS consumers (canvas drawing, third-party widgets)
@@ -991,7 +991,7 @@ function updateLabel(s) {
 }
 
 function updatePanel() {
-  const bridge = window.tikliveDesktop;
+  const bridge = window.afklivedeskDesktop;
   const updates = bridge.updates;
   const button = el("button", { type: "button", class: "btn btn-primary update", hidden: true });
   const openFolder = el(
@@ -1018,7 +1018,7 @@ function updatePanel() {
       await updates.download();
     } else if (action === "install") {
       const version = state.availableVersion ?? "";
-      if (confirm(`Restart tiklive to install v${version}? Live connections will drop briefly.`)) {
+      if (confirm(`Restart afklivedesk to install v${version}? Live connections will drop briefly.`)) {
         await updates.install();
       }
     }
@@ -1507,7 +1507,7 @@ export function mountShell({ page, crumbs = [], actions = [] } = {}) {
     throw new Error("mountShell needs #sidebar, #main and #page-header. See app/shell.js.");
   }
   const app = sidebar.closest(".app") ?? document.body;
-  if (window.tikliveDesktop?.platform === "darwin") document.documentElement.classList.add("desktop-mac");
+  if (window.afklivedeskDesktop?.platform === "darwin") document.documentElement.classList.add("desktop-mac");
 
   buildSidebar(sidebar, page);
 
@@ -1575,7 +1575,7 @@ export function mountShell({ page, crumbs = [], actions = [] } = {}) {
 applyTheme(getTheme());
 document.documentElement.toggleAttribute("data-sidebar-collapsed", sidebarCollapsed);
 connect(getUsername());
-window.addEventListener("tiklive:username", syncUsername);
+window.addEventListener("afklivedesk:username", syncUsername);
 window.addEventListener("storage", (event) => {
   if (event.key === null || event.key === USERNAME_KEY) syncUsername();
   if (event.key === null || event.key === THEME_KEY) withThemeCrossfade(() => applyTheme(getTheme()));
@@ -1595,13 +1595,13 @@ if (darkScheme) {
     if (getTheme() === "system") withThemeCrossfade(() => applyTheme("system"));
     const colors = themeColors();
     emit("theme-resolved", colors);
-    window.dispatchEvent(new CustomEvent("tiklive:theme-resolved", { detail: colors }));
+    window.dispatchEvent(new CustomEvent("afklivedesk:theme-resolved", { detail: colors }));
   };
   if (darkScheme.addEventListener) darkScheme.addEventListener("change", onSchemeChange);
   else if (darkScheme.addListener) darkScheme.addListener(onSchemeChange);
 }
 if (isDesktop) {
-  channel = new BroadcastChannel("tiklive-player");
+  channel = new BroadcastChannel("afklivedesk-player");
   channel.addEventListener("message", (event) => {
     const message = event.data;
     if (message?.type !== "status") return;

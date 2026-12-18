@@ -1,7 +1,7 @@
 /**
  * Plain HTTPS calls to tiktok.com. None of these require request signing.
  */
-import { type GiftInfo, normalizeUsername, type RoomOwner } from "@tiklive/contracts";
+import { type GiftInfo, normalizeUsername, type RoomOwner } from "@afklivedesk/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -51,7 +51,7 @@ export class TikTokWeb extends Context.Service<
     /** The public gift catalog, sorted by price. Not cached here; callers cache. */
     readonly getGifts: () => Effect.Effect<ReadonlyArray<GiftInfo>, TikTokRequestError>;
   }
->()("@tiklive/core/TikTokWeb") {}
+>()("@afklivedesk/core/TikTokWeb") {}
 
 const requestError = (message: string, extra: { status?: number; rateLimited?: boolean } = {}) =>
   new TikTokRequestError({ message, ...extra });

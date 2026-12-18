@@ -8,7 +8,7 @@
            &gap=300 (milliseconds between actions)  &debug=1 (status line)
            &token=… if the server requires one
   app=1 is the desktop app's hidden player (internal): no visible UI. It takes its username and sound
-  settings from the app's dashboard (localStorage), and controls it on the "tiklive-player" channel.
+  settings from the app's dashboard (localStorage), and controls it on the "afklivedesk-player" channel.
 -->
 <html>
   <head>
@@ -116,7 +116,7 @@
     <div id="stage"></div>
     <div id="debug" hidden></div>
     <script type="module">
-      import { TikLive } from "/tiklive.js";
+      import { AfkLiveDesk } from "/afklivedesk.js";
 
       const params = new URLSearchParams(location.search);
       // Numeric option with a default; a missing or non-numeric value falls back to `def`.
@@ -142,9 +142,9 @@
       const OBS_HINT =
         "Scene switching needs OBS: set this browser source's Page permissions to 'Advanced access to OBS'.";
       // App mode only: the dashboard saves the username and the sound settings here, and sends controls.
-      const USERNAME_KEY = "tiklive.username";
-      const APP_AUDIO_KEY = "tiklive.appAudio";
-      const CHANNEL = "tiklive-player";
+      const USERNAME_KEY = "afklivedesk.username";
+      const APP_AUDIO_KEY = "afklivedesk.appAudio";
+      const CHANNEL = "afklivedesk-player";
       const USERNAME = /^[a-z0-9._]{1,32}$/;
 
       // Which step kinds this instance plays.
@@ -153,7 +153,7 @@
         media: enabled("visuals"),
         speak: enabled("speech"),
         obsScene: enabled("obs"),
-        // Webhooks are sent by the tiklive server, not the page (CSP and CORS), so the player skips them.
+        // Webhooks are sent by the afklivedesk server, not the page (CSP and CORS), so the player skips them.
         webhook: false,
       };
 
@@ -178,7 +178,7 @@
       // dashboard's Audio settings. In the desktop app the native (WASAPI) route wins and
       // this window stays silent, so the same sound never plays in two processes; with the
       // toggle off this window (browser/OBS source) plays it instead.
-      const LOCAL_PLAYBACK_KEY = "tiklive.localPlayback";
+      const LOCAL_PLAYBACK_KEY = "afklivedesk.localPlayback";
       function readLocalPlaybackEnabled() {
         try {
           const saved = localStorage.getItem(LOCAL_PLAYBACK_KEY);
@@ -194,7 +194,7 @@
       window.addEventListener("storage", (e) => {
         if (e.key === LOCAL_PLAYBACK_KEY) localPlaybackEnabled = readLocalPlaybackEnabled();
       });
-      window.addEventListener("tiklive:localPlayback", (e) => {
+      window.addEventListener("afklivedesk:localPlayback", (e) => {
         localPlaybackEnabled = e.detail;
       });
       function savedUsername() {
@@ -218,7 +218,7 @@
       // Sound and video elements playing now, with their step volume, so a volume change applies at once.
       const playingMedia = new Map();
       const warned = new Set();
-      let live = null; // the current TikLive connection
+      let live = null; // the current AfkLiveDesk connection
       let liveName = null; // app mode: the username to play (null when none is saved)
       let channel = null; // app mode: the control channel
 
@@ -230,7 +230,7 @@
       // `AFK LiveDesk.exe`. Routing here keeps WebView2 silent, so Windows Volume
       // Mixer and OBS Application Audio Capture see the app, not msedgewebview2.exe.
       // A plain browser/OBS source has no bridge and keeps using HTMLAudio.
-      const nativeBridge = window.__tikliveTauri;
+      const nativeBridge = window.__afklivedeskTauri;
       const nativeAudio = Boolean(nativeBridge && typeof nativeBridge.invoke === "function");
       // The route this window uses: native (WASAPI) or local (this window).
       let localPlaybackEnabled = readLocalPlaybackEnabled();
@@ -309,7 +309,7 @@
         } catch {
           // Fall through to the warning below.
         }
-        console.warn("tiklive actions: skipped media URL", raw);
+        console.warn("afklivedesk actions: skipped media URL", raw);
         return "";
       }
 
@@ -366,7 +366,7 @@
       function reportError(message) {
         lastError = message;
         updateDebug();
-        console.error("tiklive actions:", message);
+        console.error("afklivedesk actions:", message);
       }
 
       // Browsers block sound until the page gets a click. Inside OBS this never shows, and the app
@@ -401,7 +401,7 @@
             teardown = start(finish, signal) ?? teardown;
           } catch (err) {
             reportError(String(err?.message ?? err));
-            console.warn("tiklive actions: step failed", err);
+            console.warn("afklivedesk actions: step failed", err);
             finish();
           }
           if (finished) teardown();
@@ -601,7 +601,7 @@
         if (!synth || typeof SpeechSynthesisUtterance === "undefined") {
           warnOnce(
             "speech",
-            "tiklive actions: text-to-speech is not available in this browser, so speech is skipped.",
+            "afklivedesk actions: text-to-speech is not available in this browser, so speech is skipped.",
           );
           return finish();
         }
@@ -670,16 +670,16 @@
                   try {
                     obs.setCurrentScene(previous.name);
                   } catch (err) {
-                    console.warn("tiklive actions: could not switch back to scene", err);
+                    console.warn("afklivedesk actions: could not switch back to scene", err);
                   }
                 }, step.revertAfter * 1000);
               }
             } catch (err) {
-              console.warn("tiklive actions: could not switch scene", err);
+              console.warn("afklivedesk actions: could not switch scene", err);
             }
           });
         } catch (err) {
-          console.warn("tiklive actions: could not read the current scene", err);
+          console.warn("afklivedesk actions: could not read the current scene", err);
         }
       }
 
@@ -759,7 +759,7 @@
         if (!appAudio.enabled) return;
         if (queue.length >= maxQueue) {
           console.warn(
-            `tiklive actions: queue is full (${maxQueue}), dropped "${action?.ruleName ?? "action"}"`,
+            `afklivedesk actions: queue is full (${maxQueue}), dropped "${action?.ruleName ?? "action"}"`,
           );
           return;
         }
@@ -877,7 +877,7 @@
       function connect(username) {
         live?.close();
         connection = "connecting";
-        const client = new TikLive({ username, events: [], actions: true });
+        const client = new AfkLiveDesk({ username, events: [], actions: true });
         live = client;
         client.on("open", () => {
           if (client !== live) return;

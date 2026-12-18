@@ -1,4 +1,4 @@
-# Permissions of the TikLive Multichat desktop app.
+# Permissions of the AfkLiveDesk Multichat desktop app.
 #
 # The app commands are called from three webviews: the loading screen (local origin),
 # the dashboard and the hidden audio player (both served over http://127.0.0.1:<port>).
@@ -7,7 +7,7 @@
 # are granted here.
 
 [[permission]]
-identifier = "allow-tiklive-app"
+identifier = "allow-afklivedesk-app"
 description = "Grants the native commands of the app: WASAPI audio, floating HUD and auto-updater."
 commands.allow = [
   # Auto-updater
@@ -76,7 +76,7 @@ commands.allow = [
 
 [[permission]]
 identifier = "default"
-description = "Same as allow-tiklive-app: the app has a single permission set."
+description = "Same as allow-afklivedesk-app: the app has a single permission set."
 commands.allow = [
   "install_update_package",
   "open_installer_folder",

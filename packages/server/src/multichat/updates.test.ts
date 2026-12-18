@@ -88,9 +88,9 @@ describe("isNewerTag", () => {
 
 describe("selectRelease / pickInstaller", () => {
   const releases: ReadonlyArray<GithubRelease> = [
-    release("canary-20261202-0800", true, [asset("tiklive-canary-setup.exe")]),
-    release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 2048), asset("tiklive-0.7.0.msi", 2000)]),
-    release("v0.6.0", false, [asset("tiklive-0.6.0.msi")]),
+    release("canary-20261202-0800", true, [asset("afklivedesk-canary-setup.exe")]),
+    release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 2048), asset("afklivedesk-0.7.0.msi", 2000)]),
+    release("v0.6.0", false, [asset("afklivedesk-0.6.0.msi")]),
   ];
 
   it("stable skips pre-releases and takes the newest stable", () => {
@@ -116,7 +116,7 @@ describe("UpdateService.check", () => {
   it("reports an update with full metadata when the channel release is newer", async () => {
     const service = new UpdateService({
       currentVersion: "0.6.0",
-      listReleases: async () => [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 5555)])],
+      listReleases: async () => [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 5555)])],
     });
     const result = await service.check("stable");
     expect(result.available).toBe(true);
@@ -124,16 +124,16 @@ describe("UpdateService.check", () => {
     expect(result.latestTag).toBe("v0.7.0");
     expect(result.publishedAt).toBe("2026-12-01T10:00:00Z");
     expect(result.notes).toBe("Notas de v0.7.0");
-    expect(result.assetName).toBe("tiklive-0.7.0-setup.exe");
+    expect(result.assetName).toBe("afklivedesk-0.7.0-setup.exe");
     expect(result.assetSize).toBe(5555);
-    expect(result.downloadUrl).toBe("https://example.invalid/tiklive-0.7.0-setup.exe");
+    expect(result.downloadUrl).toBe("https://example.invalid/afklivedesk-0.7.0-setup.exe");
     expect(result.error).toBeUndefined();
   });
 
   it("up to date when versions match", async () => {
     const service = new UpdateService({
       currentVersion: "0.7.0",
-      listReleases: async () => [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe")])],
+      listReleases: async () => [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe")])],
     });
     const result = await service.check("stable");
     expect(result.available).toBe(false);
@@ -144,7 +144,7 @@ describe("UpdateService.check", () => {
     const service = new UpdateService({
       currentVersion: "canary-20261217-2026",
       listReleases: async () => [
-        release("canary-20261217-2026", true, [asset("tiklive-canary-setup.exe")]),
+        release("canary-20261217-2026", true, [asset("afklivedesk-canary-setup.exe")]),
       ],
     });
     const result = await service.check("canary");
@@ -174,7 +174,7 @@ describe("UpdateService.check", () => {
     const service = new UpdateService({
       currentVersion: "0.6.0",
       fetchFn: async () => new Response("{}", { status: 401 }),
-      runGh: async () => [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe")])],
+      runGh: async () => [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe")])],
     });
     const result = await service.check("stable");
     expect(result.available).toBe(true);
@@ -207,7 +207,7 @@ describe("UpdateService.check", () => {
         attempts++;
         if (attempts === 1) throw new Error("Network timeout");
         return new Response(
-          JSON.stringify([release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 1024)])]),
+          JSON.stringify([release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 1024)])]),
           {
             status: 200,
             headers: { "content-type": "application/json" },
@@ -231,7 +231,7 @@ describe("UpdateService.check", () => {
       listReleases: async () => {
         checkCount++;
         await new Promise((resolve) => setTimeout(resolve, 50));
-        return [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 1024)])];
+        return [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 1024)])];
       },
     });
     const [r1, r2] = await Promise.all([service.check("stable"), service.check("stable")]);
@@ -244,7 +244,7 @@ describe("UpdateService.check", () => {
   it("check returns checking=false after completion", async () => {
     const service = new UpdateService({
       currentVersion: "0.6.0",
-      listReleases: async () => [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 1024)])],
+      listReleases: async () => [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 1024)])],
     });
     expect(service.checking).toBe(false);
     const promise = service.check("stable");
@@ -265,11 +265,11 @@ describe("UpdateService.install", () => {
     });
 
   const newerReleases = async () => [
-    release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 9, "https://download.invalid/")]),
+    release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 9, "https://download.invalid/")]),
   ];
 
   const inTemp = async <T>(fn: (dir: string) => Promise<T>): Promise<T> => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "tiklive-updates-test-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "afklivedesk-updates-test-"));
     try {
       return await fn(dir);
     } finally {
@@ -298,7 +298,7 @@ describe("UpdateService.install", () => {
       const final = await service.install("stable");
       expect(final.status).toBe("downloaded");
       if (final.status !== "downloaded") throw new Error("unreachable");
-      expect(final.filePath).toBe(path.join(tmpDir, "tiklive-0.7.0-setup.exe"));
+      expect(final.filePath).toBe(path.join(tmpDir, "afklivedesk-0.7.0-setup.exe"));
       expect(final.size).toBe(9);
       const content = await readFile(final.filePath);
       expect(content.byteLength).toBe(9);
@@ -365,7 +365,7 @@ describe("UpdateService.install", () => {
   it("installing when nothing is newer fails in the check phase", async () => {
     const service = new UpdateService({
       currentVersion: "0.7.0",
-      listReleases: async () => [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe")])],
+      listReleases: async () => [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe")])],
     });
     const final = await service.install("stable");
     expect(final.status).toBe("error");
@@ -394,7 +394,7 @@ describe("UpdateService.install", () => {
       expect(attempts).toBe(2);
       expect(final.status).toBe("downloaded");
       if (final.status !== "downloaded") throw new Error("unreachable");
-      expect(final.filePath).toBe(path.join(tmpDir, "tiklive-0.7.0-setup.exe"));
+      expect(final.filePath).toBe(path.join(tmpDir, "afklivedesk-0.7.0-setup.exe"));
     });
   });
 
@@ -476,7 +476,7 @@ describe("UpdateService.install", () => {
   it("a cached up-to-date check does not block a later fresh check after a new release", async () => {
     await inTemp(async (tmpDir) => {
       let current: () => ReadonlyArray<GithubRelease> = () => [
-        release("v0.6.0", false, [asset("tiklive-0.6.0-setup.exe")]),
+        release("v0.6.0", false, [asset("afklivedesk-0.6.0-setup.exe")]),
       ];
       const service = new UpdateService({
         currentVersion: "0.6.0",
@@ -491,7 +491,7 @@ describe("UpdateService.install", () => {
       const stale = await service.check("stable");
       expect(stale.available).toBe(false);
       // A newer release appears; install must re-check (no usable cache) and download it.
-      current = () => [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 9, "https://download.invalid/")])];
+      current = () => [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 9, "https://download.invalid/")])];
       const final = await service.install("stable");
       expect(final.status).toBe("downloaded");
       if (final.status !== "downloaded") throw new Error("unreachable");

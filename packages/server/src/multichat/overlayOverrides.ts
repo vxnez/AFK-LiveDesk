@@ -7,7 +7,7 @@
  * `<script type="module">` block. `parseSource` extracts them and leaves token markers in
  * the template; `assembleSource` puts the user's CSS/JS back into those markers (or, if a
  * marker was deleted, appends the block before `</body>`), so the saved overlay keeps the
- * `/tiklive.js` connection script working.
+ * `/afklivedesk.js` connection script working.
  */
 import * as Effect from "effect/Effect";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -32,12 +32,28 @@ export interface OverlaySource {
   readonly js: string;
 }
 
-const CSS_TOKEN = "/*__TIKLIVE_CSS__*/";
-const JS_TOKEN = "//__TIKLIVE_JS__";
+const CSS_TOKEN = "/*__AFKLIVEDESK_CSS__*/";
+const JS_TOKEN = "//__AFKLIVEDESK_JS__";
 const STYLE_RE = /(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/i;
 const MODULE_SCRIPT_RE = /(<script\b[^>]*\stype\s*=\s*["']module["'][^>]*>)([\s\S]*?)(<\/script\s*>)/i;
 
 const readText = (path: string) => readFile(path, "utf8").catch(() => undefined);
+
+// Customizations saved before the AFK LiveDesk rename embed the old injection tokens
+// (__TIKLIVE_*__) and import /tiklive.js, which this server no longer injects or serves.
+// readOverride modernizes them on first read and persists the rewrite, so saved overlays
+// keep working. Idempotent: after the rewrite nothing matches, and it never re-runs.
+const LEGACY_REPLACEMENTS: ReadonlyArray<readonly [string, string]> = [
+  ["__TIKLIVE_CSS__", "__AFKLIVEDESK_CSS__"],
+  ["__TIKLIVE_JS__", "__AFKLIVEDESK_JS__"],
+  ["/tiklive.js", "/afklivedesk.js"],
+  ["TikLive", "AfkLiveDesk"],
+];
+
+const hasLegacyTokens = (content: string) => LEGACY_REPLACEMENTS.some(([from]) => content.includes(from));
+
+const modernize = (content: string) =>
+  LEGACY_REPLACEMENTS.reduce((acc, [from, to]) => acc.split(from).join(to), content);
 
 /** Replaces a block's inner content with its injection marker. */
 const replaceInner = (source: string, match: RegExpExecArray, token: string) =>
@@ -100,6 +116,17 @@ export const readOverride = (dataDir: string, name: OverlayName): Effect.Effect<
     if (template === undefined) return undefined;
     const css = (await readText(join(dir, "style.css"))) ?? "";
     const js = (await readText(join(dir, "script.js"))) ?? "";
+    if (hasLegacyTokens(template) || hasLegacyTokens(css) || hasLegacyTokens(js)) {
+      const modernized = { html: modernize(template), css: modernize(css), js: modernize(js) };
+      try {
+        await writeFile(join(dir, "template.html"), modernized.html, "utf8");
+        await writeFile(join(dir, "style.css"), modernized.css, "utf8");
+        await writeFile(join(dir, "script.js"), modernized.js, "utf8");
+      } catch {
+        // Could not persist; serve the modernized content anyway (re-attempted next read).
+      }
+      return modernized;
+    }
     return { html: template, css, js };
   });
 

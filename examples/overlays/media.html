@@ -6,7 +6,7 @@
     <title>Media · AFK LiveDesk</title>
     <script>
       try {
-        var t = localStorage.getItem("tiklive.theme");
+        var t = localStorage.getItem("afklivedesk.theme");
         document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : "system";
       } catch {}
     </script>
@@ -482,7 +482,7 @@
 
       const WAVE_BINS = 1200;
       const MIC_DENIED =
-        "tiklive can't use the microphone. Allow it in System Settings → Privacy & Security → Microphone, then try again.";
+        "afklivedesk can't use the microphone. Allow it in System Settings → Privacy & Security → Microphone, then try again.";
       const MIC_MISSING = "No microphone found.";
       const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
       const SUGGESTIONS = ["airhorn", "applause", "bruh", "drumroll", "wow", "sad trombone"];
@@ -827,7 +827,7 @@
             code === 502
               ? "Couldn't reach MyInstants. Try again in a moment."
               : code === 404
-                ? "This tiklive server can't search MyInstants. Update tiklive, then retry."
+                ? "This afklivedesk server can't search MyInstants. Update afklivedesk, then retry."
                 : "Couldn't search. Try again.";
           const retry = el(
             "button",
@@ -982,7 +982,7 @@
         } catch (error) {
           s.importErrors.set(
             result.url,
-            Number.isInteger(error?.status) ? error.message : "Couldn't reach tiklive. Try again.",
+            Number.isInteger(error?.status) ? error.message : "Couldn't reach afklivedesk. Try again.",
           );
           state.focusKey = `web:${result.url}:add`;
         } finally {
@@ -1440,8 +1440,8 @@
         };
         // In the desktop app the OS may need its own prompt first.
         let granted = true;
-        if (window.tikliveDesktop?.requestMicrophone) {
-          granted = await window.tikliveDesktop.requestMicrophone().catch(() => false);
+        if (window.afklivedeskDesktop?.requestMicrophone) {
+          granted = await window.afklivedeskDesktop.requestMicrophone().catch(() => false);
         }
         if (!dialog.open) return;
         if (!granted) return fail(MIC_DENIED);

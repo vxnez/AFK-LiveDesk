@@ -620,7 +620,7 @@
         if (window.parent === window) return;
         try {
           window.parent.postMessage(
-            { source: "tiklive:alerts", overlay: "alerts", queueLength: queue.length },
+            { source: "afklivedesk:alerts", overlay: "alerts", queueLength: queue.length },
             location.origin,
           );
         } catch {
@@ -960,7 +960,7 @@
       window.addEventListener("message", (event) => {
         if (event.origin !== location.origin) return;
         const data = event.data;
-        if (data && data.source === "tiklive:overlay-control" && data.overlay === "alerts")
+        if (data && data.source === "afklivedesk:overlay-control" && data.overlay === "alerts")
           handleControl(data.action);
       });
 
@@ -991,9 +991,9 @@
 
       async function connect(username) {
         // Only the single-session mode needs the browser client; `?multichat=1` works even
-        // when /tiklive.js is missing or stale.
-        const { TikLive } = await import("/tiklive.js");
-        const live = new TikLive({ username, events: ["gift", "follow", "subscribe", "share"] });
+        // when /afklivedesk.js is missing or stale.
+        const { AfkLiveDesk } = await import("/afklivedesk.js");
+        const live = new AfkLiveDesk({ username, events: ["gift", "follow", "subscribe", "share"] });
 
         live.on("gift", (e) => {
           if (!e) return;

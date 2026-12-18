@@ -8,7 +8,7 @@ import type {
   UnifiedEvent,
   UnifiedMessageFragment,
   UnifiedUser,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 
 type Obj = Record<string, unknown>;
 

@@ -1,13 +1,13 @@
 /**
  * Stages the Tauri v2 sidecar binaries expected by `bundle.externalBin` in
  * apps/tauri-desktop/src-tauri/binaries/, named with the Rust target-triple suffix
- * Tauri requires (e.g. `tiklive-server-x86_64-pc-windows-msvc.exe`). At bundle time
+ * Tauri requires (e.g. `afklivedesk-server-x86_64-pc-windows-msvc.exe`). At bundle time
  * Tauri strips the suffix and installs both next to the app executable, which is the
  * layout `server.rs`, `nativeEngine.ts` and `PiperTts.ts` resolve at runtime.
  *
  * Steps:
- *   1. cargo build --release -p tiklive-native    -> target/release/tiklive-native[.exe]
- *   2. bun scripts/build-binaries.ts <bun-target> -> dist/bin/tiklive-<os>-<arch>[.exe]
+ *   1. cargo build --release -p afklivedesk-native    -> target/release/afklivedesk-native[.exe]
+ *   2. bun scripts/build-binaries.ts <bun-target> -> dist/bin/afklivedesk-<os>-<arch>[.exe]
  *      (also builds the client and embeds the overlays into the standalone server)
  *   3. copy both into src-tauri/binaries/ with the triple suffix.
  *
@@ -43,22 +43,22 @@ const run = async (cmd: Array<string>): Promise<void> => {
   if (code !== 0) throw new Error(`Command failed (exit ${code}): ${cmd.join(" ")}`);
 };
 
-await run(["cargo", "build", "--release", "-p", "tiklive-native"]);
+await run(["cargo", "build", "--release", "-p", "afklivedesk-native"]);
 await run([process.execPath, "scripts/build-binaries.ts", platform.bunTarget]);
 
 const outDir = join(root, "apps", "tauri-desktop", "src-tauri", "binaries");
 mkdirSync(outDir, { recursive: true });
 
-// build-binaries.ts names its output tiklive-<os>-<arch>[.exe] (derived from the bun target).
+// build-binaries.ts names its output afklivedesk-<os>-<arch>[.exe] (derived from the bun target).
 const [, os, arch] = platform.bunTarget.split("-");
 const artifacts = [
   {
-    from: join(root, "target", "release", `tiklive-native${platform.exe}`),
-    to: `tiklive-native-${platform.triple}${platform.exe}`,
+    from: join(root, "target", "release", `afklivedesk-native${platform.exe}`),
+    to: `afklivedesk-native-${platform.triple}${platform.exe}`,
   },
   {
-    from: join(root, "dist", "bin", `tiklive-${os}-${arch}${platform.exe}`),
-    to: `tiklive-server-${platform.triple}${platform.exe}`,
+    from: join(root, "dist", "bin", `afklivedesk-${os}-${arch}${platform.exe}`),
+    to: `afklivedesk-server-${platform.triple}${platform.exe}`,
   },
 ];
 

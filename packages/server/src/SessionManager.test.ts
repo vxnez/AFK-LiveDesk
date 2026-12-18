@@ -3,13 +3,13 @@
  * stopped after the idle timeout once nothing needs them.
  */
 import { describe, expect, it } from "@effect/vitest";
-import type { FiredAction, LiveEvent, Rule } from "@tiklive/contracts";
+import type { FiredAction, LiveEvent, Rule } from "@afklivedesk/contracts";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
-import { fakeTikTokWebLayer, fakeWebSocketLayer } from "@tiklive/core/testing";
+import { fakeTikTokWebLayer, fakeWebSocketLayer } from "@afklivedesk/core/testing";
 import * as PointsStore from "./points/PointsStore.ts";
 import * as RuleEngine from "./rules/RuleEngine.ts";
 import * as RulesStore from "./rules/RulesStore.ts";

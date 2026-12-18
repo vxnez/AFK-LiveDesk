@@ -6,7 +6,7 @@
     <title>Settings · AFK LiveDesk</title>
     <script>
       try {
-        var t = localStorage.getItem("tiklive.theme");
+        var t = localStorage.getItem("afklivedesk.theme");
         document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : "system";
       } catch {}
     </script>
@@ -40,7 +40,7 @@
                 <div class="row-text">
                   <div class="row-title">Username</div>
                   <div class="row-desc">
-                    The TikTok account tiklive watches. Overlays and the dashboard use it too.
+                    The TikTok account afklivedesk watches. Overlays and the dashboard use it too.
                   </div>
                 </div>
                 <div class="row-control" id="username-view">
@@ -169,7 +169,7 @@
               <div class="row">
                 <div class="row-text">
                   <div class="row-title">Version</div>
-                  <div class="row-desc">The tiklive server this page is connected to.</div>
+                  <div class="row-desc">The afklivedesk server this page is connected to.</div>
                 </div>
                 <div class="row-control">
                   <span class="row-value" id="version">—</span>
@@ -213,7 +213,7 @@
                 <div class="row-control">
                   <a
                     class="btn btn-small"
-                    href="https://github.com/vxnez/tiklive-multichat"
+                    href="https://github.com/vxnez/afklivedesk-multichat"
                     target="_blank"
                     rel="noreferrer"
                     >Open on GitHub</a
@@ -316,7 +316,7 @@
             return viewers ? `Streaming now · ${viewers.toLocaleString()} viewers` : "Streaming now.";
           }
           case "waiting":
-            return "Not live right now. tiklive checks again automatically and connects when you go live.";
+            return "Not live right now. afklivedesk checks again automatically and connects when you go live.";
           case "connecting":
             return "Connecting to TikTok…";
           case "error":
@@ -384,7 +384,7 @@
       }
       showTheme();
       window.addEventListener("storage", (event) => {
-        if (event.key === null || event.key === "tiklive.theme") showTheme();
+        if (event.key === null || event.key === "afklivedesk.theme") showTheme();
       });
 
       // ---- About ----
@@ -394,17 +394,17 @@
 
       const dataDesc = $("data-desc");
       if (isDesktop) {
-        const platform = window.tikliveDesktop.platform;
+        const platform = window.afklivedeskDesktop.platform;
         const path =
           platform === "darwin"
-            ? "~/Library/Application Support/tiklive"
+            ? "~/Library/Application Support/afklivedesk"
             : platform === "win32"
-              ? "%APPDATA%\\tiklive"
-              : "~/.config/tiklive";
+              ? "%APPDATA%\\afklivedesk"
+              : "~/.config/afklivedesk";
         dataDesc.replaceChildren(el("span", { class: "mono" }, path));
       } else {
         dataDesc.replaceChildren(
-          el("span", { class: "mono" }, "~/.tiklive"),
+          el("span", { class: "mono" }, "~/.afklivedesk"),
           " by default, or the folder passed to ",
           el("span", { class: "mono" }, "--data-dir"),
           ".",
@@ -412,7 +412,7 @@
       }
 
       if (isDesktop) {
-        const updates = window.tikliveDesktop.updates;
+        const updates = window.afklivedeskDesktop.updates;
         $("updates-row").hidden = false;
 
         // Plain-language status for the Updates row.
@@ -423,7 +423,7 @@
             case "checking":
               return "Checking for updates…";
             case "up-to-date":
-              return `tiklive ${s.currentVersion} is the latest version.`;
+              return `afklivedesk ${s.currentVersion} is the latest version.`;
             case "available":
               return `Version ${s.availableVersion} is available. Use the Update button in the sidebar to install it.`;
             case "downloading":
@@ -435,7 +435,7 @@
                 ? `Couldn't check for updates: ${s.message ?? "unknown error"}`
                 : `The update failed: ${s.message ?? "unknown error"}`;
             default:
-              return `tiklive ${s.currentVersion}. Not checked yet.`;
+              return `afklivedesk ${s.currentVersion}. Not checked yet.`;
           }
         };
         // Switching saves the channel and checks it right away. Not mid-download.

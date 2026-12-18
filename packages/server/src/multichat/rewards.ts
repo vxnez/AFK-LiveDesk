@@ -8,8 +8,8 @@
  * Per-viewer cooldowns are derived from the persisted history, so they survive
  * a server restart without extra state.
  */
-import { ChannelReward, RewardRedemption } from "@tiklive/contracts";
-import type { SaveRewardRequest } from "@tiklive/contracts";
+import { ChannelReward, RewardRedemption } from "@afklivedesk/contracts";
+import type { SaveRewardRequest } from "@afklivedesk/contracts";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import * as Schema from "effect/Schema";
@@ -55,7 +55,7 @@ export class RewardStore {
       const state = decodeShop(isObject(raw) ? raw : { rewards: [], history: [] });
       return new RewardStore(path, [...state.rewards], [...state.history]);
     } catch (cause) {
-      console.warn("TikLive Multichat: could not read the rewards shop; starting empty.", cause);
+      console.warn("AfkLiveDesk Multichat: could not read the rewards shop; starting empty.", cause);
       return new RewardStore(path, [], []);
     }
   }

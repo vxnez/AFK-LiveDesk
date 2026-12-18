@@ -1,8 +1,8 @@
 // Manual phase 2 smoke test against the real TikTok webcast API. Not part of the test
 // suite: it needs two private assets and makes exactly three signed requests.
 //
-//   set TIKLIVE_WEBMSSDK_PATH to a real webmssdk.js build (phase 1 loader resolves it)
-//   set TIKLIVE_COOKIES_PATH to a cookies.json export of a logged-in TikTok account
+//   set AFKLIVEDESK_WEBMSSDK_PATH to a real webmssdk.js build (phase 1 loader resolves it)
+//   set AFKLIVEDESK_COOKIES_PATH to a cookies.json export of a logged-in TikTok account
 //
 //   cargo run --manifest-path apps/tauri-desktop/src-tauri/Cargo.toml --example phase2_dual_flow
 //
@@ -10,7 +10,7 @@
 // credentials -> POST finish. Everything printed is masked: no cookie values, tokens,
 // full push URLs or stream keys ever reach stdout.
 
-use tiklive_tauri_desktop::tiktok_rtmp::{auth, room, signer};
+use afklivedesk_tauri_desktop::tiktok_rtmp::{auth, room, signer};
 
 #[tokio::main]
 async fn main() {
@@ -23,7 +23,7 @@ async fn main() {
 
 async fn run() -> Result<(), String> {
     let cookies_path =
-        std::env::var("TIKLIVE_COOKIES_PATH").map_err(|_| "TIKLIVE_COOKIES_PATH is not set")?;
+        std::env::var("AFKLIVEDESK_COOKIES_PATH").map_err(|_| "AFKLIVEDESK_COOKIES_PATH is not set")?;
     if !signer::is_sdk_available() {
         return Err(format!(
             "webmssdk.js not resolvable; set {} to a real build",
@@ -58,8 +58,9 @@ async fn run() -> Result<(), String> {
     }
 
     let config = room::RoomConfig {
-        title: "tiklive phase 2 dual check".to_string(),
+        title: "afklivedesk phase 2 dual check".to_string(),
         category_id: None,
+        game_tag_id: None,
         dual_layout: true,
     };
     let credentials = room::create_live_room(&client, room::DEFAULT_USER_AGENT, &config)
@@ -70,8 +71,13 @@ async fn run() -> Result<(), String> {
         return Err("dual layout requested but fewer than four credentials arrived".to_string());
     }
 
-    room::finish_live_room(&client, room::DEFAULT_USER_AGENT, &credentials.room_id)
-        .await
-        .map_err(|error| format!("finish: {error}"))?;
+    room::finish_live_room(
+        &client,
+        room::DEFAULT_USER_AGENT,
+        &credentials.room_id,
+        credentials.stream_id.as_deref(),
+    )
+    .await
+    .map_err(|error| format!("finish: {error}"))?;
     Ok(())
 }

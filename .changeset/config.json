@@ -3,7 +3,7 @@
   "changelog": [
     "@changesets/changelog-github",
     {
-      "repo": "talkaboutdesign/tiklive"
+      "repo": "vxnez/AFK-LiveDesk"
     }
   ],
   "commit": false,
@@ -11,7 +11,7 @@
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": ["@tiklive/example-overlays"],
+  "ignore": ["@afklivedesk/example-overlays"],
   "privatePackages": {
     "version": false,
     "tag": false

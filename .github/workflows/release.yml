@@ -6,12 +6,12 @@ name: Release
 #   since the last nightly and pending changesets (merging a PR doesn't build
 #   one by itself, like T3 Code). CI runs first. The
 #   changesets are versioned as a snapshot (0.6.0-nightly.20261012173210)
-#   without committing anything, `tiklive` is published under the npm
+#   without committing anything, `afklivedesk` is published under the npm
 #   `nightly` dist-tag, and the commit gets a GitHub prerelease with the
 #   release notes.
 # - Stable: Actions → Release → Run workflow, channel "stable". Promotes the
 #   latest nightly: on that nightly's commit it runs `changeset version`,
-#   merges the version commit into main, publishes `tiklive` to `latest`,
+#   merges the version commit into main, publishes `afklivedesk` to `latest`,
 #   and creates the vX.Y.Z GitHub Release with the notes attached. Commits
 #   merged after that nightly wait for the next one.
 #

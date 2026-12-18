@@ -26,7 +26,7 @@ import {
 const shell = document.getElementById("media-shell");
 if (shell) {
   const params = new URLSearchParams(location.search);
-  const TOKEN = params.get("token") || sessionStorage.getItem("tiklive.token") || "";
+  const TOKEN = params.get("token") || sessionStorage.getItem("afklivedesk.token") || "";
   const $ = (id) => document.getElementById(id);
 
   function withToken(path) {
@@ -687,8 +687,8 @@ if (shell) {
     rec.nodes.body.textContent = "";
     rec.nodes.body.appendChild(el("p", "media-rec-note", "Abriendo el micrófono..."));
     try {
-      if (window.tikliveDesktop && window.tikliveDesktop.requestMicrophone) {
-        await window.tikliveDesktop.requestMicrophone();
+      if (window.afklivedeskDesktop && window.afklivedeskDesktop.requestMicrophone) {
+        await window.afklivedeskDesktop.requestMicrophone();
       }
       rec.stream = await openMicrophone();
     } catch (error) {

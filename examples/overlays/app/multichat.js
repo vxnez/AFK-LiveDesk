@@ -2,12 +2,12 @@
 (() => {
   "use strict";
 
-  // The desktop shell injects `window.__tikliveTauri` in the windows it builds. The main
+  // The desktop shell injects `window.__afklivedeskTauri` in the windows it builds. The main
   // window comes from the Tauri config and only exposes the global API, so the bridge is
   // rebuilt on top of `window.__TAURI__.core` when it is missing.
-  if (!window.__tikliveTauri && window.__TAURI__?.core?.invoke) {
+  if (!window.__afklivedeskTauri && window.__TAURI__?.core?.invoke) {
     const platformName = window.__TAURI__.platform?.name;
-    window.__tikliveTauri = {
+    window.__afklivedeskTauri = {
       invoke: (command, args) => window.__TAURI__.core.invoke(command, args),
       platform: platformName === "windows" ? "win32" : platformName === "macos" ? "darwin" : "linux",
     };
@@ -16,8 +16,8 @@
   const TOKEN = (() => {
     try {
       const fromUrl = new URLSearchParams(location.search).get("token");
-      if (fromUrl) sessionStorage.setItem("tiklive.token", fromUrl);
-      return fromUrl || sessionStorage.getItem("tiklive.token") || "";
+      if (fromUrl) sessionStorage.setItem("afklivedesk.token", fromUrl);
+      return fromUrl || sessionStorage.getItem("afklivedesk.token") || "";
     } catch {
       return "";
     }
@@ -1326,9 +1326,9 @@
 
   // ---------- Local TTS playback (browser / `bun run dev`) ----------
   // The installed desktop app plays rule speech in its hidden player webview. A normal
-  // browser has no such player, so the dashboard speaks the queue itself. `__tikliveTauri`
+  // browser has no such player, so the dashboard speaks the queue itself. `__afklivedeskTauri`
   // only exists inside the desktop shell, which keeps both from playing at once.
-  const IS_DESKTOP_APP = Boolean(window.__tikliveTauri);
+  const IS_DESKTOP_APP = Boolean(window.__afklivedeskTauri);
   const ttsPlayer = {
     queue: [],
     playing: false,
@@ -1341,7 +1341,7 @@
   };
 
   function ttsReport(message) {
-    console.error("tiklive tts:", message);
+    console.error("afklivedesk tts:", message);
     if (ttsPlayer.lastError === message) return;
     ttsPlayer.lastError = message;
     const now = Date.now();
@@ -1986,8 +1986,8 @@
 
   function openExternal(url) {
     if (!url) return;
-    if (window.tikliveDesktop && typeof window.tikliveDesktop.openExternal === "function") {
-      window.tikliveDesktop.openExternal(url);
+    if (window.afklivedeskDesktop && typeof window.afklivedeskDesktop.openExternal === "function") {
+      window.afklivedeskDesktop.openExternal(url);
       return;
     }
     window.open(url, "_blank", "noopener");
@@ -2591,7 +2591,7 @@
     points: "500",
   };
 
-  // Same rule as `sanitizeTtsNickname` in @tiklive/contracts: letters with Spanish
+  // Same rule as `sanitizeTtsNickname` in @afklivedesk/contracts: letters with Spanish
   // accents, digits, emoji and single spaces; runs of 5+ digits cap to their first three,
   // and 3+ repeated letters collapse to two (`holaaaaaaa` → `holaa`). Keep both copies in sync.
   const TTS_EMOJI = String.raw`(?:\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|[\uFE0E\uFE0F])?(?:\u200D\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|[\uFE0E\uFE0F])?)*|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3)`;
@@ -2627,8 +2627,8 @@
   // worker queued it. On failure it shows the exact error and resolves false so callers
   // fall back to the web player: preview never fails silently.
   function previewNatively(url, volume, status) {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri?.invoke) return Promise.resolve(false);
-    return window.__tikliveTauri
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri?.invoke) return Promise.resolve(false);
+    return window.__afklivedeskTauri
       .invoke("audio_play", { url, volume: Math.min(1, Math.max(0, Number(volume) || 0)) })
       .then(
         () => true,
@@ -2765,7 +2765,7 @@
   // It picks the audio route: the desktop app plays through WASAPI and the browser stays
   // silent, while a browser/OBS source plays locally. Only one of them plays, so the
   // audio is never duplicated.
-  const LOCAL_PLAYBACK_KEY = "tiklive.localPlayback";
+  const LOCAL_PLAYBACK_KEY = "afklivedesk.localPlayback";
   function getLocalPlaybackEnabled() {
     try {
       const saved = localStorage.getItem(LOCAL_PLAYBACK_KEY);
@@ -2782,7 +2782,7 @@
       localStorage.setItem(LOCAL_PLAYBACK_KEY, String(enabled));
     } catch {}
     // Notify other tabs
-    window.dispatchEvent(new CustomEvent("tiklive:localPlayback", { detail: enabled }));
+    window.dispatchEvent(new CustomEvent("afklivedesk:localPlayback", { detail: enabled }));
   }
 
   function setAudioDeviceStatus(text, kind) {
@@ -2803,11 +2803,11 @@
   // the first entry (the Rust side puts it there), so there is always a safe choice.
   async function refreshAudioDevices() {
     if (!IS_DESKTOP_APP || !audioDeviceSelect) return;
-    if (!window.__tikliveTauri?.invoke) return;
+    if (!window.__afklivedeskTauri?.invoke) return;
     try {
-      const devices = await window.__tikliveTauri.invoke("audio_list_devices");
+      const devices = await window.__afklivedeskTauri.invoke("audio_list_devices");
       const list = Array.isArray(devices) ? devices : [];
-      const current = await window.__tikliveTauri.invoke("audio_selected_device");
+      const current = await window.__afklivedeskTauri.invoke("audio_selected_device");
       audioDeviceSelect.replaceChildren(
         ...list.map((device) => new Option(device.name || device.id, device.id)),
       );
@@ -2827,10 +2827,10 @@
   // Applies the chosen output. The Rust side falls back to the system default when
   // the device is gone, and says so in `fellBack`.
   async function applyAudioDevice(deviceId) {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri?.invoke) return;
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri?.invoke) return;
     setAudioDeviceStatus("Cambiando la salida de audio…", "pending");
     try {
-      const change = await window.__tikliveTauri.invoke("audio_set_device", { deviceName: deviceId });
+      const change = await window.__afklivedeskTauri.invoke("audio_set_device", { deviceName: deviceId });
       setAudioDeviceStatus(
         `Salida activa: ${describeAudioDevice(change)}`,
         change?.fellBack ? "error" : "saved",
@@ -2841,10 +2841,10 @@
   }
 
   async function testAudioOutput() {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri?.invoke) return;
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri?.invoke) return;
     setAudioDeviceStatus("Reproduciendo un tono de prueba…", "pending");
     try {
-      await window.__tikliveTauri.invoke("audio_test_tone");
+      await window.__afklivedeskTauri.invoke("audio_test_tone");
       setAudioDeviceStatus("Tono de prueba enviado. Debería sonar en el dispositivo elegido.", "saved");
     } catch (error) {
       setAudioDeviceStatus(`No se pudo probar la salida: ${errorMessage(error)}`, "error");
@@ -2873,7 +2873,7 @@
       });
     }
     // Listen for changes from other tabs
-    window.addEventListener("tiklive:localPlayback", (e) => {
+    window.addEventListener("afklivedesk:localPlayback", (e) => {
       if (audioLocalEnabled) audioLocalEnabled.checked = e.detail;
     });
     void refreshAudioDevices();
@@ -4591,7 +4591,7 @@
     }
     try {
       frame.contentWindow.postMessage(
-        { source: "tiklive:overlay-demo", overlay: "wheel", action: "spin" },
+        { source: "afklivedesk:overlay-demo", overlay: "wheel", action: "spin" },
         location.origin,
       );
       setOverlayTestStatus("Girando la ruleta de prueba…");
@@ -5134,7 +5134,7 @@
     if (state.obsPreviewOverlay === "alerts" && frame && frame.dataset.loaded && frame.contentWindow) {
       try {
         frame.contentWindow.postMessage(
-          { source: "tiklive:overlay-control", overlay: "alerts", action },
+          { source: "afklivedesk:overlay-control", overlay: "alerts", action },
           location.origin,
         );
       } catch {
@@ -5163,7 +5163,7 @@
   window.addEventListener("message", (event) => {
     if (event.origin !== location.origin) return;
     const data = event.data;
-    if (data && data.source === "tiklive:alerts" && data.overlay === "alerts") {
+    if (data && data.source === "afklivedesk:alerts" && data.overlay === "alerts") {
       setAlertQueueCount(Number(data.queueLength) || 0);
     }
   });
@@ -5675,7 +5675,7 @@
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "tiklive-multichat-settings.json";
+    anchor.download = "afklivedesk-multichat-settings.json";
     anchor.click();
     URL.revokeObjectURL(url);
   });
@@ -5710,7 +5710,7 @@
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = match ? match[1] : "tiklive-backup.zip";
+      anchor.download = match ? match[1] : "afklivedesk-backup.zip";
       anchor.click();
       URL.revokeObjectURL(url);
       setBackupNote("saved", `Respaldo descargado como ${anchor.download}.`);
@@ -5871,7 +5871,7 @@
 
     /** Abre la carpeta temporal con el instalador ya descargado, resaltando el archivo. */
     async function openInstallerFolder(button, filePath) {
-      const bridge = window.tikliveDesktop;
+      const bridge = window.afklivedeskDesktop;
       const original = button.textContent;
       button.disabled = true;
       button.textContent = "Abriendo…";
@@ -5893,7 +5893,7 @@
     }
 
     function offerInstall(buttonHost) {
-      const bridge = window.tikliveDesktop;
+      const bridge = window.afklivedeskDesktop;
       if (bridge && typeof bridge.installUpdatePackage === "function" && lastDownload) {
         const wrapper = el("div", "update-install-actions");
         const install = el("button", "btn btn-primary", "Instalar ahora");
@@ -6587,14 +6587,14 @@
   function hudInvoke(command, args) {
     if (!IS_DESKTOP_APP)
       throw new Error("El HUD flotante solo se puede configurar desde la app de escritorio.");
-    return window.__tikliveTauri.invoke(command, args);
+    return window.__afklivedeskTauri.invoke(command, args);
   }
 
-  // Los helpers compartidos viven en el bundle del cliente (`/tiklive.js`). Si el bundle
+  // Los helpers compartidos viven en el bundle del cliente (`/afklivedesk.js`). Si el bundle
   // no está disponible se usan las alternativas locales de abajo.
   function loadHudHelpers() {
     if (!hudHelpersPromise) {
-      hudHelpersPromise = import("/tiklive.js")
+      hudHelpersPromise = import("/afklivedesk.js")
         .then((mod) => ({
           positionForPreset: typeof mod.hudPositionForPreset === "function" ? mod.hudPositionForPreset : null,
           baseTemplate:
@@ -6918,7 +6918,7 @@
   }
 
   // ---------- Go Live (modulo RTMP de TikTok, solo escritorio) ----------
-  const GOLIVE_LS_PATH = "tiklive.golive.cookiesPath";
+  const GOLIVE_LS_PATH = "afklivedesk.golive.cookiesPath";
   const goliveState = {
     busy: false,
     streaming: false,
@@ -6981,7 +6981,7 @@
     missing_field: (s) => `Falta el campo obligatorio: ${clipText(s.field || "?", 40)}.`,
     bad_push_url: () => "La URL de emisión no tiene un formato RTMP con clave.",
     sdk_not_found: (s) =>
-      `Falta el SDK de firmado (webmssdk.js): sin él no se puede firmar alguna petición de TikTok. Copialo a la carpeta vendor de la aplicación o define TIKLIVE_WEBMSSDK_PATH.${
+      `Falta el SDK de firmado (webmssdk.js): sin él no se puede firmar alguna petición de TikTok. Copialo a la carpeta vendor de la aplicación o define AFKLIVEDESK_WEBMSSDK_PATH.${
         s.checked ? ` Buscado en: ${clipText(s.checked, 120)}.` : ""
       }`,
     sdk_read: (s) => `No se pudo leer el SDK de firmado: ${clipText(s.path || "?", 80)}.`,
@@ -6992,7 +6992,7 @@
     bad_result: () => "El SDK devolvió un resultado ilegible.",
     no_tokens: () => "TikTok no devolvió tokens de emisión.",
     ffmpeg_not_found: () =>
-      "Hace falta ffmpeg.exe para el relé RTMP local y no se encontró junto a la aplicación ni en PATH. Define TIKLIVE_FFMPEG_PATH con su ruta absoluta.",
+      "Hace falta ffmpeg.exe para el relé RTMP local y no se encontró junto a la aplicación ni en PATH. Define AFKLIVEDESK_FFMPEG_PATH con su ruta absoluta.",
     spawn_failed: (s) => `No se pudo iniciar el relé RTMP${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
     already_running: () => "Ya hay una sesión de RTMP TikTok en curso.",
     invalid_target: () => "El destino del relé no está permitido.",
@@ -7058,10 +7058,10 @@
   }
 
   function goliveInvoke(command, args) {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri) {
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri) {
       return Promise.reject(new Error("RTMP TikTok solo está disponible en la aplicación de escritorio."));
     }
-    return window.__tikliveTauri.invoke(command, args);
+    return window.__afklivedeskTauri.invoke(command, args);
   }
 
   function goliveSetStatus(stateKey, text) {
@@ -7161,7 +7161,7 @@
   }
 
   async function goliveDiagnose(path) {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri) return;
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri) return;
     try {
       goliveState.diagnostics = await goliveInvoke("tiktok_golive_diagnostics", {
         cookiesPath: path || "",
@@ -7197,7 +7197,7 @@
   }
 
   async function goliveRefreshSdk() {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri) return;
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri) return;
     try {
       goliveState.sdk = await goliveInvoke("tiktok_sdk_status", {});
     } catch {
@@ -7222,7 +7222,7 @@
   };
 
   async function goliveSdkSync() {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri || goliveState.sdkBusy) return;
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri || goliveState.sdkBusy) return;
     goliveState.sdkBusy = true;
     goliveState.sdkNote = "Actualizando SDK...";
     const btn = $("golive-sdk-sync");
@@ -7508,7 +7508,7 @@
   }
 
   // ---------- Go Live: modos de obtención de sesión (QR / LIVE Studio / navegador) ----------
-  const GOLIVE_LS_MODE = "tiklive.golive.method";
+  const GOLIVE_LS_MODE = "afklivedesk.golive.method";
   const goliveLogin = {
     qrTimer: 0,
     browserTimer: 0,

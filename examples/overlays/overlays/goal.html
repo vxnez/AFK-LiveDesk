@@ -269,7 +269,7 @@
       </div>
     </div>
     <script type="module">
-      import { TikLive } from "/tiklive.js";
+      import { AfkLiveDesk } from "/afklivedesk.js";
       import { ParticleField, goalColorAt, finiteNumber } from "/overlays/overlays-fx.js";
 
       const params = new URLSearchParams(location.search);
@@ -492,7 +492,7 @@
           socket.addEventListener("close", () => setTimeout(connect, 3000));
         })();
       } else {
-        const live = new TikLive({ events: [] });
+        const live = new AfkLiveDesk({ events: [] });
         live.on("status", (s) => render(Number(s.stats?.[metric]) || 0));
       }
     </script>

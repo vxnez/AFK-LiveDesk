@@ -13,7 +13,7 @@ import { createServer, type Server as HttpNodeServer } from "node:http";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeTikTokWebLayer, fakeWebSocketLayer, chatFrame } from "@tiklive/core/testing";
+import { fakeTikTokWebLayer, fakeWebSocketLayer, chatFrame } from "@afklivedesk/core/testing";
 import { decodeZip, encodeZip } from "./backup.ts";
 import * as Server from "../server.ts";
 import type { ServerOptions } from "../server.ts";
@@ -1930,7 +1930,7 @@ describe("Fase D connectors and backup", () => {
         expect(exported.status).toBe(200);
         expect(exported.headers.get("content-type")).toBe("application/zip");
         expect(exported.headers.get("content-disposition")).toMatch(
-          /filename="tiklive-backup-\d{4}-\d{2}-\d{2}\.zip"/,
+          /filename="afklivedesk-backup-\d{4}-\d{2}-\d{2}\.zip"/,
         );
         const bytes = new Uint8Array(await exported.arrayBuffer());
         expect(bytes[0]).toBe(0x50);
@@ -1941,7 +1941,7 @@ describe("Fase D connectors and backup", () => {
         const manifest = JSON.parse(
           new TextDecoder().decode(entries.get("manifest.json") ?? new Uint8Array()),
         );
-        expect(manifest.app).toBe("tiklive");
+        expect(manifest.app).toBe("afklivedesk");
         expect(manifest.schemaVersion).toBe(1);
 
         const imported = await fetch(`${base.http}/api/backup/import`, {
@@ -1960,7 +1960,7 @@ describe("Fase D connectors and backup", () => {
           {
             name: "manifest.json",
             data: new TextEncoder().encode(
-              `${JSON.stringify({ schemaVersion: 1, app: "tiklive", createdAt: new Date().toISOString(), counts: { files: 1, bytes: 1, sections: { multichat: 1 } } })}\n`,
+              `${JSON.stringify({ schemaVersion: 1, app: "afklivedesk", createdAt: new Date().toISOString(), counts: { files: 1, bytes: 1, sections: { multichat: 1 } } })}\n`,
             ),
           },
           {
@@ -2001,7 +2001,7 @@ describe("Fase D connectors and backup", () => {
           data: new TextEncoder().encode(
             JSON.stringify({
               schemaVersion: 1,
-              app: "tiklive",
+              app: "afklivedesk",
               createdAt: "",
               counts: { files: 1, bytes: 1, sections: {} },
             }),

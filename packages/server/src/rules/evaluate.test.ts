@@ -12,7 +12,7 @@ import {
   type RuleTrigger,
   type SpeakStep,
   type WebhookStep,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import * as Schema from "effect/Schema";
 import { CounterStore } from "./counters.ts";
 import {

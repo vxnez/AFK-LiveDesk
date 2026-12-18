@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { SpeakStep, TtsQueueState, TtsSettings } from "@tiklive/contracts";
+import type { SpeakStep, TtsQueueState, TtsSettings } from "@afklivedesk/contracts";
 import { truncateToWords, TtsQueue, type TtsQueueItem, type TtsSubmitRequest } from "./TtsQueue.ts";
 
 const step = (text: string, extra: Omit<SpeakStep, "kind" | "text"> = {}): SpeakStep => ({

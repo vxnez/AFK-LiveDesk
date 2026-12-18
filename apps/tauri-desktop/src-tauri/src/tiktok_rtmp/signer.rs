@@ -9,8 +9,8 @@
 //
 // The SDK asset itself is TikTok proprietary code and is not committed here. The
 // loader resolves it in this order:
-//   1. the file named by TIKLIVE_WEBMSSDK_PATH,
-//   2. the local cache at %APPDATA%\app.tiklive.desktop\vendor\webmssdk.js, written
+//   1. the file named by AFKLIVEDESK_WEBMSSDK_PATH,
+//   2. the local cache at %APPDATA%\app.afklivedesk.desktop\vendor\webmssdk.js, written
 //      in-app by the tiktok_sdk_sync command (no download from any Git repository),
 //   3. webmssdk.js next to the running executable,
 //   4. src-tauri/src/tiktok_rtmp/vendor/webmssdk.js (development checkout).
@@ -37,7 +37,7 @@ const JS_MEMORY_LIMIT: usize = 16 * 1024 * 1024;
 const JS_GC_THRESHOLD: usize = 6 * 1024 * 1024;
 
 /// Environment variable pointing at a webmssdk.js file.
-pub const SDK_ENV_VAR: &str = "TIKLIVE_WEBMSSDK_PATH";
+pub const SDK_ENV_VAR: &str = "AFKLIVEDESK_WEBMSSDK_PATH";
 /// File name looked up next to the executable and inside the vendor directory.
 pub const SDK_FILE_NAME: &str = "webmssdk.js";
 
@@ -91,7 +91,7 @@ impl SignedRequest {
 
 /// Directory name of the app's per-user data (the Tauri bundle identifier). Used to
 /// locate the SDK cache without an AppHandle (the signer must stay usable in tests).
-pub const APP_DIR_NAME: &str = "app.tiklive.desktop";
+pub const APP_DIR_NAME: &str = "app.afklivedesk.desktop";
 
 /// Path of the local SDK cache written by `tiktok_sdk_sync` (mirrors the platform's
 /// app-data directory for the bundle identifier above). Returns the candidate path
@@ -177,7 +177,7 @@ pub fn invalidate_cache() {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SdkOrigin {
-    /// Pointed at by the TIKLIVE_WEBMSSDK_PATH environment variable.
+    /// Pointed at by the AFKLIVEDESK_WEBMSSDK_PATH environment variable.
     Env,
     /// The local cache under the app data dir, refreshed by tiktok_sdk_sync.
     AppCache,
@@ -301,11 +301,11 @@ fn sign_with_sdk_source(
 
     let outcome: Result<String, SignerError> = context.with(|ctx| {
         let run = (|| -> rquickjs::Result<String> {
-            ctx.globals().set("__tikliveUserAgent", user_agent)?;
+            ctx.globals().set("__afklivedeskUserAgent", user_agent)?;
             ctx.eval::<(), _>(SHIMS_JS)?;
             ctx.eval::<(), _>(sdk_source)?;
             ctx.eval::<(), _>(BRIDGE_JS)?;
-            let sign: Function = ctx.globals().get("__tikliveSign")?;
+            let sign: Function = ctx.globals().get("__afklivedeskSign")?;
             sign.call::<_, String>((url, user_agent))
         })();
         run.map_err(|error| SignerError::Js {
@@ -374,7 +374,7 @@ const SHIMS_JS: &str = r#"
 (function () {
   "use strict";
   var g = globalThis;
-  var ua = g.__tikliveUserAgent || "Mozilla/5.0";
+  var ua = g.__afklivedeskUserAgent || "Mozilla/5.0";
   g.window = g;
   g.self = g;
   g.navigator = {
@@ -491,7 +491,7 @@ const BRIDGE_JS: &str = r#"
     }
     return null;
   }
-  globalThis.__tikliveSign = function (url, userAgent) {
+  globalThis.__afklivedeskSign = function (url, userAgent) {
     var ac = acrawler();
     if (!ac) {
       throw new Error("webmssdk.js did not define window.byted_acrawler");
@@ -533,7 +533,7 @@ mod tests {
     /// `generateXGnarly(query)` for X-Gnarly. Deterministic FNV-1a + LCG digest.
     /// This is NOT a valid TikTok signature; it validates the signing pipeline
     /// (shims, bridge, context lifecycle, timing). Drop a real webmssdk.js into
-    /// vendor/ (or set TIKLIVE_WEBMSSDK_PATH) to sign live traffic in Phase 2.
+    /// vendor/ (or set AFKLIVEDESK_WEBMSSDK_PATH) to sign live traffic in Phase 2.
     const TEST_SDK_JS: &str = r#"
 (function () {
   "use strict";

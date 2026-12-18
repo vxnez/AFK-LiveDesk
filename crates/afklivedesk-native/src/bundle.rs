@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn round_trips_entries() {
         let entries = vec![
-            entry("manifest.json", b"{\"app\":\"tiklive\"}"),
+            entry("manifest.json", b"{\"app\":\"afklivedesk\"}"),
             entry("multichat/acentos.json", "contenido con acentos ñ".as_bytes()),
             entry("media/blob", &[0u8, 255, 128, 1, 2, 3]),
             entry("empty.json", b""),

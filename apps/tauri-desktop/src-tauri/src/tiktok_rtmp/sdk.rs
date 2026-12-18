@@ -2,7 +2,7 @@
 //
 // The signing SDK is TikTok proprietary code: it is never committed, never bundled in
 // the NSIS/MSI installers and never logged. This module keeps a private copy under the
-// app data dir (`%APPDATA%\app.tiklive.desktop\vendor\webmssdk.js`) so the signer can
+// app data dir (`%APPDATA%\app.afklivedesk.desktop\vendor\webmssdk.js`) so the signer can
 // resolve it offline. Detection order, mirroring the app's own traffic:
 //
 //   1. the login WebView2 window: a small script lists candidate SDK asset URLs from the
@@ -131,7 +131,7 @@ const SYNC_DEADLINE: Duration = Duration::from_secs(60);
 const MAX_CANDIDATES: usize = 4;
 
 /// Title marker used by the probe script to publish the URL to Rust.
-const TITLE_MARKER: &str = "__TIKLIVE_SDK__";
+const TITLE_MARKER: &str = "__AFKLIVEDESK_SDK__";
 
 /// Bytecode markers of the CDN families that serve the webmssdk bundle. Kept in sync
 /// with the JS ranker below; a candidate only qualifies with one of these in its URL.
@@ -157,7 +157,7 @@ const SDK_CDN_MARKERS: &[&str] = &[
 /// compact diagnostic (`#s<scripts>r<resources>`) so a zero-candidate probe still says
 /// what the page exposed. The URL flows back through window.title(), which is the same
 /// eval channel the login watcher uses.
-const SDK_PROBE_JS: &str = r##"(function(){try{var m="__TIKLIVE_SDK__";var t=document.title||"";if(t.indexOf(m)===0)return;function ab(u){if(!u)return"";u=String(u);if(u.indexOf("http")===0)return u;try{return new URL(u,location.href).href}catch(e){return""}}function rk(u){var x=u.toLowerCase();if(x.length>=2048)return-1;if(x.indexOf("webmssdk")>=0)return 0;if(x.indexOf("mssdk")>=0)return 1;var p=x.split("?")[0].split("#")[0];if(p.length>=3&&p.slice(-3)===".js"&&x.indexOf("sdk")>=0){var h=["tiktokcdn","bytedance","ttwstatic","bytecdn","sf16","sf19","sf26","lf16","lf19","lf1-cdn","p16","p26"];for(var i=0;i<h.length;i++){if(x.indexOf(h[i])>=0)return 2}}return-1}var seen={},rows=[],n=0,r=0;function add(u){var a=ab(u);if(!a||seen[a])return;var g=rk(a);if(g<0)return;seen[a]=1;rows.push({u:a,g:g})}var s=document.getElementsByTagName("script");for(var j=0;j<s.length;j++){n++;add(s[j].getAttribute("src")||"")}if(window.webmssdkUrl)add(String(window.webmssdkUrl));if(performance&&performance.getEntriesByType){var q=performance.getEntriesByType("resource")||[];r=q.length;for(var k=0;k<q.length;k++){add(q[k].name)}}rows.sort(function(a,b){return a.g-b.g});var out=[];for(var z=0;z<rows.length&&out.length<4;z++){out.push(rows[z].u)}document.title=m+encodeURIComponent(out.join("|")+"#s"+n+"r"+r)}catch(e){}})();"##;
+const SDK_PROBE_JS: &str = r##"(function(){try{var m="__AFKLIVEDESK_SDK__";var t=document.title||"";if(t.indexOf(m)===0)return;function ab(u){if(!u)return"";u=String(u);if(u.indexOf("http")===0)return u;try{return new URL(u,location.href).href}catch(e){return""}}function rk(u){var x=u.toLowerCase();if(x.length>=2048)return-1;if(x.indexOf("webmssdk")>=0)return 0;if(x.indexOf("mssdk")>=0)return 1;var p=x.split("?")[0].split("#")[0];if(p.length>=3&&p.slice(-3)===".js"&&x.indexOf("sdk")>=0){var h=["tiktokcdn","bytedance","ttwstatic","bytecdn","sf16","sf19","sf26","lf16","lf19","lf1-cdn","p16","p26"];for(var i=0;i<h.length;i++){if(x.indexOf(h[i])>=0)return 2}}return-1}var seen={},rows=[],n=0,r=0;function add(u){var a=ab(u);if(!a||seen[a])return;var g=rk(a);if(g<0)return;seen[a]=1;rows.push({u:a,g:g})}var s=document.getElementsByTagName("script");for(var j=0;j<s.length;j++){n++;add(s[j].getAttribute("src")||"")}if(window.webmssdkUrl)add(String(window.webmssdkUrl));if(performance&&performance.getEntriesByType){var q=performance.getEntriesByType("resource")||[];r=q.length;for(var k=0;k<q.length;k++){add(q[k].name)}}rows.sort(function(a,b){return a.g-b.g});var out=[];for(var z=0;z<rows.length&&out.length<4;z++){out.push(rows[z].u)}document.title=m+encodeURIComponent(out.join("|")+"#s"+n+"r"+r)}catch(e){}})();"##;
 
 /// Minimal percent-decoder for the URL that travels through the window title
 /// (only %XX hex escapes; the title channel keeps everything else printable).
@@ -343,7 +343,7 @@ pub(crate) fn ensure_hidden_tiktok_window(app: &tauri::AppHandle, label: &str) -
                 label_owned,
                 tauri::WebviewUrl::External(url),
             )
-            .title("tiklive-probe")
+            .title("afklivedesk-probe")
             .inner_size(1280.0, 900.0)
             .visible(false)
             .build();
@@ -795,7 +795,7 @@ mod tests {
 
     #[test]
     fn publish_validates_before_touching_the_cache() {
-        let dir = std::env::temp_dir().join(format!("tiklive-sdk-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("afklivedesk-sdk-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
 
@@ -854,7 +854,7 @@ mod tests {
             cache_age_secs: None,
             stale: true,
             cache_path: Some(
-                "C:/Users/x/AppData/Roaming/app.tiklive.desktop/vendor/webmssdk.js".to_string(),
+                "C:/Users/x/AppData/Roaming/app.afklivedesk.desktop/vendor/webmssdk.js".to_string(),
             ),
         };
         let json = serde_json::to_value(&report).unwrap();

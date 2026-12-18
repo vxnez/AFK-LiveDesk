@@ -147,7 +147,7 @@ impl NativeAudio {
         let status = Arc::new(Mutex::new(PlayerStatus::idle(1.0, "abriendo salida", None)));
         let worker_status = Arc::clone(&status);
         std::thread::Builder::new()
-            .name("tiklive-native-audio".to_string())
+            .name("afklivedesk-native-audio".to_string())
             .spawn(move || worker(rx, port, worker_status))
             .expect("could not start the native audio thread");
         Self {
@@ -223,13 +223,13 @@ impl Engine {
                 {
                     Ok(stream) => Ok((Self::from_stream(stream, label), false)),
                     Err(error) => {
-                        eprintln!("tiklive: no se pudo abrir «{device_id}» ({error}); se usa el predeterminado");
+                        eprintln!("afklivedesk: no se pudo abrir «{device_id}» ({error}); se usa el predeterminado");
                         Engine::open().map(|engine| (engine, true))
                     }
                 }
             }
             None => {
-                eprintln!("tiklive: el dispositivo «{device_id}» ya no existe; se usa el predeterminado");
+                eprintln!("afklivedesk: el dispositivo «{device_id}» ya no existe; se usa el predeterminado");
                 Engine::open().map(|engine| (engine, true))
             }
         }
@@ -275,7 +275,7 @@ fn worker(rx: Receiver<AudioCommand>, port: u16, status: Arc<Mutex<PlayerStatus>
             Some(opened)
         }
         Err(error) => {
-            eprintln!("tiklive: {error}");
+            eprintln!("afklivedesk: {error}");
             last_error = Some(error);
             None
         }
@@ -310,7 +310,7 @@ fn worker(rx: Receiver<AudioCommand>, port: u16, status: Arc<Mutex<PlayerStatus>
                         Ok(()) => last_error = None,
                         Err(error) => {
                             last_error = Some(error.clone());
-                            eprintln!("tiklive: {error}");
+                            eprintln!("afklivedesk: {error}");
                         }
                     }
                     if let Some(reply) = reply {
@@ -375,7 +375,7 @@ fn worker(rx: Receiver<AudioCommand>, port: u16, status: Arc<Mutex<PlayerStatus>
                         Ok(()) => last_error = None,
                         Err(error) => {
                             last_error = Some(error.clone());
-                            eprintln!("tiklive: {error}");
+                            eprintln!("afklivedesk: {error}");
                         }
                     }
                     if let Some(reply) = reply {
@@ -739,7 +739,7 @@ pub async fn audio_set_device(
     .map_err(|_| "El hilo de audio nativo se detuvo".to_string())??;
     // Persist the choice so the next start reopens the same output.
     if let Err(error) = save_device_settings(&app, &device_id) {
-        eprintln!("tiklive: no se pudo guardar el dispositivo de audio: {error}");
+        eprintln!("afklivedesk: no se pudo guardar el dispositivo de audio: {error}");
     }
     Ok(change)
 }
@@ -846,7 +846,7 @@ pub fn restore_device(app: &tauri::AppHandle, audio: &NativeAudio) {
     }
     if let Ok(Ok(change)) = rx.recv_timeout(PLAY_ACK_TIMEOUT) {
         if change.fell_back {
-            eprintln!("tiklive: el dispositivo de audio guardado no está disponible; se usa el predeterminado");
+            eprintln!("afklivedesk: el dispositivo de audio guardado no está disponible; se usa el predeterminado");
         }
     }
 }
@@ -1069,14 +1069,14 @@ mod tests {
 
     /// Real live proof on Windows 11: opens the default WASAPI output, primes the
     /// session and plays an audible 1 s tone (and a 440 Hz pip through the normal
-    /// queue path). With `TIKLIVE_LIVE_AUDIO_URL` set to a running sidecar's TTS
+    /// queue path). With `AFKLIVEDESK_LIVE_AUDIO_URL` set to a running sidecar's TTS
     /// endpoint it also downloads, decodes and plays that real Piper WAV first.
     /// Run with: `cargo test -- --ignored --nocapture plays_real_audio`.
     #[test]
     #[ignore = "plays audible audio through the default output device"]
     fn plays_real_audio_through_the_default_device() {
         let mut engine: Option<Engine> = None;
-        if let Ok(url) = std::env::var("TIKLIVE_LIVE_AUDIO_URL") {
+        if let Ok(url) = std::env::var("AFKLIVEDESK_LIVE_AUDIO_URL") {
             queue_track(&mut engine, &url, 1.0, 1.0, 8090)
                 .expect("the live TTS URL must download, decode and queue through WASAPI");
             let opened = engine.as_ref().expect("engine opened by queue_track");

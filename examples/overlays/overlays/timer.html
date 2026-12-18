@@ -99,7 +99,7 @@
     </div>
     <div id="toasts"></div>
     <script type="module">
-      import { TikLive } from "/tiklive.js";
+      import { AfkLiveDesk } from "/afklivedesk.js";
 
       const params = new URLSearchParams(location.search);
       // A number param with a default. Missing, non-numeric or below `min` values fall back to `def`.
@@ -123,8 +123,8 @@
       const toasts = document.getElementById("toasts");
       document.getElementById("label").textContent = label;
 
-      const live = new TikLive({ events: ["gift", "follow", "subscribe", "share"] });
-      const storeKey = `tiklive.timer.${live.username}.${id}`;
+      const live = new AfkLiveDesk({ events: ["gift", "follow", "subscribe", "share"] });
+      const storeKey = `afklivedesk.timer.${live.username}.${id}`;
 
       // Saved state is { end } (unix ms). Storage can be unavailable (private windows), so it's optional.
       function load() {

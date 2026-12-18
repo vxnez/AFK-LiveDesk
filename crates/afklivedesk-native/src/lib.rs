@@ -1,4 +1,4 @@
-//! tiklive-native: the small native half of the hybrid desktop stack.
+//! afklivedesk-native: the small native half of the hybrid desktop stack.
 //!
 //! Only the pieces where a long-running JS process pays for itself are moved here:
 //! running/cancelling the Piper TTS child process, and ZIP backup packing/unpacking.

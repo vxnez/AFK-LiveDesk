@@ -1,16 +1,16 @@
 [package]
-name = "tiklive-native"
-description = "Native helpers for tiklive: Piper TTS runner with clean cancellation, and fast ZIP backup export/import"
+name = "afklivedesk-native"
+description = "Native helpers for afklivedesk: Piper TTS runner with clean cancellation, and fast ZIP backup export/import"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "tiklive_native"
+name = "afklivedesk_native"
 path = "src/lib.rs"
 
 [[bin]]
-name = "tiklive-native"
+name = "afklivedesk-native"
 path = "src/main.rs"
 
 [dependencies]

@@ -1,5 +1,5 @@
 /**
- * overlays-fx.js — shared, dependency-free helpers for the tiklive overlays.
+ * overlays-fx.js — shared, dependency-free helpers for the afklivedesk overlays.
  *
  * Pure utilities (no DOM at import time):
  *   - userColor(): deterministic, high-contrast colour per username

@@ -2,11 +2,11 @@
 //! native shell exposes and the ACL that authorizes them.
 //!
 //! Tauri v2 rejects a command that is not listed in a permission set, so a command
-//! added to `invoke_handler` without a matching entry in `permissions/tiklive.toml`
+//! added to `invoke_handler` without a matching entry in `permissions/afklivedesk.toml`
 //! simply does not work from the dashboard. These tests read the ACL as it is
 //! shipped and check that every HUD command is authorized in every permission set.
 
-const PERMISSIONS: &str = include_str!("../permissions/tiklive.toml");
+const PERMISSIONS: &str = include_str!("../permissions/afklivedesk.toml");
 const HUD_SOURCE: &str = include_str!("../src/hud.rs");
 
 /// Every HUD command the dashboard and the overlay may call.
@@ -95,8 +95,8 @@ fn the_acl_declares_both_permission_sets() {
         .map(|(identifier, _)| identifier)
         .collect();
     assert!(
-        identifiers.iter().any(|id| id == "allow-tiklive-app"),
-        "the allow-tiklive-app permission set is missing: {identifiers:?}"
+        identifiers.iter().any(|id| id == "allow-afklivedesk-app"),
+        "the allow-afklivedesk-app permission set is missing: {identifiers:?}"
     );
     assert!(
         identifiers.iter().any(|id| id == "default"),
@@ -124,7 +124,7 @@ fn the_lifecycle_commands_are_authorized() {
     for command in ["hud_refresh", "hud_restart", "hud_reset_defaults"] {
         assert!(
             PERMISSIONS.contains(&format!("\"{command}\"")),
-            "{command} is not authorized in permissions/tiklive.toml"
+            "{command} is not authorized in permissions/afklivedesk.toml"
         );
     }
 }

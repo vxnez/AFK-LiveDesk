@@ -6,7 +6,7 @@
     <title>Dashboard · AFK LiveDesk</title>
     <script>
       try {
-        var t = localStorage.getItem("tiklive.theme");
+        var t = localStorage.getItem("afklivedesk.theme");
         document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : "system";
       } catch {}
     </script>
@@ -943,8 +943,8 @@
           <div class="brand">afk<span>livedesk</span></div>
           <h1>Connect your TikTok LIVE</h1>
           <p class="muted">
-            Enter your TikTok username. tiklive remembers it, so you only do this once. You don't need to be
-            live right now: tiklive waits and connects when you go live.
+            Enter your TikTok username. afklivedesk remembers it, so you only do this once. You don't need to be
+            live right now: afklivedesk waits and connects when you go live.
           </p>
           <form id="form" autocomplete="off" novalidate>
             <label class="affix">
@@ -971,7 +971,7 @@
             </button>
             <button id="cancel" class="btn btn-ghost btn-small" type="button" hidden>Cancel</button>
           </div>
-          <p class="fine">No TikTok login needed. tiklive only reads your public LIVE.</p>
+          <p class="fine">No TikTok login needed. afklivedesk only reads your public LIVE.</p>
         </div>
         <ol class="steps">
           <li><span class="num" aria-hidden="true">1</span>Enter your username</li>
@@ -1174,7 +1174,7 @@
     </div>
 
     <script type="module">
-      import { TikLive } from "/tiklive.js";
+      import { AfkLiveDesk } from "/afklivedesk.js";
       import {
         mountShell,
         getUsername,
@@ -1207,10 +1207,10 @@
       const BIG_GIFT = 100; // coins. Bigger gifts get a stronger highlight.
       const FEED_TYPES = new Set(["chat", "gift", "subscribe", "follow"]);
       const KEYS = {
-        filters: "tiklive.stream.filters",
-        preview: "tiklive.stream.preview",
-        previewMuted: "tiklive.stream.previewMuted",
-        silenced: "tiklive.stream.silenced",
+        filters: "afklivedesk.stream.filters",
+        preview: "afklivedesk.stream.preview",
+        previewMuted: "afklivedesk.stream.previewMuted",
+        silenced: "afklivedesk.stream.silenced",
       };
       const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -1565,7 +1565,7 @@
 
       function connect(name) {
         live?.close();
-        const client = new TikLive({ username: name, token, replay: true });
+        const client = new AfkLiveDesk({ username: name, token, replay: true });
         // Anything from a connection that has since been replaced is ignored.
         const mine =
           (handler) =>
@@ -2272,7 +2272,7 @@
         }
         let text = "Starting…";
         if (s.state === "waiting") {
-          text = "Not live right now. tiklive checks again automatically and connects when you go live.";
+          text = "Not live right now. afklivedesk checks again automatically and connects when you go live.";
         } else if (s.state === "connecting") {
           text = "Connecting to TikTok…";
         } else if (s.state === "error") {
@@ -2317,7 +2317,7 @@
 
       // The width the user chose, kept as-is. The window clamps it only for display, so shrinking
       // the window and growing it back restores the choice. Always within the absolute bounds.
-      const SIDE = { key: "tiklive.dashboard.sideWidth", fallback: 340, min: 280, max: 640, chat: 420 };
+      const SIDE = { key: "afklivedesk.dashboard.sideWidth", fallback: 340, min: 280, max: 640, chat: 420 };
       const liveBody = $("live-body");
       const sideHandle = $("side-handle");
       const parseSideWidth = (raw) => {

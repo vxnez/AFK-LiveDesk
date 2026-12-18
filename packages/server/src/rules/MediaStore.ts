@@ -3,7 +3,7 @@
  * `<dataDir>/media/`, with an `index.json` listing them, and are served at
  * `/media/<file>`.
  */
-import { MAX_MEDIA_BYTES, MEDIA_TYPES, type MediaContentType, MediaItem } from "@tiklive/contracts";
+import { MAX_MEDIA_BYTES, MEDIA_TYPES, type MediaContentType, MediaItem } from "@afklivedesk/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -54,7 +54,7 @@ export class MediaStore extends Context.Service<
     /** Re-reads the index after a backup import replaced it on disk. */
     readonly reload: Effect.Effect<void>;
   }
->()("@tiklive/server/MediaStore") {}
+>()("@afklivedesk/server/MediaStore") {}
 
 const MEDIA_DIR = "media";
 const INDEX = "index.json";
@@ -125,7 +125,7 @@ export const layerDisabled: Layer.Layer<MediaStore> = Layer.succeed(MediaStore)(
       Effect.fail(
         new MediaError({
           reason: "disabled",
-          message: "Uploads need a data directory. Start tiklive with --data-dir <dir>.",
+          message: "Uploads need a data directory. Start afklivedesk with --data-dir <dir>.",
         }),
       ),
     rename: () => Effect.succeed(Option.none()),

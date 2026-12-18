@@ -81,7 +81,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force apps/tauri-desktop/src-tauri/binaries | Out-Null
-          foreach ($bin in "tiklive-server", "tiklive-native") {
+          foreach ($bin in "afklivedesk-server", "afklivedesk-native") {
             [IO.File]::WriteAllBytes("apps/tauri-desktop/src-tauri/binaries/$bin-x86_64-pc-windows-msvc.exe", [byte[]]@())
           }
           New-Item -ItemType Directory -Force packages/server/vendor | Out-Null
@@ -128,10 +128,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download vendor-assets -R ${{ github.repository }} -p tiklive-vendor-assets.zip
+          gh release download vendor-assets -R ${{ github.repository }} -p afklivedesk-vendor-assets.zip
           New-Item -ItemType Directory -Force packages/server/vendor | Out-Null
-          Expand-Archive -Path tiklive-vendor-assets.zip -DestinationPath packages/server/vendor -Force
-          Remove-Item tiklive-vendor-assets.zip
+          Expand-Archive -Path afklivedesk-vendor-assets.zip -DestinationPath packages/server/vendor -Force
+          Remove-Item afklivedesk-vendor-assets.zip
 
       - name: Build Tauri sidecars
         run: bun run tauri:sidecars
@@ -195,10 +195,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download vendor-assets -R ${{ github.repository }} -p tiklive-vendor-assets.zip
+          gh release download vendor-assets -R ${{ github.repository }} -p afklivedesk-vendor-assets.zip
           New-Item -ItemType Directory -Force packages/server/vendor | Out-Null
-          Expand-Archive -Path tiklive-vendor-assets.zip -DestinationPath packages/server/vendor -Force
-          Remove-Item tiklive-vendor-assets.zip
+          Expand-Archive -Path afklivedesk-vendor-assets.zip -DestinationPath packages/server/vendor -Force
+          Remove-Item afklivedesk-vendor-assets.zip
 
       - name: Escribir build-info (tag del release embebido en el binario)
         shell: pwsh

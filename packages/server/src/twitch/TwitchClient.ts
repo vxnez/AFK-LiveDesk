@@ -12,7 +12,7 @@ import type {
   PlatformStatus,
   TwitchAuthState,
   UnifiedEvent,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import {
   createEventSubSubscription,
   fetchCurrentTwitchUser,
