@@ -533,20 +533,6 @@ export const MultichatWheelSpin = Schema.Struct({
 });
 export type MultichatWheelSpin = typeof MultichatWheelSpin.Type;
 
-export const MultichatServerMessage = Schema.Union([
-  MultichatHello,
-  MultichatSnapshot,
-  MultichatEvents,
-  MultichatStatusMessage,
-  MultichatActionMessage,
-  MultichatOverlayControl,
-  MultichatSoundboardPlay,
-  MultichatPollUpdate,
-  MultichatWheelSpin,
-  MultichatErrorMessage,
-]).pipe(Schema.toTaggedUnion("type"));
-export type MultichatServerMessage = typeof MultichatServerMessage.Type;
-
 // ---- settings ----
 
 export const TwitchSettings = Schema.Struct({
@@ -634,6 +620,10 @@ export const ObsSettings = Schema.Struct({
   autoConnect: Schema.Boolean,
   /** Parametric overlay appearance settings. All fields optional; absent = defaults. */
   appearance: Schema.optionalKey(OverlayAppearance),
+  /** Saved overlay appearance presets. Key = preset name, value = OverlayAppearance object. */
+  appearancePresets: Schema.optionalKey(
+    Schema.Record(Schema.String, OverlayAppearance),
+  ),
 });
 export type ObsSettings = typeof ObsSettings.Type;
 
@@ -747,6 +737,7 @@ export const DEFAULT_MULTICHAT_SETTINGS: MultichatSettings = {
       fontScale: 1,
       accentTone: "#334155",
     },
+    appearancePresets: {},
   },
   tts: {
     enabled: true,
@@ -791,6 +782,33 @@ export const SaveYouTubeSettingsRequest = Schema.Struct({
 });
 export type SaveYouTubeSettingsRequest = typeof SaveYouTubeSettingsRequest.Type;
 
+/** Broadcast when multichat settings change (appearance, presets, etc.). */
+export const MultichatSettingsUpdate = Schema.Struct({
+  type: Schema.tag("settings.update"),
+  /** The updated settings object (partial - only changed fields). */
+  settings: Schema.optionalKey(MultichatSettings),
+  /** Specific appearance settings if only appearance changed. */
+  appearance: Schema.optionalKey(OverlayAppearance),
+  /** Specific appearance presets if only presets changed. */
+  appearancePresets: Schema.optionalKey(Schema.Record(Schema.String, OverlayAppearance)),
+});
+export type MultichatSettingsUpdate = typeof MultichatSettingsUpdate.Type;
+
+export const MultichatServerMessage = Schema.Union([
+  MultichatHello,
+  MultichatSnapshot,
+  MultichatEvents,
+  MultichatStatusMessage,
+  MultichatActionMessage,
+  MultichatOverlayControl,
+  MultichatSoundboardPlay,
+  MultichatPollUpdate,
+  MultichatWheelSpin,
+  MultichatSettingsUpdate,
+  MultichatErrorMessage,
+]).pipe(Schema.toTaggedUnion("type"));
+export type MultichatServerMessage = typeof MultichatServerMessage.Type;
+
 export const SaveObsSettingsRequest = Schema.Struct({
   enabled: Schema.Boolean,
   url: Schema.String.check(
@@ -816,6 +834,10 @@ export const SaveObsSettingsRequest = Schema.Struct({
       fontScale: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0.75, maximum: 1.5 }))),
       accentTone: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
     }),
+  ),
+  /** Presets of full overlay appearance configurations. Key = preset name, value = OverlayAppearance object. */
+  appearancePresets: Schema.optionalKey(
+    Schema.Record(Schema.String, OverlayAppearance),
   ),
 });
 export type SaveObsSettingsRequest = typeof SaveObsSettingsRequest.Type;

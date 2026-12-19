@@ -56,6 +56,7 @@
     updatesPollTimer: null,
     view: "inicio",
     obsPreviewOverlay: "chat",
+    ovUnifiedPreviewOverlay: "chat",
     overlayCustomized: {},
     overlayAppearance: {
       baseTheme: "auto",
@@ -70,6 +71,9 @@
       fontScale: 1,
       accentTone: "#334155",
     },
+    overlayPresets: {},
+    overlayPresetsUIInitialized: false,
+    appearanceBroadcastDebounce: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -229,8 +233,13 @@
     if (view === "golive") refreshGoLive();
     document.dispatchEvent(new CustomEvent("multichat:view", { detail: { view } }));
     if (view === "obs" && state.status && state.status.obs.state === "connected") loadScenes();
-    if (view === "obs") mountOverlayPreview();
-    else unloadOverlayPreview();
+    if (view === "obs") {
+      mountOverlayPreview();
+      if (!state.overlayPresetsUIInitialized) {
+        initOverlayPresetsUI();
+        state.overlayPresetsUIInitialized = true;
+      }
+    } else unloadOverlayPreview();
     if (view === "updates") void renderUpdates();
     else stopUpdatesPoll();
   }
@@ -1686,6 +1695,18 @@
         }
         renderWheelResult(payload.spin);
         if (state.obsPreviewOverlay === "wheel") refreshOverlayPreview();
+      } else if (payload.type === "settings.update") {
+        if (payload.appearance) {
+          applyAppearancePatch(payload.appearance);
+        }
+        if (payload.appearancePresets) {
+          state.overlayPresets = { ...state.overlayPresets, ...payload.appearancePresets };
+          if (state.overlayPresetsUIInitialized) renderOverlayPresetsDropdown();
+        }
+        if (payload.settings) {
+          state.settings = { ...state.settings, ...payload.settings };
+          fillSettings();
+        }
       } else if (payload.type === "error") {
         toast(payload.message || "Error del servidor", "error");
       }
@@ -1754,6 +1775,7 @@
       accentTone: appearance.accentTone || "#334155",
     };
     renderOverlayAppearanceControls();
+    initOverlayPresetsUI();
     renderOverlayLinks();
     renderComposeState();
   }
@@ -4776,6 +4798,30 @@
   }
 
   const OVERLAY_PARAMS_KEY = "multichat.overlayParams";
+  const OVERLAY_ORDER_KEY = "multichat.overlayOrder";
+
+  function loadOverlayOrder() {
+    try {
+      const saved = localStorage.getItem(OVERLAY_ORDER_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return OBS_OVERLAY_DEFS.map((def) => def.id);
+  }
+
+  function saveOverlayOrder(order) {
+    try {
+      localStorage.setItem(OVERLAY_ORDER_KEY, JSON.stringify(order));
+    } catch {
+      // storage is a convenience only
+    }
+  }
+
+  let overlayOrder = loadOverlayOrder();
 
   function coerceOverlayField(field, raw, fromStorage) {
     if (field.kind === "number") {
@@ -4882,12 +4928,40 @@
     const host = $("overlay-params");
     if (!host) return;
     host.replaceChildren();
+
+    // Ensure overlayOrder includes all current overlays (add new ones at the end)
+    const knownIds = new Set(OBS_OVERLAY_DEFS.map((def) => def.id));
+    const validOrder = overlayOrder.filter((id) => knownIds.has(id));
     for (const def of OBS_OVERLAY_DEFS) {
+      if (!validOrder.includes(def.id)) validOrder.push(def.id);
+    }
+    if (validOrder.length !== overlayOrder.length || !validOrder.every((v, i) => v === overlayOrder[i])) {
+      overlayOrder = validOrder;
+      saveOverlayOrder(overlayOrder);
+    }
+
+    // Build a map for quick lookup
+    const defMap = new Map(OBS_OVERLAY_DEFS.map((def) => [def.id, def]));
+
+    let draggedElement = null;
+
+    for (const id of overlayOrder) {
+      const def = defMap.get(id);
+      if (!def) continue;
+
       const details = document.createElement("details");
       details.className = "overlay-param";
       details.dataset.overlay = def.id;
       details.open = def.id === state.obsPreviewOverlay;
+      details.draggable = true;
+
       const summary = document.createElement("summary");
+      // Drag handle
+      const dragHandle = el("span", "overlay-drag-handle", "⋮⋮");
+      dragHandle.title = "Arrastrar para reordenar";
+      dragHandle.setAttribute("role", "button");
+      dragHandle.setAttribute("aria-label", `Mover ${def.label}`);
+      summary.appendChild(dragHandle);
       summary.appendChild(el("span", "", def.label));
       summary.appendChild(el("span", "overlay-param-tag", def.path.replace("/overlays/", "")));
       const summaryBadge = el("span", "badge overlay-state-badge", "");
@@ -4949,6 +5023,45 @@
       }
       details.append(summary, body);
       host.appendChild(details);
+
+      // Drag and drop handlers
+      details.addEventListener("dragstart", (e) => {
+        draggedElement = details;
+        details.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", def.id);
+      });
+      details.addEventListener("dragend", () => {
+        details.classList.remove("dragging");
+        document.querySelectorAll(".overlay-param.drag-over").forEach((el) => el.classList.remove("drag-over"));
+        draggedElement = null;
+      });
+      details.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        if (details !== draggedElement) {
+          details.classList.add("drag-over");
+        }
+      });
+      details.addEventListener("dragleave", () => {
+        details.classList.remove("drag-over");
+      });
+      details.addEventListener("drop", (e) => {
+        e.preventDefault();
+        details.classList.remove("drag-over");
+        if (draggedElement && draggedElement !== details) {
+          const draggedId = draggedElement.dataset.overlay;
+          const targetId = details.dataset.overlay;
+          const fromIndex = overlayOrder.indexOf(draggedId);
+          const toIndex = overlayOrder.indexOf(targetId);
+          if (fromIndex !== -1 && toIndex !== -1) {
+            overlayOrder.splice(fromIndex, 1);
+            overlayOrder.splice(toIndex, 0, draggedId);
+            saveOverlayOrder(overlayOrder);
+            renderOverlayControls(); // Re-render to reflect new order
+          }
+        }
+      });
     }
     applyOverlayBadges();
   }
@@ -5047,11 +5160,20 @@
       }
     });
 
-    // Overlay preview buttons - open preview windows with current appearance params
-    $("ov-preview-chat")?.addEventListener("click", () => openOverlayPreviewWithAppearance("chat"));
-    $("ov-preview-alerts")?.addEventListener("click", () => openOverlayPreviewWithAppearance("alerts"));
-    $("ov-preview-goal")?.addEventListener("click", () => openOverlayPreviewWithAppearance("goal"));
-    $("ov-preview-leaderboard")?.addEventListener("click", () => openOverlayPreviewWithAppearance("leaderboard"));
+    // Unified preview tabs - switch overlay in single iframe
+    const ovPreviewTabs = $("ov-preview-tabs");
+    if (ovPreviewTabs) {
+      ovPreviewTabs.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-ov-preview]");
+        if (!btn) return;
+        const overlay = btn.dataset.ovPreview;
+        setOvUnifiedPreviewOverlay(overlay);
+      });
+    }
+    // Copy full URL (per-overlay params + appearance params) for the selected overlay
+    $("ov-copy-url")?.addEventListener("click", copySelectedOverlayUrl);
+    // Initial load of unified preview
+    setOvUnifiedPreviewOverlay(state.ovUnifiedPreviewOverlay);
 
     // Listen for appearance updates from other tabs/windows (BroadcastChannel)
     if (window.BroadcastChannel) {
@@ -5155,21 +5277,281 @@
   }
 
   function broadcastAppearanceUpdate(patch) {
-    const message = { source: "afklivedesk:appearance", appearance: patch };
-    // Send to all iframes in the page (previews embedded in dashboard)
-    document.querySelectorAll("iframe").forEach((iframe) => {
-      try {
-        iframe.contentWindow?.postMessage(message, location.origin);
-      } catch {
-        // Cross-origin, ignore
+    // Debounce: avoid spamming postMessage/BroadcastChannel when user drags sliders rapidly
+    if (state.appearanceBroadcastDebounce) clearTimeout(state.appearanceBroadcastDebounce);
+    state.appearanceBroadcastDebounce = setTimeout(() => {
+      const message = { source: "afklivedesk:appearance", appearance: patch };
+      // Send to all iframes in the page (previews embedded in dashboard)
+      document.querySelectorAll("iframe").forEach((iframe) => {
+        try {
+          iframe.contentWindow?.postMessage(message, location.origin);
+        } catch {
+          // Cross-origin, ignore
+        }
+      });
+      // Also send to window.open() previews via BroadcastChannel
+      if (window.BroadcastChannel) {
+        const channel = new BroadcastChannel("afklivedesk:appearance");
+        channel.postMessage(message);
+        channel.close();
+      }
+      // Update unified preview iframe src with new appearance params
+      const unifiedFrame = $("ov-unified-preview");
+      if (unifiedFrame && state.ovUnifiedPreviewOverlay) {
+        unifiedFrame.src = buildOvUnifiedPreviewUrl(state.ovUnifiedPreviewOverlay);
+      }
+    }, 50); // 50ms debounce
+  }
+
+  // ---- Overlay Appearance Presets ----
+  const PRESETS_STORAGE_KEY = "multichat.overlayPresets";
+  const PRESETS_VERSION = 1;
+
+  function loadOverlayPresets() {
+    try {
+      const stored = localStorage.getItem(PRESETS_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed.version === PRESETS_VERSION && parsed.presets) {
+          state.overlayPresets = parsed.presets;
+        }
+      }
+    } catch {
+      state.overlayPresets = {};
+    }
+    // Also load from server if available
+    if (state.settings?.obs?.appearancePresets) {
+      state.overlayPresets = { ...state.overlayPresets, ...state.settings.obs.appearancePresets };
+    }
+  }
+
+  function saveOverlayPresetsToStorage() {
+    try {
+      localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify({
+        version: PRESETS_VERSION,
+        presets: state.overlayPresets,
+        updatedAt: Date.now(),
+      }));
+    } catch (error) {
+      console.warn("No se pudieron guardar presets en localStorage:", error);
+    }
+  }
+
+  async function saveOverlayPresetsToServer() {
+    try {
+      const res = await fetch(withToken("/api/multichat/settings/obs"), {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ appearancePresets: state.overlayPresets }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  function renderOverlayPresetsDropdown() {
+    const select = $("ov-preset-select");
+    const applyBtn = $("ov-preset-apply");
+    const deleteBtn = $("ov-preset-delete");
+    if (!select) return;
+
+    const currentValue = select.value;
+    select.innerHTML = '<option value="" selected disabled>— Seleccionar preset —</option>';
+
+    const presetNames = Object.keys(state.overlayPresets).sort();
+    for (const name of presetNames) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      select.appendChild(option);
+    }
+
+    select.value = presetNames.includes(currentValue) ? currentValue : "";
+    const hasSelection = Boolean(select.value);
+    if (applyBtn) applyBtn.disabled = !hasSelection;
+    if (deleteBtn) deleteBtn.hidden = !hasSelection;
+  }
+
+  function applyOverlayPreset(name) {
+    const preset = state.overlayPresets[name];
+    if (!preset) {
+      toast(`Preset "${name}" no encontrado.`, "error");
+      return;
+    }
+    // Apply all appearance settings from preset
+    const patch = { ...preset };
+    Object.assign(state.overlayAppearance, patch);
+    saveOverlayAppearance(patch).then((ok) => {
+      if (ok) {
+        broadcastAppearanceUpdate(patch);
+        applyAppearancePatch(patch);
+        toast(`Preset "${name}" aplicado.`, "ok");
+      } else {
+        toast("Error al guardar en servidor.", "error");
       }
     });
-    // Also send to window.open() previews via BroadcastChannel
-    if (window.BroadcastChannel) {
-      const channel = new BroadcastChannel("afklivedesk:appearance");
-      channel.postMessage(message);
-      channel.close();
+    renderOverlayAppearanceControls();
+  }
+
+  function saveOverlayPreset() {
+    const name = prompt("Nombre para el nuevo preset:", "Mi preset");
+    if (!name || !name.trim()) return;
+    const trimmedName = name.trim();
+
+    if (state.overlayPresets[trimmedName] && !confirm(`El preset "${trimmedName}" ya existe. ¿Sobrescribir?`)) {
+      return;
     }
+
+    state.overlayPresets[trimmedName] = { ...state.overlayAppearance };
+    saveOverlayPresetsToStorage();
+    saveOverlayPresetsToServer();
+    renderOverlayPresetsDropdown();
+    toast(`Preset "${trimmedName}" guardado.`, "ok");
+  }
+
+  function deleteOverlayPreset() {
+    const select = $("ov-preset-select");
+    const name = select?.value;
+    if (!name) return;
+    if (!confirm(`Eliminar preset "${name}"?`)) return;
+
+    delete state.overlayPresets[name];
+    saveOverlayPresetsToStorage();
+    saveOverlayPresetsToServer();
+    renderOverlayPresetsDropdown();
+    toast(`Preset "${name}" eliminado.`, "ok");
+  }
+
+  function exportOverlayPresets() {
+    const data = {
+      version: PRESETS_VERSION,
+      exportedAt: new Date().toISOString(),
+      presets: state.overlayPresets,
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `afklivedesk-appearance-presets-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast("Presets exportados.", "ok");
+  }
+
+  function importOverlayPresets(file) {
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const data = JSON.parse(event.target.result);
+        if (!data.presets || typeof data.presets !== "object") {
+          throw new Error("Formato inválido: falta 'presets'");
+        }
+        let imported = 0;
+        let skipped = 0;
+        for (const [name, preset] of Object.entries(data.presets)) {
+          if (preset && typeof preset === "object" && preset.baseTheme) {
+            if (state.overlayPresets[name] && !confirm(`El preset "${name}" ya existe. ¿Sobrescribir?`)) {
+              skipped++;
+              continue;
+            }
+            state.overlayPresets[name] = preset;
+            imported++;
+          }
+        }
+        saveOverlayPresetsToStorage();
+        await saveOverlayPresetsToServer();
+        renderOverlayPresetsDropdown();
+        toast(`Importados: ${imported}${skipped ? ` · Omitidos: ${skipped}` : ""}`, "ok");
+      } catch (error) {
+        toast(`Error al importar: ${error.message}`, "error");
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // ---- Standalone Appearance Export/Import (without presets) ----
+  function exportOverlayAppearance() {
+    const data = {
+      version: 1,
+      type: "appearance",
+      exportedAt: new Date().toISOString(),
+      appearance: state.overlayAppearance,
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `afklivedesk-appearance-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast("Apariencia exportada.", "ok");
+  }
+
+  function importOverlayAppearance(file) {
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const data = JSON.parse(event.target.result);
+        if (data.type !== "appearance" || !data.appearance || typeof data.appearance !== "object") {
+          throw new Error("Formato inválido: debe ser un archivo de apariencia exportado por afklivedesk");
+        }
+        const appearance = data.appearance;
+        // Validate required fields
+        if (!appearance.baseTheme) throw new Error("Apariencia incompleta: falta baseTheme");
+        // Apply appearance patch
+        applyAppearancePatch(appearance);
+        // Save to server
+        await saveOverlayAppearance(appearance);
+        toast("Apariencia importada y aplicada.", "ok");
+      } catch (error) {
+        toast(`Error al importar apariencia: ${error.message}`, "error");
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function initOverlayPresetsUI() {
+    loadOverlayPresets();
+    renderOverlayPresetsDropdown();
+
+    const select = $("ov-preset-select");
+    const applyBtn = $("ov-preset-apply");
+    const saveBtn = $("ov-preset-save");
+    const deleteBtn = $("ov-preset-delete");
+    const exportBtn = $("ov-preset-export");
+    const importBtn = $("ov-preset-import");
+    const importFile = $("ov-preset-import-file");
+
+    // Standalone appearance export/import
+    const appearanceExportBtn = $("ov-appearance-export");
+    const appearanceImportBtn = $("ov-appearance-import");
+    const appearanceImportFile = $("ov-appearance-import-file");
+
+    select?.addEventListener("change", () => {
+      const hasValue = Boolean(select.value);
+      if (applyBtn) applyBtn.disabled = !hasValue;
+      if (deleteBtn) deleteBtn.hidden = !hasValue;
+    });
+
+    applyBtn?.addEventListener("click", () => applyOverlayPreset(select.value));
+    saveBtn?.addEventListener("click", saveOverlayPreset);
+    deleteBtn?.addEventListener("click", deleteOverlayPreset);
+    exportBtn?.addEventListener("click", exportOverlayPresets);
+    importBtn?.addEventListener("click", () => importFile?.click());
+    importFile?.addEventListener("change", (event) => {
+      const file = event.target.files?.[0];
+      if (file) importOverlayPresets(file);
+      importFile.value = "";
+    });
+
+    appearanceExportBtn?.addEventListener("click", exportOverlayAppearance);
+    appearanceImportBtn?.addEventListener("click", () => appearanceImportFile?.click());
+    appearanceImportFile?.addEventListener("change", (event) => {
+      const file = event.target.files?.[0];
+      if (file) importOverlayAppearance(file);
+      appearanceImportFile.value = "";
+    });
   }
 
   function openOverlayPreviewWithAppearance(overlayName) {
@@ -5193,6 +5575,54 @@
     window.open(url, "_blank", "noopener,noreferrer,width=1280,height=720");
   }
 
+  function buildOvUnifiedPreviewUrl(overlayName) {
+    const params = new URLSearchParams();
+    params.set("username", state.settings?.tiktok?.username || state.status?.tiktok?.channel || "demo");
+    if (TOKEN) params.set("token", TOKEN);
+    // Add current appearance params
+    const appearance = state.overlayAppearance;
+    params.set("ov_theme", appearance.baseTheme);
+    params.set("ov_opacity", String(appearance.opacity));
+    params.set("ov_translucent", String(appearance.translucentSurface));
+    params.set("ov_transparent", appearance.transparentBackground ? "1" : "0");
+    params.set("ov_blur", String(appearance.glassBlur));
+    params.set("ov_radius", String(appearance.borderRadius));
+    params.set("ov_border_opacity", String(appearance.borderOpacity));
+    params.set("ov_shadow", String(appearance.shadowIntensity));
+    params.set("ov_density", String(appearance.density));
+    params.set("ov_font_scale", String(appearance.fontScale));
+    params.set("ov_accent", appearance.accentTone);
+    // Demo mode for poll/wheel if no live data
+    if (overlayName === "poll" && pollLive === null) params.set("demo", "1");
+    if (overlayName === "wheel" && wheelRows.length === 0) params.set("demo", "1");
+    return `/overlays/${overlayName}.html?${params.toString()}`;
+  }
+
+  function copySelectedOverlayUrl() {
+    const id = state.ovUnifiedPreviewOverlay || "chat";
+    const url = overlayUrl(id);
+    navigator.clipboard
+      .writeText(url)
+      .then(() => toast("URL completa copiada.", "ok"))
+      .catch(() => toast("No se pudo copiar la URL.", "error"));
+  }
+
+  function setOvUnifiedPreviewOverlay(overlay) {
+    state.ovUnifiedPreviewOverlay = overlay;
+    // Update tab selection
+    const tabs = $("ov-preview-tabs");
+    if (tabs) {
+      tabs.querySelectorAll("button[data-ov-preview]").forEach((btn) => {
+        btn.setAttribute("aria-selected", btn.dataset.ovPreview === overlay ? "true" : "false");
+      });
+    }
+    // Update iframe src
+    const frame = $("ov-unified-preview");
+    if (frame) {
+      frame.src = buildOvUnifiedPreviewUrl(overlay);
+    }
+  }
+
   let overlaySyncTimer = null;
 
   function scheduleOverlaySync() {
@@ -5206,6 +5636,11 @@
   function syncOverlayPanel() {
     renderOverlayUrls();
     refreshOverlayPreview();
+    // Update unified preview iframe with current appearance params
+    const unifiedFrame = $("ov-unified-preview");
+    if (unifiedFrame && state.ovUnifiedPreviewOverlay) {
+      unifiedFrame.src = buildOvUnifiedPreviewUrl(state.ovUnifiedPreviewOverlay);
+    }
   }
 
   // Waiters resolved whenever the preview iframe finishes loading its current document.

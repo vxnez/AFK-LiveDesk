@@ -1095,9 +1095,23 @@ export const make = (options: MultichatOptions = {}) =>
 
     const updateSettings = (next: MultichatSettings) =>
       attempt(async () => {
+        const prevSettings = settings;
         const saved = await settingsStore.save(next);
         settings = saved;
         hub.setMaxHistory(saved.chat.historyLimit);
+
+        // Emit settings change for multi-device sync
+        const appearanceChanged = JSON.stringify(prevSettings.obs?.appearance) !== JSON.stringify(saved.obs?.appearance);
+        const presetsChanged = JSON.stringify(prevSettings.obs?.appearancePresets) !== JSON.stringify(saved.obs?.appearancePresets);
+
+        if (appearanceChanged || presetsChanged) {
+          hub.emitSettingsChange(
+            saved,
+            appearanceChanged ? saved.obs.appearance : undefined,
+            presetsChanged ? saved.obs.appearancePresets : undefined
+          );
+        }
+
         return saved;
       });
 
@@ -1411,6 +1425,7 @@ export const make = (options: MultichatOptions = {}) =>
             yield* attempt(() => secrets.set(OBS_PASSWORD_KEY, request.password ?? ""));
           }
           const appearance = request.appearance ?? {};
+          const appearancePresets = request.appearancePresets ?? {};
           settings = yield* updateSettings({
             ...settings,
             obs: {
@@ -1421,6 +1436,10 @@ export const make = (options: MultichatOptions = {}) =>
               appearance: {
                 ...settings.obs.appearance,
                 ...appearance,
+              },
+              appearancePresets: {
+                ...settings.obs.appearancePresets,
+                ...appearancePresets,
               },
             },
           });

@@ -4,9 +4,11 @@
  */
 import type {
   MultichatOverlayControl,
+  MultichatSettings,
   MultichatSoundboardPlay,
   MultichatStatus,
   ObsStatus,
+  OverlayAppearance,
   Platform,
   PlatformStatus,
   PollState,
@@ -32,6 +34,7 @@ type OverlayControlListener = (control: MultichatOverlayControl) => void;
 type SoundboardListener = (play: MultichatSoundboardPlay) => void;
 type PollListener = (poll: PollState | null) => void;
 type WheelListener = (spin: WheelSpin) => void;
+type SettingsListener = (settings: MultichatSettings, appearance?: OverlayAppearance, appearancePresets?: Record<string, OverlayAppearance>) => void;
 
 const PLATFORM_ORDER: ReadonlyArray<Platform> = ["tiktok", "twitch", "kick", "youtube"];
 
@@ -58,6 +61,7 @@ export class MultichatHub {
   #soundboardListeners = new Set<SoundboardListener>();
   #pollListeners = new Set<PollListener>();
   #wheelListeners = new Set<WheelListener>();
+  #settingsListeners = new Set<SettingsListener>();
   #tts: TtsQueueState | undefined;
   #pending: Array<UnifiedEvent> = [];
   #flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -278,6 +282,25 @@ export class MultichatHub {
         listener(status);
       } catch {
         // Ignore listener failure.
+      }
+    }
+  }
+
+  onSettingsChange(listener: SettingsListener): () => void {
+    this.#settingsListeners.add(listener);
+    return () => this.#settingsListeners.delete(listener);
+  }
+
+  emitSettingsChange(
+    settings: MultichatSettings,
+    appearance?: OverlayAppearance,
+    appearancePresets?: Record<string, OverlayAppearance>
+  ): void {
+    for (const listener of this.#settingsListeners) {
+      try {
+        listener(settings, appearance, appearancePresets);
+      } catch {
+        // A broken overlay must not stop the settings pipeline.
       }
     }
   }

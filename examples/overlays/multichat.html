@@ -2704,14 +2704,75 @@
 
                   <div class="row">
                     <div class="row-text">
-                      <div class="row-title">Vista previa de overlay</div>
-                      <div class="row-desc">Vista previa en vivo de chat, alertas, objetivo y ranking.</div>
+                      <div class="row-title">Vista previa unificada</div>
+                      <div class="row-desc">Cambia entre overlays sin abrir pestañas nuevas. Los parámetros de apariencia se aplican en vivo.</div>
                     </div>
                     <div class="row-control">
-                      <button class="btn btn-primary btn-small" type="button" id="ov-preview-chat">Chat</button>
-                      <button class="btn btn-small" type="button" id="ov-preview-alerts">Alertas</button>
-                      <button class="btn btn-small" type="button" id="ov-preview-goal">Objetivo</button>
-                      <button class="btn btn-small" type="button" id="ov-preview-leaderboard">Ranking</button>
+                      <div class="segmented" role="tablist" aria-label="Overlay de vista previa" id="ov-preview-tabs">
+                        <button role="tab" data-ov-preview="chat" aria-selected="true" type="button">Chat</button>
+                        <button role="tab" data-ov-preview="alerts" aria-selected="false" type="button">Alertas</button>
+                        <button role="tab" data-ov-preview="goal" aria-selected="false" type="button">Objetivo</button>
+                        <button role="tab" data-ov-preview="leaderboard" aria-selected="false" type="button">Ranking</button>
+                      </div>
+                      <button
+                        class="btn btn-small"
+                        type="button"
+                        id="ov-copy-url"
+                        title="Copiar la URL del overlay seleccionado con los parámetros de apariencia incluidos"
+                      >
+                        Copiar URL completa
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="row">
+                    <div class="row-text">
+                      <div class="row-title"></div>
+                      <div class="row-desc">Vista previa 1920×1080 escalada. Transparente para Browser Source de OBS.</div>
+                    </div>
+                    <div class="row-control">
+                      <div class="ov-preview-wrapper">
+                        <iframe
+                          id="ov-unified-preview"
+                          title="Vista previa unificada de overlays"
+                          src="about:blank"
+                          allow="clipboard-write"
+                        ></iframe>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="row">
+                    <div class="row-text">
+                      <div class="row-title">Presets de apariencia</div>
+                      <div class="row-desc">Guarda y reutiliza configuraciones completas de los 11 parámetros.</div>
+                    </div>
+                    <div class="row-control">
+                      <div class="segmented" role="group" aria-label="Presets de apariencia" id="ov-presets">
+                        <select id="ov-preset-select" aria-label="Seleccionar preset guardado" style="min-width: 180px;">
+                          <option value="" selected disabled>— Seleccionar preset —</option>
+                        </select>
+                        <button class="btn btn-small" type="button" id="ov-preset-apply" title="Aplicar preset seleccionado">Aplicar</button>
+                        <button class="btn btn-small" type="button" id="ov-preset-save" title="Guardar configuración actual como preset">Guardar actual</button>
+                        <button class="btn btn-small btn-danger" type="button" id="ov-preset-delete" title="Eliminar preset seleccionado" hidden>Eliminar</button>
+                        <button class="btn btn-small" type="button" id="ov-preset-export" title="Exportar todos los presets a JSON">Exportar presets</button>
+                        <button class="btn btn-small" type="button" id="ov-preset-import" title="Importar presets desde JSON">Importar presets</button>
+                        <input type="file" id="ov-preset-import-file" accept=".json" hidden />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="row">
+                    <div class="row-text">
+                      <div class="row-title">Apariencia actual</div>
+                      <div class="row-desc">Exporta o importa solo la configuración activa (11 parámetros) sin presets.</div>
+                    </div>
+                    <div class="row-control">
+                      <div class="segmented" role="group" aria-label="Apariencia actual">
+                        <button class="btn btn-small" type="button" id="ov-appearance-export" title="Exportar apariencia actual a JSON">Exportar apariencia</button>
+                        <button class="btn btn-small" type="button" id="ov-appearance-import" title="Importar apariencia desde JSON">Importar apariencia</button>
+                        <input type="file" id="ov-appearance-import-file" accept=".json" hidden />
+                      </div>
                     </div>
                   </div>
                 </article>

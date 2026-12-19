@@ -2305,7 +2305,8 @@ html[data-compact="1"] .chat-line {
   background: color-mix(in srgb, var(--color-status-warning-ink) 14.000000000000002%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-status-warning-ink) 40%, transparent);
 }
-.obs-preview {
+.obs-preview,
+.ov-preview-wrapper {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
@@ -2314,7 +2315,8 @@ html[data-compact="1"] .chat-line {
   border-radius: var(--radius-sm);
   background: repeating-conic-gradient(var(--color-checker-1) 0% 25%, var(--color-checker-2) 0% 50%) 0 0 / 24px 24px;
 }
-.obs-preview iframe {
+.obs-preview iframe,
+.ov-preview-wrapper iframe {
   position: absolute;
   top: 0;
   left: 0;
@@ -2326,6 +2328,7 @@ html[data-compact="1"] .chat-line {
   pointer-events: none;
   color-scheme: light;
 }
+
 .menu-wrap {
   position: relative;
 }
@@ -2421,6 +2424,38 @@ html[data-compact="1"] .chat-line {
 .overlay-param-body select {
   padding: 6px 8px;
   font-size: 11px;
+}
+
+/* Drag and drop for overlay params */
+.overlay-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  color: var(--subtle);
+  font-size: 12px;
+  line-height: 1;
+  cursor: grab;
+  user-select: none;
+  border-radius: var(--radius-xs);
+  transition: color 0.15s, background 0.15s;
+}
+.overlay-drag-handle:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+}
+.overlay-drag-handle:active {
+  cursor: grabbing;
+}
+.overlay-param.dragging {
+  opacity: 0.5;
+  border-color: var(--accent);
+}
+.overlay-param.drag-over {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .table {
   width: 100%;

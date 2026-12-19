@@ -189,6 +189,82 @@ describe("multichat status and settings", () => {
     }),
   );
 
+  it.live("persists overlay appearance and presets and broadcasts settings.update", () =>
+    serve({ dataDir: dataDir() }, async (base) => {
+      const open: Array<Client> = [];
+      try {
+        const plain = await connect(`${base.ws}/ws/multichat`, open);
+        const subscribed = await connect(`${base.ws}/ws/multichat?subscribe=1`, open);
+        await subscribed.waitFor((m) => m.type === "snapshot", "snapshot");
+
+        const appearance = {
+          baseTheme: "dark",
+          opacity: 0.9,
+          translucentSurface: 0.7,
+          transparentBackground: false,
+          glassBlur: 12,
+          borderRadius: 8,
+          borderOpacity: 0.3,
+          shadowIntensity: 0.2,
+          density: 1.25,
+          fontScale: 1.1,
+          accentTone: "#22c55e",
+        };
+        const presets = {
+          Streamer: { baseTheme: "dark", opacity: 0.9, accentTone: "#22c55e" },
+          Minimal: { baseTheme: "light", transparentBackground: true },
+        };
+
+        const saved = await put(base, "/api/multichat/settings/obs", {
+          enabled: false,
+          url: "ws://127.0.0.1:4455",
+          autoConnect: false,
+          appearance,
+          appearancePresets: presets,
+        });
+        expect(saved.status).toBe(200);
+        const savedBody = await json(saved);
+        expect(savedBody.obs.appearance).toEqual(appearance);
+        expect(savedBody.obs.appearancePresets).toEqual(presets);
+
+        // Every connected socket (subscribed or not) receives the live update.
+        const update = await plain.waitFor((m) => m.type === "settings.update", "settings.update");
+        expect(update.appearance).toEqual(appearance);
+        expect(update.appearancePresets).toEqual(presets);
+
+        const reloaded = await json(await fetch(`${base.http}/api/multichat/settings`));
+        expect(reloaded.obs.appearance).toEqual(appearance);
+        expect(reloaded.obs.appearancePresets).toEqual(presets);
+
+        // Partial updates merge rather than replace.
+        const partial = await put(base, "/api/multichat/settings/obs", {
+          enabled: false,
+          url: "ws://127.0.0.1:4455",
+          autoConnect: false,
+          appearance: { accentTone: "#0ea5e9" },
+          appearancePresets: { Extra: { baseTheme: "auto" } },
+        });
+        expect(partial.status).toBe(200);
+        const merged = await json(partial);
+        expect(merged.obs.appearance.accentTone).toBe("#0ea5e9");
+        expect(merged.obs.appearance.opacity).toBe(0.9);
+        expect(merged.obs.appearancePresets.Streamer).toEqual(presets.Streamer);
+        expect(merged.obs.appearancePresets.Extra).toEqual({ baseTheme: "auto" });
+
+        const invalid = await put(base, "/api/multichat/settings/obs", {
+          enabled: false,
+          url: "ws://127.0.0.1:4455",
+          autoConnect: false,
+          appearance: { opacity: 2 },
+        });
+        expect(invalid.status).toBe(400);
+        expect(await json(invalid)).toEqual({ error: "Invalid OBS settings" });
+      } finally {
+        closeAll(open);
+      }
+    }),
+  );
+
   it.live("validates Twitch settings and reports send errors when Twitch is disabled", () =>
     serve({}, async (base) => {
       const invalid = await put(base, "/api/multichat/settings/twitch", {

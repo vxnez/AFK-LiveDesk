@@ -18,6 +18,46 @@ Every overlay takes `username` (required, unless you use `demo`) and `token` (on
 
 To check an overlay without going live, use `username=demo`. It shows fake events.
 
+## Overlay appearance
+
+The **OBS Studio** page of the dashboard has an **Overlay appearance** panel that styles every overlay at once.
+Changes apply live to embedded previews and to OBS Browser Sources: the dashboard sends each change to the server
+(`PUT /api/multichat/settings/obs`), broadcasts it over `/ws/multichat` (`settings.update`) and to open previews
+(iframe `postMessage` and `BroadcastChannel`), so all devices stay in sync. Use the **Copy full URL** button under
+the preview tabs to copy an overlay URL that already carries the per-overlay options plus the appearance parameters.
+
+Every overlay reads the same 11 parameters from its URL (and from the dashboard's live updates):
+
+| Param              | Default   | Meaning                                                        |
+| ------------------ | --------- | -------------------------------------------------------------- |
+| `ov_theme`         | `auto`    | `auto`, `light` or `dark` colour scheme (auto follows the OS)   |
+| `ov_opacity`       | `1`       | Global canvas opacity, `0` to `1`                               |
+| `ov_translucent`   | `0.86`    | Card/panel surface opacity (glass alpha), `0` to `1`            |
+| `ov_transparent`   | `1`       | `1` = transparent canvas for OBS Browser Sources                |
+| `ov_blur`          | `20`      | Glass backdrop blur in `px`, `0` to `100`                       |
+| `ov_radius`        | `16`      | Corner radius in `px`, `0` to `50`                              |
+| `ov_border_opacity`| `0.14`    | Visibility of the border on glass surfaces, `0` to `1`          |
+| `ov_shadow`        | `0.12`    | Shadow strength/depth, `0` to `1`                               |
+| `ov_density`       | `1`       | Layout density multiplier, `0.5` (compact) to `2` (spacious)    |
+| `ov_font_scale`    | `1`       | Global text size multiplier, `0.75` to `1.5`                    |
+| `ov_accent`        | `#334155` | Accent colour, six-digit hex `#rrggbb` (no gradients)           |
+
+Example: `/overlays/chat.html?username=yourname&max=8&ov_theme=dark&ov_opacity=0.9&ov_accent=%2322c55e`
+
+**Preview tabs:** choose Chat, Alerts, Goal or Leaderboard in one embedded preview iframe that reloads with the
+current appearance values. **Copy full URL** copies the selected overlay's complete URL to the clipboard.
+
+**Presets:** the preset row saves the current 11 parameters under a name, applies a saved preset, deletes it, or
+exports/imports all presets as JSON. Presets are stored in `localStorage` and in the server settings
+(`obs.appearancePresets`), so they follow you across browsers/devices.
+
+**Current appearance export/import:** the **Export appearance** and **Import appearance** buttons download/load the
+current 11-parameter configuration as JSON (with `version`, `type: "appearance"` and `timestamp` metadata). Letting
+one streamer share a look with another is just that file.
+
+**Per-overlay parameters:** the **Overlays in OBS** card below keeps each overlay's own options (see the tables
+further down). Drag the `⋮⋮` handle to reorder the cards; the order is saved in this browser (`localStorage`).
+
 ## Overlays page
 
 Open **Overlays** in the sidebar. Each overlay has a card with a live preview (the overlay at its real size, scaled
