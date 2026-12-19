@@ -73,11 +73,13 @@ finishing your own room; it never uses third-party signing services.
 2. **Signing SDK.** The app keeps a local copy of TikTok's own `webmssdk.js` (used to sign its API calls). The
    **Actualizar SDK** button refreshes it automatically; the guided setup card shows each prerequisite (session,
    SDK, ffmpeg, account eligibility) with its state.
-3. **Stream setup.** Title and category are required. The topic select (Gaming, Music, ...) maps to the same
-   `hashtag_id` TikTok LIVE Studio sends, and a numeric Game ID (`game_tag_id`) can be set with a Gaming topic —
-   both improve how discoverable the stream is outside your profile. A region select sends `priority_region`,
-   and the room is created with the studio-shaped request body (with an automatic fallback to the legacy request
-   if TikTok rejects it).
+3. **Stream setup.** Title and category are required. The Category / Topic select is populated from TikTok's own
+   LIVE catalog with readable labels mapped to the exact `hashtag_id` LIVE Studio sends (a local fallback catalog is
+   used if the lookup fails). The Game field is a typeahead search over TikTok's game tags: type at least two letters
+   and pick a suggestion with the keyboard or mouse, or type a numeric `game_tag_id` manually if search is
+   unavailable. The chosen id is sent as `game_tag_id` together with `hashtag_id`, improving discoverability outside
+   your profile. A region select sends `priority_region`, and the room is created with the studio-shaped request body
+   (with an automatic fallback to the legacy request if TikTok rejects it).
 4. **Dual layout (horizontal + vertical).** When you check eligibility, the app also reads the studio probe
    `game/basic/create_info?scene=1`. If TikTok reports `allow_multi_stream` for your account the switch is
    announced as enabled; when it explicitly reports it off, the switch is disabled before starting so you never

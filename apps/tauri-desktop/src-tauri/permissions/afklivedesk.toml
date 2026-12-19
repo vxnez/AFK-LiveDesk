@@ -76,6 +76,9 @@ commands.allow = [
   "tiktok_sdk_sync",
   # Read-only safety/violations panel (Go Live)
   "tiktok_safety_status",
+  # Read-only LIVE topic/game catalog for the Go Live setup panel
+  "tiktok_room_topics",
+  "tiktok_search_games",
 ]
 
 [[permission]]
@@ -141,4 +144,7 @@ commands.allow = [
   "tiktok_sdk_sync",
   # Read-only safety/violations panel (Go Live)
   "tiktok_safety_status",
+  # Read-only LIVE topic/game catalog for the Go Live setup panel
+  "tiktok_room_topics",
+  "tiktok_search_games",
 ]

@@ -17,6 +17,7 @@
 // children run with null stdio (see relay.rs).
 
 pub mod auth;
+pub mod catalog;
 pub mod login;
 pub mod relay;
 pub mod room;
@@ -1153,6 +1154,124 @@ pub async fn tiktok_safety_status(
     let session = auth::TikTokSession::load_file(&cookies_path)?;
     let client = session.build_client(&user_agent)?;
     Ok(safety::fetch_safety(&client, &user_agent).await?)
+}
+
+/// Read-only topic/category catalog for the Go LIVE setup panel. Returns the live TikTok
+/// hashtag catalog when available and falls back to the built-in labels on any failure,
+/// so the selector is never empty. Messages are sanitized and never expose URLs or cookies.
+#[tauri::command]
+pub async fn tiktok_room_topics(
+    cookies_path: String,
+    user_agent: Option<String>,
+    region: Option<String>,
+) -> Result<catalog::RoomTopicsResponse, TikTokLiveError> {
+    let fallback = |source: &'static str, message: Option<String>| catalog::RoomTopicsResponse {
+        topics: catalog::fallback_topics(),
+        source: source.to_string(),
+        message,
+    };
+    let path = cookies_path.trim();
+    if path.is_empty() {
+        return Ok(fallback(
+            "fallback",
+            Some("Indica la ruta de cookies.json para cargar las categorías reales de TikTok.".to_string()),
+        ));
+    }
+    let user_agent = resolve_user_agent(user_agent);
+    room::set_priority_region(region.as_deref());
+    let session = match auth::TikTokSession::load_file(path) {
+        Ok(session) => session,
+        Err(error) => {
+            let detail = room::sanitize_hint(&error.to_string());
+            return Ok(fallback(
+                "fallback",
+                Some(format!(
+                    "No se pudo leer la sesión para consultar TikTok; se usa el catálogo local. {detail}"
+                )),
+            ));
+        }
+    };
+    let client = match session.build_client(&user_agent) {
+        Ok(client) => client,
+        Err(error) => {
+            let detail = room::sanitize_hint(&error.to_string());
+            return Ok(fallback(
+                "fallback",
+                Some(format!(
+                    "No se pudo preparar la sesión para consultar TikTok; se usa el catálogo local. {detail}"
+                )),
+            ));
+        }
+    };
+    match catalog::load_catalog(&client, &user_agent).await {
+        Ok(snapshot) if !snapshot.topics.is_empty() => Ok(catalog::RoomTopicsResponse {
+            topics: snapshot.topics,
+            source: snapshot.source.to_string(),
+            message: if snapshot.source == "stale" {
+                Some("No se pudo actualizar el catálogo; se muestran los últimos temas guardados.".to_string())
+            } else {
+                None
+            },
+        }),
+        Ok(_) => Ok(fallback(
+            "fallback",
+            Some("TikTok no devolvió la lista de temas; se usa el catálogo local.".to_string()),
+        )),
+        Err(error) => {
+            let detail = room::sanitize_hint(&error.to_string());
+            Ok(fallback(
+                "fallback",
+                Some(format!(
+                    "No se pudo consultar el catálogo de TikTok; se usa el catálogo local. {detail}"
+                )),
+            ))
+        }
+    }
+}
+
+/// Read-only game tag search for the Go LIVE setup typeahead. Hits the shared five-minute
+/// catalog cache after the first request; a failed live lookup returns a sanitized typed
+/// error so the panel can keep manual numeric game_tag_id entry available.
+#[tauri::command]
+pub async fn tiktok_search_games(
+    cookies_path: String,
+    query: String,
+    user_agent: Option<String>,
+    region: Option<String>,
+) -> Result<catalog::GameSearchResponse, TikTokLiveError> {
+    let trimmed = query.trim();
+    if trimmed.chars().count() < 2 {
+        return Ok(catalog::GameSearchResponse {
+            games: Vec::new(),
+            source: "idle".to_string(),
+            message: None,
+        });
+    }
+    let path = cookies_path.trim();
+    if path.is_empty() {
+        return Ok(catalog::GameSearchResponse {
+            games: Vec::new(),
+            source: "unavailable".to_string(),
+            message: Some(
+                "Indica la ruta de cookies.json para buscar juegos; puedes escribir el game_tag_id manualmente."
+                    .to_string(),
+            ),
+        });
+    }
+    let user_agent = resolve_user_agent(user_agent);
+    room::set_priority_region(region.as_deref());
+    let session = auth::TikTokSession::load_file(path)?;
+    let client = session.build_client(&user_agent)?;
+    let snapshot = catalog::load_catalog(&client, &user_agent).await?;
+    Ok(catalog::GameSearchResponse {
+        games: catalog::filter_games(&snapshot.games, trimmed, 30),
+        source: snapshot.source.to_string(),
+        message: if snapshot.source == "stale" {
+            Some("No se pudo actualizar el catálogo; se buscó en la copia guardada.".to_string())
+        } else {
+            None
+        },
+    })
 }
 
 /// Read-only diagnostics for the Go Live panel.

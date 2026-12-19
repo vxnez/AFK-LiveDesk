@@ -1645,6 +1645,23 @@ mod tests {
     }
 
     #[test]
+    fn create_fields_binds_selected_hashtag_and_game_tag() {
+        let mut selected = config("Directo", false);
+        selected.topic_id = Some("42".to_string());
+        selected.game_tag_id = Some(5655);
+        let fields = create_fields(&selected, "Directo".to_string());
+        let get = |name: &str| {
+            fields
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        assert_eq!(get("hashtag_id"), Some("42"));
+        assert_eq!(get("game_tag_id"), Some("5655"));
+        assert_eq!(get("category_id"), None);
+    }
+
+    #[test]
     fn create_fields_drops_invalid_ids_and_single_layout_extras() {
         let mut base = config("x", false);
         base.category_id = Some(0);

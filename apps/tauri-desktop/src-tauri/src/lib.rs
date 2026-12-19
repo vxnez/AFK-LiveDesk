@@ -266,6 +266,8 @@ pub fn run() {
             tiktok_rtmp::tiktok_sdk_status,
             tiktok_rtmp::tiktok_sdk_sync,
             tiktok_rtmp::tiktok_safety_status,
+            tiktok_rtmp::tiktok_room_topics,
+            tiktok_rtmp::tiktok_search_games,
         ])
         .setup(move |app| {
             // Run before anything reads app data (HUD settings, sidecar --data-dir): a
@@ -862,6 +864,7 @@ mod tests {
     /// Phase 5: the three extra login methods (QR, LIVE Studio import, native
     /// browser window) add commands that must be wired like the Phase 3 ones.
     /// The SDK cache commands (status/sync) join the same registration contract.
+    const TIKTOK_CATALOG_COMMANDS: [&str; 2] = ["tiktok_room_topics", "tiktok_search_games"];
     const TIKTOK_LOGIN_COMMANDS: [&str; 9] = [
         "tiktok_qr_start",
         "tiktok_qr_poll",
@@ -887,6 +890,7 @@ mod tests {
         ]
         .into_iter()
         .chain(TIKTOK_LOGIN_COMMANDS)
+        .chain(TIKTOK_CATALOG_COMMANDS)
         {
             assert!(
                 LIB_SOURCE.contains(&format!("tiktok_rtmp::{command},")),
@@ -911,6 +915,7 @@ mod tests {
         ]
         .into_iter()
         .chain(TIKTOK_LOGIN_COMMANDS)
+        .chain(TIKTOK_CATALOG_COMMANDS)
         {
             let quoted = format!("\"{command}\",");
             let occurrences = PERMISSIONS.matches(&quoted).count();
