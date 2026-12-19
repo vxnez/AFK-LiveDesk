@@ -247,6 +247,7 @@ pub fn run() {
             tiktok_rtmp::tiktok_golive_diagnostics,
             tiktok_rtmp::tiktok_sdk_status,
             tiktok_rtmp::tiktok_sdk_sync,
+            tiktok_rtmp::tiktok_safety_status,
         ])
         .setup(move |app| {
             // Run before anything reads app data (HUD settings, sidecar --data-dir): a
@@ -851,6 +852,7 @@ mod tests {
             "tiktok_start_stream",
             "tiktok_stop_stream",
             "tiktok_update_stream",
+            "tiktok_safety_status",
         ]
         .into_iter()
         .chain(TIKTOK_LOGIN_COMMANDS)
@@ -872,6 +874,7 @@ mod tests {
             "tiktok_start_stream",
             "tiktok_stop_stream",
             "tiktok_update_stream",
+            "tiktok_safety_status",
         ]
         .into_iter()
         .chain(TIKTOK_LOGIN_COMMANDS)

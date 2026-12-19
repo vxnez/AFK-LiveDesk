@@ -72,6 +72,8 @@ commands.allow = [
   # Local webmssdk.js cache (status + refresh; never the asset itself)
   "tiktok_sdk_status",
   "tiktok_sdk_sync",
+  # Read-only safety/violations panel (Go Live)
+  "tiktok_safety_status",
 ]
 
 [[permission]]
@@ -133,4 +135,6 @@ commands.allow = [
   # Local webmssdk.js cache (status + refresh; never the asset itself)
   "tiktok_sdk_status",
   "tiktok_sdk_sync",
+  # Read-only safety/violations panel (Go Live)
+  "tiktok_safety_status",
 ]

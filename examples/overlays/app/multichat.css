@@ -3851,6 +3851,98 @@ input[type="range"] {
 .golive-dual-hint {
   margin-top: 8px;
 }
+.golive-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 12px;
+}
+@media (max-width: 720px) {
+  .golive-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+.golive-guide {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.golive-guide-step {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+.golive-guide-dot {
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.golive-guide-dot[data-state="ok"] {
+  background: var(--success, #22c55e);
+}
+.golive-guide-dot[data-state="pend"] {
+  background: var(--warn, #eab308);
+}
+.golive-guide-dot[data-state="error"] {
+  background: var(--danger, #ef4444);
+}
+.golive-guide-body {
+  min-width: 0;
+}
+.golive-guide-body strong {
+  display: block;
+  font-size: 13px;
+}
+.golive-guide-body p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.golive-safety-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.golive-safety-head .form-note {
+  margin: 0;
+}
+.golive-safety-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin-top: 10px;
+}
+.golive-safety-table th {
+  text-align: left;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.golive-safety-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.golive-safety-table tr[data-active="true"] td {
+  color: var(--danger, #fca5a5);
+}
 .golive-ports {
   display: flex;
   flex-direction: column;

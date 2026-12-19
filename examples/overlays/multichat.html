@@ -2057,6 +2057,77 @@
                     <option value="118">Tecnología</option>
                     <option value="119">Canto y baile</option>
                   </select>
+                  <div class="golive-grid-2">
+                    <div>
+                      <label class="field-label" for="golive-topic">Tema (descubribilidad)</label>
+                      <select class="input" id="golive-topic">
+                        <option value="">Automático</option>
+                        <option value="5">Juegos</option>
+                        <option value="6">Música</option>
+                        <option value="42">Charla y entrevistas</option>
+                        <option value="9">Belleza y moda</option>
+                        <option value="3">Baile</option>
+                        <option value="13">Fitness y deportes</option>
+                        <option value="4">Comida</option>
+                        <option value="43">Noticias y eventos</option>
+                        <option value="45">Educación</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="field-label" for="golive-game">ID de juego (game_tag_id)</label>
+                      <input
+                        class="input"
+                        id="golive-game"
+                        type="number"
+                        min="1"
+                        step="1"
+                        inputmode="numeric"
+                        placeholder="Opcional · solo con tema Juegos"
+                        autocomplete="off"
+                      />
+                    </div>
+                  </div>
+                  <div class="golive-grid-2">
+                    <div>
+                      <label class="field-label" for="golive-region">Región (priority_region)</label>
+                      <select class="input" id="golive-region">
+                        <option value="">Automática</option>
+                        <option value="MX">México</option>
+                        <option value="US">Estados Unidos</option>
+                        <option value="GT">Guatemala</option>
+                        <option value="HN">Honduras</option>
+                        <option value="SV">El Salvador</option>
+                        <option value="NI">Nicaragua</option>
+                        <option value="CR">Costa Rica</option>
+                        <option value="PA">Panamá</option>
+                        <option value="CU">Cuba</option>
+                        <option value="CO">Colombia</option>
+                        <option value="VE">Venezuela</option>
+                        <option value="EC">Ecuador</option>
+                        <option value="PE">Perú</option>
+                        <option value="BO">Bolivia</option>
+                        <option value="PY">Paraguay</option>
+                        <option value="UY">Uruguay</option>
+                        <option value="AR">Argentina</option>
+                        <option value="CL">Chile</option>
+                        <option value="BR">Brasil</option>
+                        <option value="ES">España</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="field-label" for="golive-client-mode">Modo de cliente</label>
+                      <select class="input" id="golive-client-mode">
+                        <option value="web" selected>Web (firmado propio X-Bogus)</option>
+                        <option value="mobile" disabled>Móvil (no disponible)</option>
+                        <option value="tv" disabled>TV (no disponible)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <p class="form-note">
+                    Tema, juego y región se envían al crear la sala tal como lo hace Live Studio para mejorar la
+                    descubribilidad externa. Los modos Móvil y TV exigen firmantes XArgus/Ladon de terceros,
+                    prohibidos por la regla del proyecto, y quedan desactivados a propósito.
+                  </p>
                   <div class="golive-dual-row">
                     <span class="golive-dual-label"
                       ><span>Doble formato (horizontal + vertical)</span></span
@@ -2193,6 +2264,44 @@
                   </div>
                   <div class="golive-diagnostics" id="golive-diagnostics" role="status" hidden></div>
                   <div class="golive-error" id="golive-error" role="alert" hidden></div>
+                </article>
+                <article class="card">
+                  <div class="card-head">
+                    <span class="module-badge tone-emerald"
+                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-link"></use></svg
+                    ></span>
+                    <h2>Guía de configuración</h2>
+                  </div>
+                  <ol class="golive-guide" id="golive-guide"></ol>
+                </article>
+                <article class="card">
+                  <div class="card-head">
+                    <span class="module-badge tone-violet"
+                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-key"></use></svg
+                    ></span>
+                    <h2>Seguridad de la cuenta</h2>
+                  </div>
+                  <div class="golive-safety-head">
+                    <p class="form-note" id="golive-safety-status">Sin consultar todavía.</p>
+                    <button class="btn" id="golive-safety-refresh" type="button">Consultar</button>
+                  </div>
+                  <table class="golive-safety-table" id="golive-safety-table" hidden>
+                    <thead>
+                      <tr>
+                        <th>Sala</th>
+                        <th>Violación</th>
+                        <th>Razón</th>
+                        <th>Inicio</th>
+                        <th>Fin</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                  <p class="form-note">
+                    Solo lectura: lista eco de violaciones activas e históricas reportadas por TikTok para esta
+                    cuenta. Si la cuenta no expone la lista desde el cliente web, el panel muestra el error sin
+                    afectar al resto del flujo.
+                  </p>
                 </article>
               </div>
             </div>

@@ -7017,6 +7017,10 @@
     sdk: null,
     sdkBusy: false,
     sdkNote: "",
+    safety: null,
+    safetyError: "",
+    safetyBusy: false,
+    safetyAt: 0,
   };
 
   // Shared sanitizer: strips control characters, collapses whitespace, truncates.
@@ -7177,7 +7181,11 @@
     if (chipGo) chipGo.classList.toggle("is-off", !caps.canGoLive);
     if (capDot) capDot.dataset.state = caps.canGoLive ? "live" : "error";
     const chipMulti = $("golive-chip-multi");
-    if (chipMulti) chipMulti.hidden = !caps.allowMultiStream;
+    if (chipMulti) {
+      // The scene=1 probe (parity con TikTokStreamKeyGenerator) can unlock the badge even
+      // when the plain create_info flag stayed false; an explicit false never hides it.
+      chipMulti.hidden = !caps.allowMultiStream && caps.allowMultiStreamScene !== true;
+    }
     const chipRaw = $("golive-chip-raw");
     if (chipRaw) {
       const raw = caps.rawStatus === null || caps.rawStatus === undefined ? "" : String(caps.rawStatus);
@@ -7342,6 +7350,202 @@
     void goliveDiagnose(goliveReadPath());
   }
 
+  // ---------- Go Live: panel de seguridad (lista eco de violaciones) ----------
+  // Adaptador de solo lectura de /webcast/eco/violation_list/: si la cuenta no expone la
+  // lista desde el cliente web, la tarjeta queda en estado de error explícito y no toca el
+  // resto del flujo. Solo se muestran textos sanitizados y fechas, nunca ids crudos ni URLs.
+  async function goliveSafetyRefresh() {
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri || goliveState.safetyBusy) return;
+    const path = goliveReadPath();
+    if (!path) {
+      goliveState.safetyError = "Necesitas una sesión de TikTok (cookies.json) para consultar la seguridad.";
+      goliveRenderSafety();
+      return;
+    }
+    goliveState.safetyBusy = true;
+    goliveRenderSafety();
+    try {
+      goliveState.safety = await goliveInvoke("tiktok_safety_status", { cookiesPath: path });
+      goliveState.safetyError = "";
+      goliveState.safetyAt = Date.now();
+    } catch (err) {
+      goliveState.safety = null;
+      goliveState.safetyError = describeGoLiveError(err);
+    } finally {
+      goliveState.safetyBusy = false;
+      goliveRenderSafety();
+    }
+  }
+
+  function goliveFormatEpoch(seconds) {
+    const n = Number(seconds);
+    if (!Number.isFinite(n) || n <= 0) return "—";
+    return new Date(n * 1000).toLocaleString("es-MX", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  function goliveRenderSafety() {
+    const statusLine = $("golive-safety-status");
+    const table = $("golive-safety-table");
+    const button = $("golive-safety-refresh");
+    if (button) {
+      button.disabled = goliveState.safetyBusy || !goliveReadPath();
+      button.textContent = goliveState.safetyBusy ? "Consultando..." : "Consultar";
+    }
+    if (!statusLine || !table) return;
+    if (goliveState.safetyBusy) {
+      statusLine.textContent = "Consultando violaciones activas e históricas...";
+      table.hidden = true;
+      return;
+    }
+    if (goliveState.safetyError) {
+      statusLine.textContent = `No se pudo leer la lista de seguridad: ${clipText(goliveState.safetyError, 180)}`;
+      table.hidden = true;
+      return;
+    }
+    const s = goliveState.safety;
+    if (!s) {
+      statusLine.textContent = "Sin consultar todavía.";
+      table.hidden = true;
+      return;
+    }
+    const active = Number(s.activeCount || 0);
+    const history = Number(s.historyCount || 0);
+    const age = goliveState.safetyAt ? ` · hace ${timeAgo(goliveState.safetyAt)}` : "";
+    statusLine.textContent =
+      `${active} activa${active === 1 ? "" : "s"} · ${history} histórica${history === 1 ? "" : "s"}` +
+      `${s.isEea ? " · cuenta EEA" : ""}${age}.`;
+    const tbody = table.querySelector("tbody");
+    if (tbody) tbody.textContent = "";
+    const rows = Array.isArray(s.records) ? s.records.slice(0, 24) : [];
+    if (!rows.length) {
+      table.hidden = true;
+      return;
+    }
+    rows.forEach((r) => {
+      const tr = document.createElement("tr");
+      if (r && r.active) tr.dataset.active = "true";
+      const cells = [
+        r ? clipText(String(r.room || "—"), 40) : "—",
+        r ? clipText(String(r.violation || "—"), 60) : "—",
+        r ? clipText(String(r.reason || "—"), 60) : "—",
+        goliveFormatEpoch(r && r.startTime),
+        goliveFormatEpoch(r && r.endTime),
+      ];
+      cells.forEach((text) => {
+        const td = document.createElement("td");
+        td.textContent = text;
+        tr.appendChild(td);
+      });
+      if (tbody) tbody.appendChild(tr);
+    });
+    table.hidden = false;
+  }
+
+  // ---------- Go Live: guía guiada de configuración ----------
+  // Se pinta desde el estado ya existente (sesión → SDK → ffmpeg → elegibilidad → OBS →
+  // iniciar): cada paso pendiente enlaza con una acción que ya existe en la interfaz.
+  function goliveGuideSteps() {
+    const path = goliveReadPath();
+    const caps = goliveState.capabilities;
+    const diag = goliveState.diagnostics;
+    const sdkReport = goliveState.sdk;
+    const signer = sdkReport && sdkReport.signer ? sdkReport.signer : null;
+    const sdkReady = Boolean(signer && signer.state === "ready");
+    const steps = [];
+    steps.push({
+      state: path ? "ok" : "pend",
+      label: "Conseguir la sesión de TikTok",
+      detail: path
+        ? "cookies.json configurado; la sesión se renueva desde la pestaña de acceso."
+        : "Usa el código QR, importa desde TikTok LIVE Studio o inicia sesión en la ventana del navegador.",
+      action: path ? "" : "session",
+      actionLabel: "Abrir acceso",
+    });
+    steps.push({
+      state: sdkReady ? "ok" : "pend",
+      label: "SDK de firmado (webmssdk.js)",
+      detail: sdkReady
+        ? `Presente, origen: ${GOLIVE_SDK_ORIGINS[String((signer && signer.origin) || "")] || "local"}.`
+        : "Pulsa Actualizar SDK: la aplicación lo descarga sola desde el cliente web de TikTok, sin servicios de firmado de terceros.",
+      action: sdkReady ? "" : "sdk",
+      actionLabel: "Actualizar SDK",
+    });
+    steps.push({
+      state: diag ? (diag.ffmpeg ? "ok" : "error") : "pend",
+      label: "ffmpeg para los relés",
+      detail: diag
+        ? diag.ffmpeg
+          ? `Ruta resuelta: ${clipText(diag.ffmpeg, 70)}.`
+          : "No se encontró ffmpeg: instala uno o define AFKLIVEDESK_FFMPEG_PATH. Sin él no arranca ningún relé."
+        : "Se comprueba automáticamente con el diagnóstico del puente.",
+      action: "",
+      actionLabel: "",
+    });
+    steps.push({
+      state: caps ? (caps.canGoLive ? "ok" : "error") : "pend",
+      label: "Elegibilidad de la cuenta",
+      detail: caps
+        ? caps.canGoLive
+          ? "La cuenta puede iniciar DIRECTO" +
+            (caps.allowMultiStreamScene === true
+              ? " y tiene doble formato habilitado."
+              : caps.allowMultiStreamScene === false
+                ? ", pero TikTok bloqueó el doble formato para ella."
+                : ".")
+          : `Bloqueada: ${goliveBlockedLabel(caps.blockedReason)}.`
+        : "Pulsa Verificar elegibilidad tras configurar la sesión y la región.",
+      action: caps && !caps.canGoLive ? "" : "check",
+      actionLabel: "Verificar",
+    });
+    steps.push({
+      state: goliveState.streaming ? "ok" : "pend",
+      label: "Salidas de OBS hacia los relés",
+      detail:
+        "Salida 1 (horizontal): servidor rtmp://127.0.0.1:19350/live, clave «landscape». Para el doble formato, salida 2: rtmp://127.0.0.1:19351/live con clave «portrait». Usa codificación H.264 + AAC.",
+      action: "",
+      actionLabel: "",
+    });
+    steps.push({
+      state: goliveState.streaming ? "ok" : "pend",
+      label: "Iniciar transmisión",
+      detail: goliveState.streaming
+        ? "Sala abierta y relés escuchando. Verifica en TikTok que el directo es visible."
+        : "Con OBS listo, pulsa Iniciar transmisión. Si TikTok no concede la señal vertical, el directo sigue en horizontal.",
+      action: goliveState.streaming ? "" : "start",
+      actionLabel: "Iniciar",
+    });
+    return steps;
+  }
+
+  function goliveRenderGuide() {
+    const list = $("golive-guide");
+    if (!list) return;
+    list.textContent = "";
+    goliveGuideSteps().forEach((step) => {
+      const li = document.createElement("li");
+      li.className = "golive-guide-step";
+      li.appendChild(el("span", "golive-guide-dot"));
+      li.lastChild.dataset.state = step.state;
+      const wrap = el("div", "golive-guide-body");
+      wrap.appendChild(el("strong", "", step.label));
+      wrap.appendChild(el("p", "", step.detail));
+      li.appendChild(wrap);
+      if (step.action) {
+        const btn = el("button", "btn btn-small", step.actionLabel);
+        btn.type = "button";
+        btn.dataset.goliveGuide = step.action;
+        li.appendChild(btn);
+      }
+      list.appendChild(li);
+    });
+  }
+
   function goliveRenderPorts() {
     const live = goliveState.streaming;
     const dual = Boolean(live && goliveState.session && goliveState.session.isDual);
@@ -7384,11 +7588,24 @@
     if (stop) stop.disabled = busy || !streaming;
     const dual = $("golive-dual");
     if (dual) {
-      // El doble formato siempre está disponible: TikTok decide al crear la sala
-      // (data.multi_stream_url), así que la opción nunca se bloquea por create_info.
-      dual.disabled = busy || streaming;
+      // El doble formato siempre estaba disponible pre-creación (TikTok decide al crear la
+      // sala), salvo que la sonda game/basic/create_info?scene=1 —parity con
+      // TikTokStreamKeyGenerator— reporte allow_multi_stream explícitamente en false: entonces
+      // pedirlo solo crearía una sala horizontal huérfana de segunda señal, así que se apaga.
+      const scene = caps ? caps.allowMultiStreamScene : undefined;
+      if (scene === false && !streaming) goliveState.dual = false;
+      dual.disabled = busy || streaming || scene === false;
       dual.setAttribute("aria-checked", goliveState.dual ? "true" : "false");
       dual.classList.toggle("is-on", goliveState.dual);
+      const hint = $("golive-dual-hint");
+      if (hint) {
+        hint.textContent =
+          scene === false
+            ? "TikTok reportó que esta cuenta no tiene habilitado el doble formato (allow_multi_stream con scene=1). La sala se creará solo en horizontal."
+            : scene === true
+              ? "Doble formato habilitado por TikTok para esta cuenta: al crear la sala se solicitará también la señal vertical."
+              : "Actívalo para pedir el doble formato. TikTok entrega la señal vertical al crear la sala; si no la concede, el directo sigue en horizontal.";
+      }
     }
     const updateBtn = $("golive-update");
     if (updateBtn) {
@@ -7401,6 +7618,8 @@
     goliveRenderPorts();
     goliveRenderSession();
     goliveRenderDiagnostics();
+    goliveRenderGuide();
+    goliveRenderSafety();
     if (!busy) {
       if (streaming) goliveSetStatus("live", "En directo");
       else if (caps && caps.canGoLive) goliveSetStatus("waiting", "Listo para iniciar");
@@ -7451,16 +7670,27 @@
     }
     goliveSavePath(path);
     goliveSetStatus("connecting", "Comprobando elegibilidad...");
-    const caps = await goliveInvoke("tiktok_check_eligibility", { cookiesPath: path });
+    const regionSel = $("golive-region");
+    const region = ((regionSel && regionSel.value) || "").trim();
+    const caps = await goliveInvoke("tiktok_check_eligibility", {
+      cookiesPath: path,
+      ...(region ? { region: region } : {}),
+    });
     goliveState.capabilities = {
       canGoLive: Boolean(caps && caps.canGoLive),
       allowMultiStream: Boolean(caps && caps.allowMultiStream),
+      // Tri-state: true/false solo cuando la sonda scene=1 respondió; null = sin datos.
+      allowMultiStreamScene:
+        caps && typeof caps.allowMultiStreamScene === "boolean" ? caps.allowMultiStreamScene : null,
       rawStatus: caps && caps.rawStatus !== undefined ? caps.rawStatus : null,
       blockedReason: caps && caps.blockedReason ? String(caps.blockedReason) : null,
     };
     if (!goliveState.capabilities.canGoLive) {
       goliveSetError(`No se puede iniciar el DIRECTO: ${goliveBlockedLabel(goliveState.capabilities.blockedReason)}.`);
       void goliveDiagnose(path);
+    } else {
+      // Cuenta apta: refresca también el panel de seguridad (violaciones activas/históricas).
+      void goliveSafetyRefresh();
     }
   }
 
@@ -7486,6 +7716,24 @@
     }
     goliveSavePath(path);
     const config = { title: title, dualLayout: goliveState.dual, categoryId: categoryId };
+    // Tema (hashtag_id) y región (priority_region) viajan como en Live Studio para que la
+    // sala sea descubrible fuera del perfil; el game_tag_id solo tiene sentido con tema Juegos.
+    const topicSel = $("golive-topic");
+    const topic = ((topicSel && topicSel.value) || "").trim();
+    if (topic) config.topicId = topic;
+    const gameInput = $("golive-game");
+    const rawGame = ((gameInput && gameInput.value) || "").trim();
+    if (rawGame) {
+      const gameTagId = Number(rawGame);
+      if (!Number.isInteger(gameTagId) || gameTagId < 1) {
+        goliveSetError("El ID de juego debe ser un número entero positivo.");
+        return;
+      }
+      config.gameTagId = gameTagId;
+    }
+    const regionSel = $("golive-region");
+    const region = ((regionSel && regionSel.value) || "").trim();
+    if (region) config.region = region;
     goliveSetStatus("connecting", "Abriendo la sala en TikTok...");
     try {
       const session = await goliveInvoke("tiktok_start_stream", { cookiesPath: path, config: config });
@@ -7531,9 +7779,23 @@
     goliveState.busy = true;
     goliveSetError("");
     goliveRefresh();
+    const payload = { title: title, categoryId: categoryId };
+    // El ID de juego también se puede mover en vivo (room/update acepta game_tag_id).
+    const gameInput = $("golive-game");
+    const rawGame = ((gameInput && gameInput.value) || "").trim();
+    if (rawGame) {
+      const gameTagId = Number(rawGame);
+      if (!Number.isInteger(gameTagId) || gameTagId < 1) {
+        goliveState.busy = false;
+        goliveRefresh();
+        goliveSetError("El ID de juego debe ser un número entero positivo.");
+        return;
+      }
+      payload.gameTagId = gameTagId;
+    }
     try {
-      await goliveInvoke("tiktok_update_stream", { title: title, categoryId: categoryId });
-      toast("Título y categoría actualizados en vivo.", "ok");
+      await goliveInvoke("tiktok_update_stream", payload);
+      toast(rawGame ? "Título, categoría y juego actualizados en vivo." : "Título y categoría actualizados en vivo.", "ok");
     } catch (err) {
       goliveSetError(
         `No se pudo actualizar el título y la categoría en vivo: ${describeGoLiveError(err)} La transmisión y los relés siguen activos.`,
@@ -7836,6 +8098,22 @@
     if (updateLive) updateLive.addEventListener("click", () => void goliveUpdateLive());
     const sdkSyncBtn = $("golive-sdk-sync");
     if (sdkSyncBtn) sdkSyncBtn.addEventListener("click", () => void goliveSdkSync());
+    const safetyBtn = $("golive-safety-refresh");
+    if (safetyBtn) safetyBtn.addEventListener("click", () => void goliveSafetyRefresh());
+    // Delegación de la guía: cada paso enlaza con la acción que ya existe arriba.
+    const guide = $("golive-guide");
+    if (guide) {
+      guide.addEventListener("click", (event) => {
+        const btn = event.target && event.target.closest ? event.target.closest("[data-golive-guide]") : null;
+        if (!btn) return;
+        const action = btn.dataset.goliveGuide;
+        if (action === "sdk") void goliveSdkSync();
+        else if (action === "session") goliveSetMode("qr");
+        else if (action === "check") void goliveRunCommand(goliveCheck);
+        else if (action === "start") void goliveRunCommand(goliveStart);
+      });
+    }
+    if (goliveReadPath()) void goliveSafetyRefresh();
     const dual = $("golive-dual");
     if (dual) {
       dual.addEventListener("click", () => {

@@ -20,6 +20,7 @@ pub mod auth;
 pub mod login;
 pub mod relay;
 pub mod room;
+pub mod safety;
 pub mod sdk;
 pub mod signer;
 
@@ -291,11 +292,12 @@ fn resolve_user_agent(user_agent: Option<String>) -> String {
 async fn check_eligibility_impl(
     cookies_path: &str,
     user_agent: Option<String>,
+    region: Option<String>,
 ) -> Result<room::AccountCapabilities, TikTokLiveError> {
     let user_agent = resolve_user_agent(user_agent);
     let session = auth::TikTokSession::load_file(cookies_path)?;
     let client = session.build_client(&user_agent)?;
-    Ok(room::check_eligibility(&client, &user_agent).await?)
+    Ok(room::check_eligibility(&client, &user_agent, region.as_deref()).await?)
 }
 
 /// Close a live room with the stored session. An Err means the room is still open on
@@ -531,6 +533,10 @@ async fn start_stream_impl(
     // live room behind on TikTok.
     relay::check_ffmpeg_available()?;
 
+    // Apply the panel-selected region to this session's create/ping calls before the
+    // first webcast request; an invalid or absent value leaves the stored one untouched.
+    room::set_priority_region(config.region.as_deref());
+
     let session = auth::TikTokSession::load_file(cookies_path)?;
     let client = session.build_client(&user_agent)?;
     let credentials = room::create_live_room(&client, &user_agent, config).await?;
@@ -757,13 +763,16 @@ async fn update_stream_impl(
 }
 
 /// Report whether the signed-in account can go live and whether dual layout is
-/// allowed. Reads the cookie export locally; the only network call is create_info.
+/// allowed (including the live-studio `scene=1` signal). Reads the cookie export
+/// locally; the network calls are create_info plus the scene probe. `region` is an
+/// optional two-letter code stored for the session's subsequent webcast calls.
 #[tauri::command]
 pub async fn tiktok_check_eligibility(
     cookies_path: String,
     user_agent: Option<String>,
+    region: Option<String>,
 ) -> Result<room::AccountCapabilities, TikTokLiveError> {
-    check_eligibility_impl(&cookies_path, user_agent).await
+    check_eligibility_impl(&cookies_path, user_agent, region).await
 }
 
 /// Create the webcast room and raise the local relays. Returns only the fixed listen
@@ -804,6 +813,20 @@ pub async fn tiktok_update_stream(
         game_tag_id,
     };
     update_stream_impl(&state, &update).await
+}
+
+/// Read-only safety status for the Go Live panel: active + history eco violations with
+/// room, title, reason and time window (the TikTok Safety/Violations table). Signed GETs
+/// only; this connector never files appeals or any other write action.
+#[tauri::command]
+pub async fn tiktok_safety_status(
+    cookies_path: String,
+    user_agent: Option<String>,
+) -> Result<safety::SafetyStatus, TikTokLiveError> {
+    let user_agent = resolve_user_agent(user_agent);
+    let session = auth::TikTokSession::load_file(&cookies_path)?;
+    let client = session.build_client(&user_agent)?;
+    Ok(safety::fetch_safety(&client, &user_agent).await?)
 }
 
 /// Read-only diagnostics for the Go Live panel.
@@ -1064,6 +1087,8 @@ mod tests {
             title: "t".to_string(),
             category_id: None,
             game_tag_id: None,
+            topic_id: None,
+            region: None,
             dual_layout: false,
         };
         // Rejected before any ffmpeg probe, file read or network call: a nonexistent

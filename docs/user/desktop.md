@@ -62,6 +62,37 @@ your chat in the middle, and gifts on the right. Likes, joins and other noise st
 afklivedesk doesn't log in to TikTok, so it can't delete comments or block people. Do that in TikTok LIVE Studio or the
 TikTok app, or ask a moderator.
 
+## Going LIVE on TikTok (RTMP)
+
+The **Go LIVE** tab streams your OBS output to TikTok through two local RTMP relays (127.0.0.1:19350 horizontal,
+127.0.0.1:19351 vertical). Everything the connector does is read-only except creating, updating and finishing your
+own room; it never uses third-party signing services.
+
+1. **Session.** Get a `cookies.json` from the QR panel, an existing TikTok LIVE Studio install, or the built-in
+   login window. Only the path is stored, never the cookie values.
+2. **Signing SDK.** The app keeps a local copy of TikTok's own `webmssdk.js` (used to sign its API calls). The
+   **Actualizar SDK** button refreshes it automatically; the guided setup card shows each prerequisite (session,
+   SDK, ffmpeg, account eligibility) with its state.
+3. **Stream setup.** Title and category are required. The topic select (Gaming, Music, ...) maps to the same
+   `hashtag_id` TikTok LIVE Studio sends, and a numeric Game ID (`game_tag_id`) can be set with a Gaming topic —
+   both improve how discoverable the stream is outside your profile. A region select sends `priority_region`,
+   and the room is created with the studio-shaped request body (with an automatic fallback to the legacy request
+   if TikTok rejects it).
+4. **Dual layout (horizontal + vertical).** When you check eligibility, the app also reads the studio probe
+   `game/basic/create_info?scene=1`. If TikTok reports `allow_multi_stream` for your account the switch is
+   announced as enabled; when it explicitly reports it off, the switch is disabled before starting so you never
+   open a room that cannot carry the second signal. The final word is always the room response: if TikTok does
+   not grant the vertical pair, the stream continues landscape-only and the panel says so.
+5. **OBS.** Add a custom output pointing at the horizontal relay (key `landscape`), and a second output at the
+   vertical relay (key `portrait`) when dual layout is on. Use H.264 + AAC; the relay copies the stream without
+   re-encoding.
+6. **Safety.** The **Seguridad de la cuenta** card shows TikTok's own violation list (active and history) with
+   room, violation, reason and time window, refreshed on demand and after each eligibility check. It is
+   read-only; appeals stay in TikTok.
+
+Client modes Mobile and TV (XArgus/Ladon signers) are intentionally unavailable: those signers are third-party
+signing services, prohibited by this project's rules. Everything runs on the anonymous web client only.
+
 ## Floating HUD
 
 The app can open a small transparent window that stays on top while you work in another app. It shows the viewer
