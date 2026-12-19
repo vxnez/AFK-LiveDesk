@@ -30,20 +30,170 @@
   // overwrite a value the user is still dragging).
   function refreshAppearanceSliders() {
     const active = document.activeElement;
-    if (active && active.classList && active.classList.contains("range") && active.id.startsWith("ov-")) return;
+    if (active && active.classList && active.classList.contains("range") && active.id.startsWith("ov-"))
+      return;
     renderOverlayAppearanceControls();
   }
 
+  // Canonical default for the 11 appearance parameters (mirrors packages/contracts defaults).
+  // Used by the per-card "Restablecer" buttons and the global "Restablecer todo".
+  const DEFAULT_OVERLAY_APPEARANCE = {
+    baseTheme: "auto",
+    opacity: 1,
+    translucentSurface: 0.86,
+    transparentBackground: true,
+    glassBlur: 20,
+    borderRadius: 16,
+    borderOpacity: 0.14,
+    shadowIntensity: 0.12,
+    density: 1,
+    fontScale: 1,
+    accentTone: "#334155",
+  };
+
+  // numMin/numMax/numStep describe the paired numeric (stepper) input in real units, so the
+  // dashboard cards stay editable with clear bounds instead of oversized 0-100 sliders only.
   const APPEARANCE_RANGE_CONFIG = [
-    { id: "ov-opacity", key: "opacity", valueId: "ov-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
-    { id: "ov-translucent", key: "translucentSurface", valueId: "ov-translucent-value", min: 0, max: 100, divisor: 100, suffix: "" },
-    { id: "ov-blur", key: "glassBlur", valueId: "ov-blur-value", min: 0, max: 100, divisor: 1, suffix: "px" },
-    { id: "ov-radius", key: "borderRadius", valueId: "ov-radius-value", min: 0, max: 50, divisor: 1, suffix: "px" },
-    { id: "ov-border-opacity", key: "borderOpacity", valueId: "ov-border-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
-    { id: "ov-shadow", key: "shadowIntensity", valueId: "ov-shadow-value", min: 0, max: 100, divisor: 100, suffix: "" },
-    { id: "ov-density", key: "density", valueId: "ov-density-value", min: 50, max: 200, divisor: 100, suffix: "×" },
-    { id: "ov-font-scale", key: "fontScale", valueId: "ov-font-scale-value", min: 75, max: 150, divisor: 100, suffix: "×" },
+    {
+      id: "ov-opacity",
+      numId: "ov-opacity-num",
+      resetId: "ov-reset-opacity",
+      key: "opacity",
+      valueId: "ov-opacity-value",
+      min: 0,
+      max: 100,
+      divisor: 100,
+      suffix: "",
+      numMin: 0,
+      numMax: 1,
+      numStep: 0.05,
+    },
+    {
+      id: "ov-translucent",
+      numId: "ov-translucent-num",
+      resetId: "ov-reset-translucent",
+      key: "translucentSurface",
+      valueId: "ov-translucent-value",
+      min: 0,
+      max: 100,
+      divisor: 100,
+      suffix: "",
+      numMin: 0,
+      numMax: 1,
+      numStep: 0.05,
+    },
+    {
+      id: "ov-blur",
+      numId: "ov-blur-num",
+      resetId: "ov-reset-blur",
+      key: "glassBlur",
+      valueId: "ov-blur-value",
+      min: 0,
+      max: 100,
+      divisor: 1,
+      suffix: "px",
+      numMin: 0,
+      numMax: 100,
+      numStep: 1,
+    },
+    {
+      id: "ov-radius",
+      numId: "ov-radius-num",
+      resetId: "ov-reset-radius",
+      key: "borderRadius",
+      valueId: "ov-radius-value",
+      min: 0,
+      max: 50,
+      divisor: 1,
+      suffix: "px",
+      numMin: 0,
+      numMax: 50,
+      numStep: 1,
+    },
+    {
+      id: "ov-border-opacity",
+      numId: "ov-border-opacity-num",
+      resetId: "ov-reset-border-opacity",
+      key: "borderOpacity",
+      valueId: "ov-border-opacity-value",
+      min: 0,
+      max: 100,
+      divisor: 100,
+      suffix: "",
+      numMin: 0,
+      numMax: 1,
+      numStep: 0.05,
+    },
+    {
+      id: "ov-shadow",
+      numId: "ov-shadow-num",
+      resetId: "ov-reset-shadow",
+      key: "shadowIntensity",
+      valueId: "ov-shadow-value",
+      min: 0,
+      max: 100,
+      divisor: 100,
+      suffix: "",
+      numMin: 0,
+      numMax: 1,
+      numStep: 0.05,
+    },
+    {
+      id: "ov-density",
+      numId: "ov-density-num",
+      resetId: "ov-reset-density",
+      key: "density",
+      valueId: "ov-density-value",
+      min: 50,
+      max: 200,
+      divisor: 100,
+      suffix: "×",
+      numMin: 0.5,
+      numMax: 2,
+      numStep: 0.05,
+    },
+    {
+      id: "ov-font-scale",
+      numId: "ov-font-scale-num",
+      resetId: "ov-reset-font-scale",
+      key: "fontScale",
+      valueId: "ov-font-scale-value",
+      min: 75,
+      max: 150,
+      divisor: 100,
+      suffix: "×",
+      numMin: 0.75,
+      numMax: 1.5,
+      numStep: 0.05,
+    },
   ];
+
+  function formatAppearanceRangeValue(config, sliderValue) {
+    return `${(Number(sliderValue) / config.divisor).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+  }
+
+  function syncAppearanceNumberMirror(config, sliderValue) {
+    const numEl = config.numId ? $(config.numId) : null;
+    if (numEl) numEl.value = String(Number(sliderValue) / config.divisor);
+  }
+
+  function resetOverlayAppearanceProperty(key) {
+    const value = DEFAULT_OVERLAY_APPEARANCE[key];
+    if (value === undefined) return;
+    const patch = { [key]: value };
+    applyAppearancePatch(patch);
+    saveOverlayAppearance(patch);
+    broadcastAppearanceUpdate(patch);
+    toast("Propiedad de apariencia restablecida.", "ok");
+  }
+
+  function resetOverlayAppearanceAll() {
+    const patch = { ...DEFAULT_OVERLAY_APPEARANCE };
+    applyAppearancePatch(patch);
+    saveOverlayAppearance(patch);
+    broadcastAppearanceUpdate(patch);
+    toast("Apariencia restablecida a los valores predeterminados.", "ok");
+  }
 
   // The desktop shell injects `window.__afklivedeskTauri` in the windows it builds. The main
   // window comes from the Tauri config and only exposes the global API, so the bridge is
@@ -99,21 +249,8 @@
     updatesPollTimer: null,
     view: "inicio",
     obsPreviewOverlay: "chat",
-    ovUnifiedPreviewOverlay: "chat",
     overlayCustomized: {},
-    overlayAppearance: {
-      baseTheme: "auto",
-      opacity: 1,
-      translucentSurface: 0.86,
-      transparentBackground: true,
-      glassBlur: 20,
-      borderRadius: 16,
-      borderOpacity: 0.14,
-      shadowIntensity: 0.12,
-      density: 1,
-      fontScale: 1,
-      accentTone: "#334155",
-    },
+    overlayAppearance: { ...DEFAULT_OVERLAY_APPEARANCE },
     overlayPresets: {},
     overlayPresetsUIInitialized: false,
     appearanceBroadcastDebounce: null,
@@ -361,7 +498,8 @@
     const attempts = status.reconnectAttempts || 0;
     if (attempts > 0) parts.push(`${attempts} reintento${attempts === 1 ? "" : "s"}`);
     const warnings = Array.isArray(status.warnings) ? status.warnings.length : 0;
-    if (warnings > 0) parts.push(`${warnings} aviso${warnings === 1 ? "" : "s"} activo${warnings === 1 ? "" : "s"}`);
+    if (warnings > 0)
+      parts.push(`${warnings} aviso${warnings === 1 ? "" : "s"} activo${warnings === 1 ? "" : "s"}`);
     return parts.join(" · ");
   }
 
@@ -1710,7 +1848,9 @@
         state.serverVersion = payload.serverVersion;
         updateServerBadge();
       } else if (payload.type === "snapshot") {
-        state.events = (Array.isArray(payload.events) ? payload.events : []).filter((event) => !isStreakChunk(event));
+        state.events = (Array.isArray(payload.events) ? payload.events : []).filter(
+          (event) => !isStreakChunk(event),
+        );
         state.status = payload.status || state.status;
         renderAllChat();
         renderStatus();
@@ -2387,7 +2527,9 @@
       notice.hidden = false;
       notice.textContent = `⚠ Posible solapamiento: ${conflicts
         .map((item) => `«${item.name}» comparte ${item.giftIds.map(giftLabelForId).join(", ")}`)
-        .join("; ")}. Se aplicará primero la coincidencia exacta y luego la prioridad; el audio duplicado se omite.`;
+        .join(
+          "; ",
+        )}. Se aplicará primero la coincidencia exacta y luego la prioridad; el audio duplicado se omite.`;
     };
 
     const syncActions = () => {
@@ -2489,7 +2631,8 @@
     });
   }
 
-  async function loadEventCatalog() {    try {
+  async function loadEventCatalog() {
+    try {
       state.catalog = await api("/api/multichat/event-catalog");
     } catch (error) {
       state.catalog = { version: 1, events: [] };
@@ -4524,7 +4667,18 @@
   function themeColors() {
     const cs = getComputedStyle(document.documentElement);
     const out = {};
-    for (const name of ["bg", "surface", "text", "muted", "faint", "icon", "accent", "focus", "live", "danger"]) {
+    for (const name of [
+      "bg",
+      "surface",
+      "text",
+      "muted",
+      "faint",
+      "icon",
+      "accent",
+      "focus",
+      "live",
+      "danger",
+    ]) {
       out[name] = cs.getPropertyValue(`--${name}`).trim();
     }
     return out;
@@ -4961,10 +5115,44 @@
     return url.toString();
   }
 
+  // True when two preview URLs point at the same overlay with the same per-overlay options,
+  // differing only in ov_* appearance params (those are pushed live, never via reload).
+  function overlayUrlsDifferOnlyInAppearance(a, b) {
+    if (!a || !b) return false;
+    try {
+      const strip = (value) => {
+        const url = new URL(value, location.origin);
+        const ovKeys = [];
+        url.searchParams.forEach((_v, key) => {
+          if (key.startsWith("ov_")) ovKeys.push(key);
+        });
+        for (const key of ovKeys) url.searchParams.delete(key);
+        return `${url.pathname}?${[...url.searchParams.entries()]
+          .sort()
+          .map(([k, v]) => `${k}=${v}`)
+          .join("&")}`;
+      };
+      return strip(a) === strip(b);
+    } catch {
+      return false;
+    }
+  }
+
   function refreshOverlayPreview() {
     const demoSpin = $("obs-preview-demo-spin");
     if (demoSpin) demoSpin.hidden = state.obsPreviewOverlay !== "wheel" || wheelRows.length > 0;
-    if (state.view === "obs") setOverlayPreviewSrc(overlayPreviewUrl(state.obsPreviewOverlay));
+    if (state.view !== "obs") return;
+    const frame = $("obs-preview-frame");
+    const url = overlayPreviewUrl(state.obsPreviewOverlay);
+    // An appearance-only change must not reload the live preview: tokens already arrive via
+    // postMessage/settings.update, and reloading would drop in-flight events during tests.
+    // Keep the readiness bookkeeping aligned with the URL that would have been loaded.
+    if (frame && frame.dataset.loaded === "1" && overlayUrlsDifferOnlyInAppearance(frame.dataset.url, url)) {
+      frame.dataset.url = url;
+      frame.dataset.readyUrl = url;
+      return;
+    }
+    setOverlayPreviewSrc(url);
   }
 
   function renderOverlayControls() {
@@ -5076,7 +5264,9 @@
       });
       details.addEventListener("dragend", () => {
         details.classList.remove("dragging");
-        document.querySelectorAll(".overlay-param.drag-over").forEach((el) => el.classList.remove("drag-over"));
+        document
+          .querySelectorAll(".overlay-param.drag-over")
+          .forEach((el) => el.classList.remove("drag-over"));
         draggedElement = null;
       });
       details.addEventListener("dragover", (e) => {
@@ -5120,15 +5310,20 @@
     };
     setOvTheme(appearance.baseTheme);
 
-    // Range inputs with value displays
+    // Range inputs with value displays + paired numeric (stepper) inputs. Listeners are bound
+    // once (the dashboard cards are static markup); each render only syncs values.
     function initRange(config) {
       const input = $(config.id);
       const valueEl = $(config.valueId);
       if (!input || !valueEl) return;
       const key = config.key;
-      const val = (appearance[key] ?? (config.min / config.divisor)) * config.divisor;
+      const numEl = config.numId ? $(config.numId) : null;
+      const val = (appearance[key] ?? config.min / config.divisor) * config.divisor;
       input.value = String(Math.round(val));
-      valueEl.textContent = `${(Number(input.value) / config.divisor).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+      valueEl.textContent = formatAppearanceRangeValue(config, input.value);
+      syncAppearanceNumberMirror(config, input.value);
+
+      if (appearanceListenersBound) return;
 
       const saveAndApply = debounce(async () => {
         const appearancePatch = { [key]: Number(input.value) / config.divisor };
@@ -5138,9 +5333,25 @@
       }, 150);
 
       input.addEventListener("input", () => {
-        valueEl.textContent = `${(Number(input.value) / config.divisor).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+        valueEl.textContent = formatAppearanceRangeValue(config, input.value);
+        syncAppearanceNumberMirror(config, input.value);
         saveAndApply();
       });
+
+      if (numEl) {
+        numEl.addEventListener("input", () => {
+          const raw = parseFloat(numEl.value);
+          if (Number.isNaN(raw)) return;
+          const clamped = Math.min(config.numMax, Math.max(config.numMin, raw));
+          input.value = String(
+            Math.min(config.max, Math.max(config.min, Math.round(clamped * config.divisor))),
+          );
+          valueEl.textContent = formatAppearanceRangeValue(config, input.value);
+          saveAndApply();
+        });
+        // Snap the stepper back to a valid bound after free-text edits.
+        numEl.addEventListener("blur", () => syncAppearanceNumberMirror(config, input.value));
+      }
     }
 
     for (const config of APPEARANCE_RANGE_CONFIG) initRange(config);
@@ -5188,18 +5399,21 @@
         }
       });
 
-      // Unified preview tabs - switch overlay in single iframe
-      const ovPreviewTabs = $("ov-preview-tabs");
-      if (ovPreviewTabs) {
-        ovPreviewTabs.addEventListener("click", (e) => {
-          const btn = e.target.closest("button[data-ov-preview]");
-          if (!btn) return;
-          const overlay = btn.dataset.ovPreview;
-          setOvUnifiedPreviewOverlay(overlay);
-        });
+      // Copy full URL (per-overlay params + appearance params) for the overlay shown in the
+      // single main preview ("Vista previa del overlay").
+      $("obs-copy-url")?.addEventListener("click", copySelectedOverlayUrl);
+
+      // Per-property reset buttons on each dashboard card + the global "Restablecer todo".
+      for (const config of APPEARANCE_RANGE_CONFIG) {
+        if (config.resetId)
+          $(config.resetId)?.addEventListener("click", () => resetOverlayAppearanceProperty(config.key));
       }
-      // Copy full URL (per-overlay params + appearance params) for the selected overlay
-      $("ov-copy-url")?.addEventListener("click", copySelectedOverlayUrl);
+      $("ov-reset-theme")?.addEventListener("click", () => resetOverlayAppearanceProperty("baseTheme"));
+      $("ov-reset-transparent")?.addEventListener("click", () =>
+        resetOverlayAppearanceProperty("transparentBackground"),
+      );
+      $("ov-reset-accent")?.addEventListener("click", () => resetOverlayAppearanceProperty("accentTone"));
+      $("ov-reset-all")?.addEventListener("click", resetOverlayAppearanceAll);
 
       // Listen for appearance updates from other tabs/windows (BroadcastChannel)
       if (window.BroadcastChannel) {
@@ -5214,8 +5428,6 @@
 
     // Reflect current state in controls whose value lives outside the sliders
     $("ov-transparent").setAttribute("aria-checked", String(appearance.transparentBackground));
-    // Initial load of unified preview
-    setOvUnifiedPreviewOverlay(state.ovUnifiedPreviewOverlay);
   }
 
   function applyAppearancePatch(patch) {
@@ -5235,7 +5447,8 @@
         const valueEl = $(config.valueId);
         if (input && valueEl) {
           input.value = String(Math.round(patch[key] * config.divisor));
-          valueEl.textContent = `${(patch[key]).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+          valueEl.textContent = `${patch[key].toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+          syncAppearanceNumberMirror(config, input.value);
         }
       }
     }
@@ -5252,8 +5465,9 @@
       ovAccentText.value = patch.accentTone;
     }
 
-    // Refresh overlay URLs and previews: unified iframe is reloaded by broadcastAppearanceUpdate,
-    // the main OBS preview gets the patch pushed live via postMessage (no reload, instant).
+    // Refresh the copyable overlay URLs. The main OBS preview receives the patch live via
+    // postMessage and the OBS browser sources via settings.update on /ws/multichat, so the
+    // iframe is never reloaded here and in-flight test events survive an appearance change.
     const frame = $("obs-preview-frame");
     try {
       frame?.contentWindow?.postMessage(
@@ -5316,11 +5530,6 @@
         channel.postMessage(message);
         channel.close();
       }
-      // Update unified preview iframe src with new appearance params
-      const unifiedFrame = $("ov-unified-preview");
-      if (unifiedFrame && state.ovUnifiedPreviewOverlay) {
-        unifiedFrame.src = buildOvUnifiedPreviewUrl(state.ovUnifiedPreviewOverlay);
-      }
     }, 50); // 50ms debounce
   }
 
@@ -5348,11 +5557,14 @@
 
   function saveOverlayPresetsToStorage() {
     try {
-      localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify({
-        version: PRESETS_VERSION,
-        presets: state.overlayPresets,
-        updatedAt: Date.now(),
-      }));
+      localStorage.setItem(
+        PRESETS_STORAGE_KEY,
+        JSON.stringify({
+          version: PRESETS_VERSION,
+          presets: state.overlayPresets,
+          updatedAt: Date.now(),
+        }),
+      );
     } catch (error) {
       console.warn("No se pudieron guardar presets en localStorage:", error);
     }
@@ -5420,7 +5632,10 @@
     if (!name || !name.trim()) return;
     const trimmedName = name.trim();
 
-    if (state.overlayPresets[trimmedName] && !confirm(`El preset "${trimmedName}" ya existe. ¿Sobrescribir?`)) {
+    if (
+      state.overlayPresets[trimmedName] &&
+      !confirm(`El preset "${trimmedName}" ya existe. ¿Sobrescribir?`)
+    ) {
       return;
     }
 
@@ -5596,52 +5811,14 @@
     window.open(url, "_blank", "noopener,noreferrer,width=1280,height=720");
   }
 
-  function buildOvUnifiedPreviewUrl(overlayName) {
-    const params = new URLSearchParams();
-    params.set("username", state.settings?.tiktok?.username || state.status?.tiktok?.channel || "demo");
-    if (TOKEN) params.set("token", TOKEN);
-    // Add current appearance params
-    const appearance = state.overlayAppearance;
-    params.set("ov_theme", appearance.baseTheme);
-    params.set("ov_opacity", String(appearance.opacity));
-    params.set("ov_translucent", String(appearance.translucentSurface));
-    params.set("ov_transparent", appearance.transparentBackground ? "1" : "0");
-    params.set("ov_blur", String(appearance.glassBlur));
-    params.set("ov_radius", String(appearance.borderRadius));
-    params.set("ov_border_opacity", String(appearance.borderOpacity));
-    params.set("ov_shadow", String(appearance.shadowIntensity));
-    params.set("ov_density", String(appearance.density));
-    params.set("ov_font_scale", String(appearance.fontScale));
-    params.set("ov_accent", appearance.accentTone);
-    // Demo mode for poll/wheel if no live data
-    if (overlayName === "poll" && pollLive === null) params.set("demo", "1");
-    if (overlayName === "wheel" && wheelRows.length === 0) params.set("demo", "1");
-    return `/overlays/${overlayName}.html?${params.toString()}`;
-  }
-
   function copySelectedOverlayUrl() {
-    const id = state.ovUnifiedPreviewOverlay || "chat";
+    // The single live preview ("Vista previa del overlay") decides which overlay is copied.
+    const id = state.obsPreviewOverlay || "chat";
     const url = overlayUrl(id);
     navigator.clipboard
       .writeText(url)
       .then(() => toast("URL completa copiada.", "ok"))
       .catch(() => toast("No se pudo copiar la URL.", "error"));
-  }
-
-  function setOvUnifiedPreviewOverlay(overlay) {
-    state.ovUnifiedPreviewOverlay = overlay;
-    // Update tab selection
-    const tabs = $("ov-preview-tabs");
-    if (tabs) {
-      tabs.querySelectorAll("button[data-ov-preview]").forEach((btn) => {
-        btn.setAttribute("aria-selected", btn.dataset.ovPreview === overlay ? "true" : "false");
-      });
-    }
-    // Update iframe src
-    const frame = $("ov-unified-preview");
-    if (frame) {
-      frame.src = buildOvUnifiedPreviewUrl(overlay);
-    }
   }
 
   let overlaySyncTimer = null;
@@ -5657,11 +5834,6 @@
   function syncOverlayPanel() {
     renderOverlayUrls();
     refreshOverlayPreview();
-    // Update unified preview iframe with current appearance params
-    const unifiedFrame = $("ov-unified-preview");
-    if (unifiedFrame && state.ovUnifiedPreviewOverlay) {
-      unifiedFrame.src = buildOvUnifiedPreviewUrl(state.ovUnifiedPreviewOverlay);
-    }
   }
 
   // Waiters resolved whenever the preview iframe finishes loading its current document.
@@ -7117,7 +7289,10 @@
         });
         const openFolderBtn = el("button", "btn btn-small", "Abrir carpeta");
         openFolderBtn.type = "button";
-        openFolderBtn.addEventListener("click", () => void openInstallerFolder(openFolderBtn, lastDownload.filePath));
+        openFolderBtn.addEventListener(
+          "click",
+          () => void openInstallerFolder(openFolderBtn, lastDownload.filePath),
+        );
         wrapper.append(install, openFolderBtn);
         wrapper.append(el("span", "card-note", "Se cerrará la aplicación al instalar."));
         buttonHost.append(wrapper);
@@ -7125,7 +7300,10 @@
         const wrapper = el("div", "update-install-actions");
         const openFolderBtn = el("button", "btn btn-small btn-primary", "Abrir carpeta del instalador");
         openFolderBtn.type = "button";
-        openFolderBtn.addEventListener("click", () => void openInstallerFolder(openFolderBtn, lastDownload.filePath));
+        openFolderBtn.addEventListener(
+          "click",
+          () => void openInstallerFolder(openFolderBtn, lastDownload.filePath),
+        );
         wrapper.append(openFolderBtn);
         wrapper.append(
           el(
@@ -7184,15 +7362,23 @@
           return;
         }
         if (s.status === "error") {
-          finishError(`Error al ${s.phase === "download" ? "descargar" : "comprobar"}: ${s.message ?? "desconocido"}`);
+          finishError(
+            `Error al ${s.phase === "download" ? "descargar" : "comprobar"}: ${s.message ?? "desconocido"}`,
+          );
           return;
         }
         if (s.status === "checking" || s.status === "idle" || lastStatus === "downloading") {
           if (Date.now() > deadline) {
-            finishError("La descarga no arrancó a tiempo. Vuelve a buscar actualizaciones e inténtalo otra vez.");
+            finishError(
+              "La descarga no arrancó a tiempo. Vuelve a buscar actualizaciones e inténtalo otra vez.",
+            );
             return;
           }
-          setProgress(true, 0, s.status === "checking" ? "Comprobando la última versión en GitHub…" : "Preparando descarga…");
+          setProgress(
+            true,
+            0,
+            s.status === "checking" ? "Comprobando la última versión en GitHub…" : "Preparando descarga…",
+          );
           return;
         }
         finishError(`Estado de descarga desconocido: ${s.status ?? "desconocido"}`);
@@ -7301,10 +7487,7 @@
         );
         renderCheck(result);
         if (result && !result.available && !result.error) {
-          toast(
-            `Ya tienes la última versión disponible (${labelVersion(result.currentVersion)}).`,
-            "ok",
-          );
+          toast(`Ya tienes la última versión disponible (${labelVersion(result.currentVersion)}).`, "ok");
         }
       } catch (error) {
         showCard(
@@ -7995,7 +8178,8 @@
       toast("Valores predeterminados restaurados.", "ok");
       await loadHudConfig();
     } catch (error) {
-      $("hud-status").textContent = `No se pudieron restaurar los valores por defecto: ${errorMessage(error)}`;
+      $("hud-status").textContent =
+        `No se pudieron restaurar los valores por defecto: ${errorMessage(error)}`;
       toast(`No se pudieron restaurar los valores por defecto: ${errorMessage(error)}`, "error");
     }
   }
@@ -8073,7 +8257,10 @@
   }
 
   function wireHudPanel() {
-    $("hud-save").addEventListener("click", (event) => void hudBusy(event.currentTarget, "Guardando…", saveHudConfig));
+    $("hud-save").addEventListener(
+      "click",
+      (event) => void hudBusy(event.currentTarget, "Guardando…", saveHudConfig),
+    );
     $("hud-refresh").addEventListener(
       "click",
       (event) => void hudBusy(event.currentTarget, "Refrescando…", refreshHud),
@@ -8201,8 +8388,7 @@
       }`,
     sdk_read: (s) => `No se pudo leer el SDK de firmado: ${clipText(s.path || "?", 80)}.`,
     sdk_ready: (s) => `El SDK de firmado está cargado (${Number(s.bytes || 0)} bytes).`,
-    sdk_unreadable: (s) =>
-      `El SDK de firmado existe pero no se puede leer: ${clipText(s.path || "?", 80)}.`,
+    sdk_unreadable: (s) => `El SDK de firmado existe pero no se puede leer: ${clipText(s.path || "?", 80)}.`,
     js: (s) => `El SDK de TikTok falló${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
     bad_result: () => "El SDK devolvió un resultado ilegible.",
     no_tokens: () => "TikTok no devolvió tokens de emisión.",
@@ -8217,10 +8403,8 @@
     qr_denied: () => "La autorización del código QR fue cancelada en el teléfono.",
     cancelled: () => "Se canceló el inicio de sesión por QR.",
     no_qr_session: () => "No hay un código QR activo. Genera uno primero.",
-    no_session_cookies: () =>
-      "TikTok no devolvió la cookie de sesión. Prueba el método del navegador.",
-    studio_not_found: () =>
-      "No se encontró ninguna sesión de TikTok LIVE Studio en las carpetas habituales.",
+    no_session_cookies: () => "TikTok no devolvió la cookie de sesión. Prueba el método del navegador.",
+    studio_not_found: () => "No se encontró ninguna sesión de TikTok LIVE Studio en las carpetas habituales.",
     studio_locked: () =>
       "El archivo de sesión de LIVE Studio está en uso. Cierra TikTok LIVE Studio e inténtalo de nuevo.",
     studio_encrypted: () =>
@@ -8479,12 +8663,22 @@
     if (raw.length < 2) {
       goliveState.gameSearchSeq++;
       goliveCloseGameMenu();
-      if (/^[1-9]\d*$/.test(raw)) goliveFieldNote("golive-game-status", `ID manual: ${raw} (sin nombre verificado).`, false);
-      else goliveFieldNote("golive-game-status", "Escribe al menos 2 letras para buscar tu juego o escribe el ID numérico manualmente.", false);
+      if (/^[1-9]\d*$/.test(raw))
+        goliveFieldNote("golive-game-status", `ID manual: ${raw} (sin nombre verificado).`, false);
+      else
+        goliveFieldNote(
+          "golive-game-status",
+          "Escribe al menos 2 letras para buscar tu juego o escribe el ID numérico manualmente.",
+          false,
+        );
       return;
     }
     if (/^[1-9]\d*$/.test(raw)) {
-      goliveFieldNote("golive-game-status", `ID manual: ${raw}. También puedes elegir una sugerencia de la lista.`, false);
+      goliveFieldNote(
+        "golive-game-status",
+        `ID manual: ${raw}. También puedes elegir una sugerencia de la lista.`,
+        false,
+      );
     }
     goliveState.gameSearchTimer = setTimeout(() => {
       goliveState.gameSearchTimer = null;
@@ -8543,7 +8737,11 @@
       const topics = Array.isArray(response && response.topics) ? response.topics : [];
       if (!topics.length) {
         const message = response && response.message ? clipText(String(response.message), 180) : "";
-        goliveFieldNote("golive-topic-status", message || "Se mantiene el catálogo local de categorías.", false);
+        goliveFieldNote(
+          "golive-topic-status",
+          message || "Se mantiene el catálogo local de categorías.",
+          false,
+        );
         return;
       }
       const options = [];
@@ -8576,7 +8774,11 @@
       const source = goliveState.topicsSource;
       const count = options.length - 1;
       if (response && response.message) {
-        goliveFieldNote("golive-topic-status", clipText(String(response.message), 180), source === "fallback");
+        goliveFieldNote(
+          "golive-topic-status",
+          clipText(String(response.message), 180),
+          source === "fallback",
+        );
       } else if (source === "live" || source === "cache") {
         goliveFieldNote(
           "golive-topic-status",
@@ -8670,7 +8872,9 @@
     const signer = d.signer && typeof d.signer === "object" ? d.signer : {};
     const signerLabels = { ready: "presente", missing: "ausente", unreadable: "ilegible" };
     const facts = [];
-    facts.push(`Archivo de cookies: ${clipText(cookies.path || "sin ruta", 90)}${cookies.exists ? "" : " (no existe)"}.`);
+    facts.push(
+      `Archivo de cookies: ${clipText(cookies.path || "sin ruta", 90)}${cookies.exists ? "" : " (no existe)"}.`,
+    );
     if (cookies.failure) {
       facts.push(`Sesión: ${clipText(String(cookies.failure), 60)}.`);
     } else {
@@ -8689,7 +8893,8 @@
         : `SDK de firmado: ${signerLabels[String(signer.state)] || clipText(signer.state || "desconocido", 30)}.`,
     );
     facts.push(`ffmpeg para el relé: ${d.ffmpeg ? clipText(d.ffmpeg, 70) : "no encontrado"}.`);
-    if (Array.isArray(d.dualPorts) && d.dualPorts.length) facts.push(`Puertos del relé: ${d.dualPorts.join(" / ")}.`);
+    if (Array.isArray(d.dualPorts) && d.dualPorts.length)
+      facts.push(`Puertos del relé: ${d.dualPorts.join(" / ")}.`);
     if (d.activeRoomId) facts.push(`Sala registrada por la aplicación: ${clipText(d.activeRoomId, 24)}.`);
     facts.forEach((fact) => box.appendChild(el("p", "golive-diagnostic-line", fact)));
     box.hidden = false;
@@ -8717,7 +8922,9 @@
     const input = $("golive-cookies");
     let diag = null;
     try {
-      diag = await goliveInvoke("tiktok_golive_diagnostics", { cookiesPath: input ? input.value.trim() : "" });
+      diag = await goliveInvoke("tiktok_golive_diagnostics", {
+        cookiesPath: input ? input.value.trim() : "",
+      });
     } catch {
       return; // El sidecar todavía no expone el comando: nada que reconciliar.
     }
@@ -8808,10 +9015,8 @@
       const kind = err && typeof err === "object" ? String(err.kind || "network") : "network";
       // no_url now carries a concrete `detail` from Rust (window state, probe counts,
       // page scan), so the panel says why instead of repeating a generic sentence.
-      const detail =
-        err && typeof err === "object" && err.detail ? clipText(String(err.detail), 160) : "";
-      const base =
-        GOLIVE_SDK_SYNC_ERRORS[kind] || `No se pudo actualizar el SDK (${clipText(kind, 40)}).`;
+      const detail = err && typeof err === "object" && err.detail ? clipText(String(err.detail), 160) : "";
+      const base = GOLIVE_SDK_SYNC_ERRORS[kind] || `No se pudo actualizar el SDK (${clipText(kind, 40)}).`;
       goliveState.sdkNote = detail ? `${base} Detalle: ${detail}.` : base;
     } finally {
       goliveState.sdkBusy = false;
@@ -9161,7 +9366,9 @@
       blockedReason: caps && caps.blockedReason ? String(caps.blockedReason) : null,
     };
     if (!goliveState.capabilities.canGoLive) {
-      goliveSetError(`No se puede iniciar el DIRECTO: ${goliveBlockedLabel(goliveState.capabilities.blockedReason)}.`);
+      goliveSetError(
+        `No se puede iniciar el DIRECTO: ${goliveBlockedLabel(goliveState.capabilities.blockedReason)}.`,
+      );
       void goliveDiagnose(path);
     } else {
       // Cuenta apta: refresca también el panel de seguridad (violaciones activas/históricas).
@@ -9264,7 +9471,12 @@
     if (gameTagId !== null) payload.gameTagId = gameTagId;
     try {
       await goliveInvoke("tiktok_update_stream", payload);
-      toast(gameTagId !== null ? "Título, categoría y juego actualizados en vivo." : "Título y categoría actualizados en vivo.", "ok");
+      toast(
+        gameTagId !== null
+          ? "Título, categoría y juego actualizados en vivo."
+          : "Título y categoría actualizados en vivo.",
+        "ok",
+      );
     } catch (err) {
       goliveSetError(
         `No se pudo actualizar el título y la categoría en vivo: ${describeGoLiveError(err)} La transmisión y los relés siguen activos.`,
@@ -9291,7 +9503,10 @@
     } else if (result && result.roomFinished) {
       toast("Transmisión detenida y sala cerrada en TikTok.", "ok");
     } else {
-      toast(stopped > 0 ? `Transmisión detenida. Relés cerrados: ${stopped}.` : "Transmisión detenida.", "ok");
+      toast(
+        stopped > 0 ? `Transmisión detenida. Relés cerrados: ${stopped}.` : "Transmisión detenida.",
+        "ok",
+      );
     }
   }
 
@@ -9318,9 +9533,10 @@
 
   function goliveCopy(text, label) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard
-        .writeText(text)
-        .then(() => goliveCopyDone(label), () => goliveCopyFallback(text, label));
+      navigator.clipboard.writeText(text).then(
+        () => goliveCopyDone(label),
+        () => goliveCopyFallback(text, label),
+      );
       return;
     }
     goliveCopyFallback(text, label);
@@ -9372,7 +9588,8 @@
     }
     // The QR window owns the same backend slot as the login window; keep polling it
     // while the panel that started it stays visible.
-    const keepsBrowserFlow = mode === "browser" || (mode === "qr" && goliveLogin.noteId === "golive-qr-state");
+    const keepsBrowserFlow =
+      mode === "browser" || (mode === "qr" && goliveLogin.noteId === "golive-qr-state");
     if (!keepsBrowserFlow) {
       goliveStopBrowserPoll();
       goliveLogin.browserActive = false;
@@ -9616,7 +9833,9 @@
       });
     }
     document.querySelectorAll("[data-copy-rtmp]").forEach((button) => {
-      button.addEventListener("click", () => goliveCopy(button.dataset.copyRtmp || "", button.dataset.copyLabel));
+      button.addEventListener("click", () =>
+        goliveCopy(button.dataset.copyRtmp || "", button.dataset.copyLabel),
+      );
     });
     goliveRefresh();
   }
@@ -9663,9 +9882,11 @@
       if (trigger.minCoins) parts.push(`mín. ${trigger.minCoins} coins`);
     } else if (kind === "chat") {
       if (trigger.match === "command" && trigger.text) parts.push(`comando ${trigger.text}`);
-      else if (trigger.match === "contains" && trigger.text) parts.push(`contiene "${clipText(trigger.text, 24)}"`);
+      else if (trigger.match === "contains" && trigger.text)
+        parts.push(`contiene "${clipText(trigger.text, 24)}"`);
       else if (trigger.match === "any") parts.push("cualquier mensaje");
-      if (trigger.from && trigger.from !== "everyone") parts.push(CLASSIC_ROLE_LABELS[trigger.from] || trigger.from);
+      if (trigger.from && trigger.from !== "everyone")
+        parts.push(CLASSIC_ROLE_LABELS[trigger.from] || trigger.from);
     } else if (kind === "subscribe" && trigger.tier) {
       parts.push(String(trigger.tier));
     } else if (kind === "likes" && trigger.every) {
@@ -9747,7 +9968,10 @@
         const username = overlayUsername() || "usuario_prueba";
         test.textContent = "Enviando...";
         test.disabled = true;
-        api(`/api/rules/${encodeURIComponent(rule.id)}/test`, { method: "POST", body: { username: username } })
+        api(`/api/rules/${encodeURIComponent(rule.id)}/test`, {
+          method: "POST",
+          body: { username: username },
+        })
           .then(() => toast(`Prueba enviada: ${clipText(rule.name || rule.id, 40)}`, "ok"))
           .catch((err) => toast(errorMessage(err), "error"))
           .finally(() => {
@@ -9770,7 +9994,10 @@
 
   async function putClassicRules(rules) {
     try {
-      return await api("/api/rules", { method: "PUT", body: { revision: classicState.revision, rules: rules } });
+      return await api("/api/rules", {
+        method: "PUT",
+        body: { revision: classicState.revision, rules: rules },
+      });
     } catch (err) {
       if (err && err.status === 409) {
         // Conflict: another writer advanced the revision. Refresh and retry once.
@@ -9851,8 +10078,7 @@
     }, 15000);
     // Keep the health lines (uptime, last event, retries) fresh without a server push.
     setInterval(() => {
-      if (document.visibilityState === "visible" && state.status && state.view === "inicio")
-        renderStatus();
+      if (document.visibilityState === "visible" && state.status && state.view === "inicio") renderStatus();
     }, 10000);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") loadStatus();

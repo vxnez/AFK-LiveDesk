@@ -23,8 +23,11 @@ To check an overlay without going live, use `username=demo`. It shows fake event
 The **OBS Studio** page of the dashboard has an **Overlay appearance** panel that styles every overlay at once.
 Changes apply live to embedded previews and to OBS Browser Sources: the dashboard sends each change to the server
 (`PUT /api/multichat/settings/obs`), broadcasts it over `/ws/multichat` (`settings.update`) and to open previews
-(iframe `postMessage` and `BroadcastChannel`), so all devices stay in sync. Use the **Copy full URL** button under
-the preview tabs to copy an overlay URL that already carries the per-overlay options plus the appearance parameters.
+(iframe `postMessage` and `BroadcastChannel`), so all devices stay in sync. The live preview iframe is **never
+reloaded** by an appearance change — tokens are pushed into the running document, so test events and continuous
+tests keep flowing while you tweak the look. Use the **Copy full URL** button in the preview toolbar to copy the
+URL of the overlay currently shown in the preview, already carrying the per-overlay options plus the appearance
+parameters.
 
 Every overlay reads the same 11 parameters from its URL (and from the dashboard's live updates):
 
@@ -44,8 +47,12 @@ Every overlay reads the same 11 parameters from its URL (and from the dashboard'
 
 Example: `/overlays/chat.html?username=yourname&max=8&ov_theme=dark&ov_opacity=0.9&ov_accent=%2322c55e`
 
-**Preview tabs:** choose Chat, Alerts, Goal or Leaderboard in one embedded preview iframe that reloads with the
-current appearance values. **Copy full URL** copies the selected overlay's complete URL to the clipboard.
+**Controls:** each of the 11 properties is a compact card in a sectioned dashboard (theme, opacity, surface
+translucency, background transparency, glass blur, radius, border opacity, shadow, density, font scale, accent)
+with a slider, an editable numeric stepper with its bounds printed, and a `↺` button that resets that single
+property to its default; **Reset all** in the panel header restores every default at once. The **Overlay preview**
+card above is the single live preview: its tabs (Chat, Alerts, Goal, Leaderboard, Poll, Wheel) switch one iframe
+that receives every test event, the continuous test and all live appearance updates.
 
 **Presets:** the preset row saves the current 11 parameters under a name, applies a saved preset, deletes it, or
 exports/imports all presets as JSON. Presets are stored in `localStorage` and in the server settings

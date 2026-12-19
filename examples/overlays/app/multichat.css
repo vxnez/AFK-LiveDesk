@@ -2318,18 +2318,99 @@ html[data-compact="1"] .chat-line {
 .card-note + .ov-group {
   border-top: 0;
 }
-.obs-preview,
-.ov-preview-wrapper {
+/* Compact sectioned property cards for the overlay appearance dashboard */
+.ov-dashboard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  padding: 2px 18px 12px;
+}
+.ov-prop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.ov-prop-wide {
+  grid-column: 1 / -1;
+}
+.ov-prop-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ov-prop-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+.ov-prop-value {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-muted-fg);
+  font-variant-numeric: tabular-nums;
+}
+.ov-prop-head .ov-prop-value + .ov-prop-reset,
+.ov-prop-reset {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted-fg);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ov-prop-head > .ov-prop-title + .ov-prop-reset {
+  margin-left: auto;
+}
+.ov-prop-reset:hover {
+  color: var(--text);
+  border-color: var(--text-muted-fg);
+}
+.ov-prop-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ov-prop-body .range {
+  flex: 1;
+  min-width: 0;
+}
+.ov-prop-body-row {
+  flex-wrap: wrap;
+}
+.ov-prop-num {
+  width: 74px;
+  flex: none;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  text-align: right;
+}
+.ov-prop-hint {
+  font-size: 11px;
+  color: var(--text-muted-fg);
+}
+.ov-prop-foot {
+  font-size: 10.5px;
+  color: var(--text-muted-fg);
+}
+.obs-preview {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: repeating-conic-gradient(var(--color-checker-1) 0% 25%, var(--color-checker-2) 0% 50%) 0 0 / 24px 24px;
+  background: repeating-conic-gradient(var(--color-checker-1) 0% 25%, var(--color-checker-2) 0% 50%) 0 0 /
+    24px 24px;
 }
-.obs-preview iframe,
-.ov-preview-wrapper iframe {
+.obs-preview iframe {
   position: absolute;
   top: 0;
   left: 0;
@@ -2453,7 +2534,9 @@ html[data-compact="1"] .chat-line {
   cursor: grab;
   user-select: none;
   border-radius: var(--radius-xs);
-  transition: color 0.15s, background 0.15s;
+  transition:
+    color 0.15s,
+    background 0.15s;
 }
 .overlay-drag-handle:hover {
   color: var(--text);
@@ -4186,7 +4269,9 @@ input[type="range"] {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--panel);
-  transition: border-color 0.15s, background 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
 }
 .media-row:hover {
   border-color: var(--border-strong);
