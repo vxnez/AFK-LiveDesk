@@ -7,6 +7,7 @@ mod hud;
 mod localhttp;
 mod server;
 mod shortcuts;
+mod startup;
 pub mod tiktok_rtmp;
 mod updates;
 
@@ -138,6 +139,21 @@ impl Default for HudSettings {
 }
 
 pub fn run() {
+    // Before anything can panic away silently (release has no console): log to file and show
+    // a dialog on any panic, then refuse to continue without the webview runtime prerequisites.
+    startup::install();
+    startup::log(&format!(
+        "arranque v{} [{}] exe={}",
+        env!("CARGO_PKG_VERSION"),
+        if cfg!(debug_assertions) { "dev" } else { "release" },
+        std::env::current_exe()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|_| "desconocida".to_string())
+    ));
+    if let Err(problem) = startup::check_prerequisites() {
+        startup::fatal(&problem);
+    }
+
     configure_webview2_audio();
 
     let port = std::env::var("AFKLIVEDESK_DESKTOP_PORT")
@@ -157,7 +173,7 @@ pub fn run() {
         boot_state: ServerBootState::default(),
     };
 
-    tauri::Builder::default()
+    let built = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
@@ -332,12 +348,23 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
-        .expect("error while building afklivedesk desktop")
-        .run(|app, event| match event {
-            RunEvent::ExitRequested { .. } | RunEvent::Exit => stop_sidecar(app),
-            _ => {}
-        });
+        .build(tauri::generate_context!());
+    // A build failure used to panic into the void (GUI subsystem, no console). Now it is
+    // logged and surfaced: on a clean PC this is where a missing WebView2 runtime lands.
+    let app = match built {
+        Ok(app) => app,
+        Err(error) => startup::fatal(&format!(
+            "No se pudo crear la interfaz de AFK LiveDesk: {error}.\n\n\
+             Si menciona WebView2, instala el runtime desde \
+             https://developer.microsoft.com/microsoft-edge/webview2/ y vuelve a abrir la app.\n\
+             Registro de arranque: {}",
+            startup::log_path().display()
+        )),
+    };
+    app.run(|app, event| match event {
+        RunEvent::ExitRequested { .. } | RunEvent::Exit => stop_sidecar(app),
+        _ => {}
+    });
 }
 
 /// WebView2 blocks autoplay until the page receives a click. The hidden audio player never
@@ -923,5 +950,23 @@ mod tests {
     fn minimize_debounce_is_short() {
         assert!(hud::MINIMIZE_DEBOUNCE_MS <= 500);
         assert!(hud::MINIMIZE_DEBOUNCE_MS >= 50);
+    }
+
+    /// Bug 3 contract: the release exe must never fail silently on a clean PC. The panic
+    /// hook goes first, the runtime prerequisites are checked before any window is built,
+    /// and a builder failure ends in startup::fatal (dialog + log), not a bare expect.
+    #[test]
+    fn startup_diagnostics_wrap_the_boot() {
+        assert!(LIB_SOURCE.contains("startup::install()"), "panic hook must be installed first");
+        assert!(
+            LIB_SOURCE.contains("startup::check_prerequisites()"),
+            "WebView2/VC++ prerequisites must be checked before building the UI"
+        );
+        assert!(LIB_SOURCE.contains("startup::fatal("), "builder errors must surface, not panic");
+        assert!(
+            !LIB_SOURCE.contains(".expect(\"error while building"),
+            "the silent-expect on build is exactly what crashed invisibly on other machines"
+        );
+        assert!(startup::STARTUP_LOG_NAME.ends_with(".log"));
     }
 }

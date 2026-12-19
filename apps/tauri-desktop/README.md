@@ -79,6 +79,25 @@ timer/renderer throttling is disabled so the hidden player keeps playing.
 Prerequisites on Windows: Rust with the MSVC toolchain (Build Tools for Visual Studio, "Desktop development
 with C++") and the WebView2 runtime (bootstrapped by the installer).
 
+### Startup diagnostics on second machines
+
+The release executable has no console (`windows_subsystem = "windows"`), so a startup failure used to be an
+invisible double-click that did nothing. `src-tauri/src/startup.rs` now makes every failure path explicit:
+
+- A panic hook logs to `%LOCALAPPDATA%\app.afklivedesk.desktop\logs\desktop-startup.log` and shows a Windows
+  message box with the reason and the log path.
+- Before any window is built, the app checks the two runtime prerequisites: the **WebView2 runtime** (via the
+  `EdgeUpdate\Clients\{F3017226-…}` registry keys under HKLM/HKCU) and the **MSVC CRT** (`vcruntime140.dll` in
+  System32, shipped by the Visual C++ 2015-2022 redistributable). Missing pieces produce a localized dialog
+  with direct download links instead of a silent exit.
+- A packaged build that cannot find `afklivedesk-server.exe` beside it reports that the install is incomplete
+  (copying only the `.exe` skips the sidecar) — the `bun`-from-checkout fallback only exists in dev builds.
+- Sidecar boot itself keeps streaming diagnostics to the loading screen (`web/index.html`): port attempts,
+  captured stdout/stderr, exit code, and a _Reintentar_ button.
+
+Unsigned installers trigger SmartScreen "unknown publisher" warnings on machines that never saw the file; that
+is an OS reputation prompt (More info → Run anyway), not a crash. Code-signing the binaries removes it.
+
 ## Environment variables
 
 | Variable               | Default | Meaning                                         |

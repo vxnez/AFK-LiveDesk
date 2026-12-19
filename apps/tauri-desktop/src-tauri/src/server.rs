@@ -469,7 +469,13 @@ fn resolve_command(app: &tauri::AppHandle, port: Option<u16>, data_dir: &Path) -
         }
     }
 
-    // 3. Development fallback: run the repo server through bun.
+    // 3. Development fallback: run the repo server through `bun` from the checkout. A release
+    //    build must never lean on paths baked at compile time: on the user's machine those do
+    //    not exist, and a "no sidecar found" error against a dev path is undebuggable. What
+    //    actually happened is an incomplete portable copy, so say exactly that.
+    if !cfg!(debug_assertions) {
+        return Err(missing_sidecar_message());
+    }
     let bun = std::env::var("AFKLIVEDESK_BUN").unwrap_or_else(|_| "bun".to_string());
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -500,6 +506,17 @@ fn resolve_command(app: &tauri::AppHandle, port: Option<u16>, data_dir: &Path) -
     ]);
     command.args(server_args(port, data_dir));
     Ok(command)
+}
+
+/// Release-mode diagnostic for a missing sidecar next to the app executable.
+fn missing_sidecar_message() -> String {
+    format!(
+        "No se encontró afklivedesk-server.exe junto a la aplicación ni en sus recursos. \
+         Instala AFK LiveDesk con el instalador completo (NSIS o MSI): copiar solo el \
+         ejecutable deja el servidor local fuera y la app no puede arrancar. \
+         Registro: {}",
+        crate::startup::log_path().display()
+    )
 }
 
 /// True once `GET /api/health` answers 200 on the sidecar port.
@@ -561,6 +578,15 @@ mod tests {
     fn health_probe_is_false_when_nothing_listens() {
         // Port 1 is never a afklivedesk server; this guards against hangs more than logic.
         assert!(!probe_health(1));
+    }
+
+    /// A packaged build without sidecar must blame the incomplete install, not a dev path.
+    #[test]
+    fn missing_sidecar_message_points_at_the_installer() {
+        let message = missing_sidecar_message();
+        assert!(message.contains("instalador"), "should recommend the full installer");
+        assert!(message.contains("afklivedesk-server.exe"), "should name the missing binary");
+        assert!(!message.contains("bin.ts"), "must not leak dev checkout paths");
     }
 
     /// Locates the compiled sidecar used by the cold boot test.
