@@ -43,7 +43,7 @@ async fn run() -> Result<(), String> {
         .build_client(room::DEFAULT_USER_AGENT)
         .map_err(|error| format!("client: {error}"))?;
 
-    let capabilities = room::check_eligibility(&client, room::DEFAULT_USER_AGENT)
+    let capabilities = room::check_eligibility(&client, room::DEFAULT_USER_AGENT, None)
         .await
         .map_err(|error| format!("create_info: {error}"))?;
     println!(
@@ -61,6 +61,8 @@ async fn run() -> Result<(), String> {
         title: "afklivedesk phase 2 dual check".to_string(),
         category_id: None,
         game_tag_id: None,
+        topic_id: None,
+        region: None,
         dual_layout: true,
     };
     let credentials = room::create_live_room(&client, room::DEFAULT_USER_AGENT, &config)
