@@ -939,6 +939,8 @@ export type RewardShopState = typeof RewardShopState.Type;
 // ---- unified rules (TikTok + Twitch, server-side OBS actions) ----
 
 const TriggerText = Schema.String.check(Schema.isMaxLength(100));
+/** Gift ids arrive as numbers from TikTok and are normalized to decimal strings. */
+const GiftId = Schema.String.check(Schema.isPattern(/^\d{1,20}$/));
 
 export const UnifiedRuleTrigger = Schema.Struct({
   /** Empty means every normalized event type below. */
@@ -971,6 +973,11 @@ export const UnifiedRuleTrigger = Schema.Struct({
   tier: Schema.optionalKey(Schema.String),
   /** Only this gift name, case-insensitive, when the platform provides one. */
   giftName: Schema.optionalKey(TriggerText),
+  /**
+   * Only this exact gift id (`UnifiedGift.id`, decimal string; TikTok Rose = 5655).
+   * Complements `giftName`: when both are set, both must pass.
+   */
+  giftId: Schema.optionalKey(GiftId),
   /** Only events from this platform username, case-insensitive. */
   username: Schema.optionalKey(TriggerText),
   /** Only actions by moderators. */
@@ -1035,6 +1042,8 @@ export const SimulateEventRequest = Schema.Struct({
   displayName: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
   message: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
   giftName: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
+  /** Exact gift id for the simulated gift (`UnifiedGift.id`), e.g. 5655 = Rose. */
+  giftId: Schema.optionalKey(GiftId),
   giftCount: Schema.optionalKey(SimulationInt(10_000)),
   giftCoins: Schema.optionalKey(SimulationInt(1_000_000_000)),
   /**
@@ -1098,6 +1107,7 @@ export type EventCatalogParameterId =
   | "maxCount"
   | "tier"
   | "giftName"
+  | "giftId"
   | "moderatorsOnly";
 
 export type EventCatalogActionKind = "sound" | "speak" | "media" | "obsScene" | "obs" | "counter" | "webhook";
@@ -1106,7 +1116,7 @@ export interface EventCatalogParameter {
   readonly id: EventCatalogParameterId;
   readonly label: string;
   readonly help: string;
-  readonly type: "text" | "number" | "checkbox";
+  readonly type: "text" | "number" | "checkbox" | "gift";
   readonly unit?: string;
   readonly placeholder?: string;
   readonly min?: number;
@@ -1204,9 +1214,9 @@ export const EVENT_CATALOG: EventCatalog = {
       description: "Un espectador envía un regalo o una donación en la transmisión.",
       supportedPlatforms: ["tiktok", "kick", "youtube"],
       compatibility: "shared",
-      parameters: ["giftName", "minCount", "maxCount", "minAmount", "maxAmount", "username"],
+      parameters: ["giftId", "giftName", "minCount", "maxCount", "minAmount", "maxAmount", "username"],
       actions: TEXT_ACTIONS,
-      examples: [{ giftName: "Rosa", minCount: 5 }, { minAmount: 100 }],
+      examples: [{ giftId: "5655", minCount: 5 }, { giftName: "Rosa", minCount: 5 }, { minAmount: 100 }],
       limitations: [
         "El valor usa la unidad que informa cada plataforma (diamantes en TikTok, puntos en Kick, importe en YouTube). No se convierte entre plataformas.",
         "Twitch no tiene un evento de regalo equivalente.",
@@ -1491,6 +1501,12 @@ export const EVENT_CATALOG_PARAMETERS: Readonly<Record<EventCatalogParameterId, 
     type: "text",
     placeholder: "por ejemplo: Rosa",
     maxLength: 100,
+  },
+  giftId: {
+    id: "giftId",
+    label: "Regalo específico",
+    help: "Identificador exacto del regalo. El selector se llena con el catálogo real de TikTok (por ejemplo, Rosa = 5655), así cada regalo puede tener su propio audio. Deja «Cualquier regalo» para filtrar solo por nombre o cantidad. En Kick y YouTube este campo coincide con el identificador que reporta cada plataforma.",
+    type: "gift",
   },
   moderatorsOnly: {
     id: "moderatorsOnly",

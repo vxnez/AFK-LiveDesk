@@ -784,6 +784,9 @@ export const make = (options: MultichatOptions = {}) =>
                 : undefined;
           if (count === undefined || count > trigger.maxCount) continue;
         }
+        if (trigger.giftId && trigger.giftId.length > 0) {
+          if (event.type !== "gift" || event.gift.id !== trigger.giftId) continue;
+        }
         if (trigger.giftName && trigger.giftName.length > 0) {
           if (
             event.type !== "gift" ||
@@ -871,6 +874,7 @@ export const make = (options: MultichatOptions = {}) =>
     const twitchEventHandler = (event: UnifiedEvent) => {
       const localized = localizeEvent(event);
       if (hub.add(localized)) {
+        hub.patchPlatform("twitch", { lastEventAt: localized.timestamp });
         evaluateRules(localized);
         Effect.runFork(handleInteractivity(localized));
       }
@@ -1008,7 +1012,7 @@ export const make = (options: MultichatOptions = {}) =>
       channel: settings.tiktok.username || undefined,
     });
     hub.patchPlatform("twitch", {
-      state: settings.twitch.enabled ? "disconnected" : "disconnected",
+      state: settings.twitch.enabled ? "disconnected" : "disabled",
       channel: settings.twitch.channel || undefined,
     });
     hub.patchPlatform("kick", {
@@ -1176,7 +1180,7 @@ export const make = (options: MultichatOptions = {}) =>
             type: "gift",
             user: simulatedUser,
             gift: {
-              id: "simulation-gift",
+              id: request.giftId?.trim() || "simulation-gift",
               name: request.giftName?.trim() || "Regalo de prueba",
               coins,
               count: giftCount,

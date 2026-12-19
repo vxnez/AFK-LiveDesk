@@ -17,9 +17,11 @@ import {
   SaveSoundboardPadRequest,
   ServerMessage,
   SessionStatus,
+  SimulateEventRequest,
   SoundboardPad,
   SubscribeMessage,
   TtsControlRequest,
+  UnifiedRuleTrigger,
   Username,
 } from "./index.ts";
 
@@ -324,6 +326,30 @@ describe("actions", () => {
     expect(() =>
       Schema.decodeUnknownSync(ServerMessage)({ type: "action", username: "demo", action: { id: "a1" } }),
     ).toThrow();
+  });
+});
+
+describe("unified rule gift filters", () => {
+  const decode = Schema.decodeUnknownSync(UnifiedRuleTrigger);
+  it("accepts an exact gift id alongside the name", () => {
+    expect(decode({ types: ["gift"], giftId: "5655" })).toEqual({ types: ["gift"], giftId: "5655" });
+    expect(decode({ types: ["gift"], giftName: "Rosa", giftId: "5655" })).toEqual({
+      types: ["gift"],
+      giftName: "Rosa",
+      giftId: "5655",
+    });
+  });
+  it("rejects non numeric gift ids", () => {
+    expect(() => decode({ types: ["gift"], giftId: "rose" })).toThrow();
+    expect(() => decode({ types: ["gift"], giftId: "" })).toThrow();
+  });
+  it("lets simulated gifts carry the id", () => {
+    const decoded = Schema.decodeUnknownSync(SimulateEventRequest)({
+      platform: "tiktok",
+      type: "gift",
+      giftId: "5655",
+    });
+    expect(decoded.giftId).toBe("5655");
   });
 });
 

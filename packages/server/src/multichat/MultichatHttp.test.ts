@@ -324,6 +324,7 @@ describe("event catalog", () => {
       expect(gift.compatibility).toBe("shared");
       expect(gift.supportedPlatforms).toEqual(["tiktok", "kick", "youtube"]);
       expect(gift.parameters).toContain("giftName");
+      expect(gift.parameters).toContain("giftId");
       expect(gift.parameters).toContain("minCount");
 
       const chat = catalog.events.find((event: Msg) => event.id === "chat");
@@ -335,8 +336,65 @@ describe("event catalog", () => {
 
       expect(catalog.parameters.minAmount).toMatchObject({ type: "number" });
       expect(catalog.parameters.giftName).toMatchObject({ type: "text" });
+      expect(catalog.parameters.giftId).toMatchObject({ type: "gift" });
       expect(catalog.amountLabels.gift.unit).toBe("diamantes de TikTok");
       expect(catalog.amountLabels.viewers.unit).toBe("espectadores");
+    }),
+  );
+});
+
+describe("exact gift id rules", () => {
+  it.live("matches unified gift rules only when the gift id is the exact one", () =>
+    serve({ dataDir: dataDir() }, async (base) => {
+      const rule = {
+        id: "exact-rose",
+        name: "Solo Rosa",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftId: "5655" },
+        steps: [{ kind: "speak", text: "Rosa: {giftName}" }],
+      };
+      expect((await put(base, "/api/multichat/rules", { revision: 0, rules: [rule] })).status).toBe(200);
+
+      const exact = await json(
+        await simulate(base, {
+          platform: "tiktok",
+          type: "gift",
+          username: "fan",
+          giftName: "Rosa",
+          giftId: "5655",
+          giftCount: 1,
+          giftCoins: 1,
+        }),
+      );
+      expect(exact.matched).toBe(1);
+      expect(exact.actions[0].ruleId).toBe("exact-rose");
+
+      const otherId = await json(
+        await simulate(base, {
+          platform: "tiktok",
+          type: "gift",
+          username: "fan",
+          giftName: "Rosa",
+          giftId: "8183",
+          giftCount: 1,
+          giftCoins: 1,
+        }),
+      );
+      expect(otherId.matched).toBe(0);
+
+      // The name may match, but without an id the simulated gift cannot prove which gift it is.
+      const anonymous = await json(
+        await simulate(base, {
+          platform: "tiktok",
+          type: "gift",
+          username: "fan",
+          giftName: "Rosa",
+          giftCount: 1,
+          giftCoins: 1,
+        }),
+      );
+      expect(anonymous.matched).toBe(0);
     }),
   );
 });

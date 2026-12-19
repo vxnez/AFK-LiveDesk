@@ -49,6 +49,8 @@
     piperError: "",
     ruleHistory: [],
     catalog: null,
+    gifts: null,
+    giftsLoading: false,
     authTimer: null,
     authUri: "",
     updatesPollTimer: null,
@@ -278,6 +280,32 @@
     return status && status.state ? status.state : "disconnected";
   }
 
+  function timeAgo(value) {
+    if (!value) return "";
+    const seconds = Math.max(0, Math.round((Date.now() - value) / 1000));
+    if (seconds < 60) return `${seconds} s`;
+    if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`;
+    return `${Math.floor(seconds / 86400)} d`;
+  }
+
+  // Explicit per-platform health line used by the home cards and the connection
+  // list: uptime, time since the last routed event, retry pressure and warnings.
+  function healthDetail(key, status) {
+    if (!status) return "";
+    const parts = [];
+    if (status.connectedSince) parts.push(`conectado hace ${timeAgo(status.connectedSince)}`);
+    if (key !== "obs") {
+      if (status.lastEventAt) parts.push(`último evento hace ${timeAgo(status.lastEventAt)}`);
+      else parts.push("aún sin eventos recibidos");
+    }
+    const attempts = status.reconnectAttempts || 0;
+    if (attempts > 0) parts.push(`${attempts} reintento${attempts === 1 ? "" : "s"}`);
+    const warnings = Array.isArray(status.warnings) ? status.warnings.length : 0;
+    if (warnings > 0) parts.push(`${warnings} aviso${warnings === 1 ? "" : "s"} activo${warnings === 1 ? "" : "s"}`);
+    return parts.join(" · ");
+  }
+
   function effectiveState(platform, status) {
     if (!status) return "disconnected";
     const enabled = platform === "obs" ? state.settings?.obs?.enabled : state.settings?.[platform]?.enabled;
@@ -340,13 +368,15 @@
     pill("pill-youtube", values.youtube, stateDetail(youtube, values.youtube));
     pill("pill-obs", values.obs, stateDetail(obs, values.obs));
 
-    const card = (prefix, value, note, channel) => {
+    const card = (prefix, value, note, channel, platform) => {
       const badge = $(`home-${prefix}-state`);
       badge.textContent = STATE_LABEL[value] || value;
       badge.dataset.state = value;
       const channelId = prefix === "obs" ? "home-obs-scene" : `home-${prefix}-channel`;
       $(channelId).textContent = channel || (prefix === "obs" ? "Sin escena" : "Sin canal");
-      $(`home-${prefix}-note`).textContent = note;
+      const health = platform ? healthDetail(prefix, platform) : "";
+      $(`home-${prefix}-note`).textContent =
+        health && value !== "disabled" && value !== "disconnected" ? `${note} · ${health}` : note;
     };
 
     const tiktokNote =
@@ -366,6 +396,7 @@
       tiktok.channel ||
         tiktok.account?.displayName ||
         (values.tiktok === "disabled" ? "Desactivado" : "Sin canal"),
+      tiktok,
     );
 
     const twitchNote =
@@ -385,6 +416,7 @@
       twitch.channel ||
         twitch.account?.displayName ||
         (values.twitch === "disabled" ? "Desactivado" : "Sin canal"),
+      twitch,
     );
 
     const kickNote =
@@ -402,6 +434,7 @@
       values.kick,
       kickNote,
       kick.channel || (values.kick === "disabled" ? "Desactivado" : "Sin canal"),
+      kick,
     );
 
     const youtubeNote =
@@ -417,6 +450,7 @@
       values.youtube,
       youtubeNote,
       youtube.channel || (values.youtube === "disabled" ? "Desactivado" : "Sin directo"),
+      youtube,
     );
 
     const obsNote =
@@ -432,6 +466,7 @@
       values.obs,
       obsNote,
       obs.currentScene || obs.url || (values.obs === "disabled" ? "Desactivado" : "Sin escena"),
+      obs,
     );
 
     $("obs-state-badge").textContent = STATE_LABEL[values.obs] || values.obs;
@@ -540,6 +575,10 @@
             ? "Desactivado en Configuración"
             : stateDetail(platform, value);
       info.appendChild(el("small", "", detail));
+      if (value !== "disabled" && value !== "disconnected") {
+        const health = healthDetail(key, platform || {});
+        if (health) info.appendChild(el("small", "connection-health", health));
+      }
       const badge = el("span", "badge", STATE_LABEL[value] || value);
       badge.dataset.state = value;
       row.append(info, badge);
@@ -2108,8 +2147,42 @@
     return `Evento exclusivo de ${PLATFORM_LABELS[event.compatibility] || event.compatibility}.`;
   }
 
-  async function loadEventCatalog() {
+  // The rule builder's per-gift selector reuses the same TikTok gift catalog the
+  // classic editor uses (GET /api/gifts, cached in memory). On fetch failure the
+  // select degrades to "Cualquier regalo" and the free-text giftName field remains.
+  async function loadGifts() {
+    if (state.gifts) return state.gifts;
+    if (state.giftsLoading) return [];
+    state.giftsLoading = true;
     try {
+      const body = await api("/api/gifts");
+      state.gifts = Array.isArray(body && body.gifts) ? body.gifts : [];
+    } catch (error) {
+      state.gifts = [];
+      toast(`No se pudo cargar el catálogo de regalos: ${error.message}`, "error");
+    } finally {
+      state.giftsLoading = false;
+    }
+    return state.gifts;
+  }
+
+  function giftOptionLabel(gift) {
+    const price = gift.diamondCount !== undefined ? ` · ${gift.diamondCount} 💎` : "";
+    return `${gift.name}${price}`;
+  }
+
+  async function fillGiftSelect(select, selected) {
+    const placeholder = new Option("Cualquier regalo", "");
+    select.replaceChildren(placeholder);
+    const gifts = await loadGifts();
+    for (const gift of gifts) select.appendChild(new Option(giftOptionLabel(gift), String(gift.giftId)));
+    const wanted = selected === undefined || selected === null ? "" : String(selected);
+    if (wanted && ![...select.options].some((option) => option.value === wanted))
+      select.appendChild(new Option(`Regalo ${wanted} (fuera del catálogo)`, wanted));
+    select.value = wanted;
+  }
+
+  async function loadEventCatalog() {    try {
       state.catalog = await api("/api/multichat/event-catalog");
     } catch (error) {
       state.catalog = { version: 1, events: [] };
@@ -2199,6 +2272,15 @@
       label.className = parameter.type === "checkbox" ? "check rule-condition" : "rule-condition";
       const text = el("span", "condition-label", parameter.label);
       if (parameter.unit) text.appendChild(el("small", "condition-unit", ` (${parameter.unit})`));
+      if (parameter.type === "gift") {
+        const select = document.createElement("select");
+        select.dataset.param = id;
+        select.id = `rule-param-${id}`;
+        void fillGiftSelect(select, trigger[id]);
+        label.append(text, select, el("small", "condition-help", parameter.help));
+        container.appendChild(label);
+        continue;
+      }
       const input = document.createElement("input");
       input.dataset.param = id;
       input.id = `rule-param-${id}`;
@@ -2299,7 +2381,7 @@
   function clearRuleConditionErrors() {
     const container = $("rule-conditions");
     if (!container) return;
-    for (const input of container.querySelectorAll("input[data-param]")) clearFieldError(input);
+    for (const input of container.querySelectorAll("[data-param]")) clearFieldError(input);
   }
 
   function clearRuleFieldErrors() {
@@ -2330,7 +2412,7 @@
       invalidFields.push(input);
       if (mark) setFieldError(input, message);
     };
-    for (const input of container.querySelectorAll("input[data-param]")) {
+    for (const input of container.querySelectorAll("[data-param]")) {
       const id = input.dataset.param;
       if (!id) continue;
       if (input.type === "checkbox") {
@@ -3157,6 +3239,7 @@
     if (type === "gift") {
       const giftCount = Math.max(1, count || 1);
       payload.giftName = rule.trigger.giftName || "Regalo de prueba";
+      if (rule.trigger.giftId) payload.giftId = String(rule.trigger.giftId);
       payload.giftCount = giftCount;
       payload.giftCoins = Math.max(1, Math.round((amount || 1) / giftCount));
     }
@@ -3222,6 +3305,11 @@
       if (amount && id === "maxAmount") label = amount.max;
       if (amount && id === "minCount" && amount.countMin) label = amount.countMin;
       if (amount && id === "maxCount" && amount.countMax) label = amount.countMax;
+      if (id === "giftId") {
+        const gift = (state.gifts || []).find((item) => String(item.giftId) === String(value));
+        extras.push(gift ? `regalo exacto: ${gift.name} (${value})` : `regalo exacto: id ${value}`);
+        continue;
+      }
       extras.push(`${label}: ${value}`);
     }
     if (rule.cooldown) extras.push(`enfriamiento ${rule.cooldown}s`);
@@ -7989,6 +8077,11 @@
     setInterval(() => {
       if (document.visibilityState === "visible" && !state.serverOnline) loadStatus();
     }, 15000);
+    // Keep the health lines (uptime, last event, retries) fresh without a server push.
+    setInterval(() => {
+      if (document.visibilityState === "visible" && state.status && state.view === "inicio")
+        renderStatus();
+    }, 10000);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") loadStatus();
     });
