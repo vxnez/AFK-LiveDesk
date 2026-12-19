@@ -74,9 +74,14 @@ export function normalizeTikTokEvent(event: LiveEvent): UnifiedEvent {
         messageIds: event.msgIds,
         userIds: event.userIds,
       };
-    case "gift":
+    case "gift": {
+      // Canonical combo id: every frame of the same streak shares `groupId`, so a combo re-delivered
+      // after a reconnect (with fresh msgIds) collapses into one event instead of duplicating the gift.
+      // Falls back to msgId when TikTok omits the group.
+      const comboSourceId = event.groupId ? `gift:${event.groupId}` : sourceId;
       return {
         ...base,
+        id: `tiktok:${comboSourceId}`,
         type: "gift",
         user: userFromTikTok(event.user),
         gift: {
@@ -94,6 +99,7 @@ export function normalizeTikTokEvent(event: LiveEvent): UnifiedEvent {
           : {}),
         metadata: { ...base.metadata, totalDiamonds: event.totalDiamonds },
       };
+    }
     case "like":
       return {
         ...base,

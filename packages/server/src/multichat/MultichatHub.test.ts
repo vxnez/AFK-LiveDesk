@@ -24,11 +24,49 @@ const chat = (id: string, timestamp: number): UnifiedEvent => ({
   metadata: {},
 });
 
+const gift = (id: string, timestamp: number, streaking: boolean): UnifiedEvent => ({
+  id,
+  platform: "tiktok",
+  type: "gift",
+  timestamp,
+  user: { ...user, platform: "tiktok" },
+  gift: {
+    id: "5655",
+    name: "Rosa",
+    coins: 1,
+    count: streaking ? 1 : 5,
+    totalCoins: streaking ? 1 : 5,
+    streaking,
+  },
+  source: {},
+  metadata: {},
+});
+
 describe("MultichatHub", () => {
   it("deduplicates by composite id", () => {
     const hub = new MultichatHub({ now: () => 1_000 });
     expect(hub.add(chat("twitch:1", 900))).toBe(true);
     expect(hub.add(chat("twitch:1", 900))).toBe(false);
+    expect(hub.history).toHaveLength(1);
+  });
+
+  it("drops combo chunks and records a streaking gift only once, by its closing frame", () => {
+    const hub = new MultichatHub({ now: () => 1_000 });
+    // Every intermediate frame of the combo shares the canonical id and must not reach the feed.
+    expect(hub.add(gift("tiktok:gift:combo-1", 890, true))).toBe(false);
+    expect(hub.add(gift("tiktok:gift:combo-1", 900, true))).toBe(false);
+    expect(hub.add(gift("tiktok:gift:combo-1", 910, false))).toBe(true);
+    // A redelivered closing frame (same combo id) dedupes to a single visible gift.
+    expect(hub.add(gift("tiktok:gift:combo-1", 920, false))).toBe(false);
+    expect(hub.history).toHaveLength(1);
+    const recorded = hub.history[0];
+    expect(recorded?.type).toBe("gift");
+    expect(recorded && "gift" in recorded && recorded.gift.count).toBe(5);
+  });
+
+  it("accepts a plain gift that is not streaking", () => {
+    const hub = new MultichatHub({ now: () => 1_000 });
+    expect(hub.add(gift("tiktok:gift:combo-2", 900, false))).toBe(true);
     expect(hub.history).toHaveLength(1);
   });
 

@@ -95,6 +95,11 @@ export class MultichatHub {
 
   /** Adds an event unless its composite id was already seen. */
   add(event: UnifiedEvent): boolean {
+    // A TikTok combo sends intermediate frames (`streaking: true`) that carry the running total and
+    // share the canonical combo id with the closing frame. Rules and points already count only the
+    // final frame, so the feed drops the chunks here too: each gift shows exactly once in multichat
+    // and the HUD, and a redelivered closing frame dedupes by id.
+    if (event.type === "gift" && event.gift.streaking === true) return false;
     if (this.#eventIds.has(event.id)) return false;
     this.#eventIds.add(event.id);
     this.#idQueue.push(event.id);

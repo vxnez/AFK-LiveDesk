@@ -1566,6 +1566,9 @@
             const events = Array.isArray(msg.events) ? msg.events : [];
             for (const event of events) {
               if (!event || !event.type) continue;
+              // TikTok combo chunks (streaking gifts) are intermediate frames; the server only feeds
+              // the closing frame, and this guard keeps old history snapshots from duplicating gifts.
+              if (event.type === "gift" && event.gift && event.gift.streaking === true) continue;
               const id =
                 event.id ||
                 `${event.platform}:${event.type}:${event.timestamp}:${event.user?.username || event.user?.uniqueId || ""}`;

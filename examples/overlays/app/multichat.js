@@ -920,12 +920,18 @@
     }
   }
 
+  // TikTok combo chunks (streaking gifts) are intermediate frames of one gift; only the closing frame
+  // renders. The server already filters them, so this only guards against old history snapshots.
+  function isStreakChunk(event) {
+    return event && event.type === "gift" && event.gift && event.gift.streaking === true;
+  }
+
   function addEvents(events) {
     const fresh = [];
     const lastBefore = state.events.length ? state.events[state.events.length - 1].timestamp : -Infinity;
     let outOfOrder = false;
     for (const event of events) {
-      if (!event || !event.id || state.seen.has(event.id)) continue;
+      if (!event || !event.id || isStreakChunk(event) || state.seen.has(event.id)) continue;
       state.seen.add(event.id);
       state.events.push(event);
       fresh.push(event);
@@ -1645,7 +1651,7 @@
         state.serverVersion = payload.serverVersion;
         updateServerBadge();
       } else if (payload.type === "snapshot") {
-        state.events = Array.isArray(payload.events) ? payload.events : [];
+        state.events = (Array.isArray(payload.events) ? payload.events : []).filter((event) => !isStreakChunk(event));
         state.status = payload.status || state.status;
         renderAllChat();
         renderStatus();
