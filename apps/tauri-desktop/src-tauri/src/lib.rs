@@ -253,6 +253,8 @@ pub fn run() {
             tiktok_rtmp::tiktok_check_eligibility,
             tiktok_rtmp::tiktok_start_stream,
             tiktok_rtmp::tiktok_stop_stream,
+            tiktok_rtmp::tiktok_pause_stream,
+            tiktok_rtmp::tiktok_resume_stream,
             tiktok_rtmp::tiktok_update_stream,
             tiktok_rtmp::tiktok_qr_start,
             tiktok_rtmp::tiktok_qr_poll,
@@ -878,6 +880,8 @@ mod tests {
             "tiktok_check_eligibility",
             "tiktok_start_stream",
             "tiktok_stop_stream",
+            "tiktok_pause_stream",
+            "tiktok_resume_stream",
             "tiktok_update_stream",
             "tiktok_safety_status",
         ]
@@ -900,6 +904,8 @@ mod tests {
             "tiktok_check_eligibility",
             "tiktok_start_stream",
             "tiktok_stop_stream",
+            "tiktok_pause_stream",
+            "tiktok_resume_stream",
             "tiktok_update_stream",
             "tiktok_safety_status",
         ]

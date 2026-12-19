@@ -31,7 +31,7 @@ pub use login::*;
 pub use sdk::*;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
@@ -63,6 +63,10 @@ pub enum TikTokLiveError {
     AlreadyActive,
     #[error("there is no active TikTok LIVE stream to update")]
     NoActiveRoom,
+    #[error("the active TikTok LIVE session is already paused")]
+    AlreadyPaused,
+    #[error("the active TikTok LIVE session is not paused; there is nothing to resume")]
+    NotPaused,
 }
 
 impl From<AuthError> for TikTokLiveError {
@@ -105,6 +109,20 @@ struct RoomGuard {
     active_stream_id: Option<String>,
     cookies_path: Option<PathBuf>,
     user_agent: String,
+    /// Whether the creator session currently sits in the webcast PAUSE state (anchor
+    /// status 3). Set and cleared under this same lock, so a double-click on either
+    /// lifecycle command cannot transition the same session twice.
+    paused: bool,
+}
+
+/// Raw push targets (base + stream key) of the active session, kept only so Resume can
+/// restart the relays on the exact same endpoints. Stream keys live here and nowhere
+/// else: the struct derives no Serialize, it is never returned by any command, and every
+/// teardown path (stop, failed start, shutdown) clears it.
+#[derive(Default)]
+struct RelayTargets {
+    landscape: String,
+    portrait: Option<String>,
 }
 
 /// Tauri-managed state for the LIVE module. The fields are Mutex-wrapped because
@@ -123,6 +141,10 @@ pub struct TikTokLiveState {
     /// Room keepalive heartbeat while a session is live. Cancelled by the stop command
     /// and by the window-destroy shutdown; exactly one loop exists at a time.
     ping: Mutex<Option<PingHandle>>,
+    /// Raw push targets for the active session, populated after a successful start so
+    /// Resume can re-raise the relays on the same endpoints. Never serialized; cleared on
+    /// every teardown path (stop, failed start, shutdown). See [RelayTargets].
+    relay_targets: Mutex<Option<RelayTargets>>,
 }
 
 /// Lock a state slot, surviving a poisoned mutex: a panic in one command leaves the
@@ -143,14 +165,29 @@ const PING_MAX_CONSECUTIVE_FAILURES: u32 = 4;
 /// Handle to the running ping loop. Setting `stop` ends the loop at the next tick; the
 /// worker thread is detached on purpose (joining from a command could block up to one
 /// in-flight request, and the loop checks the flag before every request it makes).
+/// `mode` flips the cadence between the live keepalive and the paused anchor heartbeat
+/// without restarting the thread; the pause/resume commands set it under the room lock.
 struct PingHandle {
     stop: Arc<AtomicBool>,
+    mode: Arc<AtomicU8>,
 }
+
+/// Heartbeat cadences. Live: the standard room/ping keepalive. Paused: the anchor ping
+/// (status 3) Live Studio keeps sending so the paused room is not reaped.
+const PING_MODE_LIVE: u8 = 0;
+const PING_MODE_PAUSED: u8 = 1;
 
 /// The blocking body of the keepalive loop, run on its own thread. Sleeps are ticked
 /// so cancellation is prompt; every ping is a fresh short request through the shared
 /// cookie-jar client captured at start time. Never logs URLs, tokens or cookies.
-fn ping_loop(client: reqwest::Client, user_agent: String, room_id: String, stop: &AtomicBool) {
+fn ping_loop(
+    client: reqwest::Client,
+    user_agent: String,
+    room_id: String,
+    stream_id: Option<String>,
+    mode: &AtomicU8,
+    stop: &AtomicBool,
+) {
     let mut failures: u32 = 0;
     while !stop.load(Ordering::Relaxed) {
         let mut slept: u64 = 0;
@@ -165,7 +202,21 @@ fn ping_loop(client: reqwest::Client, user_agent: String, room_id: String, stop:
         if stop.load(Ordering::Relaxed) {
             return;
         }
-        match tauri::async_runtime::block_on(room::ping_live_room(&client, &user_agent, &room_id)) {
+        // Paused sessions keep the room warm with the anchor ping instead; a session
+        // without a stream id could not address one, so it stays on the live ping.
+        let paused_mode = mode.load(Ordering::Relaxed) == PING_MODE_PAUSED;
+        let outcome = match (&stream_id, paused_mode) {
+            (Some(stream_id), true) => {
+                tauri::async_runtime::block_on(room::ping_paused_room(
+                    &client,
+                    &user_agent,
+                    &room_id,
+                    stream_id,
+                ))
+            }
+            _ => tauri::async_runtime::block_on(room::ping_live_room(&client, &user_agent, &room_id)),
+        };
+        match outcome {
             Ok(true) => failures = 0,
             Ok(false) => {
                 failures += 1;
@@ -186,6 +237,9 @@ impl TikTokLiveState {
     pub fn shutdown_relays(&self) {
         self.stop_heartbeat();
         lock_slot(&self.relays).stop_all();
+        // The raw push targets die with the session; a later start repopulates them.
+        *lock_slot(&self.relay_targets) = None;
+        lock_slot(&self.room).paused = false;
     }
 
     /// Cancel the running heartbeat (no-op when idle).
@@ -195,21 +249,41 @@ impl TikTokLiveState {
         }
     }
 
+    /// Switch the running heartbeat between the live keepalive and the paused anchor
+    /// ping (no-op when no loop is alive). The pause/resume commands call this right
+    /// after the webcast transition is accepted, under the room lock, so the cadence
+    /// and the `paused` flag can never disagree for long.
+    fn set_heartbeat_paused(&self, paused: bool) {
+        if let Some(handle) = lock_slot(&self.ping).as_ref() {
+            handle
+                .mode
+                .store(if paused { PING_MODE_PAUSED } else { PING_MODE_LIVE }, Ordering::Relaxed);
+        }
+    }
+
     /// Raise the keepalive loop for a freshly created room. Any previous heartbeat is
     /// cancelled first, so repeated starts can never stack loops. The client (with its
     /// cookie jar) and the room id are moved into the thread; nothing secret is
     /// constructed after this point.
-    fn start_heartbeat(&self, client: reqwest::Client, user_agent: String, room_id: String) {
+    fn start_heartbeat(
+        &self,
+        client: reqwest::Client,
+        user_agent: String,
+        room_id: String,
+        stream_id: Option<String>,
+    ) {
         self.stop_heartbeat();
         let stop = Arc::new(AtomicBool::new(false));
+        let mode = Arc::new(AtomicU8::new(PING_MODE_LIVE));
         let worker_flag = stop.clone();
+        let worker_mode = mode.clone();
         let spawned = std::thread::Builder::new()
             .name("afklivedesk-ping".to_string())
-            .spawn(move || ping_loop(client, user_agent, room_id, &worker_flag));
+            .spawn(move || ping_loop(client, user_agent, room_id, stream_id, &worker_mode, &worker_flag));
         // A failure to spawn leaves the session working without the keepalive; webcast
         // tolerates short idle gaps, and the stop flow stays correct either way.
         if spawned.is_ok() {
-            *lock_slot(&self.ping) = Some(PingHandle { stop });
+            *lock_slot(&self.ping) = Some(PingHandle { stop, mode });
         }
     }
 }
@@ -265,11 +339,75 @@ pub struct StopStreamResponse {
     pub relays_stopped: usize,
     /// Whether webcast accepted room/finish (false when there was no room to close).
     pub room_finished: bool,
+    /// Whether the closure was confirmed after the fact: `room/info` reported the room
+    /// finished. False when the close was refused, and also when TikTok was unreachable
+    /// for the confirmation — the UI distinguishes those two with `finishReason`.
+    pub verified: bool,
     /// Why webcast refused to close the room, as `kind[: code]` with the sanitized
     /// hint. The relays are already down in that case, so stopping never fails: the UI
     /// uses this to tell the user to end the LIVE from TikTok. Never a URL or a secret.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finish_reason: Option<String>,
+}
+
+/// What the post-finish `room/info` probe can establish about the room. Unknown covers
+/// every non-answer (transport failure, api rejection, unparsable body): the close was
+/// accepted by whichever shape answered status 0, so a failed probe never retroactively
+/// claims the room is open.
+enum Closure {
+    Confirmed,
+    StillOpen,
+    Unknown,
+}
+
+/// One `room/info` probe: true only when webcast explicitly reports the room finished.
+async fn probe_room_closed(client: &reqwest::Client, user_agent: &str, room_id: &str) -> bool {
+    matches!(
+        room::fetch_room_status(client, user_agent, room_id).await,
+        Ok(Some(status)) if status == room::ROOM_STATUS_FINISHED
+    )
+}
+
+/// Confirm the end landed, with one bounded retry through the studio-native channel.
+/// `room/info` status 4 (or a second anchor FINISH landing on 4) confirms; an explicit
+/// status 2 after that retry is the only case reported as StillOpen.
+async fn confirm_room_closed(
+    cookies_path: &Path,
+    user_agent: &str,
+    room_id: &str,
+    stream_id: Option<&str>,
+) -> Closure {
+    let Ok(session) = auth::TikTokSession::load_file(cookies_path) else {
+        return Closure::Unknown;
+    };
+    let Ok(client) = session.build_client(user_agent) else {
+        return Closure::Unknown;
+    };
+    if probe_room_closed(&client, user_agent, room_id).await {
+        return Closure::Confirmed;
+    }
+    // Reported not-finished (or unreadable) with a stream id on hand: send the anchor
+    // FINISH once more — the exact ping Live Studio repeats at end — then re-probe.
+    if let Some(stream_id) = stream_id {
+        let retry = room::anchor_room_status(
+            &client,
+            user_agent,
+            room_id,
+            stream_id,
+            room::ANCHOR_STATUS_FINISH,
+        )
+        .await;
+        if retry.is_ok() && probe_room_closed(&client, user_agent, room_id).await {
+            return Closure::Confirmed;
+        }
+        if matches!(
+            room::fetch_room_status(&client, user_agent, room_id).await,
+            Ok(Some(status)) if status == room::ROOM_STATUS_LIVING
+        ) {
+            return Closure::StillOpen;
+        }
+    }
+    Closure::Unknown
 }
 
 /// The full TikTok push url ffmpeg must hand to `-f flv`: the base (which always ends
@@ -586,12 +724,26 @@ async fn start_stream_impl(
         guard.active_stream_id = credentials.stream_id.clone();
         guard.cookies_path = Some(PathBuf::from(cookies_path));
         guard.user_agent = user_agent.clone();
+        guard.paused = false;
     }
+    // Keep the raw push targets (stream keys included) in Rust memory only, so Resume
+    // can re-raise the relays on the exact endpoints. Never serialized, cleared by stop
+    // and shutdown (see RelayTargets).
+    *lock_slot(&state.relay_targets) = Some(RelayTargets {
+        landscape: landscape_target,
+        portrait: portrait_target,
+    });
 
     // Keep the webcast room warm while the relays carry the stream. Both the stop
     // command and the window-destroy shutdown cancel this loop; it holds no cookies
-    // beyond the client's own jar and logs nothing.
-    state.start_heartbeat(client, user_agent.clone(), credentials.room_id.clone());
+    // beyond the client's own jar and logs nothing. The stream id (when create carried
+    // one) lets the loop switch to the paused anchor heartbeat without a restart.
+    state.start_heartbeat(
+        client,
+        user_agent.clone(),
+        credentials.room_id.clone(),
+        credentials.stream_id.clone(),
+    );
 
     Ok(StartStreamResponse {
         room_id: credentials.room_id.clone(),
@@ -628,6 +780,9 @@ async fn stop_stream_impl(
         let mut relays = lock_slot(&state.relays);
         relays.stop_all()
     };
+    // The raw push targets die with the session (idle or not): no path out of stop may
+    // leave stream keys behind in the state.
+    *lock_slot(&state.relay_targets) = None;
     let pending = {
         let guard = lock_slot(&state.room);
         guard.active_room_id.as_ref().map(|room_id| {
@@ -644,6 +799,7 @@ async fn stop_stream_impl(
             room_id: None,
             relays_stopped,
             room_finished: false,
+            verified: false,
             finish_reason: None,
         });
     };
@@ -655,6 +811,7 @@ async fn stop_stream_impl(
             room_id: Some(room_id),
             relays_stopped,
             room_finished: false,
+            verified: false,
             finish_reason: Some("no_cookies_path".to_string()),
         });
     };
@@ -706,17 +863,34 @@ async fn stop_stream_impl(
                 }
             }
         };
+    // A channel accepted the end: confirm it server-side with one bounded room/info
+    // probe (plus the anchor-FINISH retry inside). Only an explicit still-living answer
+    // downgrades the report; unreachable or unreadable outcomes leave the accepted close
+    // intact and simply report verified=false.
+    let mut verified = false;
+    let mut finish_reason = finish_reason;
+    if finish_reason.is_none() {
+        match confirm_room_closed(&cookies_path, &user_agent, &room_id, stream_id.as_deref()).await {
+            Closure::Confirmed => verified = true,
+            Closure::StillOpen => {
+                finish_reason = Some("room still open on TikTok".to_string());
+            }
+            Closure::Unknown => {}
+        }
+    }
     {
         let mut guard = lock_slot(&state.room);
         if guard.active_room_id.as_deref() == Some(room_id.as_str()) {
             guard.active_room_id = None;
             guard.active_stream_id = None;
+            guard.paused = false;
         }
     }
     Ok(StopStreamResponse {
         room_id: Some(room_id),
         relays_stopped,
         room_finished: finish_reason.is_none(),
+        verified,
         finish_reason,
     })
 }
@@ -813,6 +987,158 @@ pub async fn tiktok_update_stream(
         game_tag_id,
     };
     update_stream_impl(&state, &update).await
+}
+
+/// Result of pausing a live creator session (anchor status 3 on TikTok).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PauseStreamResponse {
+    pub room_id: String,
+    /// Local relays killed as the encoder output stopped (0, 1 or 2).
+    pub relays_stopped: usize,
+}
+
+/// Result of resuming a paused creator session (anchor status 2 on TikTok).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResumeStreamResponse {
+    pub room_id: String,
+    /// Relays this command re-raised on the recorded targets (0 when the session has no
+    /// stored targets, e.g. it started before target recording existed).
+    pub relays_restarted: usize,
+}
+
+/// Snapshot the lifecycle transitions need, claiming the `paused` flip under the same
+/// lock so a double-click on Pause or Resume cannot drive two webcast pings for one
+/// session. Errors are decided before any state moves: no room → NoActiveRoom, a session
+/// without the paired stream id → the sanitized missing-field refusal (the anchor ping
+/// has nothing to address), and the transition itself guards the direction.
+fn claim_transition(
+    state: &TikTokLiveState,
+    resume: bool,
+) -> Result<(String, String, PathBuf, String), TikTokLiveError> {
+    let mut guard = lock_slot(&state.room);
+    let Some(room_id) = guard.active_room_id.clone() else {
+        return Err(TikTokLiveError::NoActiveRoom);
+    };
+    if resume && !guard.paused {
+        return Err(TikTokLiveError::NotPaused);
+    }
+    if !resume && guard.paused {
+        return Err(TikTokLiveError::AlreadyPaused);
+    }
+    let Some(stream_id) = guard.active_stream_id.clone() else {
+        return Err(TikTokLiveError::Room {
+            source: RoomError::MissingField { field: "stream_id" },
+        });
+    };
+    let Some(cookies_path) = guard.cookies_path.clone() else {
+        return Err(TikTokLiveError::NoActiveRoom);
+    };
+    guard.paused = resume;
+    Ok((room_id, stream_id, cookies_path, guard.user_agent.clone()))
+}
+
+fn release_transition(state: &TikTokLiveState, room_id: &str, paused: bool) {
+    let mut guard = lock_slot(&state.room);
+    if guard.active_room_id.as_deref() == Some(room_id) {
+        guard.paused = paused;
+    }
+}
+
+/// Pause flow: claim the transition, ask webcast (anchor 3), and only once TikTok
+/// accepted it switch the heartbeat to the paused cadence and stop the relays. A
+/// rejection (typed Api/SessionInvalid/Challenge) reverts the claim and touches nothing
+/// else, so the session keeps streaming exactly as before.
+async fn pause_stream_impl(state: &TikTokLiveState) -> Result<PauseStreamResponse, TikTokLiveError> {
+    let (room_id, stream_id, cookies_path, user_agent) = claim_transition(state, false)?;
+    let user_agent = resolve_user_agent(Some(user_agent));
+    let outcome = async {
+        let session = auth::TikTokSession::load_file(&cookies_path)?;
+        let client = session.build_client(&user_agent)?;
+        room::pause_live_room(&client, &user_agent, &room_id, &stream_id).await?;
+        Ok::<(), TikTokLiveError>(())
+    }
+    .await;
+    if let Err(error) = outcome {
+        release_transition(state, &room_id, false);
+        return Err(error);
+    }
+    state.set_heartbeat_paused(true);
+    let relays_stopped = {
+        let mut relays = lock_slot(&state.relays);
+        relays.stop_all()
+    };
+    Ok(PauseStreamResponse {
+        room_id,
+        relays_stopped,
+    })
+}
+
+/// Resume flow: claim, ask webcast (anchor 2), switch the heartbeat back to the live
+/// cadence and re-raise the relays on the stored targets. If the relay restart fails
+/// the room is already living again on TikTok (a retry of Resume would hit NotPaused),
+/// so the failure is reported plainly and End LIVE remains the way to a clean slate.
+async fn resume_stream_impl(state: &TikTokLiveState) -> Result<ResumeStreamResponse, TikTokLiveError> {
+    let (room_id, stream_id, cookies_path, user_agent) = claim_transition(state, true)?;
+    let user_agent = resolve_user_agent(Some(user_agent));
+    let outcome = async {
+        let session = auth::TikTokSession::load_file(&cookies_path)?;
+        let client = session.build_client(&user_agent)?;
+        room::resume_live_room(&client, &user_agent, &room_id, &stream_id).await?;
+        Ok::<(), TikTokLiveError>(())
+    }
+    .await;
+    if let Err(error) = outcome {
+        release_transition(state, &room_id, true);
+        return Err(error);
+    }
+    state.set_heartbeat_paused(false);
+    let targets = lock_slot(&state.relay_targets)
+        .as_ref()
+        .map(|targets| (targets.landscape.clone(), targets.portrait.clone()));
+    let mut relays_restarted = 0usize;
+    if let Some((landscape, portrait)) = targets {
+        let mut relays = lock_slot(&state.relays);
+        let status = relays.status();
+        if !status.landscape_active {
+            if let Err(error) = relays.start_landscape(&landscape) {
+                return Err(TikTokLiveError::from(error));
+            }
+            relays_restarted += 1;
+        }
+        if let (Some(portrait), false) = (portrait.as_deref(), status.portrait_active) {
+            if let Err(error) = relays.start_portrait(portrait) {
+                // Mirror the dual-start atomicity of `start`: no half-raised relays.
+                relays.stop_all();
+                return Err(TikTokLiveError::from(error));
+            }
+            relays_restarted += 1;
+        }
+    }
+    Ok(ResumeStreamResponse {
+        room_id,
+        relays_restarted,
+    })
+}
+
+/// Pause the live session on TikTok's side. The room stays open and resumable (viewers
+/// see the pause card); the local relays stop, so the encoder's output is what halts.
+/// Accounts or sessions TikTok refuses to pause return a typed error and change nothing.
+#[tauri::command]
+pub async fn tiktok_pause_stream(
+    state: tauri::State<'_, TikTokLiveState>,
+) -> Result<PauseStreamResponse, TikTokLiveError> {
+    pause_stream_impl(&state).await
+}
+
+/// Resume a paused session: the anchor ping puts the room back to living and the local
+/// relays are re-raised on the same push endpoints, ready for the encoder to reconnect.
+#[tauri::command]
+pub async fn tiktok_resume_stream(
+    state: tauri::State<'_, TikTokLiveState>,
+) -> Result<ResumeStreamResponse, TikTokLiveError> {
+    resume_stream_impl(&state).await
 }
 
 /// Read-only safety status for the Go Live panel: active + history eco violations with
@@ -1075,8 +1401,116 @@ mod tests {
         assert_eq!(first.room_id, None);
         assert_eq!(first.relays_stopped, 0);
         assert!(!first.room_finished);
+        assert!(!first.verified);
         let second = stop_stream_impl(&state, None).await.unwrap();
         assert_eq!(second, first);
+    }
+
+    #[tokio::test]
+    async fn pause_and_resume_are_refused_when_idle() {
+        let state = TikTokLiveState::default();
+        assert_eq!(kind_of(&pause_stream_impl(&state).await.unwrap_err()), "no_active_room");
+        assert_eq!(kind_of(&resume_stream_impl(&state).await.unwrap_err()), "no_active_room");
+    }
+
+    #[tokio::test]
+    async fn pause_refuses_a_session_without_the_paired_stream_id() {
+        // Capability refusal decided before any claim: the anchor ping has nothing to
+        // address without the stream id, so the session must stay exactly as it was.
+        let state = TikTokLiveState::default();
+        {
+            let mut guard = lock_slot(&state.room);
+            guard.active_room_id = Some("7456".to_string());
+            guard.cookies_path = Some(PathBuf::from("does-not-exist.json"));
+        }
+        let error = pause_stream_impl(&state).await.unwrap_err();
+        assert_eq!(kind_of(&error), "room");
+        assert_eq!(source_kind_of(&error), "missing_field");
+        assert!(!lock_slot(&state.room).paused);
+
+        // Resume from a paused session that never paired a stream id: the refusal is
+        // decided before any claim, so the session stays paused exactly as it was.
+        lock_slot(&state.room).paused = true;
+        let error = resume_stream_impl(&state).await.unwrap_err();
+        assert_eq!(source_kind_of(&error), "missing_field");
+        assert!(lock_slot(&state.room).paused);
+    }
+
+    #[tokio::test]
+    async fn transition_direction_is_guarded_against_double_clicks() {
+        let state = TikTokLiveState::default();
+        {
+            let mut guard = lock_slot(&state.room);
+            guard.active_room_id = Some("7456".to_string());
+            guard.active_stream_id = Some("991".to_string());
+            guard.cookies_path = Some(PathBuf::from("does-not-exist.json"));
+            guard.paused = true;
+        }
+        // Already paused: a second Pause must be refused before any network call.
+        assert_eq!(kind_of(&pause_stream_impl(&state).await.unwrap_err()), "already_paused");
+        // The claim stays truthful through the refusal.
+        assert!(lock_slot(&state.room).paused);
+        lock_slot(&state.room).paused = false;
+        // Not paused: Resume has nothing to resume.
+        assert_eq!(kind_of(&resume_stream_impl(&state).await.unwrap_err()), "not_paused");
+        assert!(!lock_slot(&state.room).paused);
+    }
+
+    #[tokio::test]
+    async fn stop_from_paused_clears_targets_and_the_claim() {
+        // A paused session stopped with an unreadable cookie file: the close fails on
+        // auth grounds (no network), yet every teardown duty still lands — targets
+        // gone, paused flag released, room id cleared.
+        let state = TikTokLiveState::default();
+        {
+            let mut guard = lock_slot(&state.room);
+            guard.active_room_id = Some("7456".to_string());
+            guard.active_stream_id = Some("991".to_string());
+            guard.cookies_path = Some(PathBuf::from("does-not-exist.json"));
+            guard.paused = true;
+        }
+        *lock_slot(&state.relay_targets) = Some(RelayTargets {
+            landscape: "rtmp://host/live/raw-key".to_string(),
+            portrait: None,
+        });
+        let res = stop_stream_impl(&state, None).await.unwrap();
+        assert_eq!(res.room_id.as_deref(), Some("7456"));
+        assert!(!res.room_finished);
+        assert!(!res.verified);
+        assert!(res.finish_reason.is_some());
+        assert!(lock_slot(&state.relay_targets).is_none());
+        let guard = lock_slot(&state.room);
+        assert!(guard.active_room_id.is_none());
+        assert!(!guard.paused);
+        // And the response never carries the raw target it cleaned up.
+        assert!(!serde_json::to_string(&res).unwrap().contains("raw-key"));
+    }
+
+    #[test]
+    fn heartbeat_switches_between_live_and_paused_modes() {
+        let state = TikTokLiveState::default();
+        state.start_heartbeat(
+            reqwest::Client::new(),
+            room::DEFAULT_USER_AGENT.to_string(),
+            "7456".to_string(),
+            Some("991".to_string()),
+        );
+        let handle = lock_slot(&state.ping).as_ref().map(|h| h.mode.clone());
+        assert_eq!(handle.map(|m| m.load(Ordering::Relaxed)), Some(PING_MODE_LIVE));
+        state.set_heartbeat_paused(true);
+        assert_eq!(
+            lock_slot(&state.ping).as_ref().map(|h| h.mode.load(Ordering::Relaxed)),
+            Some(PING_MODE_PAUSED)
+        );
+        state.set_heartbeat_paused(false);
+        assert_eq!(
+            lock_slot(&state.ping).as_ref().map(|h| h.mode.load(Ordering::Relaxed)),
+            Some(PING_MODE_LIVE)
+        );
+        // No loop running: the setter is a plain no-op, never a panic.
+        state.shutdown_relays();
+        state.set_heartbeat_paused(true);
+        std::thread::sleep(std::time::Duration::from_millis(400));
     }
 
     #[tokio::test]
@@ -1117,6 +1551,7 @@ mod tests {
             reqwest::Client::new(),
             room::DEFAULT_USER_AGENT.to_string(),
             "7456".to_string(),
+            None,
         );
         assert!(lock_slot(&state.ping).is_some());
 
@@ -1125,6 +1560,7 @@ mod tests {
             reqwest::Client::new(),
             room::DEFAULT_USER_AGENT.to_string(),
             "7457".to_string(),
+            None,
         );
         assert!(lock_slot(&state.ping).is_some());
 
@@ -1141,6 +1577,7 @@ mod tests {
             reqwest::Client::new(),
             room::DEFAULT_USER_AGENT.to_string(),
             "7456".to_string(),
+            None,
         );
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()

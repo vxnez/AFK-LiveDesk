@@ -1,8 +1,9 @@
 // Go Live panel (phase 4): dashboard control for TikTok LIVE publishing.
 //
 // Self-contained: no-ops in a plain browser (no Tauri bridge) and never touches the
-// multichat logic in index.html. Talks only to the three ACL-granted commands
-// tiktok_check_eligibility, tiktok_start_stream and tiktok_stop_stream. Privacy rule:
+// multichat logic in index.html. Talks only to the five ACL-granted commands
+// tiktok_check_eligibility, tiktok_start_stream, tiktok_stop_stream, tiktok_pause_stream
+// and tiktok_resume_stream. Privacy rule:
 // localStorage keeps the cookies.json path only. Cookie contents, stream keys and signed
 // URLs never appear in this module; the credential line shown is the backend's summary.
 
@@ -21,6 +22,8 @@ function mountPanel(invoke) {
 
   let busy = false; // one IPC call at a time; also blocks double submits
   let streaming = false;
+  let paused = false; // pause/resume is a desktop-side transition, mirrored locally
+  let pauseSupported = true; // cleared when TikTok refuses the pause pairing (no stream id)
   let capabilities = null; // { canGoLive, allowMultiStream, rawStatus } or null
   let session = null; // last start response, kept in memory only, never persisted
 
@@ -69,7 +72,9 @@ function mountPanel(invoke) {
   };
 
   const TOP_MESSAGES = {
-    already_active: () => "A stream is already active on this machine. Stop it before starting a new one.",
+    already_active: () => "A stream is already active on this machine. End it before starting a new one.",
+    already_paused: () => "This stream is already paused.",
+    not_paused: () => "This stream is not paused; there is nothing to resume.",
     auth: () => "The TikTok session was rejected. Re-export cookies.json.",
     room: () => "The room request failed.",
     sign: () => "Request signing failed.",
@@ -162,7 +167,9 @@ function mountPanel(invoke) {
   const sessionBox = el("div", { class: "golive-session", hidden: true });
 
   const startBtn = el("button", { class: "btn btn-primary btn-small", type: "button" }, "Start stream");
-  const stopBtn = el("button", { class: "btn btn-danger btn-small", type: "button", disabled: true }, "Stop stream");
+  const pauseBtn = el("button", { class: "btn btn-ghost btn-small", type: "button", disabled: true }, "Pause");
+  const resumeBtn = el("button", { class: "btn btn-ghost btn-small", type: "button", disabled: true }, "Resume");
+  const stopBtn = el("button", { class: "btn btn-danger btn-small", type: "button", disabled: true }, "End LIVE");
   const errorBox = el("div", { class: "error-text", role: "alert", hidden: true });
 
   const closeBtn = el("button", { class: "golive-close", type: "button", "aria-label": "Close panel" }, icon("close", 16));
@@ -195,7 +202,7 @@ function mountPanel(invoke) {
     ),
     el("div", { class: "golive-ports" }, landscape.row, portrait.row),
     sessionBox,
-    el("div", { class: "golive-actions" }, startBtn, stopBtn),
+    el("div", { class: "golive-actions" }, startBtn, pauseBtn, resumeBtn, stopBtn),
     errorBox,
   );
 
@@ -220,6 +227,11 @@ function mountPanel(invoke) {
   function refresh() {
     checkBtn.disabled = busy;
     startBtn.disabled = busy || streaming;
+    // Pause/resume need a live room with a paired stream id. When TikTok refuses that
+    // pairing (no stream_id) we disable them and keep End LIVE working: graceful
+    // capability handling, never a silent failure.
+    pauseBtn.disabled = busy || !streaming || paused || !pauseSupported;
+    resumeBtn.disabled = busy || !paused || !pauseSupported;
     stopBtn.disabled = busy || !streaming;
     dualSwitch.disabled = busy || streaming || !(capabilities && capabilities.allowMultiStream);
   }
@@ -237,12 +249,13 @@ function mountPanel(invoke) {
   }
 
   function renderPorts() {
-    const dual = streaming && Boolean(session && session.isDual);
-    landscape.dot.dataset.state = streaming ? "live" : "idle";
-    landscape.state.textContent = streaming ? "Listening" : "Idle";
-    landscape.row.classList.toggle("off", !streaming);
+    const listening = streaming && !paused;
+    const dual = listening && Boolean(session && session.isDual);
+    landscape.dot.dataset.state = listening ? "live" : "idle";
+    landscape.state.textContent = listening ? "Listening" : paused ? "Paused" : "Idle";
+    landscape.row.classList.toggle("off", !listening);
     portrait.dot.dataset.state = dual ? "live" : "idle";
-    portrait.state.textContent = streaming ? (dual ? "Listening" : "Not active") : "Idle";
+    portrait.state.textContent = listening ? (dual ? "Listening" : "Not active") : paused ? "Paused" : "Idle";
     portrait.row.classList.toggle("off", !dual);
   }
 
@@ -377,6 +390,8 @@ function mountPanel(invoke) {
     try {
       const res = await invoke("tiktok_start_stream", { cookiesPath, config });
       streaming = true;
+      paused = false;
+      pauseSupported = true;
       session = res && typeof res === "object" ? res : null;
       setStatus("live", "Streaming");
       renderSession();
@@ -388,6 +403,7 @@ function mountPanel(invoke) {
         // A session exists on this machine (started before a reload). Mirror its state so
         // the Stop button is reachable; tiktok_stop_stream is idempotent.
         streaming = true;
+        paused = false;
         session = null;
         setStatus("live", "Streaming (already active)");
         renderSession();
@@ -401,22 +417,91 @@ function mountPanel(invoke) {
   }
 
   async function onStop() {
-    setStatus("connecting", "Stopping...");
-    stopBtn.textContent = "Stopping...";
+    setStatus("connecting", "Ending...");
+    stopBtn.textContent = "Ending...";
     try {
       const res = await invoke("tiktok_stop_stream", {});
       streaming = false;
+      paused = false;
       session = null;
       const stopped = Number.isFinite(res?.relaysStopped) ? res.relaysStopped : 0;
+      const finished = res?.roomFinished === true;
+      const verified = res?.verified === true;
+      const reason = typeof res?.finishReason === "string" ? res.finishReason : "";
       setStatus("idle", "Idle");
       renderSession();
       renderPorts();
-      toast(`Stream stopped. Relays stopped: ${stopped}.`);
+      if (finished) {
+        toast(
+          verified
+            ? `LIVE ended. The room is closed on TikTok. Relays stopped: ${stopped}.`
+            : `LIVE ended. Relays stopped: ${stopped}.`,
+        );
+      } else {
+        // Endpoints were refused or the room stayed open: never claim a clean end. Tell
+        // the user to close it manually in TikTok. finishReason carries no secrets.
+        setError(
+          `The local relays stopped, but the TikTok room could not be confirmed closed` +
+            `${reason ? ` (${clip(reason, 160)})` : ""}. End the LIVE manually in TikTok LIVE Studio.`,
+        );
+        toast("Stream stopped locally. The room may still be open on TikTok.", { error: true });
+      }
     } catch (err) {
-      setStatus(streaming ? "live" : "idle", streaming ? "Streaming" : "Idle");
+      const liveText = paused ? "Paused" : "Streaming";
+      setStatus(streaming ? (paused ? "waiting" : "live") : "idle", streaming ? liveText : "Idle");
       setError(describeError(err));
     } finally {
-      stopBtn.textContent = "Stop stream";
+      stopBtn.textContent = "End LIVE";
+      refresh();
+    }
+  }
+
+  async function onPause() {
+    setStatus("connecting", "Pausing...");
+    pauseBtn.textContent = "Pausing...";
+    try {
+      const res = await invoke("tiktok_pause_stream", {});
+      paused = true;
+      setStatus("waiting", "Paused");
+      renderPorts();
+      const stopped = Number.isFinite(res?.relaysStopped) ? res.relaysStopped : 0;
+      toast(`Stream paused. Relays stopped: ${stopped}. The room stays open on TikTok.`);
+    } catch (err) {
+      const missing =
+        err && err.kind === "room" && err.source && err.source.kind === "missing_field";
+      if (missing) {
+        // TikTok did not pair a stream_id, so it cannot be paused via the API. Disable
+        // the transition for this session instead of retrying a request that will fail.
+        pauseSupported = false;
+        setStatus("live", "Streaming");
+        setError("Pause is not available for this room. You can still use End LIVE.");
+      } else {
+        setStatus("live", "Streaming");
+        setError(describeError(err));
+      }
+    } finally {
+      pauseBtn.textContent = "Pause";
+      refresh();
+    }
+  }
+
+  async function onResume() {
+    setStatus("connecting", "Resuming...");
+    resumeBtn.textContent = "Resuming...";
+    try {
+      const res = await invoke("tiktok_resume_stream", {});
+      paused = false;
+      setStatus("live", "Streaming");
+      renderPorts();
+      const restarted = Number.isFinite(res?.relaysRestarted) ? res.relaysRestarted : 0;
+      toast(`Stream resumed. Relays running: ${restarted}.`);
+    } catch (err) {
+      const kind = err && typeof err === "object" ? err.kind : undefined;
+      if (kind === "not_paused") paused = false; // backend disagrees: trust it
+      setStatus(paused ? "waiting" : "live", paused ? "Paused" : "Streaming");
+      setError(describeError(err));
+    } finally {
+      resumeBtn.textContent = "Resume";
       refresh();
     }
   }
@@ -433,6 +518,8 @@ function mountPanel(invoke) {
 
   checkBtn.addEventListener("click", () => runCommand(onCheck));
   startBtn.addEventListener("click", () => runCommand(onStart));
+  pauseBtn.addEventListener("click", () => runCommand(onPause));
+  resumeBtn.addEventListener("click", () => runCommand(onResume));
   stopBtn.addEventListener("click", () => runCommand(onStop));
   dualSwitch.addEventListener("click", () => {
     if (dualSwitch.disabled) return;

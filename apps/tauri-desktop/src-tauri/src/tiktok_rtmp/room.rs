@@ -40,6 +40,22 @@ const STAGE_CREATE: &str = "create";
 const STAGE_FINISH: &str = "finish";
 const STAGE_PING: &str = "ping";
 const STAGE_UPDATE: &str = "update";
+const STAGE_ANCHOR: &str = "anchor";
+const STAGE_ROOM_INFO: &str = "room_info";
+
+/// Lifecycle states the `room/ping/anchor/` endpoint moves a creator session through.
+/// Live Studio itself drives these: 2 keeps the room living (heartbeat), 3 pauses it
+/// (viewers see the pause card, the room stays open and resumable), 4 ends it. 4 is
+/// also the last-resort variant the finish ladder sends when it has a stream id.
+pub const ANCHOR_STATUS_LIVING: i64 = 2;
+pub const ANCHOR_STATUS_PAUSE: i64 = 3;
+pub const ANCHOR_STATUS_FINISH: i64 = 4;
+
+/// Room lifecycle values carried by `room/info` (same numbering as the anchor states).
+/// 2 = currently living, 4 = already finished. Anything else is reported verbatim and
+/// treated as unknown by the caller.
+pub const ROOM_STATUS_LIVING: i64 = 2;
+pub const ROOM_STATUS_FINISHED: i64 = 4;
 
 /// Errors for the room lifecycle. Same shape as SignerError: a `kind` tag for the
 /// frontend plus sanitized Display text.
@@ -992,6 +1008,113 @@ pub(crate) async fn ping_live_room(
     }
 }
 
+/// Query and form halves of an anchor ping, split out so the shape stays testable.
+/// Both ids travel in the query (the signature covers exactly that URL, the same
+/// pairing `room/create` established) and are repeated in the form body, which is where
+/// the Live Studio flow posts them. `status` is body-only: it must never diverge from
+/// the lifecycle constant the caller picked.
+fn anchor_params<'a>(room_id: &'a str, stream_id: &'a str, status: i64) -> (Vec<(&'a str, String)>, Vec<(&'a str, String)>) {
+    let query = vec![("room_id", room_id.to_string()), ("stream_id", stream_id.to_string())];
+    let form = vec![
+        ("status", status.to_string()),
+        ("room_id", room_id.to_string()),
+        ("stream_id", stream_id.to_string()),
+    ];
+    (query, form)
+}
+
+/// POST `room/ping/anchor/`: the creator-lifecycle signal (see ANCHOR_STATUS_*). A
+/// non-zero status_code is a rejection and propagates typed (Api / SessionInvalid /
+/// Challenge), so pause/resume callers can tell "TikTok refuses this transition" apart
+/// from "the session died". Never logs URLs, tokens or cookies.
+pub(crate) async fn anchor_room_status(
+    client: &reqwest::Client,
+    user_agent: &str,
+    room_id: &str,
+    stream_id: &str,
+    status: i64,
+) -> Result<(), RoomError> {
+    let (query_extra, form_body) = anchor_params(room_id, stream_id, status);
+    let url = build_url("/webcast/room/ping/anchor/", &query_extra);
+    webcast_request(
+        client,
+        reqwest::Method::POST,
+        &url,
+        user_agent,
+        STAGE_ANCHOR,
+        Some(form_body.as_slice()),
+        Some(FINISH_ATTEMPT_TIMEOUT),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Pause the live room on TikTok's side (anchor status 3). The room stays open and can
+/// be resumed; accounts or sessions that do not allow the transition get a typed Api
+/// rejection and the caller must not treat the session as paused.
+pub async fn pause_live_room(
+    client: &reqwest::Client,
+    user_agent: &str,
+    room_id: &str,
+    stream_id: &str,
+) -> Result<(), RoomError> {
+    anchor_room_status(client, user_agent, room_id, stream_id, ANCHOR_STATUS_PAUSE).await
+}
+
+/// Resume a paused room (anchor status 2), returning it to the living state.
+pub async fn resume_live_room(
+    client: &reqwest::Client,
+    user_agent: &str,
+    room_id: &str,
+    stream_id: &str,
+) -> Result<(), RoomError> {
+    anchor_room_status(client, user_agent, room_id, stream_id, ANCHOR_STATUS_LIVING).await
+}
+
+/// Paused-session heartbeat: the same anchor ping (status 3) Live Studio keeps sending
+/// while a room is paused, best-effort with the exact failure policy of
+/// [ping_live_room]: transient misses return false, a dead session or a challenge
+/// returns Err so the loop stops.
+pub(crate) async fn ping_paused_room(
+    client: &reqwest::Client,
+    user_agent: &str,
+    room_id: &str,
+    stream_id: &str,
+) -> Result<bool, RoomError> {
+    match anchor_room_status(client, user_agent, room_id, stream_id, ANCHOR_STATUS_PAUSE).await {
+        Ok(()) => Ok(true),
+        Err(err @ RoomError::SessionInvalid { .. }) | Err(err @ RoomError::Challenge { .. }) => {
+            Err(err)
+        }
+        Err(_) => Ok(false),
+    }
+}
+
+/// Pull the lifecycle `status` out of a room/info body: `data.room.status` first (the
+/// standard shape), then `data.status` (the create-style flat shape). Absent or
+/// non-numeric payloads read as unknown (None), never as an error.
+fn parse_room_status(body: &Value) -> Option<i64> {
+    let data = body.get("data")?;
+    data.get("room")
+        .and_then(|room| room.get("status"))
+        .and_then(Value::as_i64)
+        .or_else(|| data.get("status").and_then(Value::as_i64))
+}
+
+/// GET `room/info?room_id=...`: the authoritative server-side state of a room, used to
+/// verify an end actually landed. Status_code rejections propagate as typed errors (the
+/// caller reads them as "unverified", not "still open"); a status-0 body is parsed by
+/// [parse_room_status]. Read-only, sanitized by construction.
+pub async fn fetch_room_status(
+    client: &reqwest::Client,
+    user_agent: &str,
+    room_id: &str,
+) -> Result<Option<i64>, RoomError> {
+    let url = build_url("/webcast/room/info/", &[("room_id", room_id.to_string())]);
+    let body = webcast_json(client, reqwest::Method::GET, &url, user_agent, STAGE_ROOM_INFO).await?;
+    Ok(parse_room_status(&body))
+}
+
 /// Topic ids arrive as strings from the UI catalog; only digit runs survive (max 12 chars,
 /// never leading zeros beyond the id itself). Anything else is dropped rather than sent.
 fn sanitize_topic(topic: &Option<String>) -> Option<String> {
@@ -1242,6 +1365,11 @@ struct FinishAttempt {
     in_query: bool,
     /// Include the `stream_id` parameter alongside `room_id`.
     with_stream_id: bool,
+    /// Skip this shape entirely when the session has no stream id (the anchor ping has
+    /// nothing to address without one).
+    requires_stream_id: bool,
+    /// Some(status): POST this anchor `status` in the form body (the studio end signal).
+    anchor_status: Option<i64>,
     /// Include the `enter_from=webcast_ls` parameter.
     with_enter_from: bool,
 }
@@ -1266,23 +1394,30 @@ fn finish_attempts() -> Vec<FinishAttempt> {
         ("post-close", "/webcast/room/close/"),
         ("get-query", "/webcast/room/finish/"),
         ("post-host-variant", "/webcast/room/finish/"),
+        ("post-anchor-finish", "/webcast/room/ping/anchor/"),
     ];
     WEB.iter()
-        .map(|(label, path)| FinishAttempt {
-            label,
-            base: match *label {
-                "post-host-variant" => "https://www.tiktok.com",
-                _ => WEBCAST_BASE,
-            },
-            path,
-            method: if *label == "get-query" {
-                reqwest::Method::GET
-            } else {
-                reqwest::Method::POST
-            },
-            in_query: *label != "post-form",
-            with_stream_id: *label == "post-query-stream",
-            with_enter_from: *label == "post-query-stream",
+        .map(|(label, path)| {
+            let anchor = *label == "post-anchor-finish";
+            FinishAttempt {
+                label,
+                base: match *label {
+                    "post-host-variant" => "https://www.tiktok.com",
+                    _ => WEBCAST_BASE,
+                },
+                path,
+                method: if *label == "get-query" {
+                    reqwest::Method::GET
+                } else {
+                    reqwest::Method::POST
+                },
+                // The anchor ping reads its ids from the form body (Live Studio's shape).
+                in_query: *label != "post-form" && !anchor,
+                with_stream_id: *label == "post-query-stream" || anchor,
+                requires_stream_id: anchor,
+                anchor_status: if anchor { Some(ANCHOR_STATUS_FINISH) } else { None },
+                with_enter_from: *label == "post-query-stream",
+            }
         })
         .collect()
 }
@@ -1313,6 +1448,12 @@ pub async fn finish_live_room(
     let mut first_code: Option<i64> = None;
     let mut first_typed: Option<RoomError> = None;
     for attempt in finish_attempts() {
+        // The anchor finish (and any shape that declares it) cannot address a room
+        // without the stream id webcast paired at create time; skip rather than send
+        // an unpaired call the validator would reject anyway.
+        if attempt.requires_stream_id && stream_id.is_none() {
+            continue;
+        }
         let mut ids: Vec<(&str, String)> = vec![("room_id", room_id.to_string())];
         if attempt.with_stream_id {
             if let Some(value) = stream_id {
@@ -1322,12 +1463,27 @@ pub async fn finish_live_room(
         if attempt.with_enter_from {
             ids.push(("enter_from", "webcast_ls".to_string()));
         }
-        let query_extra: Vec<(&str, String)> = if attempt.in_query {
-            ids.clone()
+        // The anchor ping mirrors Live Studio exactly: the ids ride both the signed
+        // query and the form body, which additionally carries the lifecycle status.
+        let form_body: Vec<(&str, String)> = match attempt.anchor_status {
+            Some(status) => {
+                let mut body = ids.clone();
+                body.push(("status", status.to_string()));
+                body
+            }
+            None => {
+                if attempt.in_query {
+                    Vec::new()
+                } else {
+                    ids.clone()
+                }
+            }
+        };
+        let query_extra: Vec<(&str, String)> = if attempt.anchor_status.is_some() || attempt.in_query {
+            ids
         } else {
             Vec::new()
         };
-        let form_body: Vec<(&str, String)> = if attempt.in_query { Vec::new() } else { ids };
         let url = build_url_on(attempt.base, attempt.path, &query_extra);
         match webcast_request(
             client,
@@ -2037,6 +2193,7 @@ mod tests {
                 "post-close",
                 "get-query",
                 "post-host-variant",
+                "post-anchor-finish",
             ]
         );
         assert_eq!(attempts[0].base, "https://webcast.tiktok.com");
@@ -2048,6 +2205,56 @@ mod tests {
         assert!(attempts[2].with_stream_id && attempts[2].with_enter_from);
         assert_eq!(attempts[3].path, "/webcast/room/close/");
         assert_eq!(attempts[4].method, reqwest::Method::GET);
+        // The studio-native end signal is last, needs a stream id, and posts status 4.
+        let anchor = &attempts[6];
+        assert_eq!(anchor.path, "/webcast/room/ping/anchor/");
+        assert_eq!(anchor.method, reqwest::Method::POST);
+        assert!(anchor.requires_stream_id);
+        assert!(anchor.with_stream_id);
+        assert!(!anchor.in_query);
+        assert_eq!(anchor.anchor_status, Some(ANCHOR_STATUS_FINISH));
+        // The other shapes never carry an anchor status.
+        assert!(attempts[..6].iter().all(|a| a.anchor_status.is_none()));
+        assert!(attempts[..6].iter().all(|a| !a.requires_stream_id));
+    }
+
+    #[test]
+    fn anchor_params_pair_ids_in_query_and_status_in_body() {
+        let (query, form) = anchor_params("772", "991", ANCHOR_STATUS_PAUSE);
+        assert_eq!(query.len(), 2);
+        assert!(query
+            .iter()
+            .any(|(k, v)| *k == "room_id" && v == "772"));
+        assert!(query
+            .iter()
+            .any(|(k, v)| *k == "stream_id" && v == "991"));
+        // The status is body-only and stringified exactly as the form encoder emits it.
+        assert!(!query.iter().any(|(k, _)| *k == "status"));
+        assert!(form.iter().any(|(k, v)| *k == "status" && v == "3"));
+        assert!(form.iter().any(|(k, v)| *k == "room_id" && v == "772"));
+        assert!(form.iter().any(|(k, v)| *k == "stream_id" && v == "991"));
+        // Nothing credential-shaped ever appears in either half.
+        let rendered = format!("{query:?}{form:?}");
+        for banned in ["token", "cookie", "rtmp", "key", "signature"] {
+            assert!(!rendered.to_lowercase().contains(banned));
+        }
+    }
+
+    #[test]
+    fn room_status_parses_nested_then_flat_then_unknown() {
+        // The standard room/info shape carries the lifecycle under data.room.
+        let nested = serde_json::json!({ "data": { "room": { "status": ROOM_STATUS_FINISHED } } });
+        assert_eq!(parse_room_status(&nested), Some(ROOM_STATUS_FINISHED));
+        // The create-style flat shape keeps it directly under data.
+        let flat = serde_json::json!({ "data": { "status": ROOM_STATUS_LIVING } });
+        assert_eq!(parse_room_status(&flat), Some(ROOM_STATUS_LIVING));
+        // A room block without a numeric status, or no data at all, reads as unknown.
+        assert_eq!(parse_room_status(&serde_json::json!({ "data": { "room": {} } })), None);
+        assert_eq!(parse_room_status(&serde_json::json!({})), None);
+        assert_eq!(
+            parse_room_status(&serde_json::json!({ "data": { "status": "x" } })),
+            None
+        );
     }
 
     #[test]
