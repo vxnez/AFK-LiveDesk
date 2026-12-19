@@ -86,10 +86,11 @@ invisible double-click that did nothing. `src-tauri/src/startup.rs` now makes ev
 
 - A panic hook logs to `%LOCALAPPDATA%\app.afklivedesk.desktop\logs\desktop-startup.log` and shows a Windows
   message box with the reason and the log path.
-- Before any window is built, the app checks the two runtime prerequisites: the **WebView2 runtime** (via the
-  `EdgeUpdate\Clients\{F3017226-…}` registry keys under HKLM/HKCU) and the **MSVC CRT** (`vcruntime140.dll` in
-  System32, shipped by the Visual C++ 2015-2022 redistributable). Missing pieces produce a localized dialog
-  with direct download links instead of a silent exit.
+- Before any window is built, the app checks the two runtime prerequisites: the **WebView2 runtime** (the
+  `EdgeUpdate\Clients\{F3017226-…}` client key under HKLM/HKCU in both registry views, plus
+  `Microsoft\EdgeWebView\Application\<version>\msedgewebview2.exe` as a filesystem fallback) and the **MSVC CRT**
+  (`vcruntime140.dll` in System32, shipped by the Visual C++ 2015-2022 redistributable). Missing pieces produce a
+  localized dialog with direct download links instead of a silent exit.
 - A packaged build that cannot find `afklivedesk-server.exe` beside it reports that the install is incomplete
   (copying only the `.exe` skips the sidecar) — the `bun`-from-checkout fallback only exists in dev builds.
 - Sidecar boot itself keeps streaming diagnostics to the loading screen (`web/index.html`): port attempts,

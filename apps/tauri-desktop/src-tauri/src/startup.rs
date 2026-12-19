@@ -153,22 +153,78 @@ pub fn parse_edge_pv(output: &str) -> Option<String> {
     None
 }
 
+/// Full registry paths EdgeUpdate writes for the WebView2 Evergreen runtime.
+///
+/// `WOW6432Node` already lives below `SOFTWARE`, so its key must not get a second
+/// `Software\` segment: appending one produced a nonexistent path and made a real
+/// machine-wide install look missing. Each entry is a complete key path covering
+/// both registry views and both hives.
+pub const WEBVIEW2_CLIENT_KEYS: [&str; 4] = [
+    r"HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    r"HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    r"HKCU\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    r"HKCU\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+];
+
+/// True when `dir` holds the WebView2 browser binaries: the runtime executable or
+/// the loader DLL that ships beside it.
+fn runtime_binaries_in(dir: &Path) -> bool {
+    dir.join("msedgewebview2.exe").is_file() || dir.join("WebView2Loader.dll").is_file()
+}
+
+/// True when any known runtime layout contains the browser binaries: the folder
+/// itself (`WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` points straight at it) or a
+/// `<version>` child, which is how the Evergreen installer lays it out.
+pub fn webview2_binary_in(roots: &[PathBuf]) -> bool {
+    roots.iter().any(|root| {
+        if runtime_binaries_in(root) {
+            return true;
+        }
+        let Ok(entries) = std::fs::read_dir(root) else {
+            return false;
+        };
+        entries
+            .flatten()
+            .any(|entry| runtime_binaries_in(&entry.path()))
+    })
+}
+
+/// Every place the Evergreen runtime can live on this machine: the per-machine
+/// installers (32-bit and 64-bit Program Files), the per-user installer, and the
+/// folder WebView2 itself honors when it is overridden.
 #[cfg(windows)]
-const WEBVIEW2_CLIENT_KEY: &str = r"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+fn webview2_application_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(folder) = std::env::var_os("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER") {
+        roots.push(PathBuf::from(folder));
+    }
+    for variable in ["ProgramFiles(x86)", "ProgramFiles"] {
+        if let Some(base) = std::env::var_os(variable) {
+            roots.push(PathBuf::from(base).join(r"Microsoft\EdgeWebView\Application"));
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        roots.push(PathBuf::from(local).join(r"Microsoft\EdgeWebView\Application"));
+    }
+    roots
+}
 
 /// True when the WebView2 runtime is installed machine-wide or for the current user.
 ///
-/// Uses `reg.exe` (always present, no new dependency) against the three keys Edge/OS
-/// installers write: HKLM 32-bit, HKLM 64-bit and HKCU (per-user install).
+/// Registry first (the EdgeUpdate client key in both registry views and both hives),
+/// then the actual browser binaries under the Evergreen install folders. The
+/// filesystem pass keeps the check working when `reg.exe` is unavailable or the
+/// installer only laid down the files.
 pub fn webview2_installed() -> bool {
     #[cfg(windows)]
     {
-        for hive in ["HKLM\\SOFTWARE\\WOW6432Node", "HKLM", "HKCU"] {
-            if read_edge_pv(hive).is_some() {
-                return true;
-            }
+        if WEBVIEW2_CLIENT_KEYS
+            .iter()
+            .any(|key| read_edge_pv(key).is_some())
+        {
+            return true;
         }
-        false
+        webview2_binary_in(&webview2_application_roots())
     }
     #[cfg(not(windows))]
     {
@@ -177,11 +233,11 @@ pub fn webview2_installed() -> bool {
 }
 
 #[cfg(windows)]
-fn read_edge_pv(hive: &str) -> Option<String> {
+fn read_edge_pv(key_path: &str) -> Option<String> {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
     let mut command = Command::new("reg.exe");
-    command.args(["query", &format!("{hive}\\{WEBVIEW2_CLIENT_KEY}"), "/v", "pv"]);
+    command.args(["query", key_path, "/v", "pv"]);
     command.creation_flags(CREATE_NO_WINDOW);
     let output = command.output().ok()?;
     if !output.status.success() {
@@ -256,6 +312,56 @@ mod tests {
     fn parse_edge_pv_ignores_other_values_on_the_key() {
         let output = "    (default)    REG_SZ    \r\n    pv    REG_SZ    101.0.1210.39\r\n";
         assert_eq!(parse_edge_pv(output).as_deref(), Some("101.0.1210.39"));
+    }
+
+    #[test]
+    fn webview2_client_keys_cover_both_registry_views() {
+        let guid = r"Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+        assert!(WEBVIEW2_CLIENT_KEYS.contains(
+            &r"HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+        ));
+        assert!(WEBVIEW2_CLIENT_KEYS
+            .iter()
+            .any(|key| key.starts_with(r"HKLM\SOFTWARE\Microsoft\EdgeUpdate")));
+        assert!(WEBVIEW2_CLIENT_KEYS
+            .iter()
+            .any(|key| key.starts_with(r"HKCU\SOFTWARE\Microsoft\EdgeUpdate")));
+        for key in WEBVIEW2_CLIENT_KEYS {
+            assert!(key.ends_with(guid), "unexpected key: {key}");
+            assert!(
+                !key.contains(r"WOW6432Node\Software"),
+                "32-bit view must not repeat Software: {key}"
+            );
+        }
+    }
+
+    #[test]
+    fn webview2_binary_detected_in_version_folder() {
+        let root = std::env::temp_dir().join(format!("afk-wv2-version-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let version = root.join("159.0.4402.55");
+        std::fs::create_dir_all(&version).expect("create version dir");
+        assert!(
+            !webview2_binary_in(std::slice::from_ref(&root)),
+            "no binaries yet"
+        );
+        std::fs::write(version.join("msedgewebview2.exe"), b"fake").expect("write fake runtime");
+        assert!(webview2_binary_in(std::slice::from_ref(&root)));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn webview2_loader_in_override_folder_counts_as_runtime() {
+        let root = std::env::temp_dir().join(format!("afk-wv2-loader-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("create root");
+        std::fs::write(root.join("WebView2Loader.dll"), b"fake").expect("write fake loader");
+        assert!(webview2_binary_in(std::slice::from_ref(&root)));
+        assert!(
+            !webview2_binary_in(&[root.join("missing")]),
+            "missing roots are ignored"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
