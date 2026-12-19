@@ -4396,7 +4396,7 @@
     document.documentElement.dataset.compact = $("appearance-compact").checked ? "1" : "";
     document.documentElement.dataset.hidetimes = $("appearance-timestamps").checked ? "" : "1";
     const appearance = {
-      accent: document.documentElement.dataset.accent || "violet",
+      accent: "slate",
       compact: $("appearance-compact").checked,
     };
     try {
@@ -4411,7 +4411,7 @@
   $("appearance-timestamps").addEventListener("change", applyAppearance);
   document.querySelectorAll("#accent-swatches [data-accent]").forEach((button) => {
     button.addEventListener("click", () => {
-      document.documentElement.dataset.accent = button.dataset.accent;
+      document.documentElement.dataset.accent = "slate";
       document
         .querySelectorAll("#accent-swatches [data-accent]")
         .forEach((other) => other.classList.toggle("is-active", other === button));
@@ -4595,13 +4595,13 @@
           key: "theme",
           label: "Tema",
           kind: "select",
-          def: "dark",
+          def: "light",
           options: [
-            ["dark", "Oscuro"],
             ["light", "Claro"],
+            ["dark", "Oscuro"],
           ],
         },
-        { key: "accent", label: "Acento (#hex)", kind: "text", def: "", max: 7, placeholder: "#3e63dd" },
+        { key: "accent", label: "Acento (#hex)", kind: "text", def: "", max: 7, placeholder: "#334155" },
         { key: "hideAfter", label: "Ocultar al cerrar (s)", kind: "number", def: 15, min: 0, max: 600 },
       ],
     },
@@ -5747,7 +5747,7 @@
         const tile = el("div", "soundboard-tile");
         tile.style.setProperty(
           "--pad-color",
-          /^#[0-9a-fA-F]{6}$/.test(pad.color || "") ? pad.color : "#7c5cff",
+          /^#[0-9a-fA-F]{6}$/.test(pad.color || "") ? pad.color : "#334155",
         );
         const play = el("button", "pad-play");
         play.type = "button";
@@ -5807,7 +5807,7 @@
     form.hidden = false;
     $("pad-label").value = pad ? pad.label : "";
     $("pad-category").value = pad?.category || "";
-    $("pad-color").value = /^#[0-9a-fA-F]{6}$/.test(pad?.color || "") ? pad.color : "#7c5cff";
+    $("pad-color").value = /^#[0-9a-fA-F]{6}$/.test(pad?.color || "") ? pad.color : "#334155";
     $("pad-url").value = pad?.url || "";
     const volume = pad ? pad.volume : 80;
     $("pad-volume").value = String(volume);
@@ -6524,7 +6524,7 @@
   let wheelRows = [];
   let shopRewards = [];
   let shopHistory = [];
-  const WHEEL_PALETTE = ["#e5484d", "#3e63dd", "#30a46c", "#f5ae99", "#8e4ec6", "#0091ff"];
+  const WHEEL_PALETTE = ["#334155", "#475569", "#64748b", "#1e293b", "#475569", "#64748b"];
 
   function renderPollPanel() {
     const badge = $("poll-state-badge");
@@ -8978,11 +8978,10 @@
       const saved = JSON.parse(localStorage.getItem("multichat.appearance") || "{}");
       $("appearance-compact").checked = saved.compact === true;
       $("appearance-timestamps").checked = saved.timestamps !== false;
-      if (saved.accent) {
-        document.querySelectorAll("#accent-swatches [data-accent]").forEach((button) => {
-          button.classList.toggle("is-active", button.dataset.accent === saved.accent);
-        });
-      }
+      document.documentElement.dataset.accent = "slate";
+      document.querySelectorAll("#accent-swatches [data-accent]").forEach((button) => {
+        button.classList.toggle("is-active", button.dataset.accent === "slate");
+      });
     } catch {
       /* ignore */
     }

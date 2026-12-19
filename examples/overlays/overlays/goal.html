@@ -12,6 +12,14 @@
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
     <title>AFK LiveDesk · goal</title>
+    <script>
+      try {
+        var t = localStorage.getItem("afklivedesk.theme");
+        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
+        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
+        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
+      } catch {}
+    </script>
     <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
       html,
@@ -26,9 +34,9 @@
       }
       .goal {
         --goal-color: var(--glass-red);
-        --goal-glow: rgba(199, 91, 104, 0.25);
-        --goal-soft: rgba(199, 91, 104, 0.12);
-        --goal-border: rgba(199, 91, 104, 0.3);
+        --goal-glow: color-mix(in srgb, var(--goal-color) 25%, transparent);
+        --goal-soft: color-mix(in srgb, var(--goal-color) 12%, transparent);
+        --goal-border: color-mix(in srgb, var(--goal-color) 30%, transparent);
         position: fixed;
         top: var(--layout-goal-top);
         left: 50%;
@@ -118,7 +126,7 @@
         border-radius: 6px;
         border: 1px solid color-mix(in srgb, var(--goal-color) 30%, var(--studio-border));
         background: color-mix(in srgb, var(--goal-color) 10%, transparent);
-        color: color-mix(in srgb, var(--goal-color) 82%, #fff);
+        color: var(--studio-text);
         font-family: var(--font-numeric);
         font-size: 12px;
         font-weight: 700;
@@ -135,10 +143,8 @@
         height: 14px;
         border-radius: var(--radius-pill);
         overflow: hidden;
-        background: rgba(255, 255, 255, 0.08);
-        box-shadow:
-          inset 0 1px 2px rgba(0, 0, 0, 0.28),
-          inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+        background: var(--studio-surface-soft);
+        box-shadow: inset 0 0 0 1px var(--studio-border-soft);
       }
       .track::after {
         content: "";
@@ -149,7 +155,7 @@
         width: 1.5px;
         margin-left: -0.75px;
         border-radius: 2px;
-        background: rgba(255, 255, 255, 0.18);
+        background: var(--studio-border);
         z-index: 2;
         pointer-events: none;
       }
@@ -160,7 +166,7 @@
         border-radius: inherit;
         overflow: hidden;
         background-color: var(--glass-red);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+        box-shadow: inset 0 1px 0 var(--studio-border-soft);
         transition:
           width 0.55s var(--ease-out),
           background-color 0.4s var(--ease-soft);
@@ -169,7 +175,7 @@
         border-color: color-mix(in srgb, var(--glass-green) 55%, var(--studio-border));
         box-shadow:
           var(--glass-shadow),
-          0 0 0 1px rgba(114, 184, 146, 0.16);
+          0 0 0 1px color-mix(in srgb, var(--glass-green) 24%, transparent);
       }
       .goal.just-done {
         animation: tl-goal-complete 0.5s var(--ease-out);
@@ -196,24 +202,24 @@
         0% {
           box-shadow:
             var(--glass-shadow),
-            0 0 0 0 rgba(137, 183, 199, 0.28);
+            0 0 0 0 color-mix(in srgb, var(--glass-cyan) 28%, transparent);
         }
         100% {
           box-shadow:
             var(--glass-shadow),
-            0 0 0 10px rgba(137, 183, 199, 0);
+            0 0 0 10px transparent;
         }
       }
       @keyframes tl-goal-viewers-pulse {
         0% {
           box-shadow:
             var(--glass-shadow),
-            0 0 0 0 rgba(137, 183, 199, 0.24);
+            0 0 0 0 color-mix(in srgb, var(--glass-cyan) 24%, transparent);
         }
         100% {
           box-shadow:
             var(--glass-shadow),
-            0 0 0 9px rgba(137, 183, 199, 0);
+            0 0 0 9px transparent;
         }
       }
       @keyframes tl-count-pulse {
@@ -223,7 +229,7 @@
         }
         40% {
           transform: scale(1.06);
-          color: #fff;
+          color: var(--studio-text);
         }
         100% {
           transform: scale(1);
@@ -270,7 +276,7 @@
     </div>
     <script type="module">
       import { AfkLiveDesk } from "/afklivedesk.js";
-      import { ParticleField, goalColorAt, finiteNumber } from "/overlays/overlays-fx.js";
+      import { ParticleField, finiteNumber } from "/overlays/overlays-fx.js";
 
       const params = new URLSearchParams(location.search);
       // Optional layout override: ?layout=vertical|horizontal (auto-detects otherwise).
@@ -289,7 +295,7 @@
         likes:
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>',
         diamonds:
-          '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="currentColor"/><circle cx="12" cy="12" r="7.2" fill="none" stroke="rgba(0,0,0,.28)" stroke-width="1.5"/><path d="M12 6.8l1.55 3.15 3.48.5-2.52 2.45.6 3.47L12 14.73l-3.11 1.64.6-3.47-2.52-2.45 3.48-.5z" fill="rgba(0,0,0,.3)"/></svg>',
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="currentColor"/><circle cx="12" cy="12" r="7.2" fill="none" stroke="currentColor" opacity=".35" stroke-width="1.5"/><path d="M12 6.8l1.55 3.15 3.48.5-2.52 2.45.6 3.47L12 14.73l-3.11 1.64.6-3.47-2.52-2.45 3.48-.5z" fill="currentColor" opacity=".4"/></svg>',
         follows:
           '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4" fill="currentColor"/><path d="M2.5 20c.6-3.6 3.7-6 7.5-6s6.9 2.4 7.5 6z" fill="currentColor"/><path d="M18.5 6v6M15.5 9h6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
         shares:
@@ -327,13 +333,7 @@
       window.addEventListener("pagehide", () => field.clear(), { once: true });
 
       const prefersReducedMotion = () => Boolean(reduceMotionQuery?.matches);
-      const hexToRgba = (hex, alpha) => {
-        const raw = String(hex).replace("#", "");
-        const r = parseInt(raw.slice(0, 2), 16) || 0;
-        const g = parseInt(raw.slice(2, 4), 16) || 0;
-        const b = parseInt(raw.slice(4, 6), 16) || 0;
-        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-      };
+
 
       let lastValue = 0;
       let initialized = false;
@@ -383,15 +383,15 @@
         const pct = Math.min(100, rawPct);
         const done = rawPct >= 100;
         const displayPct = done ? 100 : Math.max(0, Math.floor(rawPct));
-        const color = goalColorAt(pct / 100);
+        const color = done ? "var(--glass-green)" : "var(--glass-red)";
 
         countEl.textContent = `${safe.toLocaleString()} / ${target.toLocaleString()}`;
         fillEl.style.width = `${pct}%`;
         fillEl.style.backgroundColor = color;
         goalEl.style.setProperty("--goal-color", color);
-        goalEl.style.setProperty("--goal-glow", hexToRgba(color, 0.5));
-        goalEl.style.setProperty("--goal-soft", hexToRgba(color, 0.16));
-        goalEl.style.setProperty("--goal-border", hexToRgba(color, 0.36));
+        goalEl.style.setProperty("--goal-glow", `color-mix(in srgb, ${color} 40%, transparent)`);
+        goalEl.style.setProperty("--goal-soft", `color-mix(in srgb, ${color} 14%, transparent)`);
+        goalEl.style.setProperty("--goal-border", `color-mix(in srgb, ${color} 34%, transparent)`);
         pctEl.textContent = `${displayPct}%`;
         trackEl.setAttribute("aria-valuemax", String(target));
         trackEl.setAttribute("aria-valuenow", String(Math.min(safe, target)));

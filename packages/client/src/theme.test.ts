@@ -1,0 +1,601 @@
+import { describe, expect, it } from "@effect/vitest";
+
+const readRepoFile = async (relative: string): Promise<string> => {
+  const specifier = "node:fs/promises";
+  const fs = (await import(specifier)) as {
+    readFile: (path: URL, encoding: string) => Promise<string>;
+  };
+  const text = await fs.readFile(new URL(`../../../${relative}`, import.meta.url), "utf8");
+  return text.replace(/\r\n/g, "\n");
+};
+
+const APP_PAGES = [
+  "examples/overlays/index.html",
+  "examples/overlays/actions.html",
+  "examples/overlays/settings.html",
+  "examples/overlays/overlays.html",
+  "examples/overlays/viewers.html",
+  "examples/overlays/media.html",
+  "examples/overlays/multichat.html",
+];
+
+const OVERLAY_PAGES = [
+  "examples/overlays/overlays/alerts.html",
+  "examples/overlays/overlays/chat.html",
+  "examples/overlays/overlays/goal.html",
+  "examples/overlays/overlays/hud.html",
+  "examples/overlays/overlays/leaderboard.html",
+  "examples/overlays/overlays/poll.html",
+  "examples/overlays/overlays/timer.html",
+  "examples/overlays/overlays/wheel.html",
+];
+
+const SNIPPET_MARKERS = [
+  'localStorage.getItem("afklivedesk.theme")',
+  "t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34",
+  "t.theme || t.mode || t.name",
+  'String(t || "").toLowerCase() === "dark" ? "dark" : "light"',
+];
+
+const LEGACY_BRIGHT_COLORS = [
+  "#7c5cff",
+  "#ff4f8b",
+  "#ffd166",
+  "#ff6b6b",
+  "#9dff9d",
+  "#22c55e",
+  "#eab308",
+  "#ef4444",
+  "#fca5a5",
+  "#6d8bf2",
+  "#1b1e24",
+  "#ff2d55",
+  "#9146ff",
+  "#53fc18",
+  "#ff0033",
+  "#d4b87c",
+  "#d38aa4",
+  "#89b7c7",
+  "#72b892",
+  "#c75b68",
+  "#c9a15a",
+  "#a79ccb",
+  "#f0abfc",
+  "#5ee7ff",
+  "#86efac",
+  "#ff6b9d",
+  "#67e8f9",
+  "#ff7ad9",
+  "#7fdcff",
+];
+
+type NormalizeTheme = (value: unknown) => "light" | "dark";
+
+const loadNormalizeTheme = async (): Promise<NormalizeTheme> => {
+  const shell = await readRepoFile("examples/overlays/app/shell.js");
+  const start = shell.indexOf("export function normalizeTheme");
+  const end = shell.indexOf("export function getTheme");
+  if (start < 0 || end <= start) throw new Error("normalizeTheme not found in shell.js");
+  const code = shell.slice(start, end).replace("export function normalizeTheme", "function normalizeTheme");
+  return new Function(`${code}; return normalizeTheme;`)() as NormalizeTheme;
+};
+
+const luminance = (hex: string): number => {
+  const raw = hex.replace("#", "");
+  const full =
+    raw.length === 3
+      ? raw
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : raw;
+  const channels = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) / 255);
+  const linear = channels.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * (linear[0] ?? 0) + 0.7152 * (linear[1] ?? 0) + 0.0722 * (linear[2] ?? 0);
+};
+
+const contrast = (foreground: string, background: string): number => {
+  const a = luminance(foreground);
+  const b = luminance(background);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+};
+
+describe("Theme resolution", () => {
+  it("resolves only light/dark with legacy migration and Light as fallback", async () => {
+    const normalize = await loadNormalizeTheme();
+    expect(normalize(undefined)).toBe("light");
+    expect(normalize(null)).toBe("light");
+    expect(normalize("")).toBe("light");
+    expect(normalize("light")).toBe("light");
+    expect(normalize("dark")).toBe("dark");
+    expect(normalize("  DARK  ")).toBe("dark");
+    expect(normalize("system")).toBe("light");
+    expect(normalize("unknown")).toBe("light");
+    expect(normalize("oscuro")).toBe("dark");
+    expect(normalize("night")).toBe("dark");
+    expect(normalize('"dark"')).toBe("dark");
+    expect(normalize('{"theme":"dark"}')).toBe("dark");
+    expect(normalize('{"mode":"oscuro"}')).toBe("dark");
+    expect(normalize('{"name":"system"}')).toBe("light");
+    expect(normalize('{"theme":')).toBe("light");
+    expect(normalize({ theme: "dark" })).toBe("dark");
+    expect(normalize({ mode: "night" })).toBe("dark");
+    expect(normalize({ name: "light" })).toBe("light");
+    expect(normalize({ theme: "system" })).toBe("light");
+    expect(normalize(42)).toBe("light");
+  });
+
+  it("keeps the two-theme API, deterministic events and no OS preference branch", async () => {
+    const shell = await readRepoFile("examples/overlays/app/shell.js");
+    expect(shell).toContain('const THEMES = ["light", "dark"];');
+    expect(shell).toContain('if (theme !== "light" && theme !== "dark" && theme !== "system")');
+    expect(shell).toContain("throw new Error(`Unknown theme: ${theme}`);");
+    expect(shell).toContain("normalizeTheme(theme)");
+    expect(shell).toContain("if (raw != null && raw !== theme)");
+    expect(shell).toContain("writeStore(THEME_KEY, theme)");
+    expect(shell).toContain('new CustomEvent("afklivedesk:theme"');
+    expect(shell).toContain('new CustomEvent("afklivedesk:theme-resolved"');
+    expect(shell).toContain('for (const name of ["bg", "surface", "text", "muted", "faint", "icon", "accent", "focus", "live", "danger"])');
+    expect(shell).not.toContain("prefers-color-scheme");
+  });
+});
+
+describe("Deterministic page bootstraps and poll options", () => {
+  it("sets data-theme before CSS on every themed app and overlay page", async () => {
+    for (const page of [...APP_PAGES, ...OVERLAY_PAGES]) {
+      const html = await readRepoFile(page);
+      for (const marker of SNIPPET_MARKERS) expect(html, page).toContain(marker);
+      expect(html, page).not.toContain('data-theme="system"');
+      expect(html, page).not.toContain("prefers-color-scheme");
+    }
+  });
+
+  it("offers Light/Dark only and defaults poll overlays to Light with the slate accent", async () => {
+    const settings = await readRepoFile("examples/overlays/settings.html");
+    expect(settings).toContain("Light is the default. Your choice is saved on this device.");
+    expect(settings).toContain('name="theme" value="light"');
+    expect(settings).toContain('name="theme" value="dark"');
+    expect(settings).not.toContain('value="system"');
+
+    const multichatHtml = await readRepoFile("examples/overlays/multichat.html");
+    expect(multichatHtml).toContain('<html lang="es" data-accent="slate">');
+    expect(multichatHtml).toContain("Acento (pizarra)");
+    expect(multichatHtml).toMatch(/class="swatch slate is-active"[^>]*data-accent="slate"/);
+    expect(multichatHtml).toContain('id="pad-color" type="color" value="#334155"');
+    expect(multichatHtml).not.toContain("#6d8bf2");
+
+    const multichatJs = await readRepoFile("examples/overlays/app/multichat.js");
+    const pollSchema = multichatJs.slice(
+      multichatJs.indexOf('label: "Encuesta"'),
+      multichatJs.indexOf('id: "wheel"'),
+    );
+    expect(pollSchema).toContain('def: "light"');
+    expect(pollSchema).toContain('["light", "Claro"]');
+    expect(pollSchema).toContain('["dark", "Oscuro"]');
+    expect(pollSchema).not.toContain('"system"');
+    expect(multichatJs).toContain('placeholder: "#334155"');
+    expect(multichatJs).toContain('accent: "slate"');
+    expect(multichatJs).toContain('document.documentElement.dataset.accent = "slate"');
+    expect(multichatJs).toContain(
+      'const WHEEL_PALETTE = ["#334155", "#475569", "#64748b", "#1e293b", "#475569", "#64748b"];',
+    );
+    expect(multichatJs).not.toContain("#7c5cff");
+    expect(multichatJs).not.toContain('placeholder: "#6d8bf2"');
+
+    const overlaysHtml = await readRepoFile("examples/overlays/overlays.html");
+    const pollFields = overlaysHtml.slice(
+      overlaysHtml.indexOf('key: "theme"'),
+      overlaysHtml.indexOf('key: "hideAfter"'),
+    );
+    expect(overlaysHtml).toContain('desc: "Light by default; Dark optional."');
+    expect(pollFields).toContain('def: "light"');
+    expect(pollFields).toContain('["light", "Light"]');
+    expect(pollFields).toContain('["dark", "Dark"]');
+    expect(pollFields).not.toContain('"system"');
+    expect(overlaysHtml).toContain("like #334155");
+  });
+});
+
+describe("App token system", () => {
+  it("keeps Light default, Dark override, legacy aliases and restrained slate accents", async () => {
+    const css = await readRepoFile("examples/overlays/app/app.css");
+    expect(css).toContain(':root,\n:root[data-theme="light"]');
+    expect(css).toContain(':root[data-theme="dark"]');
+    for (const declaration of [
+      "--color-action: #334155;",
+      "--color-action-hover: #1e293b;",
+      "--color-action-active: #0f172a;",
+      "--color-on-action: #f8fafc;",
+      "--color-bg: #f8fafc;",
+      "--color-surface: #f1f5f9;",
+      "--color-surface-raised: #ffffff;",
+      "--color-border: #d5dce6;",
+      "--color-text: #0f172a;",
+      "--color-text-muted: #334155;",
+      "--color-text-faint: #475569;",
+      "--color-icon: #334155;",
+      "--color-icon-muted: #475569;",
+      "--color-focus-ring: #334155;",
+      "--color-accent: #334155;",
+      "--color-status-warning: #92400e;",
+      "--color-status-success: #166534;",
+      "--color-status-danger: #991b1b;",
+      "--color-status-live: #991b1b;",
+      "--color-action: #cbd5e1;",
+      "--color-on-action: #0f172a;",
+      "--color-bg: #0f1115;",
+      "--color-surface: #161a21;",
+      "--color-surface-raised: #1e2530;",
+      "--color-border: #2a313d;",
+      "--color-text: #e5e9f0;",
+      "--color-text-muted: #c3cad6;",
+      "--color-text-faint: #94a3b8;",
+      "--color-icon: #cbd5e1;",
+      "--color-icon-muted: #94a3b8;",
+      "--color-focus-ring: #cbd5e1;",
+      "--color-accent: #cbd5e1;",
+      "--color-status-warning: #e0b252;",
+      "--color-status-success: #86c9a4;",
+      "--color-status-danger: #e69a9a;",
+      "--color-status-live: #e08c8c;",
+    ]) {
+      expect(css).toContain(declaration);
+    }
+    for (const alias of [
+      "--bg: var(--color-bg);",
+      "--surface: var(--color-surface);",
+      "--line: var(--color-border);",
+      "--text: var(--color-text);",
+      "--muted: var(--color-text-muted);",
+      "--icon: var(--color-icon);",
+      "--accent: var(--color-accent);",
+      "--accent-btn: var(--color-action);",
+      "--accent-btn-hover: var(--color-action-hover);",
+      "--accent-text: var(--color-on-action);",
+      "--accent-soft: var(--color-accent-soft);",
+      "--focus: var(--color-focus-ring);",
+    ]) {
+      expect(css).toContain(alias);
+    }
+    expect(css).toContain("--button-primary-border: color-mix(in srgb, var(--color-accent) 30%, transparent);");
+    expect(css).toContain("--button-secondary-focus: var(--color-focus-ring);");
+    expect(css).toContain("--input-primary-focus: var(--color-focus-ring);");
+    expect(css).not.toContain("prefers-color-scheme");
+
+    const multichatCss = await readRepoFile("examples/overlays/app/multichat.css");
+    expect(multichatCss).toContain(':root,\n:root[data-theme="light"]');
+    expect(multichatCss).toContain(':root[data-theme="dark"]');
+    for (const declaration of [
+      "--color-action: #334155;",
+      "--color-bg: #f8fafc;",
+      "--color-text: #0f172a;",
+      "--color-icon: #334155;",
+      "--color-accent: #334155;",
+      "--color-status-warning: #92400e;",
+      "--color-status-success: #166534;",
+      "--color-status-danger: #991b1b;",
+      "--color-action: #cbd5e1;",
+      "--color-bg: #0f1115;",
+      "--color-text: #e5e9f0;",
+      "--color-icon: #cbd5e1;",
+      "--color-accent: #cbd5e1;",
+      "--color-status-warning: #e0b252;",
+      "--color-status-success: #86c9a4;",
+      "--color-status-danger: #e69a9a;",
+      "--color-platform-tiktok: #334155;",
+      "--color-platform-tiktok: #cbd5e1;",
+      "--color-swatch-slate: #334155;",
+      "--color-swatch-slate: #cbd5e1;",
+      "--icon: var(--color-icon);",
+    ]) {
+      expect(multichatCss).toContain(declaration);
+    }
+    expect(multichatCss).toContain(".swatch.is-active");
+    expect(multichatCss).toContain("border-color: var(--color-accent);");
+    expect(multichatCss).toContain("box-shadow: 0 0 0 2px var(--bg);");
+    expect(multichatCss).toContain("fill: var(--icon);");
+    expect(multichatCss).toContain("stroke: var(--icon);");
+    expect(multichatCss).not.toContain("[data-accent");
+    expect(multichatCss).not.toContain("prefers-color-scheme");
+    expect(multichatCss).toContain("Legacy accent selectors");
+
+    const goliveCss = await readRepoFile("examples/overlays/app/golive.css");
+    expect(goliveCss).not.toContain("prefers-color-scheme");
+    expect(goliveCss).toContain("saturate(115%)");
+  });
+
+  it("meets WCAG AA contrast on app and overlay text/control pairs", () => {
+    const pairs: [string, string, string][] = [
+      ["light text", "#0f172a", "#f8fafc"],
+      ["light muted", "#334155", "#f8fafc"],
+      ["light faint", "#475569", "#f8fafc"],
+      ["light icon", "#334155", "#f8fafc"],
+      ["light action", "#334155", "#f8fafc"],
+      ["light warning", "#92400e", "#fffbeb"],
+      ["light success", "#166534", "#f0fdf4"],
+      ["light danger", "#991b1b", "#fef2f2"],
+      ["dark text", "#e5e9f0", "#0f1115"],
+      ["dark muted", "#c3cad6", "#0f1115"],
+      ["dark faint", "#94a3b8", "#0f1115"],
+      ["dark icon", "#cbd5e1", "#0f1115"],
+      ["dark action", "#cbd5e1", "#0f172a"],
+      ["dark warning", "#e0b252", "#2a2316"],
+      ["dark success", "#86c9a4", "#14251d"],
+      ["dark danger", "#e69a9a", "#2a1a1c"],
+      ["dark live", "#e08c8c", "#161a21"],
+      ["overlay light success", "#166534", "#ffffff"],
+      ["overlay dark success", "#86c9a4", "#0f1115"],
+      ["overlay dark danger", "#e69a9a", "#0f1115"],
+      ["overlay dark warning", "#e0b252", "#0f1115"],
+    ];
+    for (const [label, foreground, background] of pairs) {
+      expect(contrast(foreground, background), label).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe("No decorative gradients or legacy bright accents", () => {
+  it("keeps only the functional checkerboards and HUD fade mask", async () => {
+    const plainFiles = [
+      "examples/overlays/app/app.css",
+      "examples/overlays/app/golive.css",
+      "examples/overlays/overlays/overlays-theme.css",
+      "examples/overlays/overlays/alerts.html",
+      "examples/overlays/overlays/chat.html",
+      "examples/overlays/overlays/goal.html",
+      "examples/overlays/overlays/leaderboard.html",
+      "examples/overlays/overlays/poll.html",
+      "examples/overlays/overlays/timer.html",
+      "examples/overlays/overlays/wheel.html",
+      "examples/overlays/overlays/actions.html",
+    ];
+    for (const file of plainFiles) {
+      const text = await readRepoFile(file);
+      expect(text, file).not.toMatch(/(?:linear|radial|conic|repeating-conic)-gradient\(/);
+    }
+
+    const multichatCss = await readRepoFile("examples/overlays/app/multichat.css");
+    const cssGradients = multichatCss.match(/(?:linear|radial|conic|repeating-conic)-gradient\(/g) ?? [];
+    expect(cssGradients).toEqual(["repeating-conic-gradient("]);
+    expect(multichatCss).toContain("repeating-conic-gradient(var(--color-checker-1) 0% 25%");
+
+    const overlaysHtml = await readRepoFile("examples/overlays/overlays.html");
+    const htmlGradients = overlaysHtml.match(/(?:linear|radial|conic|repeating-conic)-gradient\(/g) ?? [];
+    expect(htmlGradients).toEqual(["repeating-conic-gradient("]);
+
+    const hud = await readRepoFile("examples/overlays/overlays/hud.html");
+    const hudGradients = hud.match(/(?:linear|radial|conic|repeating-conic)-gradient\(/g) ?? [];
+    expect(hudGradients).toEqual(["linear-gradient(", "linear-gradient("]);
+    expect(hud).toContain("mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 100%);");
+    expect(hud).not.toContain("radial-gradient");
+  });
+
+  it("removes old bright palette values from the theme surface", async () => {
+    const files = [
+      ...APP_PAGES,
+      ...OVERLAY_PAGES,
+      "examples/overlays/app/app.css",
+      "examples/overlays/app/golive.css",
+      "examples/overlays/app/multichat.css",
+      "examples/overlays/app/multichat.js",
+      "examples/overlays/app/library.js",
+      "examples/overlays/app/shell.js",
+      "examples/overlays/overlays/overlays-theme.css",
+      "examples/overlays/overlays/overlays-fx.js",
+    ];
+    for (const file of files) {
+      const text = (await readRepoFile(file)).toLowerCase();
+      for (const color of LEGACY_BRIGHT_COLORS) {
+        expect(text, `${file} contains ${color}`).not.toContain(color);
+      }
+    }
+  });
+});
+
+describe("Theme-aware icon polarity and media fallbacks", () => {
+  it("maps SVG icons through --icon/currentColor and neutral media fallbacks", async () => {
+    const appCss = await readRepoFile("examples/overlays/app/app.css");
+    expect(appCss).toContain("--icon: var(--color-icon);");
+    expect(appCss).toContain("--color-icon: #334155;");
+    expect(appCss).toContain("--color-icon: #cbd5e1;");
+    expect(appCss).toContain("%23475569");
+    expect(appCss).toContain("%23cbd5e1");
+
+    const shell = await readRepoFile("examples/overlays/app/shell.js");
+    expect(shell).toContain('stroke: "currentColor"');
+
+    const themeCss = await readRepoFile("examples/overlays/overlays/overlays-theme.css");
+    expect(themeCss).toContain("--studio-icon: #334155;");
+    expect(themeCss).toContain("--studio-icon: #cbd5e1;");
+    expect(themeCss).toContain("--glass-icon: var(--studio-icon);");
+
+    const hud = await readRepoFile("examples/overlays/overlays/hud.html");
+    expect(hud).toContain("--icon: #334155;");
+    expect(hud).toContain("--icon: #cbd5e1;");
+    expect(hud).toContain("stroke: var(--icon);");
+    expect(hud).toContain("fill: currentColor;");
+    expect(hud).toContain('tiktok: "var(--tiktok)"');
+    expect(hud).toContain('twitch: "var(--twitch)"');
+
+    const fx = await readRepoFile("examples/overlays/overlays/overlays-fx.js");
+    expect(fx).toContain("fill=\"currentColor\"");
+    expect(fx).not.toContain("rgba(0,0,0");
+    expect(fx).not.toContain("rgba(0, 0, 0");
+
+    const media = await readRepoFile("examples/overlays/media.html");
+    expect(media).toContain('accent: read("--accent", "#334155")');
+    expect(media).toContain('faint: read("--faint", "#64748b")');
+    expect(media).toContain('text: read("--text", "#0f172a")');
+
+    const library = await readRepoFile("examples/overlays/app/library.js");
+    expect(library).toContain('accent: read("--accent", "#334155")');
+    expect(library).toContain('faint: read("--border", "#d5dce6")');
+    expect(library).toContain('text: read("--text", "#0f172a")');
+  });
+});
+
+describe("Shared overlay theme and standalone overlays", () => {
+  it("uses Light glass defaults with a Dark override and restrained alias tokens", async () => {
+    const css = await readRepoFile("examples/overlays/overlays/overlays-theme.css");
+    for (const declaration of [
+      "--studio-surface: rgba(255, 255, 255, 0.86);",
+      "--studio-surface-strong: rgba(255, 255, 255, 0.94);",
+      "--studio-border: rgba(15, 23, 42, 0.14);",
+      "--studio-text: #0f172a;",
+      "--studio-muted: #334155;",
+      "--studio-faint: #475569;",
+      "--studio-icon: #334155;",
+      "--studio-on-accent: #f8fafc;",
+      "--glass-bg-solid: #ffffff;",
+      "--glass-gold: #334155;",
+      "--glass-pink: #475569;",
+      "--glass-cyan: #334155;",
+      "--glass-green: #166534;",
+      "--glass-red: #991b1b;",
+      "--glass-amber: #92400e;",
+      "--glass-violet: #475569;",
+      "--studio-surface: rgba(15, 17, 21, 0.78);",
+      "--studio-surface-strong: rgba(15, 17, 21, 0.88);",
+      "--studio-border: rgba(226, 232, 240, 0.16);",
+      "--studio-text: #e5e9f0;",
+      "--studio-muted: #c3cad6;",
+      "--studio-faint: #94a3b8;",
+      "--studio-icon: #cbd5e1;",
+      "--studio-on-accent: #0f172a;",
+      "--glass-bg-solid: #0f1115;",
+      "--glass-gold: #cbd5e1;",
+      "--glass-pink: #94a3b8;",
+      "--glass-cyan: #cbd5e1;",
+      "--glass-green: #86c9a4;",
+      "--glass-red: #e69a9a;",
+      "--glass-amber: #e0b252;",
+      "--glass-violet: #94a3b8;",
+    ]) {
+      expect(css).toContain(declaration);
+    }
+    expect(css).toContain(':root[data-theme="dark"]');
+    expect(css).toContain("--glass-icon: var(--studio-icon);");
+    expect(css).toContain("background: rgba(100, 116, 139, 0.12);");
+    expect(css).not.toContain("radial-gradient");
+    expect(css).not.toContain("prefers-color-scheme");
+  });
+
+  it("uses tokens in alerts, goal, chat and leaderboard overlays", async () => {
+    const alerts = await readRepoFile("examples/overlays/overlays/alerts.html");
+    expect(alerts).not.toContain("tl-spec-flash");
+    expect(alerts).not.toContain("#1b1e24");
+    expect(alerts).toContain("--studio-alert-accent: var(--glass-gold);");
+    expect(alerts).toContain("color: var(--studio-on-accent);");
+    expect(alerts).toContain("background: var(--studio-alert-accent);");
+    expect(alerts).not.toMatch(/(?:linear|radial|conic)-gradient\(/);
+
+    const goal = await readRepoFile("examples/overlays/overlays/goal.html");
+    expect(goal).not.toContain("goalColorAt(");
+    expect(goal).not.toContain("hexToRgba(");
+    expect(goal).toContain("--goal-color: var(--glass-red);");
+    expect(goal).toContain('const color = done ? "var(--glass-green)" : "var(--glass-red)";');
+    expect(goal).toContain("color-mix(in srgb, ${color} 40%, transparent)");
+
+    const chat = await readRepoFile("examples/overlays/overlays/chat.html");
+    expect(chat).toContain(
+      "color: color-mix(in srgb, var(--user-color, var(--glass-cyan)) 35%, var(--studio-text));",
+    );
+    expect(chat).toContain("color: var(--glass-gold);");
+
+    const leaderboard = await readRepoFile("examples/overlays/overlays/leaderboard.html");
+    expect(leaderboard).toContain(
+      "color: color-mix(in srgb, var(--user-color, var(--glass-cyan)) 35%, var(--studio-text));",
+    );
+    expect(leaderboard).toContain('const rgb = rank < prevRank ? "100, 116, 139" : "146, 64, 14";');
+    expect(leaderboard).not.toContain("125, 211, 252");
+    expect(leaderboard).not.toContain("251, 146, 60");
+  });
+
+  it("themes HUD, poll, timer, wheel and the OBS actions player consistently", async () => {
+    const hud = await readRepoFile("examples/overlays/overlays/hud.html");
+    expect(hud).toContain("--text: #0f172a;");
+    expect(hud).toContain("--text: #e5e9f0;");
+    expect(hud).toContain("--icon: #334155;");
+    expect(hud).toContain("--icon: #cbd5e1;");
+    expect(hud).toContain("background: var(--surface);\n        color: var(--text);\n        border: 1px solid var(--line-strong);");
+    expect(hud).toContain("background: var(--faint);");
+    expect(hud).toContain(':root[data-theme="dark"] .hud-panel');
+    expect(hud).not.toContain("rgba(10, 12, 20");
+
+    const poll = await readRepoFile("examples/overlays/overlays/poll.html");
+    expect(poll).toContain("&theme=dark     dark | light                (default light)");
+    expect(poll).toContain("&accent=#334155 bar color                     (default #334155)");
+    expect(poll).toContain("--accent: #334155;");
+    expect(poll).toContain("--accent: #cbd5e1;");
+    expect(poll).toContain("--success: #166534;");
+    expect(poll).toContain("--success: #86c9a4;");
+    expect(poll).toContain("--danger: #991b1b;");
+    expect(poll).toContain("--danger: #e69a9a;");
+    expect(poll).toContain('if (themeOverride === "dark" || themeOverride === "light")');
+    expect(poll).toContain("document.documentElement.dataset.theme = themeOverride;");
+    expect(poll).not.toContain("lighten(");
+    expect(poll).not.toContain("--accent-2");
+    expect(poll).not.toContain("bar gradient start");
+
+    const timer = await readRepoFile("examples/overlays/overlays/timer.html");
+    for (const declaration of [
+      "--card: rgba(255, 255, 255, 0.92);",
+      "--text: #0f172a;",
+      "--label: #92400e;",
+      "--danger: #991b1b;",
+      "--toast: #166534;",
+      "--shadow: 0 8px 30px rgba(15, 23, 42, 0.16);",
+      "--card: rgba(15, 17, 21, 0.82);",
+      "--text: #e5e9f0;",
+      "--label: #e0b252;",
+      "--danger: #e69a9a;",
+      "--toast: #86c9a4;",
+      "--shadow: 0 8px 30px rgba(0, 0, 0, 0.35);",
+    ]) {
+      expect(timer).toContain(declaration);
+    }
+    expect(timer).toContain("color: var(--text);");
+    expect(timer).toContain("background: var(--card);");
+    expect(timer).toContain("box-shadow: var(--shadow);");
+    expect(timer).toContain("text-shadow: none;");
+
+    const wheel = await readRepoFile("examples/overlays/overlays/wheel.html");
+    expect(wheel).toContain(":root[data-theme=\"dark\"]");
+    expect(wheel).toContain("--text: #0f172a;");
+    expect(wheel).toContain("--text: #e5e9f0;");
+    expect(wheel).toContain("--segment-stroke: rgba(15, 23, 42, 0.22);");
+    expect(wheel).toContain("--segment-stroke: rgba(226, 232, 240, 0.22);");
+    expect(wheel).toContain("function labelInk(hex)");
+    expect(wheel).toContain('getPropertyValue("--segment-stroke")');
+    expect(wheel).toContain('window.addEventListener("afklivedesk:theme"');
+    expect(wheel).toContain(
+      'const PALETTE = ["#334155", "#475569", "#64748b", "#1e293b", "#64748b", "#334155"];',
+    );
+
+    const actions = await readRepoFile("examples/overlays/overlays/actions.html");
+    expect(actions).toContain("Fixed neutral contrast over arbitrary OBS media");
+    expect(actions).toContain("background: rgba(15, 17, 21, 0.88);");
+    expect(actions).toContain("background: rgba(15, 17, 21, 0.78);");
+    expect(actions).not.toContain("color: #fff;");
+  });
+
+  it("keeps neutral palettes and explicit status colors in overlays-fx.js", async () => {
+    const fx = await readRepoFile("examples/overlays/overlays/overlays-fx.js");
+    const paletteStart = fx.indexOf("export const USER_PALETTE");
+    const paletteEnd = fx.indexOf("/** FNV-1a");
+    expect(paletteStart).toBeGreaterThanOrEqual(0);
+    expect(paletteEnd).toBeGreaterThan(paletteStart);
+    const palette = fx.slice(paletteStart, paletteEnd).match(/#[0-9a-f]{6}/gi) ?? [];
+    expect(palette.length).toBe(24);
+    for (const color of palette) {
+      expect(["#334155", "#475569", "#64748b", "#94a3b8", "#1e293b"], color).toContain(
+        color.toLowerCase(),
+      );
+    }
+    expect(fx).toContain('start: "#991b1b"');
+    expect(fx).toContain('middle: "#92400e"');
+    expect(fx).toContain('end: "#166534"');
+    expect(fx).toContain("Restrained slate palette");
+    expect(fx).not.toContain("Tailwind-300-ish");
+  });
+});

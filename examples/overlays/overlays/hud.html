@@ -17,33 +17,68 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>AFK LiveDesk HUD</title>
+    <script>
+      try {
+        var t = localStorage.getItem("afklivedesk.theme");
+        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
+        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
+        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
+      } catch {}
+    </script>
     <style>
       :root {
-        --bg: rgba(16, 16, 22, var(--hud-opacity, 0.85));
-        --bg-hover: rgba(20, 20, 28, var(--hud-opacity, 0.85));
-        --surface: rgba(24, 24, 32, var(--hud-opacity, 0.85));
-        --line: rgba(255, 255, 255, 0.08);
-        --line-strong: rgba(255, 255, 255, 0.15);
-        --text: #f0f0f5;
-        --muted: #9aa0aa;
-        --faint: rgba(255, 255, 255, 0.06);
-        --accent: #7c5cff;
-        --accent-soft: rgba(124, 92, 255, 0.18);
-        --success: #22c55e;
-        --warning: #facc15;
-        --danger: #ef4444;
+        color-scheme: light;
+        --bg: rgba(255, 255, 255, var(--hud-opacity, 0.88));
+        --bg-hover: rgba(241, 245, 249, var(--hud-opacity, 0.9));
+        --surface: rgba(255, 255, 255, 0.94);
+        --line: rgba(15, 23, 42, 0.10);
+        --line-strong: rgba(15, 23, 42, 0.18);
+        --text: #0f172a;
+        --muted: #334155;
+        --faint: rgba(15, 23, 42, 0.06);
+        --icon: #334155;
+        --icon-muted: #475569;
+        --accent: #334155;
+        --accent-soft: rgba(51, 65, 85, 0.12);
+        --success: #166534;
+        --warning: #92400e;
+        --danger: #991b1b;
         --radius: 12px;
         --radius-sm: 8px;
-        --shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+        --shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+        --text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
         --font: system-ui, -apple-system, "Segoe UI", sans-serif;
         --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        /* Platform identity colors (shared with the multichat hub cards). */
-        --tiktok: #ff2d55;
-        --twitch: #9146ff;
-        --kick: #53fc18;
-        --youtube: #ff0033;
+        /* Platform identity colors: neutral slate, theme-aware. */
+        --tiktok: #334155;
+        --twitch: #475569;
+        --kick: #64748b;
+        --youtube: #334155;
       }
-
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: rgba(15, 17, 21, var(--hud-opacity, 0.86));
+        --bg-hover: rgba(30, 37, 48, var(--hud-opacity, 0.88));
+        --surface: rgba(30, 37, 48, 0.94);
+        --line: rgba(226, 232, 240, 0.10);
+        --line-strong: rgba(226, 232, 240, 0.20);
+        --text: #e5e9f0;
+        --muted: #94a3b8;
+        --faint: rgba(226, 232, 240, 0.06);
+        --icon: #cbd5e1;
+        --icon-muted: #94a3b8;
+        --accent: #cbd5e1;
+        --accent-soft: rgba(203, 213, 225, 0.14);
+        --success: #86c9a4;
+        --warning: #e0b252;
+        --danger: #e69a9a;
+        --shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+        --text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+        --tiktok: #cbd5e1;
+        --twitch: #94a3b8;
+        --kick: #94a3b8;
+        --youtube: #cbd5e1;
+      }
       * {
         box-sizing: border-box;
       }
@@ -72,13 +107,16 @@
         max-width: calc(100% - 28px);
         display: flex;
         flex-direction: column;
-        background: color-mix(in srgb, rgb(10 13 20) calc(var(--hud-opacity, 0.85) * 100%), transparent);
-        backdrop-filter: blur(12px) saturate(130%);
-        -webkit-backdrop-filter: blur(12px) saturate(130%);
-        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: color-mix(in srgb, #ffffff calc(var(--hud-opacity, 0.88) * 100%), transparent);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid var(--line-strong);
         border-radius: var(--radius);
         box-shadow: var(--shadow);
         overflow: hidden;
+      }
+      :root[data-theme="dark"] .hud-panel {
+        background: color-mix(in srgb, #0f1115 calc(var(--hud-opacity, 0.86) * 100%), transparent);
       }
 
       /* Click-through mode: all pointer events pass through */
@@ -104,7 +142,7 @@
         cursor: move;
         user-select: none;
         z-index: 10;
-        background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent);
+        background: var(--faint);
         border-bottom: 1px solid var(--line);
       }
 
@@ -126,7 +164,7 @@
       .hud-drag-title svg {
         width: 14px;
         height: 14px;
-        stroke: var(--accent);
+        stroke: var(--icon);
       }
 
       .hud-drag-controls {
@@ -140,7 +178,7 @@
         border: none;
         border-radius: 6px;
         background: var(--surface);
-        color: var(--muted);
+        color: var(--icon-muted);
         cursor: pointer;
         display: flex;
         align-items: center;
@@ -152,7 +190,7 @@
 
       .hud-drag-btn:hover {
         background: var(--accent-soft);
-        color: var(--accent);
+        color: var(--icon);
       }
 
       .hud-drag-btn svg {
@@ -177,7 +215,7 @@
         align-items: center;
         gap: 8px;
         padding: 6px 10px;
-        background: rgba(255, 255, 255, 0.04);
+        background: var(--faint);
         border: 1px solid var(--line);
         border-radius: var(--radius-sm);
         min-height: 34px;
@@ -272,7 +310,7 @@
         gap: 5px;
         padding: 2px 8px;
         border-radius: 999px;
-        background: rgba(255, 255, 255, 0.05);
+        background: var(--faint);
         border: 1px solid var(--line);
         border-inline-start: 3px solid var(--plat-color, var(--accent));
         font-size: 11.5px;
@@ -330,7 +368,7 @@
         margin: 0 -4px;
         font-size: 14.5px;
         line-height: 1.38;
-        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+        text-shadow: var(--text-shadow);
         /* Upper fade so messages dissolve as they leave the top edge. */
         -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 100%);
         mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 100%);
@@ -367,7 +405,7 @@
         gap: 10px;
         padding: 7px 10px;
         border-radius: var(--radius-sm);
-        background: rgba(255, 255, 255, 0.04);
+        background: var(--faint);
         border: 1px solid var(--line);
         border-inline-start: 3px solid var(--plat-color, var(--accent));
         animation: slideUp 0.25s ease-out;
@@ -481,36 +519,36 @@
       }
 
       .feed-type-badge.chat {
-        background: rgba(124, 92, 255, 0.18);
+        background: var(--accent-soft);
         color: var(--accent);
       }
       .feed-type-badge.gift {
-        background: rgba(255, 209, 102, 0.18);
-        color: #ffd166;
+        background: color-mix(in srgb, var(--warning) 16%, transparent);
+        color: var(--warning);
       }
       .feed-type-badge.follow {
-        background: rgba(127, 220, 255, 0.18);
-        color: #7fdcff;
+        background: var(--accent-soft);
+        color: var(--icon);
       }
       .feed-type-badge.subscribe {
-        background: rgba(255, 122, 217, 0.18);
-        color: #ff7ad9;
+        background: var(--accent-soft);
+        color: var(--icon);
       }
       .feed-type-badge.share {
-        background: rgba(157, 255, 157, 0.18);
-        color: #9dff9d;
+        background: color-mix(in srgb, var(--success) 16%, transparent);
+        color: var(--success);
       }
       .feed-type-badge.bits {
-        background: rgba(255, 209, 102, 0.18);
-        color: #ffd166;
+        background: color-mix(in srgb, var(--warning) 16%, transparent);
+        color: var(--warning);
       }
       .feed-type-badge.raid {
-        background: rgba(127, 220, 255, 0.18);
-        color: #7fdcff;
+        background: var(--accent-soft);
+        color: var(--icon);
       }
       .feed-type-badge.special {
-        background: rgba(255, 122, 217, 0.18);
-        color: #ff7ad9;
+        background: var(--accent-soft);
+        color: var(--icon);
       }
 
       .feed-text {
@@ -523,7 +561,7 @@
 
       .feed-text .gift-name {
         font-weight: 600;
-        color: #ffd166;
+        color: var(--warning);
       }
 
       .feed-text .amount {
@@ -588,7 +626,7 @@
       .hud-resize-handle svg {
         width: 16px;
         height: 16px;
-        stroke: var(--muted);
+        stroke: var(--icon-muted);
       }
 
       .hud-toast {
@@ -599,8 +637,9 @@
         z-index: 20;
         padding: 6px 12px;
         border-radius: 8px;
-        background: rgba(10, 12, 20, 0.92);
-        color: #fff;
+        background: var(--surface);
+        color: var(--text);
+        border: 1px solid var(--line-strong);
         font-size: 12px;
         max-width: 90%;
         text-align: center;
@@ -612,7 +651,9 @@
         opacity: 1;
       }
       .hud-toast.error {
-        background: rgba(190, 40, 60, 0.94);
+        background: var(--surface);
+        color: var(--danger);
+        border-color: var(--danger);
       }
 
       /* Reduced motion */
@@ -632,8 +673,12 @@
       /* High contrast mode adjustments */
       @media (prefers-contrast: high) {
         :root {
-          --line: rgba(255, 255, 255, 0.3);
-          --line-strong: rgba(255, 255, 255, 0.5);
+          --line: rgba(15, 23, 42, 0.35);
+          --line-strong: rgba(15, 23, 42, 0.55);
+        }
+        :root[data-theme="dark"] {
+          --line: rgba(226, 232, 240, 0.35);
+          --line-strong: rgba(226, 232, 240, 0.55);
         }
       }
     </style>
@@ -855,10 +900,10 @@
         youtube: "#icon-youtube",
       };
       const PLATFORM_COLOR = {
-        tiktok: "#ff2d55",
-        twitch: "#9146ff",
-        kick: "#53fc18",
-        youtube: "#ff0033",
+        tiktok: "var(--tiktok)",
+        twitch: "var(--twitch)",
+        kick: "var(--kick)",
+        youtube: "var(--youtube)",
       };
       const PLATFORM_ORDER = ["tiktok", "twitch", "kick", "youtube"];
 

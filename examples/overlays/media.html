@@ -7,7 +7,9 @@
     <script>
       try {
         var t = localStorage.getItem("afklivedesk.theme");
-        document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : "system";
+        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
+        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
+        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
       } catch {}
     </script>
     <link rel="icon" href="data:," />
@@ -265,7 +267,7 @@
         box-shadow: var(--shadow);
       }
       dialog.recorder::backdrop {
-        background: rgba(10, 10, 14, 0.45);
+        background: var(--color-scrim, rgba(15, 23, 42, 0.35));
       }
       .rec-head {
         display: flex;
@@ -1535,9 +1537,9 @@
         const style = getComputedStyle(document.documentElement);
         const read = (name, fallback) => style.getPropertyValue(name).trim() || fallback;
         return {
-          accent: read("--accent", "#d62d6b"),
-          faint: read("--faint", "#9d9da8"),
-          text: read("--text", "#1c1c21"),
+          accent: read("--accent", "#334155"),
+          faint: read("--faint", "#64748b"),
+          text: read("--text", "#0f172a"),
         };
       }
 

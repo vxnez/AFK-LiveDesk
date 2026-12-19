@@ -18,6 +18,14 @@
   <head>
     <meta charset="utf-8" />
     <title>AFK LiveDesk · wheel</title>
+    <script>
+      try {
+        var t = localStorage.getItem("afklivedesk.theme");
+        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
+        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
+        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
+      } catch {}
+    </script>
     <style>
       html,
       body {
@@ -28,7 +36,33 @@
           -apple-system,
           "Segoe UI",
           sans-serif;
-        color: #fff;
+        color: var(--text);
+      }
+      :root {
+        color-scheme: light;
+        --text: #0f172a;
+        --accent: #334155;
+        --ring: rgba(255, 255, 255, 0.92);
+        --ring-shadow: 0 14px 40px rgba(15, 23, 42, 0.22);
+        --hub: #ffffff;
+        --hub-ring: rgba(15, 23, 42, 0.18);
+        --banner: rgba(255, 255, 255, 0.94);
+        --banner-shadow: 0 8px 30px rgba(15, 23, 42, 0.16);
+        --caption-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
+        --segment-stroke: rgba(15, 23, 42, 0.22);
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --text: #e5e9f0;
+        --accent: #cbd5e1;
+        --ring: rgba(15, 17, 21, 0.85);
+        --ring-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+        --hub: #1e2530;
+        --hub-ring: rgba(226, 232, 240, 0.2);
+        --banner: rgba(15, 17, 21, 0.86);
+        --banner-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+        --caption-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+        --segment-stroke: rgba(226, 232, 240, 0.22);
       }
       .wheel {
         position: fixed;
@@ -50,7 +84,7 @@
         letter-spacing: 0.04em;
         text-transform: uppercase;
         margin: 0 0 10px;
-        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+        text-shadow: var(--caption-shadow);
       }
       .caption.gone {
         display: none;
@@ -67,8 +101,8 @@
         display: block;
         border-radius: 50%;
         box-shadow:
-          0 0 0 8px rgba(16, 16, 22, 0.85),
-          0 14px 40px rgba(0, 0, 0, 0.4);
+          0 0 0 8px var(--ring),
+          var(--ring-shadow);
       }
       .pointer {
         position: absolute;
@@ -79,8 +113,8 @@
         height: 0;
         border-left: 14px solid transparent;
         border-right: 14px solid transparent;
-        border-top: 26px solid #ff4f8b;
-        filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.5));
+        border-top: 26px solid var(--accent);
+        filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
         z-index: 2;
       }
       .hub {
@@ -90,8 +124,8 @@
         width: 14%;
         height: 14%;
         border-radius: 50%;
-        background: radial-gradient(circle at 35% 30%, #3a3a46, #14141a 70%);
-        box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.18);
+        background: var(--hub);
+        box-shadow: 0 0 0 4px var(--hub-ring);
         z-index: 1;
       }
       .banner {
@@ -99,10 +133,10 @@
         max-width: calc(var(--w, 360px) + 60px);
         padding: 10px 16px;
         border-radius: 14px;
-        background: rgba(16, 16, 22, 0.85);
+        background: var(--banner);
         font-weight: 800;
         font-size: 20px;
-        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+        box-shadow: var(--banner-shadow);
         opacity: 0;
         transform: translateY(8px) scale(0.96);
         transition:
@@ -153,11 +187,21 @@
       if (captionText) caption.textContent = captionText;
       else caption.classList.add("gone");
 
-      const PALETTE = ["#e5484d", "#3e63dd", "#30a46c", "#f5ae99", "#8e4ec6", "#0091ff"];
+      const PALETTE = ["#334155", "#475569", "#64748b", "#1e293b", "#64748b", "#334155"];
       let segments = [];
       let rotation = 0; // degrees, clockwise, accumulated
       let animating = false;
       let bannerTimer;
+
+      function labelInk(hex) {
+        const raw = String(hex || "").replace("#", "");
+        const full = raw.length === 3 ? raw.split("").map((c) => c + c).join("") : raw;
+        if (!/^[0-9a-f]{6}$/i.test(full)) return "#ffffff";
+        const rgb = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) / 255);
+        const lin = rgb.map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+        const lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+        return lum > 0.45 ? "#0f172a" : "#ffffff";
+      }
 
       function draw() {
         const ratio = window.devicePixelRatio || 1;
@@ -180,7 +224,7 @@
           ctx.closePath();
           ctx.fillStyle = segment.color || PALETTE[index % PALETTE.length];
           ctx.fill();
-          ctx.strokeStyle = "rgba(16,16,22,0.55)";
+          ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--segment-stroke").trim() || "rgba(15,23,42,0.22)";
           ctx.lineWidth = Math.max(1.5, radius * 0.012);
           ctx.stroke();
           // Label along the arc middle, kept upright-ish and truncated.
@@ -200,14 +244,19 @@
           ctx.textBaseline = "middle";
           const max = radius * 0.74;
           while (label.length > 1 && ctx.measureText(label).width > max) label = `${label.slice(0, -2)}…`;
-          ctx.fillStyle = "rgba(0,0,0,0.4)";
+          const ink = labelInk(segment.color || PALETTE[index % PALETTE.length]);
+          ctx.fillStyle = ink === "#ffffff" ? "rgba(15,23,42,0.45)" : "rgba(255,255,255,0.5)";
           ctx.fillText(label, flip ? -radius * 0.14 + 1 : radius - 10 + 1, 1);
-          ctx.fillStyle = "#fff";
+          ctx.fillStyle = ink;
           ctx.fillText(label, flip ? -radius * 0.14 : radius - 10, 0);
           ctx.restore();
           angle += sweep;
         });
       }
+
+      window.addEventListener("afklivedesk:theme", () => {
+        if (segments.length > 0) draw();
+      });
 
       function setSegments(next) {
         segments = next;
@@ -282,12 +331,12 @@
 
       if (demo) {
         setSegments([
-          { id: "d1", label: "Micro 5 min", weight: 3, color: "#e5484d" },
-          { id: "d2", label: "Canción a petición", weight: 2, color: "#3e63dd" },
-          { id: "d3", label: "Silly hat", weight: 2, color: "#30a46c" },
-          { id: "d4", label: "Revista del chat", weight: 1, color: "#f5ae99" },
-          { id: "d5", label: "10 sentadillas", weight: 2, color: "#8e4ec6" },
-          { id: "d6", label: "Duplo random", weight: 1, color: "#0091ff" },
+          { id: "d1", label: "Micro 5 min", weight: 3, color: "#334155" },
+          { id: "d2", label: "Canción a petición", weight: 2, color: "#475569" },
+          { id: "d3", label: "Silly hat", weight: 2, color: "#64748b" },
+          { id: "d4", label: "Revista del chat", weight: 1, color: "#1e293b" },
+          { id: "d5", label: "10 sentadillas", weight: 2, color: "#64748b" },
+          { id: "d6", label: "Duplo random", weight: 1, color: "#334155" },
         ]);
         const spinRandom = () => {
           if (animating || segments.length === 0) return;

@@ -6,8 +6,8 @@
   Hides itself when there is no poll; shows animated bars, votes and a countdown.
   Options:
     &demo=1         loop a sample poll locally (no server needed)
-    &theme=dark     dark | light                (default dark)
-    &accent=#ff4f8b bar gradient start color    (default #ff4f8b)
+    &theme=dark     dark | light                (default light)
+    &accent=#334155 bar color                     (default #334155)
     &width=420      card width in px, 280-720   (default 420)
     &hideAfter=15   seconds the result stays on screen after closing, 0 = keep (default 15)
     &token=…        if the server requires one
@@ -16,20 +16,36 @@
   <head>
     <meta charset="utf-8" />
     <title>AFK LiveDesk · poll</title>
+    <script>
+      try {
+        var t = localStorage.getItem("afklivedesk.theme");
+        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
+        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
+        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
+      } catch {}
+    </script>
     <style>
       :root {
-        --accent: #ff4f8b;
-        --accent-2: #ffd166;
-        --card: rgba(16, 16, 22, 0.78);
-        --text: #ffffff;
-        --muted: rgba(255, 255, 255, 0.65);
-        --track: rgba(255, 255, 255, 0.14);
-      }
-      .light {
+        color-scheme: light;
+        --accent: #334155;
+        --success: #166534;
+        --danger: #991b1b;
         --card: rgba(255, 255, 255, 0.92);
-        --text: #16161d;
-        --muted: rgba(22, 22, 29, 0.6);
-        --track: rgba(22, 22, 29, 0.1);
+        --text: #0f172a;
+        --muted: #334155;
+        --track: rgba(15, 23, 42, 0.12);
+        --shadow: 0 8px 30px rgba(15, 23, 42, 0.16);
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --accent: #cbd5e1;
+        --success: #86c9a4;
+        --danger: #e69a9a;
+        --card: rgba(15, 17, 21, 0.82);
+        --text: #e5e9f0;
+        --muted: #c3cad6;
+        --track: rgba(226, 232, 240, 0.16);
+        --shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
       }
       html,
       body {
@@ -50,7 +66,7 @@
         padding: 14px 16px 12px;
         border-radius: 16px;
         background: var(--card);
-        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+        box-shadow: var(--shadow);
         transition:
           opacity 0.35s ease,
           transform 0.35s ease;
@@ -80,11 +96,11 @@
         font-variant-numeric: tabular-nums;
         font-weight: 700;
         font-size: 15px;
-        color: var(--accent-2);
+        color: var(--muted);
         white-space: nowrap;
       }
       .closed .timer {
-        color: #44d17a;
+        color: var(--success);
       }
       .opt {
         margin: 8px 0;
@@ -120,11 +136,11 @@
         height: 100%;
         width: 0;
         border-radius: 7px;
-        background: linear-gradient(90deg, var(--accent), var(--accent-2));
+        background: var(--accent);
         transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
       }
       .opt.winner .fill {
-        background: linear-gradient(90deg, #44d17a, #b5ff7a);
+        background: var(--success);
       }
       .foot {
         margin-top: 9px;
@@ -156,7 +172,7 @@
       const demo = params.get("demo") === "1";
       const width = Math.min(720, Math.max(280, Number(params.get("width")) || 420));
       const hideAfter = Math.min(600, Math.max(0, Number(params.get("hideAfter") ?? 15) || 0));
-      const accent = /^#[0-9a-fA-F]{6}$/.test(params.get("accent") ?? "") ? params.get("accent") : "#ff4f8b";
+      const accent = /^#[0-9a-fA-F]{6}$/.test(params.get("accent") ?? "") ? params.get("accent") : "";
 
       const card = document.getElementById("poll");
       const titleEl = document.getElementById("title");
@@ -165,15 +181,11 @@
       const totalEl = document.getElementById("total");
       const hintEl = document.getElementById("hint");
       card.style.setProperty("--w", `${width}px`);
-      card.style.setProperty("--accent", accent);
-      if (params.get("theme") === "light") document.body.classList.add("light");
-
-      function lighten(hex, amount) {
-        const num = Number.parseInt(hex.slice(1), 16);
-        const mix = (c) => Math.round(c + (255 - c) * amount);
-        return `rgb(${mix((num >> 16) & 255)}, ${mix((num >> 8) & 255)}, ${mix(num & 255)})`;
+      if (accent) card.style.setProperty("--accent", accent);
+      const themeOverride = params.get("theme");
+      if (themeOverride === "dark" || themeOverride === "light") {
+        document.documentElement.dataset.theme = themeOverride;
       }
-      card.style.setProperty("--accent-2", lighten(accent, 0.45));
 
       let poll = null;
       let rows = [];

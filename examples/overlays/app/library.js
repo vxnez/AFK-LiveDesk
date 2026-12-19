@@ -760,9 +760,9 @@ if (shell) {
     const styles = getComputedStyle(document.documentElement);
     const read = (name, fallback) => (styles.getPropertyValue(name) || "").trim() || fallback;
     return {
-      accent: read("--accent", "#7c6cf0"),
-      faint: read("--border", "#2c2c3a"),
-      text: read("--text", "#e8e8f0"),
+      accent: read("--accent", "#334155"),
+      faint: read("--border", "#d5dce6"),
+      text: read("--text", "#0f172a"),
     };
   }
 

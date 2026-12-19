@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es" data-accent="violet">
+<html lang="es" data-accent="slate">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -9,12 +9,16 @@
     <script>
       try {
         const saved = JSON.parse(localStorage.getItem("multichat.appearance") || "{}");
-        if (saved.accent) document.documentElement.dataset.accent = saved.accent;
+        document.documentElement.dataset.accent = "slate";
         if (saved.compact) document.documentElement.dataset.compact = "1";
-      } catch {}
+      } catch {
+        document.documentElement.dataset.accent = "slate";
+      }
       try {
         const t = localStorage.getItem("afklivedesk.theme");
-        document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : "system";
+        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
+        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
+        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
       } catch {}
     </script>
   </head>
@@ -1870,7 +1874,7 @@
                       placeholder="Efectos"
                       autocomplete="off"
                   /></label>
-                  <label>Color<input id="pad-color" type="color" value="#6d8bf2" /></label>
+                  <label>Color<input id="pad-color" type="color" value="#334155" /></label>
                 </div>
                 <label
                   >Audio de la biblioteca<select id="pad-media">
@@ -3302,21 +3306,13 @@
                   </h2>
                   <p class="card-note">Se guarda en este equipo y no afecta a los overlays de OBS.</p>
                   <div class="form">
-                    <span class="label">Color de acento</span>
+                    <span class="label">Acento (pizarra)</span>
                     <div class="swatches" id="accent-swatches">
                       <button
-                        class="swatch violet is-active"
-                        data-accent="violet"
+                        class="swatch slate is-active"
+                        data-accent="slate"
                         type="button"
-                        aria-label="Violeta"
-                      ></button>
-                      <button class="swatch cyan" data-accent="cyan" type="button" aria-label="Cian"></button>
-                      <button class="swatch red" data-accent="red" type="button" aria-label="Rojo"></button>
-                      <button
-                        class="swatch green"
-                        data-accent="green"
-                        type="button"
-                        aria-label="Verde"
+                        aria-label="Pizarra"
                       ></button>
                     </div>
                     <label class="check"

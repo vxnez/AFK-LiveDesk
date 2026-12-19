@@ -2,8 +2,8 @@
  * overlays-fx.js — shared, dependency-free helpers for the afklivedesk overlays.
  *
  * Pure utilities (no DOM at import time):
- *   - userColor(): deterministic, high-contrast colour per username
- *   - goalColorAt(): red -> amber -> green interpolation for goal bars
+ *   - userColor(): deterministic slate colour per username
+ *   - goalColorAt(): restrained status-colour interpolation for goal bars
  *   - safeHttpUrl(), finiteNumber(): defensive input helpers
  *   - giftArt(): live/reported TikTok gift image URL or genuine official
  *     TikTok CDN gift artwork resolved from the gift name
@@ -42,12 +42,12 @@ export function safeHttpUrl(value) {
 /* Deterministic user colours                                                 */
 /* -------------------------------------------------------------------------- */
 
-/** Tailwind-300-ish brights: all keep >= 8:1 contrast on the dark glass. */
+/** Restrained slate palette; text tinting blends it with the theme text token for AA contrast. */
 export const USER_PALETTE = Object.freeze([
-  "#7dd3fc", "#93c5fd", "#a5b4fc", "#c4b5fd", "#d8b4fe", "#f0abfc",
-  "#f9a8d4", "#fda4af", "#fca5a5", "#fdba74", "#fcd34d", "#fde68a",
-  "#bef264", "#86efac", "#6ee7b7", "#5eead4", "#67e8f9", "#a7f3d0",
-  "#fbcfe8", "#fed7aa", "#e9d5ff", "#bfdbfe", "#fecdd3", "#d9f99d",
+  "#334155", "#475569", "#64748b", "#94a3b8", "#64748b", "#334155",
+  "#475569", "#1e293b", "#64748b", "#334155", "#475569", "#94a3b8",
+  "#334155", "#64748b", "#475569", "#1e293b", "#64748b", "#334155",
+  "#64748b", "#475569", "#334155", "#94a3b8", "#475569", "#64748b",
 ]);
 
 /** FNV-1a 32-bit followed by an avalanche mix. */
@@ -76,13 +76,13 @@ export function userColor(seed) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Goal gradient: red (0%) -> amber (50%) -> green (100%)                     */
+/* Goal progress: restrained status tones, red (0%) -> amber -> green (100%)   */
 /* -------------------------------------------------------------------------- */
 
 export const GOAL_COLORS = Object.freeze({
-  start: "#c75b68",
-  middle: "#c9a15a",
-  end: "#5eb58a",
+  start: "#991b1b",
+  middle: "#92400e",
+  end: "#166534",
 });
 
 export function parseHexColor(hex) {
@@ -105,7 +105,7 @@ function mixRgb(a, b, t) {
 
 /**
  * @param {number} ratio 0..1 (clamped; non-finite values fall back to 0).
- * @returns {string} "#rrggbb" — red at 0, amber at 0.5, green at 1.
+ * @returns {string} "#rrggbb" low status at 0, warm at 0.5, success at 1.
  */
 export function goalColorAt(ratio) {
   const t = clamp(finiteNumber(ratio, 0), 0, 1);
@@ -213,7 +213,7 @@ export function giftArt(name, imageUrl) {
 export const FX_ICONS = Object.freeze({
   heart: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`,
   thumb: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>`,
-  coin: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="currentColor"/><circle cx="12" cy="12" r="7.2" fill="none" stroke="rgba(0,0,0,.28)" stroke-width="1.5"/><path d="M12 6.8l1.55 3.15 3.48.5-2.52 2.45.6 3.47L12 14.73l-3.11 1.64.6-3.47-2.52-2.45 3.48-.5z" fill="rgba(0,0,0,.3)"/></svg>`,
+  coin: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="currentColor"/><circle cx="12" cy="12" r="7.2" fill="none" stroke="currentColor" opacity=".35" stroke-width="1.5"/><path d="M12 6.8l1.55 3.15 3.48.5-2.52 2.45.6 3.47L12 14.73l-3.11 1.64.6-3.47-2.52-2.45 3.48-.5z" fill="currentColor" opacity=".4"/></svg>`,
   star: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8z"/></svg>`,
   userPlus: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="currentColor" opacity=".22"/><circle cx="10" cy="9" r="3.6" fill="currentColor"/><path d="M3.2 19.5c.7-3.4 3.5-5.6 6.8-5.6s6.1 2.2 6.8 5.6z" fill="currentColor"/><path d="M18.5 7.5v5M16 10h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
   share: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14 5l7 6-7 6v-3.6C8.8 13.4 5.3 15 3 19c.7-5.5 4.3-9.2 11-9.6z"/></svg>`,
@@ -225,27 +225,27 @@ export const FX_ICONS = Object.freeze({
 const FX_RULES = Object.freeze({
   likes: {
     min: 4, max: 16, rise: false, duration: [3.2, 5], size: [18, 32], drift: [70, 180], alpha: [0.78, 0.95],
-    tints: ["#ff6b9d", "#ff8fab", "#f472b6", "#c084fc", "#7dd3fc"],
+    tints: ["#475569", "#64748b", "#94a3b8", "#334155", "#475569"],
     pick: () => (Math.random() < 0.58 ? "heart" : "thumb"),
   },
   coins: {
     min: 3, max: 14, rise: false, duration: [2.8, 4.4], size: [18, 30], drift: [50, 150], alpha: [0.82, 0.96],
-    tints: ["#ffd166", "#fbbf24", "#fde68a", "#f59e0b"],
+    tints: ["#92400e", "#78350f", "#475569", "#92400e"],
     pick: () => (Math.random() < 0.62 ? "coin" : "star"),
   },
   follows: {
     min: 3, max: 9, rise: false, duration: [3.8, 5.6], size: [22, 34], drift: [20, 80], alpha: [0.5, 0.72],
-    tints: ["#67e8f9", "#a5b4fc", "#f0abfc"],
+    tints: ["#334155", "#475569", "#64748b"],
     pick: () => (Math.random() < 0.7 ? "userPlus" : "heart"),
   },
   shares: {
     min: 4, max: 12, rise: true, duration: [2.6, 4.2], size: [18, 30], drift: [40, 130], alpha: [0.62, 0.85],
-    tints: ["#86efac", "#5eead4", "#7dd3fc", "#bbf7d0"],
+    tints: ["#166534", "#14532d", "#475569", "#166534"],
     pick: () => (Math.random() < 0.6 ? "share" : "chevron"),
   },
   viewers: {
     min: 3, max: 8, rise: true, duration: [2.8, 4.2], size: [12, 24], drift: [15, 60], alpha: [0.5, 0.78],
-    tints: ["#93c5fd", "#c4b5fd", "#e0f2fe"],
+    tints: ["#475569", "#64748b", "#334155"],
     pick: () => (Math.random() < 0.45 ? "spark" : "dot"),
   },
 });

@@ -8,47 +8,50 @@
  */
 
 :root {
-  /* Studio tokens — iPhone-style translucent glass (near-colorless, low opacity) */
-  --studio-surface: rgba(18, 18, 22, 0.20);
-  --studio-surface-strong: rgba(18, 18, 22, 0.24);
-  --studio-surface-soft: rgba(255, 255, 255, 0.06);
-  --studio-surface-softer: rgba(255, 255, 255, 0.04);
-  --studio-border: rgba(255, 255, 255, 0.22);
-  --studio-border-soft: rgba(255, 255, 255, 0.14);
-  --studio-border-strong: rgba(255, 255, 255, 0.28);
-  --studio-text: #f2f4f7;
-  --studio-muted: rgba(242, 244, 247, 0.68);
-  --studio-faint: rgba(242, 244, 247, 0.44);
+  /* Studio tokens — Light default (near-colorless translucent glass) */
+  --studio-surface: rgba(255, 255, 255, 0.86);
+  --studio-surface-strong: rgba(255, 255, 255, 0.94);
+  --studio-surface-soft: rgba(15, 23, 42, 0.05);
+  --studio-surface-softer: rgba(15, 23, 42, 0.03);
+  --studio-border: rgba(15, 23, 42, 0.14);
+  --studio-border-soft: rgba(15, 23, 42, 0.09);
+  --studio-border-strong: rgba(15, 23, 42, 0.22);
+  --studio-text: #0f172a;
+  --studio-muted: #334155;
+  --studio-faint: #475569;
+  --studio-icon: #334155;
+  --studio-on-accent: #f8fafc;
 
   /* Glass aliases (kept for existing overlays and shared classes) */
   --glass-bg: var(--studio-surface);
   --glass-bg-strong: var(--studio-surface-strong);
-  --glass-bg-solid: #0e0f13;
+  --glass-bg-solid: #ffffff;
   --glass-bg-soft: var(--studio-surface-soft);
   --glass-bg-softer: var(--studio-surface-softer);
   --glass-border: var(--studio-border);
   --glass-border-soft: var(--studio-border-soft);
   --glass-border-strong: var(--studio-border-strong);
-  --glass-highlight: rgba(255, 255, 255, 0.24);
+  --glass-highlight: rgba(15, 23, 42, 0.06);
   --glass-blur: 20px;
-  --glass-saturate: 150%;
+  --glass-saturate: 115%;
 
   /* Typography & ink */
   --glass-text: var(--studio-text);
   --glass-muted: var(--studio-muted);
   --glass-faint: var(--studio-faint);
-  --glass-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  --glass-icon: var(--studio-icon);
+  --glass-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
   --font-ui: "Segoe UI Variable Display", "Segoe UI", Inter, "Helvetica Neue", Arial, system-ui, sans-serif;
   --font-numeric: "Segoe UI Variable Display", "Segoe UI", Inter, system-ui, sans-serif;
 
-  /* Restrained studio accents */
-  --glass-gold: #d4b87c;
-  --glass-pink: #d38aa4;
-  --glass-cyan: #89b7c7;
-  --glass-green: #72b892;
-  --glass-red: #c75b68;
-  --glass-amber: #c9a15a;
-  --glass-violet: #a79ccb;
+  /* Restrained studio accents — single neutral slate accent, muted status tones */
+  --glass-gold: #334155;
+  --glass-pink: #475569;
+  --glass-cyan: #334155;
+  --glass-green: #166534;
+  --glass-red: #991b1b;
+  --glass-amber: #92400e;
+  --glass-violet: #475569;
 
   /* Shape, depth, motion */
   --radius-sm: 10px;
@@ -56,8 +59,8 @@
   --radius-lg: 18px;
   --radius-xl: 22px;
   --radius-pill: 999px;
-  --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
-  --glass-shadow-soft: 0 7px 20px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --glass-shadow: 0 10px 28px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --glass-shadow-soft: 0 6px 18px rgba(15, 23, 42, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.55);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-spring: cubic-bezier(0.22, 1.1, 0.36, 1);
@@ -91,6 +94,34 @@
   --layout-board-width: clamp(320px, 24vw, 370px);
   --layout-board-max-height: min(335px, 34vh);
   --layout-chat-max-height: max(0px, calc(100vh - var(--layout-board-top) - var(--layout-board-max-height) - 16px - var(--safe-bottom)));
+}
+
+/* Dark glass tokens (secondary, explicit data-theme="dark" only) */
+:root[data-theme="dark"] {
+  --studio-surface: rgba(15, 17, 21, 0.78);
+  --studio-surface-strong: rgba(15, 17, 21, 0.88);
+  --studio-surface-soft: rgba(226, 232, 240, 0.06);
+  --studio-surface-softer: rgba(226, 232, 240, 0.04);
+  --studio-border: rgba(226, 232, 240, 0.16);
+  --studio-border-soft: rgba(226, 232, 240, 0.10);
+  --studio-border-strong: rgba(226, 232, 240, 0.24);
+  --studio-text: #e5e9f0;
+  --studio-muted: #c3cad6;
+  --studio-faint: #94a3b8;
+  --studio-icon: #cbd5e1;
+  --studio-on-accent: #0f172a;
+  --glass-bg-solid: #0f1115;
+  --glass-highlight: rgba(226, 232, 240, 0.12);
+  --glass-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  --glass-gold: #cbd5e1;
+  --glass-pink: #94a3b8;
+  --glass-cyan: #cbd5e1;
+  --glass-green: #86c9a4;
+  --glass-red: #e69a9a;
+  --glass-amber: #e0b252;
+  --glass-violet: #94a3b8;
+  --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --glass-shadow-soft: 0 7px 20px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.10);
 }
 
 /* Vertical (9:16) / portrait phone layout for TikTok LIVE safe zones. */
@@ -245,7 +276,7 @@
   display: block;
   width: var(--size, 24px);
   height: var(--size, 24px);
-  color: var(--tint, #fff);
+  color: var(--tint, var(--glass-icon));
   opacity: 0;
   pointer-events: none;
   will-change: transform, opacity;
@@ -303,7 +334,7 @@
   height: 48vmin;
   margin: -24vmin 0 0 -24vmin;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(137, 183, 199, 0.16) 0%, rgba(137, 183, 199, 0.07) 38%, rgba(137, 183, 199, 0) 68%);
+  background: rgba(100, 116, 139, 0.12);
   opacity: 0;
   pointer-events: none;
   will-change: transform, opacity;

@@ -12,7 +12,33 @@
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
     <title>AFK LiveDesk · timer</title>
+    <script>
+      try {
+        var t = localStorage.getItem("afklivedesk.theme");
+        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
+        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
+        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
+      } catch {}
+    </script>
     <style>
+      :root {
+        color-scheme: light;
+        --card: rgba(255, 255, 255, 0.92);
+        --text: #0f172a;
+        --label: #92400e;
+        --danger: #991b1b;
+        --toast: #166534;
+        --shadow: 0 8px 30px rgba(15, 23, 42, 0.16);
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --card: rgba(15, 17, 21, 0.82);
+        --text: #e5e9f0;
+        --label: #e0b252;
+        --danger: #e69a9a;
+        --toast: #86c9a4;
+        --shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+      }
       html,
       body {
         margin: 0;
@@ -22,7 +48,7 @@
           -apple-system,
           "Segoe UI",
           sans-serif;
-        color: #fff;
+        color: var(--text);
       }
       .timer {
         position: fixed;
@@ -30,7 +56,8 @@
         left: 16px;
         padding: 14px 24px 16px;
         border-radius: 20px;
-        background: rgba(16, 16, 22, 0.72);
+        background: var(--card);
+        box-shadow: var(--shadow);
         text-align: center;
         min-width: 360px;
       }
@@ -39,21 +66,21 @@
         font-weight: 800;
         letter-spacing: 0.12em;
         text-transform: uppercase;
-        color: #ffd166;
-        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+        color: var(--label);
+        text-shadow: none;
       }
       .clock {
         font-size: 96px;
         line-height: 1.05;
         font-weight: 800;
         font-variant-numeric: tabular-nums;
-        text-shadow: 0 3px 14px rgba(0, 0, 0, 0.6);
+        text-shadow: none;
       }
       .timer.done .clock {
-        color: #ff6b6b;
+        color: var(--danger);
       }
       .timer.done .label {
-        color: #ff6b6b;
+        color: var(--danger);
       }
       #toasts {
         position: fixed;
@@ -67,12 +94,13 @@
       .toast {
         padding: 6px 14px;
         border-radius: 12px;
-        background: rgba(16, 16, 22, 0.72);
+        background: var(--card);
+        box-shadow: var(--shadow);
         font-size: 26px;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
-        color: #9dff9d;
-        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+        color: var(--toast);
+        text-shadow: none;
         animation: slide-in 0.3s ease-out;
         transition: opacity 0.6s;
       }

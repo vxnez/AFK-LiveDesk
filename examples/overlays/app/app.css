@@ -31,10 +31,10 @@
  *   Semantic design tokens in three layers (see the token section below): base colors (--color-*),
  *   component tokens (<elemento-ui>-<prioridad>-<estado>, e.g. --button-primary-hover,
  *   --input-secondary-focus, --text-muted-disabled) and legacy aliases (--bg, --surface, --line...)
- *   kept for backwards compatibility. Light is the default; dark applies when html[data-theme="dark"]
- *   or when the theme is "system" (or unset) and the OS prefers dark. The inline script in the page
- *   head sets data-theme before this file loads, so there is no flash, and shell.js crossfades
- *   color/background-color/border-color on theme change without reloading the view.
+ *   kept for backwards compatibility. Two minimalist base themes: Light (default on first
+ *   load and whenever unset/legacy) and Dark (secondary, html[data-theme="dark"]). The inline
+ *   script in the page head sets data-theme before this file loads, so there is no flash, and
+ *   shell.js crossfades color/background-color/border-color on theme change without reloading.
  *
  * Desktop (macOS): html.desktop-mac pads the sidebar top for the traffic lights, and the sidebar
  *   top area and page header are drag regions. Interactive elements are no-drag.
@@ -74,19 +74,19 @@
  *   L3  Legacy aliases (--bg, --surface, --line…). Keep existing rules and any
  *       user-injected overlay CSS working; new code must use L1/L2.
  *
- *   data-theme="light" | "dark" | "system"; "system"/unset follows
- *   prefers-color-scheme live. See Theme in the header comment.
+ *   data-theme="light" | "dark"; unset (and legacy "system") resolves to light.
+ *   See Theme in the header comment.
  * ================================================================ */
 
 /* ---------- L1 shared primitives (identical in both themes) ---------- */
 :root {
-  --color-action: #3455b9;
-  --color-action-hover: #4a6bcf;
-  --color-action-active: #2a469b;
-  --color-on-action: #ffffff;
-  --color-status-alert: #d11f2c;
+  --color-status-alert: #991b1b;
   --color-on-alert: #ffffff;
-  --color-scrim: rgba(0, 0, 0, 0.35);
+  --color-scrim: rgba(15, 23, 42, 0.35);
+  --color-swatch-ring: #ffffff;
+  --color-qr-surface: #ffffff;
+  --color-checker-1: #e2e8f0;
+  --color-checker-2: #f1f5f9;
   --radius: 12px;
   --radius-sm: 6px;
   --sidebar-width: 256px;
@@ -104,101 +104,79 @@
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
+  --color-action: #334155;
+  --color-action-hover: #1e293b;
+  --color-action-active: #0f172a;
+  --color-on-action: #f8fafc;
   /* Surfaces: page, elevated zone, cards/panels, raised tier (selected segment), sunken tier, fields */
-  --color-bg: #faf8ff;
-  --color-bg-elevated: #f4f3fc;
-  --color-surface: #f4f3fc;
+  --color-bg: #f8fafc;
+  --color-bg-elevated: #f1f5f9;
+  --color-surface: #f1f5f9;
   --color-surface-raised: #ffffff;
-  --color-surface-sunken: #eeedf6;
-  --color-surface-field: #faf8ff;
+  --color-surface-sunken: #e8edf3;
+  --color-surface-field: #ffffff;
   /* Lines */
-  --color-border: #e2e1eb;
-  --color-border-strong: #878893;
+  --color-border: #d5dce6;
+  --color-border-strong: #64748b;
   /* Text */
-  --color-text: #1a1b22;
-  --color-text-muted: #444652;
-  --color-text-faint: #6a6b78;
-  --color-text-disabled: #9a9cab;
-  /* Icons */
-  --color-icon: #444652;
-  --color-icon-muted: #6a6b78;
+  --color-text: #0f172a;
+  --color-text-muted: #334155;
+  --color-text-faint: #475569;
+  --color-text-disabled: #64748b;
+  /* Icons — dark polarity on light surfaces */
+  --color-icon: #334155;
+  --color-icon-muted: #475569;
   /* Interaction */
-  --color-hover: rgba(26, 27, 34, 0.05);
-  --color-press: #eeedf6;
-  --color-focus-ring: #3455b9;
-  /* Brand accent */
-  --color-accent: #3455b9;
-  --color-accent-soft: rgba(52, 85, 185, 0.1);
-  /* Status (theme-dependent) */
-  --color-status-warning: #a06a24;
-  --color-status-info: #3455b9;
-  --color-status-success: #2e7d54;
-  --color-status-danger: #b04a4a;
-  --color-switch-off: #8f909b;
-  --color-status-live: #b35050;
+  --color-hover: rgba(15, 23, 42, 0.05);
+  --color-press: #e2e8f0;
+  --color-focus-ring: #334155;
+  /* Brand accent — single restrained slate tone */
+  --color-accent: #334155;
+  --color-accent-soft: rgba(51, 65, 85, 0.1);
+  /* Status (theme-dependent, muted and AA on surfaces) */
+  --color-status-warning: #92400e;
+  --color-status-info: #334155;
+  --color-status-success: #166534;
+  --color-status-danger: #991b1b;
+  --color-switch-off: #64748b;
+  --color-status-live: #991b1b;
   /* Effects */
-  --color-shadow: 0 1px 2px rgba(16, 16, 24, 0.06), 0 10px 28px rgba(16, 16, 24, 0.1);
+  --color-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 10px 28px rgba(15, 23, 42, 0.08);
 }
 
-/* ---------- L1 base semantic tokens: dark (system + explicit) ---------- */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --color-bg: #121319;
-    --color-bg-elevated: #0d0e14;
-    --color-surface: #1a1b22;
-    --color-surface-raised: #33343b;
-    --color-surface-sunken: #1e1f26;
-    --color-surface-field: #0d0e14;
-    --color-border: #34363f;
-    --color-border-strong: #444652;
-    --color-text: #e2e1eb;
-    --color-text-muted: #c4c5d5;
-    --color-text-faint: #8e909e;
-    --color-text-disabled: #6e7080;
-    --color-icon: #c4c5d5;
-    --color-icon-muted: #8e909e;
-    --color-hover: rgba(255, 255, 255, 0.05);
-    --color-press: #1e1f26;
-    --color-focus-ring: #b6c4ff;
-    --color-accent: #b6c4ff;
-    --color-accent-soft: rgba(182, 196, 255, 0.12);
-    --color-status-warning: #e8c48b;
-    --color-status-info: #b6c4ff;
-    --color-status-success: #8fd3ae;
-    --color-status-danger: #e6a2a2;
-    --color-switch-off: #33343b;
-    --color-status-live: #d35f5f;
-    --color-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
-  }
-}
+/* ---------- L1 base semantic tokens: dark (secondary, explicit only) ---------- */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-bg: #121319;
-  --color-bg-elevated: #0d0e14;
-  --color-surface: #1a1b22;
-  --color-surface-raised: #33343b;
-  --color-surface-sunken: #1e1f26;
-  --color-surface-field: #0d0e14;
-  --color-border: #34363f;
-  --color-border-strong: #444652;
-  --color-text: #e2e1eb;
-  --color-text-muted: #c4c5d5;
-  --color-text-faint: #8e909e;
-  --color-text-disabled: #6e7080;
-  --color-icon: #c4c5d5;
-  --color-icon-muted: #8e909e;
-  --color-hover: rgba(255, 255, 255, 0.05);
-  --color-press: #1e1f26;
-  --color-focus-ring: #b6c4ff;
-  --color-accent: #b6c4ff;
-  --color-accent-soft: rgba(182, 196, 255, 0.12);
-  --color-status-warning: #e8c48b;
-  --color-status-info: #b6c4ff;
-  --color-status-success: #8fd3ae;
-  --color-status-danger: #e6a2a2;
-  --color-switch-off: #33343b;
-  --color-status-live: #d35f5f;
+  --color-action: #cbd5e1;
+  --color-action-hover: #e2e8f0;
+  --color-action-active: #f1f5f9;
+  --color-on-action: #0f172a;
+  --color-bg: #0f1115;
+  --color-bg-elevated: #0b0d11;
+  --color-surface: #161a21;
+  --color-surface-raised: #1e2530;
+  --color-surface-sunken: #12161c;
+  --color-surface-field: #0d1015;
+  --color-border: #2a313d;
+  --color-border-strong: #64748b;
+  --color-text: #e5e9f0;
+  --color-text-muted: #c3cad6;
+  --color-text-faint: #94a3b8;
+  --color-text-disabled: #64748b;
+  /* Icons — light polarity on dark surfaces */
+  --color-icon: #cbd5e1;
+  --color-icon-muted: #94a3b8;
+  --color-hover: rgba(226, 232, 240, 0.06);
+  --color-press: #1e2530;
+  --color-focus-ring: #cbd5e1;
+  --color-accent: #cbd5e1;
+  --color-accent-soft: rgba(203, 213, 225, 0.12);
+  --color-status-warning: #e0b252;
+  --color-status-info: #cbd5e1;
+  --color-status-success: #86c9a4;
+  --color-status-danger: #e69a9a;
+  --color-switch-off: #475569;
+  --color-status-live: #e08c8c;
   --color-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
@@ -215,10 +193,10 @@
   /* Button — primary (solid action) */
   --button-primary-bg: var(--color-action);
   --button-primary-fg: var(--color-on-action);
-  --button-primary-border: rgba(182, 196, 255, 0.3);
+  --button-primary-border: color-mix(in srgb, var(--color-accent) 30%, transparent);
   --button-primary-hover: var(--color-action-hover);
   --button-primary-active: var(--color-action-active);
-  --button-primary-focus: var(--color-action);
+  --button-primary-focus: var(--color-focus-ring);
   /* Button — ghost */
   --button-ghost-bg: transparent;
   --button-ghost-border: transparent;
@@ -304,6 +282,7 @@
   --text: var(--color-text);
   --muted: var(--color-text-muted);
   --faint: var(--color-text-faint);
+  --icon: var(--color-icon);
   --accent: var(--color-accent);
   --accent-btn: var(--color-action);
   --accent-btn-hover: var(--color-action-hover);
@@ -1178,10 +1157,13 @@ a.profile-link:hover {
 .select {
   appearance: none;
   padding-right: 30px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%236b6b77' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 10px center;
   cursor: pointer;
+}
+:root[data-theme="dark"] .select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 .affix {
   position: relative;

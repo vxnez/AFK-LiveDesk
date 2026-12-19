@@ -16,7 +16,7 @@
   padding: 14px;
   color: var(--text);
   background: color-mix(in srgb, var(--surface) 78%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(130%);
+  -webkit-backdrop-filter: blur(16px) saturate(115%);
   backdrop-filter: blur(16px) saturate(130%);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);

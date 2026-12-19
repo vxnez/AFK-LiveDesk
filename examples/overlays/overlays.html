@@ -7,7 +7,9 @@
     <script>
       try {
         var t = localStorage.getItem("afklivedesk.theme");
-        document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : "system";
+        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
+        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
+        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
       } catch {}
     </script>
     <link rel="icon" href="data:," />
@@ -59,7 +61,7 @@
         width: 100%;
         aspect-ratio: 16 / 9;
         overflow: hidden;
-        background: repeating-conic-gradient(#282a30 0% 25%, #1e1f26 0% 50%) 0 0 / 24px 24px;
+        background: repeating-conic-gradient(var(--color-checker-1) 0% 25%, var(--color-checker-2) 0% 50%) 0 0 / 24px 24px;
       }
       .preview iframe {
         position: absolute;
@@ -615,11 +617,11 @@
                   key: "theme",
                   param: "theme",
                   title: "Theme",
-                  desc: "Card colors.",
-                  def: "dark",
+                  desc: "Light by default; Dark optional.",
+                  def: "light",
                   options: [
-                    ["dark", "Dark"],
                     ["light", "Light"],
+                    ["dark", "Dark"],
                   ],
                 },
                 {
@@ -627,7 +629,7 @@
                   key: "accent",
                   param: "accent",
                   title: "Accent color",
-                  desc: "Hex color for the bars, like #ff4f8b. Empty uses the default.",
+                  desc: "Hex color for the bars, like #334155. Empty uses the default.",
                   def: "",
                   maxLength: 7,
                 },

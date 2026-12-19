@@ -15,6 +15,14 @@
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
     <title>AFK LiveDesk · leaderboard</title>
+    <script>
+      try {
+        var t = localStorage.getItem("afklivedesk.theme");
+        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
+        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
+        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
+      } catch {}
+    </script>
     <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
       html,
@@ -169,7 +177,7 @@
         border-radius: 50%;
         border: 1px solid var(--studio-border);
         object-fit: cover;
-        background: #1b1e24;
+        background: var(--studio-surface-soft);
         color: var(--studio-text);
         font-family: var(--font-ui);
         font-size: 14px;
@@ -177,13 +185,13 @@
         line-height: 1;
       }
       span.avatar {
-        background: color-mix(in srgb, var(--user-color, var(--glass-cyan)) 22%, #1b1e24);
+        background: color-mix(in srgb, var(--user-color, var(--glass-cyan)) 22%, var(--studio-surface-soft));
         text-shadow: none;
       }
       .name {
         flex: 1 1 auto;
         min-width: 0;
-        color: var(--user-color);
+        color: color-mix(in srgb, var(--user-color, var(--glass-cyan)) 35%, var(--studio-text));
         font-size: clamp(14px, 1.05vw, 17px);
         font-weight: 600;
         line-height: 1.2;
@@ -207,26 +215,26 @@
         transform-origin: 100% 50%;
       }
       .row.rank-1 {
-        border-color: rgba(212, 184, 124, 0.28);
-        background: rgba(212, 184, 124, 0.08);
+        border-color: color-mix(in srgb, var(--glass-gold) 28%, transparent);
+        background: color-mix(in srgb, var(--glass-gold) 8%, transparent);
       }
       .row.rank-1 .rank {
         color: var(--glass-gold);
       }
       .row.rank-1 .avatar {
-        box-shadow: 0 0 0 1px rgba(212, 184, 124, 0.55);
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--glass-gold) 55%, transparent);
       }
       .row.rank-2 .rank {
-        color: #c3c7cf;
+        color: var(--studio-muted);
       }
       .row.rank-2 .avatar {
-        box-shadow: 0 0 0 1px rgba(195, 199, 207, 0.48);
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--studio-muted) 48%, transparent);
       }
       .row.rank-3 .rank {
-        color: #c49a78;
+        color: var(--studio-faint);
       }
       .row.rank-3 .avatar {
-        box-shadow: 0 0 0 1px rgba(196, 154, 120, 0.48);
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--studio-faint) 48%, transparent);
       }
       .empty {
         display: flex;
@@ -558,7 +566,7 @@
         );
       }
 
-      // Momentary flash for a rank move (cool cyan up, warm amber down) and/or value change.
+      // Momentary flash for a rank move (muted slate up, warm brown down) and/or value change.
       function highlightChange(li, entry, field, rank) {
         const hadRank = li.dataset.rank !== undefined && li.dataset.rank !== "";
         const hadValue = li.dataset.value !== undefined && li.dataset.value !== "";
@@ -572,7 +580,7 @@
         const moved = hadRank && prevRank > 0 && rank !== prevRank;
         const valueChanged = hadValue && Number.isFinite(prevValue) && prevValue !== nextValue;
         if (moved) {
-          const rgb = rank < prevRank ? "125, 211, 252" : "251, 146, 60";
+          const rgb = rank < prevRank ? "100, 116, 139" : "146, 64, 14";
           li.animate(
             [
               { boxShadow: `inset 0 0 0 999px rgba(${rgb}, 0.22)` },

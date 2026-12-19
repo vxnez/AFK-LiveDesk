@@ -1,5 +1,5 @@
-/* Tokens visuales AFK LiveDesk (rediseño Stitch): neutros oscuros, bordes 1px,
-   acentos apagados. Sin gradiente llamativos ni neón. */
+/* Tokens visuales AFK LiveDesk: tema claro por defecto, tema oscuro opcional;
+   neutros pizarra, bordes 1px y acentos apagados. Sin gradientes decorativos ni neon. */
 
 /* Fonts: vendored locally (OFL, see vendor/fonts/) */
 @font-face {
@@ -25,21 +25,20 @@
 }
 
 /* ---------- Design tokens ----------
+   Two minimalist base themes: Light (default) and Dark (secondary, data-theme="dark").
    L1 primitives: --color-* semantic roles, overridden per theme.
    L2 component tokens: --element-priority-state, derived from L1.
-   L3 legacy aliases: old flat names kept as var() maps (zero-breakage). */
+   L3 legacy aliases: old flat names kept as var() maps (zero-breakage).
+   Saved presets with legacy data-accent values (violet/cyan/red/green/hex) stay
+   valid markup and resolve to the single restrained slate accent. */
 
 /* L1 shared primitives (theme-independent) */
 :root {
-  --color-action: #3455b9;
-  --color-action-hover: #4a6bcf;
-  --color-action-active: #2a469b;
-  --color-on-action: #ffffff;
   --color-swatch-ring: #ffffff;
   --color-qr-surface: #ffffff;
-  --color-scrim-strong: rgba(0, 0, 0, 0.4);
-  --color-checker-1: #272a35;
-  --color-checker-2: #1d1f27;
+  --color-scrim-strong: rgba(15, 23, 42, 0.4);
+  --color-checker-1: #e2e8f0;
+  --color-checker-2: #f1f5f9;
   --radius: 12px;
   --radius-sm: 6px;
   --radius-xs: 4px;
@@ -51,165 +50,134 @@
   font-family: "Instrument Sans", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
-/* L1 dark primitives (default) */
-:root {
-  color-scheme: dark;
-  --color-bg: #121319;
-  --color-bg-elevated: #0d0e14;
-  --color-surface: #1a1b22;
-  --color-surface-raised: #1e1f26;
-  --color-surface-overlay: #282a30;
-  --color-surface-field: #0d0e14;
-  --color-border: #34363f;
-  --color-border-strong: #444652;
-  --color-text: #e2e1eb;
-  --color-text-muted: #c4c5d5;
-  --color-text-faint: #8e909e;
-  --color-text-disabled: #6e7080;
-  --color-icon: #c4c5d5;
-  --color-icon-muted: #8e909e;
-  --color-hover: rgba(255, 255, 255, 0.05);
-  --color-press: #1e1f26;
-  --color-focus-ring: #b6c4ff;
-  --color-accent: #b6c4ff;
-  --color-accent-strong: #dce4ff;
-  --color-accent-soft: rgba(182, 196, 255, 0.12);
-  --color-scrollbar-thumb: #33343b;
-  --color-shadow: 0 1px 0 rgba(255, 255, 255, 0.03);
-  --color-status-danger: #c95a5a;
-  --color-status-danger-ink: #e6a2a2;
-  --color-status-danger-container: #2d181a;
-  --color-status-success: #3e9b6e;
-  --color-status-success-ink: #8fd3ae;
-  --color-status-success-container: #162b22;
-  --color-status-warning: #d49b4b;
-  --color-status-warning-ink: #e8c48b;
-  --color-status-warning-container: #2b2214;
-  --color-status-live: #d35f5f;
-  --color-switch-off: #33343b;
-  --color-platform-tiktok: #7fd4c1;
-  --color-platform-tiktok-2: #e08a9b;
-  --color-platform-twitch: #b49ae8;
-  --color-platform-twitch-ink: #c9b8f0;
-  --color-platform-kick: #9ccf7f;
-  --color-platform-youtube: #e08a8a;
-  --color-tone-azure: #5e7ce2;
-  --color-tone-azure-ink: #b6c4ff;
-  --color-tone-blue: #6d8bf2;
-  --color-tone-blue-ink: #b6c4ff;
-  --color-role-pink: #d9a7c7;
-  --color-swatch-violet: #b49ae8;
-  --color-swatch-cyan: #8fb9c6;
-  --color-swatch-red: #c99a9f;
-  --color-swatch-green: #9dbfae;
-}
-
-/* L1 light overrides */
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-  color-scheme: light;
-  --color-bg: #faf8ff;
-  --color-bg-elevated: #f4f3fc;
-  --color-surface: #f4f3fc;
-  --color-surface-raised: #fbfbfe;
-  --color-surface-overlay: #ffffff;
-  --color-surface-field: #faf8ff;
-  --color-border: #e2e1eb;
-  --color-border-strong: #878893;
-  --color-text: #1a1b22;
-  --color-text-muted: #444652;
-  --color-text-faint: #6a6b78;
-  --color-text-disabled: #9a9cab;
-  --color-icon: #444652;
-  --color-icon-muted: #6a6b78;
-  --color-hover: rgba(26, 27, 34, 0.05);
-  --color-press: #eeedf6;
-  --color-focus-ring: #3455b9;
-  --color-accent: #3455b9;
-  --color-accent-strong: #2a469b;
-  --color-accent-soft: rgba(52, 85, 185, 0.1);
-  --color-scrollbar-thumb: #d5d4e0;
-  --color-shadow: 0 1px 2px rgba(16, 16, 24, 0.06), 0 10px 28px rgba(16, 16, 24, 0.1);
-  --color-status-danger: #b04a4a;
-  --color-status-danger-ink: #8f3535;
-  --color-status-danger-container: #f8ecec;
-  --color-status-success: #2e7d54;
-  --color-status-success-ink: #1f5c3e;
-  --color-status-success-container: #e9f5ef;
-  --color-status-warning: #a06a24;
-  --color-status-warning-ink: #7c5117;
-  --color-status-warning-container: #f9f0e2;
-  --color-status-live: #b35050;
-  --color-switch-off: #8f909b;
-  --color-platform-tiktok: #137c74;
-  --color-platform-tiktok-2: #c0506a;
-  --color-platform-twitch: #6d4fc4;
-  --color-platform-twitch-ink: #5a3fb5;
-  --color-platform-kick: #437c29;
-  --color-platform-youtube: #c04040;
-  --color-tone-azure: #3455b9;
-  --color-tone-azure-ink: #2a469b;
-  --color-tone-blue: #4a6bcf;
-  --color-tone-blue-ink: #3455b9;
-  --color-role-pink: #a8447e;
-  --color-swatch-violet: #6d4fc4;
-  --color-swatch-cyan: #1e7d92;
-  --color-swatch-red: #b04a52;
-  --color-swatch-green: #2e7d54;
-  }
-}
-
+/* L1 Light primitives (default theme; unset/legacy theme resolves here) */
+:root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --color-bg: #faf8ff;
-  --color-bg-elevated: #f4f3fc;
-  --color-surface: #f4f3fc;
-  --color-surface-raised: #fbfbfe;
+  --color-action: #334155;
+  --color-action-hover: #1e293b;
+  --color-action-active: #0f172a;
+  --color-on-action: #f8fafc;
+  --color-bg: #f8fafc;
+  --color-bg-elevated: #f1f5f9;
+  --color-surface: #f1f5f9;
+  --color-surface-raised: #ffffff;
   --color-surface-overlay: #ffffff;
-  --color-surface-field: #faf8ff;
-  --color-border: #e2e1eb;
-  --color-border-strong: #878893;
-  --color-text: #1a1b22;
-  --color-text-muted: #444652;
-  --color-text-faint: #6a6b78;
-  --color-text-disabled: #9a9cab;
-  --color-icon: #444652;
-  --color-icon-muted: #6a6b78;
-  --color-hover: rgba(26, 27, 34, 0.05);
-  --color-press: #eeedf6;
-  --color-focus-ring: #3455b9;
-  --color-accent: #3455b9;
-  --color-accent-strong: #2a469b;
-  --color-accent-soft: rgba(52, 85, 185, 0.1);
-  --color-scrollbar-thumb: #d5d4e0;
-  --color-shadow: 0 1px 2px rgba(16, 16, 24, 0.06), 0 10px 28px rgba(16, 16, 24, 0.1);
-  --color-status-danger: #b04a4a;
-  --color-status-danger-ink: #8f3535;
-  --color-status-danger-container: #f8ecec;
-  --color-status-success: #2e7d54;
-  --color-status-success-ink: #1f5c3e;
-  --color-status-success-container: #e9f5ef;
-  --color-status-warning: #a06a24;
-  --color-status-warning-ink: #7c5117;
-  --color-status-warning-container: #f9f0e2;
-  --color-status-live: #b35050;
-  --color-switch-off: #8f909b;
-  --color-platform-tiktok: #137c74;
-  --color-platform-tiktok-2: #c0506a;
-  --color-platform-twitch: #6d4fc4;
-  --color-platform-twitch-ink: #5a3fb5;
-  --color-platform-kick: #437c29;
-  --color-platform-youtube: #c04040;
-  --color-tone-azure: #3455b9;
-  --color-tone-azure-ink: #2a469b;
-  --color-tone-blue: #4a6bcf;
-  --color-tone-blue-ink: #3455b9;
-  --color-role-pink: #a8447e;
-  --color-swatch-violet: #6d4fc4;
-  --color-swatch-cyan: #1e7d92;
-  --color-swatch-red: #b04a52;
-  --color-swatch-green: #2e7d54;
+  --color-surface-field: #ffffff;
+  --color-border: #d5dce6;
+  --color-border-strong: #64748b;
+  --color-text: #0f172a;
+  --color-text-muted: #334155;
+  --color-text-faint: #475569;
+  --color-text-disabled: #64748b;
+  --color-icon: #334155;
+  --color-icon-muted: #475569;
+  --color-hover: rgba(15, 23, 42, 0.05);
+  --color-press: #e2e8f0;
+  --color-focus-ring: #334155;
+  --color-accent: #334155;
+  --color-accent-strong: #1e293b;
+  --color-accent-soft: rgba(51, 65, 85, 0.1);
+  --color-accent-contrast: #f8fafc;
+  --color-swatch-ring: #ffffff;
+  --color-scrollbar-thumb: #cbd5e1;
+  --color-checker-1: #e2e8f0;
+  --color-checker-2: #f1f5f9;
+  --color-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 10px 28px rgba(15, 23, 42, 0.08);
+  --color-status-danger: #991b1b;
+  --color-status-danger-ink: #7f1d1d;
+  --color-status-danger-container: #fef2f2;
+  --color-status-success: #166534;
+  --color-status-success-ink: #14532d;
+  --color-status-success-container: #f0fdf4;
+  --color-status-warning: #92400e;
+  --color-status-warning-ink: #78350f;
+  --color-status-warning-container: #fffbeb;
+  --color-status-live: #991b1b;
+  --color-switch-off: #64748b;
+  --color-platform-tiktok: #334155;
+  --color-platform-tiktok-2: #475569;
+  --color-platform-twitch: #334155;
+  --color-platform-twitch-ink: #1e293b;
+  --color-platform-kick: #475569;
+  --color-platform-youtube: #334155;
+  --color-tone-azure: #334155;
+  --color-tone-azure-ink: #1e293b;
+  --color-tone-blue: #475569;
+  --color-tone-blue-ink: #334155;
+  --color-role-pink: #475569;
+  --color-swatch-slate: #334155;
+  --color-swatch-violet: #64748b;
+  --color-swatch-cyan: #64748b;
+  --color-swatch-red: #64748b;
+  --color-swatch-green: #64748b;
 }
+
+/* L1 Dark primitives (secondary theme, explicit data-theme="dark" only) */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-action: #cbd5e1;
+  --color-action-hover: #e2e8f0;
+  --color-action-active: #f1f5f9;
+  --color-on-action: #0f172a;
+  --color-bg: #0f1115;
+  --color-bg-elevated: #0b0d11;
+  --color-surface: #161a21;
+  --color-surface-raised: #1e2530;
+  --color-surface-overlay: #242c39;
+  --color-surface-field: #0d1015;
+  --color-border: #2a313d;
+  --color-border-strong: #64748b;
+  --color-text: #e5e9f0;
+  --color-text-muted: #c3cad6;
+  --color-text-faint: #94a3b8;
+  --color-text-disabled: #64748b;
+  --color-icon: #cbd5e1;
+  --color-icon-muted: #94a3b8;
+  --color-hover: rgba(226, 232, 240, 0.06);
+  --color-press: #1e2530;
+  --color-focus-ring: #cbd5e1;
+  --color-accent: #cbd5e1;
+  --color-accent-strong: #e2e8f0;
+  --color-accent-soft: rgba(203, 213, 225, 0.12);
+  --color-accent-contrast: #0f172a;
+  --color-swatch-ring: #0f172a;
+  --color-scrollbar-thumb: #334155;
+  --color-checker-1: #1f2630;
+  --color-checker-2: #161a21;
+  --color-shadow: 0 1px 0 rgba(255, 255, 255, 0.03);
+  --color-status-danger: #e69a9a;
+  --color-status-danger-ink: #f3c1c1;
+  --color-status-danger-container: #2a1a1c;
+  --color-status-success: #86c9a4;
+  --color-status-success-ink: #b7e3c9;
+  --color-status-success-container: #14251d;
+  --color-status-warning: #e0b252;
+  --color-status-warning-ink: #e0b252;
+  --color-status-warning-container: #2a2316;
+  --color-status-live: #e08c8c;
+  --color-switch-off: #475569;
+  --color-platform-tiktok: #cbd5e1;
+  --color-platform-tiktok-2: #94a3b8;
+  --color-platform-twitch: #cbd5e1;
+  --color-platform-twitch-ink: #e2e8f0;
+  --color-platform-kick: #94a3b8;
+  --color-platform-youtube: #cbd5e1;
+  --color-tone-azure: #cbd5e1;
+  --color-tone-azure-ink: #e2e8f0;
+  --color-tone-blue: #94a3b8;
+  --color-tone-blue-ink: #cbd5e1;
+  --color-role-pink: #94a3b8;
+  --color-swatch-slate: #cbd5e1;
+  --color-swatch-violet: #94a3b8;
+  --color-swatch-cyan: #94a3b8;
+  --color-swatch-red: #94a3b8;
+  --color-swatch-green: #94a3b8;
+}
+
+/* Legacy accent selectors (data-accent="violet|cyan|red|green|#hex") intentionally
+   keep resolving to the same slate tokens above so old presets stay readable and
+   migrate without changing markup or serialized shape. */
 
 /* L2 component tokens */
 :root {
@@ -233,7 +201,7 @@
   --text-muted-disabled: var(--color-text-disabled);
 }
 
-/* L3 legacy aliases (keep 480 existing var() refs and user CSS working) */
+/* L3 legacy aliases (keep existing var() refs and user CSS working) */
 :root {
   --bg: var(--color-bg);
   --bg-elevated: var(--color-bg-elevated);
@@ -245,9 +213,11 @@
   --text: var(--color-text);
   --muted: var(--color-text-muted);
   --subtle: var(--color-text-faint);
+  --icon: var(--color-icon);
   --accent: var(--color-accent);
   --accent-strong: var(--color-accent-strong);
   --accent-soft: var(--color-accent-soft);
+  --accent-contrast: var(--color-accent-contrast);
   --accent-btn: var(--color-action);
   --accent-btn-hover: var(--color-action-hover);
   --tiktok: var(--color-platform-tiktok);
@@ -265,359 +235,6 @@
   --warning-ink: var(--color-status-warning-ink);
   --warning-container: var(--color-status-warning-container);
   --shadow: var(--color-shadow);
-}
-
-/* Accent variants (specificity = L1 theme blocks; later wins; per-theme values) */
-html[data-accent="cyan"] {
-  --color-accent: #8fb9c6;
-  --color-accent-strong: #d9edf2;
-  --color-accent-soft: rgba(143, 185, 198, 0.13);
-}
-html[data-accent="red"] {
-  --color-accent: #c99a9f;
-  --color-accent-strong: #f2dfe1;
-  --color-accent-soft: rgba(201, 154, 159, 0.13);
-}
-html[data-accent="green"] {
-  --color-accent: #9dbfae;
-  --color-accent-strong: #e0eee7;
-  --color-accent-soft: rgba(157, 191, 174, 0.13);
-}
-@media (prefers-color-scheme: light) {
-  :root[data-accent="cyan"]:not([data-theme="dark"]) {
-  color-scheme: light;
-  --color-bg: #faf8ff;
-  --color-bg-elevated: #f4f3fc;
-  --color-surface: #f4f3fc;
-  --color-surface-raised: #fbfbfe;
-  --color-surface-overlay: #ffffff;
-  --color-surface-field: #faf8ff;
-  --color-border: #e2e1eb;
-  --color-border-strong: #878893;
-  --color-text: #1a1b22;
-  --color-text-muted: #444652;
-  --color-text-faint: #6a6b78;
-  --color-text-disabled: #9a9cab;
-  --color-icon: #444652;
-  --color-icon-muted: #6a6b78;
-  --color-hover: rgba(26, 27, 34, 0.05);
-  --color-press: #eeedf6;
-  --color-focus-ring: #3455b9;
-  --color-accent: #1e7d92;
-  --color-accent-strong: #155e6e;
-  --color-accent-soft: rgba(30, 125, 146, 0.12);
-  --color-scrollbar-thumb: #d5d4e0;
-  --color-shadow: 0 1px 2px rgba(16, 16, 24, 0.06), 0 10px 28px rgba(16, 16, 24, 0.1);
-  --color-status-danger: #b04a4a;
-  --color-status-danger-ink: #8f3535;
-  --color-status-danger-container: #f8ecec;
-  --color-status-success: #2e7d54;
-  --color-status-success-ink: #1f5c3e;
-  --color-status-success-container: #e9f5ef;
-  --color-status-warning: #a06a24;
-  --color-status-warning-ink: #7c5117;
-  --color-status-warning-container: #f9f0e2;
-  --color-status-live: #b35050;
-  --color-switch-off: #8f909b;
-  --color-platform-tiktok: #137c74;
-  --color-platform-tiktok-2: #c0506a;
-  --color-platform-twitch: #6d4fc4;
-  --color-platform-twitch-ink: #5a3fb5;
-  --color-platform-kick: #437c29;
-  --color-platform-youtube: #c04040;
-  --color-tone-azure: #3455b9;
-  --color-tone-azure-ink: #2a469b;
-  --color-tone-blue: #4a6bcf;
-  --color-tone-blue-ink: #3455b9;
-  --color-role-pink: #a8447e;
-  --color-swatch-violet: #6d4fc4;
-  --color-swatch-cyan: #1e7d92;
-  --color-swatch-red: #b04a52;
-  --color-swatch-green: #2e7d54;
-  }
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
-  --color-bg: #faf8ff;
-  --color-bg-elevated: #f4f3fc;
-  --color-surface: #f4f3fc;
-  --color-surface-raised: #fbfbfe;
-  --color-surface-overlay: #ffffff;
-  --color-surface-field: #faf8ff;
-  --color-border: #e2e1eb;
-  --color-border-strong: #878893;
-  --color-text: #1a1b22;
-  --color-text-muted: #444652;
-  --color-text-faint: #6a6b78;
-  --color-text-disabled: #9a9cab;
-  --color-icon: #444652;
-  --color-icon-muted: #6a6b78;
-  --color-hover: rgba(26, 27, 34, 0.05);
-  --color-press: #eeedf6;
-  --color-focus-ring: #3455b9;
-  --color-accent: #3455b9;
-  --color-accent-strong: #2a469b;
-  --color-accent-soft: rgba(52, 85, 185, 0.1);
-  --color-scrollbar-thumb: #d5d4e0;
-  --color-shadow: 0 1px 2px rgba(16, 16, 24, 0.06), 0 10px 28px rgba(16, 16, 24, 0.1);
-  --color-status-danger: #b04a4a;
-  --color-status-danger-ink: #8f3535;
-  --color-status-danger-container: #f8ecec;
-  --color-status-success: #2e7d54;
-  --color-status-success-ink: #1f5c3e;
-  --color-status-success-container: #e9f5ef;
-  --color-status-warning: #a06a24;
-  --color-status-warning-ink: #7c5117;
-  --color-status-warning-container: #f9f0e2;
-  --color-status-live: #b35050;
-  --color-switch-off: #8f909b;
-  --color-platform-tiktok: #137c74;
-  --color-platform-tiktok-2: #c0506a;
-  --color-platform-twitch: #6d4fc4;
-  --color-platform-twitch-ink: #5a3fb5;
-  --color-platform-kick: #437c29;
-  --color-platform-youtube: #c04040;
-  --color-tone-azure: #3455b9;
-  --color-tone-azure-ink: #2a469b;
-  --color-tone-blue: #4a6bcf;
-  --color-tone-blue-ink: #3455b9;
-  --color-role-pink: #a8447e;
-  --color-swatch-violet: #6d4fc4;
-  --color-swatch-cyan: #1e7d92;
-  --color-swatch-red: #b04a52;
-  --color-swatch-green: #2e7d54;
-}
-
-:root[data-theme="light"] html[data-accent="cyan"],
-html[data-theme="light"][data-accent="cyan"] {
-  --color-accent: #1e7d92;
-  --color-accent-strong: #155e6e;
-  --color-accent-soft: rgba(30, 125, 146, 0.12);
-}
-@media (prefers-color-scheme: light) {
-  :root[data-accent="red"]:not([data-theme="dark"]) {
-  color-scheme: light;
-  --color-bg: #faf8ff;
-  --color-bg-elevated: #f4f3fc;
-  --color-surface: #f4f3fc;
-  --color-surface-raised: #fbfbfe;
-  --color-surface-overlay: #ffffff;
-  --color-surface-field: #faf8ff;
-  --color-border: #e2e1eb;
-  --color-border-strong: #878893;
-  --color-text: #1a1b22;
-  --color-text-muted: #444652;
-  --color-text-faint: #6a6b78;
-  --color-text-disabled: #9a9cab;
-  --color-icon: #444652;
-  --color-icon-muted: #6a6b78;
-  --color-hover: rgba(26, 27, 34, 0.05);
-  --color-press: #eeedf6;
-  --color-focus-ring: #3455b9;
-  --color-accent: #b04a52;
-  --color-accent-strong: #8f353d;
-  --color-accent-soft: rgba(176, 74, 82, 0.12);
-  --color-scrollbar-thumb: #d5d4e0;
-  --color-shadow: 0 1px 2px rgba(16, 16, 24, 0.06), 0 10px 28px rgba(16, 16, 24, 0.1);
-  --color-status-danger: #b04a4a;
-  --color-status-danger-ink: #8f3535;
-  --color-status-danger-container: #f8ecec;
-  --color-status-success: #2e7d54;
-  --color-status-success-ink: #1f5c3e;
-  --color-status-success-container: #e9f5ef;
-  --color-status-warning: #a06a24;
-  --color-status-warning-ink: #7c5117;
-  --color-status-warning-container: #f9f0e2;
-  --color-status-live: #b35050;
-  --color-switch-off: #8f909b;
-  --color-platform-tiktok: #137c74;
-  --color-platform-tiktok-2: #c0506a;
-  --color-platform-twitch: #6d4fc4;
-  --color-platform-twitch-ink: #5a3fb5;
-  --color-platform-kick: #437c29;
-  --color-platform-youtube: #c04040;
-  --color-tone-azure: #3455b9;
-  --color-tone-azure-ink: #2a469b;
-  --color-tone-blue: #4a6bcf;
-  --color-tone-blue-ink: #3455b9;
-  --color-role-pink: #a8447e;
-  --color-swatch-violet: #6d4fc4;
-  --color-swatch-cyan: #1e7d92;
-  --color-swatch-red: #b04a52;
-  --color-swatch-green: #2e7d54;
-  }
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
-  --color-bg: #faf8ff;
-  --color-bg-elevated: #f4f3fc;
-  --color-surface: #f4f3fc;
-  --color-surface-raised: #fbfbfe;
-  --color-surface-overlay: #ffffff;
-  --color-surface-field: #faf8ff;
-  --color-border: #e2e1eb;
-  --color-border-strong: #878893;
-  --color-text: #1a1b22;
-  --color-text-muted: #444652;
-  --color-text-faint: #6a6b78;
-  --color-text-disabled: #9a9cab;
-  --color-icon: #444652;
-  --color-icon-muted: #6a6b78;
-  --color-hover: rgba(26, 27, 34, 0.05);
-  --color-press: #eeedf6;
-  --color-focus-ring: #3455b9;
-  --color-accent: #3455b9;
-  --color-accent-strong: #2a469b;
-  --color-accent-soft: rgba(52, 85, 185, 0.1);
-  --color-scrollbar-thumb: #d5d4e0;
-  --color-shadow: 0 1px 2px rgba(16, 16, 24, 0.06), 0 10px 28px rgba(16, 16, 24, 0.1);
-  --color-status-danger: #b04a4a;
-  --color-status-danger-ink: #8f3535;
-  --color-status-danger-container: #f8ecec;
-  --color-status-success: #2e7d54;
-  --color-status-success-ink: #1f5c3e;
-  --color-status-success-container: #e9f5ef;
-  --color-status-warning: #a06a24;
-  --color-status-warning-ink: #7c5117;
-  --color-status-warning-container: #f9f0e2;
-  --color-status-live: #b35050;
-  --color-switch-off: #8f909b;
-  --color-platform-tiktok: #137c74;
-  --color-platform-tiktok-2: #c0506a;
-  --color-platform-twitch: #6d4fc4;
-  --color-platform-twitch-ink: #5a3fb5;
-  --color-platform-kick: #437c29;
-  --color-platform-youtube: #c04040;
-  --color-tone-azure: #3455b9;
-  --color-tone-azure-ink: #2a469b;
-  --color-tone-blue: #4a6bcf;
-  --color-tone-blue-ink: #3455b9;
-  --color-role-pink: #a8447e;
-  --color-swatch-violet: #6d4fc4;
-  --color-swatch-cyan: #1e7d92;
-  --color-swatch-red: #b04a52;
-  --color-swatch-green: #2e7d54;
-}
-
-:root[data-theme="light"] html[data-accent="red"],
-html[data-theme="light"][data-accent="red"] {
-  --color-accent: #b04a52;
-  --color-accent-strong: #8f353d;
-  --color-accent-soft: rgba(176, 74, 82, 0.12);
-}
-@media (prefers-color-scheme: light) {
-  :root[data-accent="green"]:not([data-theme="dark"]) {
-  color-scheme: light;
-  --color-bg: #faf8ff;
-  --color-bg-elevated: #f4f3fc;
-  --color-surface: #f4f3fc;
-  --color-surface-raised: #fbfbfe;
-  --color-surface-overlay: #ffffff;
-  --color-surface-field: #faf8ff;
-  --color-border: #e2e1eb;
-  --color-border-strong: #878893;
-  --color-text: #1a1b22;
-  --color-text-muted: #444652;
-  --color-text-faint: #6a6b78;
-  --color-text-disabled: #9a9cab;
-  --color-icon: #444652;
-  --color-icon-muted: #6a6b78;
-  --color-hover: rgba(26, 27, 34, 0.05);
-  --color-press: #eeedf6;
-  --color-focus-ring: #3455b9;
-  --color-accent: #2e7d54;
-  --color-accent-strong: #1f5c3e;
-  --color-accent-soft: rgba(46, 125, 84, 0.12);
-  --color-scrollbar-thumb: #d5d4e0;
-  --color-shadow: 0 1px 2px rgba(16, 16, 24, 0.06), 0 10px 28px rgba(16, 16, 24, 0.1);
-  --color-status-danger: #b04a4a;
-  --color-status-danger-ink: #8f3535;
-  --color-status-danger-container: #f8ecec;
-  --color-status-success: #2e7d54;
-  --color-status-success-ink: #1f5c3e;
-  --color-status-success-container: #e9f5ef;
-  --color-status-warning: #a06a24;
-  --color-status-warning-ink: #7c5117;
-  --color-status-warning-container: #f9f0e2;
-  --color-status-live: #b35050;
-  --color-switch-off: #8f909b;
-  --color-platform-tiktok: #137c74;
-  --color-platform-tiktok-2: #c0506a;
-  --color-platform-twitch: #6d4fc4;
-  --color-platform-twitch-ink: #5a3fb5;
-  --color-platform-kick: #437c29;
-  --color-platform-youtube: #c04040;
-  --color-tone-azure: #3455b9;
-  --color-tone-azure-ink: #2a469b;
-  --color-tone-blue: #4a6bcf;
-  --color-tone-blue-ink: #3455b9;
-  --color-role-pink: #a8447e;
-  --color-swatch-violet: #6d4fc4;
-  --color-swatch-cyan: #1e7d92;
-  --color-swatch-red: #b04a52;
-  --color-swatch-green: #2e7d54;
-  }
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
-  --color-bg: #faf8ff;
-  --color-bg-elevated: #f4f3fc;
-  --color-surface: #f4f3fc;
-  --color-surface-raised: #fbfbfe;
-  --color-surface-overlay: #ffffff;
-  --color-surface-field: #faf8ff;
-  --color-border: #e2e1eb;
-  --color-border-strong: #878893;
-  --color-text: #1a1b22;
-  --color-text-muted: #444652;
-  --color-text-faint: #6a6b78;
-  --color-text-disabled: #9a9cab;
-  --color-icon: #444652;
-  --color-icon-muted: #6a6b78;
-  --color-hover: rgba(26, 27, 34, 0.05);
-  --color-press: #eeedf6;
-  --color-focus-ring: #3455b9;
-  --color-accent: #3455b9;
-  --color-accent-strong: #2a469b;
-  --color-accent-soft: rgba(52, 85, 185, 0.1);
-  --color-scrollbar-thumb: #d5d4e0;
-  --color-shadow: 0 1px 2px rgba(16, 16, 24, 0.06), 0 10px 28px rgba(16, 16, 24, 0.1);
-  --color-status-danger: #b04a4a;
-  --color-status-danger-ink: #8f3535;
-  --color-status-danger-container: #f8ecec;
-  --color-status-success: #2e7d54;
-  --color-status-success-ink: #1f5c3e;
-  --color-status-success-container: #e9f5ef;
-  --color-status-warning: #a06a24;
-  --color-status-warning-ink: #7c5117;
-  --color-status-warning-container: #f9f0e2;
-  --color-status-live: #b35050;
-  --color-switch-off: #8f909b;
-  --color-platform-tiktok: #137c74;
-  --color-platform-tiktok-2: #c0506a;
-  --color-platform-twitch: #6d4fc4;
-  --color-platform-twitch-ink: #5a3fb5;
-  --color-platform-kick: #437c29;
-  --color-platform-youtube: #c04040;
-  --color-tone-azure: #3455b9;
-  --color-tone-azure-ink: #2a469b;
-  --color-tone-blue: #4a6bcf;
-  --color-tone-blue-ink: #3455b9;
-  --color-role-pink: #a8447e;
-  --color-swatch-violet: #6d4fc4;
-  --color-swatch-cyan: #1e7d92;
-  --color-swatch-red: #b04a52;
-  --color-swatch-green: #2e7d54;
-}
-
-:root[data-theme="light"] html[data-accent="green"],
-html[data-theme="light"][data-accent="green"] {
-  --color-accent: #2e7d54;
-  --color-accent-strong: #1f5c3e;
-  --color-accent-soft: rgba(46, 125, 84, 0.12);
 }
 
 * {
@@ -1656,7 +1273,7 @@ hr {
   transform: translateY(-50%);
   width: 13px;
   height: 13px;
-  fill: var(--subtle);
+  fill: var(--icon);
 }
 .search input {
   padding-left: 27px;
@@ -2875,6 +2492,9 @@ html[data-compact="1"] .chat-line {
   border-radius: 50%;
   border: 2px solid transparent;
 }
+.swatch.slate {
+  background: var(--color-swatch-slate);
+}
 .swatch.violet {
   background: var(--color-swatch-violet);
 }
@@ -2888,7 +2508,7 @@ html[data-compact="1"] .chat-line {
   background: var(--color-swatch-green);
 }
 .swatch.is-active {
-  border-color: var(--color-swatch-ring);
+  border-color: var(--color-accent);
   box-shadow: 0 0 0 2px var(--bg);
 }
 .label {
@@ -3057,7 +2677,7 @@ html[data-compact="1"] .chat-line {
   box-shadow:
     0 18px 48px rgba(0, 0, 0, 0.55),
     inset 0 1px 0 color-mix(in srgb, var(--color-text) 6%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(1.25);
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
   backdrop-filter: blur(20px) saturate(1.25);
   transform: translateX(-50%);
   animation: update-notice-in 0.22s ease;
@@ -3674,7 +3294,7 @@ input[type="range"] {
 /* Buscador: icono de trazo (sprite mod-search). */
 .search svg {
   fill: none;
-  stroke: var(--subtle);
+  stroke: var(--icon);
   stroke-width: 1.85;
 }
 /* Pestanas de configuracion con icono de modulo. */
@@ -4057,13 +3677,13 @@ input[type="range"] {
   background: var(--muted);
 }
 .golive-guide-dot[data-state="ok"] {
-  background: var(--success, #22c55e);
+  background: var(--success);
 }
 .golive-guide-dot[data-state="pend"] {
-  background: var(--warn, #eab308);
+  background: var(--warning);
 }
 .golive-guide-dot[data-state="error"] {
-  background: var(--danger, #ef4444);
+  background: var(--danger);
 }
 .golive-guide-body {
   min-width: 0;
@@ -4110,7 +3730,7 @@ input[type="range"] {
   vertical-align: top;
 }
 .golive-safety-table tr[data-active="true"] td {
-  color: var(--danger, #fca5a5);
+  color: var(--danger);
 }
 .golive-ports {
   display: flex;
@@ -4602,7 +4222,7 @@ input[type="range"] {
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
-  background: var(--panel-2, rgba(255, 255, 255, 0.02));
+  background: var(--panel-2);
 }
 .media-web-thumb {
   width: 100%;

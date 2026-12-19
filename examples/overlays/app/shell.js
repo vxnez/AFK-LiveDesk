@@ -6,7 +6,7 @@
  *
  * Put this in <head>, before the stylesheet, so the saved theme applies with no flash:
  *
- *   <script>try{var t=localStorage.getItem("afklivedesk.theme");document.documentElement.dataset.theme=t==="light"||t==="dark"?t:"system"}catch{}</script>
+ *   <script>try{var t=localStorage.getItem("afklivedesk.theme");if(t&&(t.charCodeAt(0)===123||t.charCodeAt(0)===34))t=JSON.parse(t);if(t&&typeof t==="object")t=t.theme||t.mode||t.name;document.documentElement.dataset.theme=String(t||"").toLowerCase()==="dark"?"dark":"light"}catch{}</script>
  *   <link rel="stylesheet" href="/app/app.css" />
  *
  * (The same text is exported as THEME_SNIPPET.) Then, in <body>, this skeleton:
@@ -82,8 +82,9 @@
  *                                 the server version. Called now if already known. Returns an unsubscribe.
  *
  * Theme
- *   getTheme()                    "system" | "light" | "dark" (default "system").
- *   setTheme(theme)               Saves and applies the theme at once. Throws on an unknown value.
+ *   normalizeTheme(value)         Resolves saved, legacy ("system", JSON, {theme}) or unknown values to "light" | "dark".
+ *   getTheme()                    "light" | "dark" (default "light"; legacy "system" migrates to "light").
+ *   setTheme(theme)               Saves and applies the theme at once. Accepts "light", "dark" or legacy "system". Throws on an unknown value.
  *
  * Desktop app only (these do nothing useful in a browser; the player runs in the desktop app)
  *   getAppAudio()                 { enabled, volume } (volume 0–1). Saved in localStorage.
@@ -136,13 +137,13 @@ const SEARCH_TARGETS = Object.freeze([
 ]);
 
 export const THEME_SNIPPET =
-  '<script>try{var t=localStorage.getItem("afklivedesk.theme");document.documentElement.dataset.theme=t==="light"||t==="dark"?t:"system"}catch{}</script>';
+  '<script>try{var t=localStorage.getItem("afklivedesk.theme");if(t&&(t.charCodeAt(0)===123||t.charCodeAt(0)===34))t=JSON.parse(t);if(t&&typeof t==="object")t=t.theme||t.mode||t.name;document.documentElement.dataset.theme=String(t||"").toLowerCase()==="dark"?"dark":"light"}catch{}</script>';
 
 const USERNAME_KEY = "afklivedesk.username";
 const THEME_KEY = "afklivedesk.theme";
 const APP_AUDIO_KEY = "afklivedesk.appAudio";
 const COLLAPSE_KEY = "afklivedesk.sidebar.collapsed";
-const THEMES = ["system", "light", "dark"];
+const THEMES = ["light", "dark"];
 const PLAYER_OFFLINE_MS = 5000;
 const PLAYER_POLL_MS = 1000;
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -857,15 +858,50 @@ export function onHello(cb) {
 
 // ---------- Theme ----------
 
+// Single deterministic loader for the two base themes. Saved presets/exports from
+// older builds (System, JSON strings, { theme } objects, Spanish aliases) are
+// accepted and resolved to light/dark; unset or unknown values default to light.
+export function normalizeTheme(value) {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return "light";
+    if (trimmed.startsWith("{") || trimmed.startsWith('"')) {
+      try {
+        return normalizeTheme(JSON.parse(trimmed));
+      } catch {
+        /* fall through to literal parsing */
+      }
+    }
+    const lower = trimmed.toLowerCase();
+    return lower === "dark" || lower === "oscuro" || lower === "night" ? "dark" : "light";
+  }
+  if (value && typeof value === "object") {
+    return normalizeTheme(value.theme ?? value.mode ?? value.name);
+  }
+  return "light";
+}
+
 export function getTheme() {
-  const saved = readStore(THEME_KEY);
-  return THEMES.includes(saved) ? saved : "system";
+  const raw = readStore(THEME_KEY);
+  const theme = normalizeTheme(raw);
+  if (raw != null && raw !== theme) {
+    try {
+      writeStore(THEME_KEY, theme);
+    } catch {
+      /* private mode: still render the resolved base theme */
+    }
+  }
+  return theme;
 }
 
 function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  emit("theme", theme);
-  window.dispatchEvent(new CustomEvent("afklivedesk:theme", { detail: theme }));
+  const resolved = normalizeTheme(theme);
+  document.documentElement.dataset.theme = resolved;
+  emit("theme", resolved);
+  window.dispatchEvent(new CustomEvent("afklivedesk:theme", { detail: resolved }));
+  const colors = themeColors();
+  emit("theme-resolved", colors);
+  window.dispatchEvent(new CustomEvent("afklivedesk:theme-resolved", { detail: colors }));
 }
 
 // Resolved base colors for JS consumers (canvas drawing, third-party widgets)
@@ -873,7 +909,7 @@ function applyTheme(theme) {
 export function themeColors() {
   const cs = getComputedStyle(document.documentElement);
   const out = {};
-  for (const name of ["bg", "surface", "text", "muted", "faint", "accent", "focus", "live", "danger"]) {
+  for (const name of ["bg", "surface", "text", "muted", "faint", "icon", "accent", "focus", "live", "danger"]) {
     out[name] = cs.getPropertyValue(`--${name}`).trim();
   }
   return out;
@@ -895,9 +931,12 @@ function withThemeCrossfade(fn) {
 }
 
 export function setTheme(theme) {
-  if (!THEMES.includes(theme)) throw new Error(`Unknown theme: ${theme}`);
-  writeStore(THEME_KEY, theme);
-  withThemeCrossfade(() => applyTheme(theme));
+  if (theme !== "light" && theme !== "dark" && theme !== "system") {
+    throw new Error(`Unknown theme: ${theme}`);
+  }
+  const next = normalizeTheme(theme);
+  writeStore(THEME_KEY, next);
+  withThemeCrossfade(() => applyTheme(next));
 }
 
 // ---------- Desktop: app sound and the player ----------
@@ -1586,20 +1625,6 @@ window.addEventListener("storage", (event) => {
   }
 });
 
-// Live system-scheme changes: CSS media queries flip the palette on their own;
-// this listener re-announces the theme so JS consumers (bus subscribers, the
-// "theme-resolved" colors event) stay in sync without a reload.
-const darkScheme = window.matchMedia?.("(prefers-color-scheme: dark)");
-if (darkScheme) {
-  const onSchemeChange = () => {
-    if (getTheme() === "system") withThemeCrossfade(() => applyTheme("system"));
-    const colors = themeColors();
-    emit("theme-resolved", colors);
-    window.dispatchEvent(new CustomEvent("afklivedesk:theme-resolved", { detail: colors }));
-  };
-  if (darkScheme.addEventListener) darkScheme.addEventListener("change", onSchemeChange);
-  else if (darkScheme.addListener) darkScheme.addListener(onSchemeChange);
-}
 if (isDesktop) {
   channel = new BroadcastChannel("afklivedesk-player");
   channel.addEventListener("message", (event) => {
