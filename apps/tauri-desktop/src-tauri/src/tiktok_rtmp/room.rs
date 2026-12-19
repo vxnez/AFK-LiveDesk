@@ -12,7 +12,9 @@
 // "could not open the room" with no way to tell the two apart.
 //
 // Standard layout returns two credentials (landscape URL + stream key). Dual layout
-// additionally returns the portrait pair, taken from `stream_url.multi_stream_url`.
+// additionally returns the portrait pair: `stream_url.rtmp_push_url` is the portrait
+// (vertical) canvas, and the sibling `multi_stream_url` carries the landscape
+// (horizontal) canvas.
 //
 // Privacy rule: rtmp_push_url values contain the stream key, so they are never placed
 // in error messages (RoomError variants carry only field names and status codes), the
@@ -720,7 +722,8 @@ fn collect_multi_urls(node: &Value) -> Vec<String> {
     }
 
     let mut out = Vec::new();
-    // Real shape: the portrait stream is its own stream object, same keys as stream_url.
+    // Real shape: the sibling landscape stream is its own stream object, same keys as
+    // stream_url.
     if let Some(url) = own_push_url(node) {
         out.push(url);
         return out;
@@ -822,8 +825,10 @@ fn extract_stream_id(data: &Value) -> Option<String> {
 }
 
 /// Pure parser for a room/create body: the 2-value standard set or the 4-value dual
-/// set. Landscape comes from `data.stream_url.rtmp_push_url`; the portrait pair lives in the
-/// sibling object `data.multi_stream_url` (older builds nest it inside `stream_url`).
+/// set. In a standard (single-layout) body `data.stream_url.rtmp_push_url` is the
+/// landscape pair. In a dual body TikTok makes the main `stream_url.rtmp_push_url` the
+/// portrait (vertical) canvas and puts the landscape (horizontal) pair in the sibling
+/// `multi_stream_url` object (older builds nest it inside `stream_url`).
 fn parse_stream_credentials(body: &Value) -> Result<StreamCredentials, RoomError> {
     let status_code = body
         .get("status_code")
@@ -863,16 +868,24 @@ fn parse_stream_credentials(body: &Value) -> Result<StreamCredentials, RoomError
         }
     }
 
-    let Some(landscape_raw) = primary.or_else(|| multi.first().cloned()) else {
-        return Err(RoomError::MissingField {
-            field: "stream_url.rtmp_push_url",
-        });
+    let (landscape_raw, portrait_raw) = match primary {
+        Some(primary) => match multi.iter().find(|url| **url != primary).cloned() {
+            // Dual: main stream_url is the portrait canvas; the first distinct multi
+            // entry is the landscape canvas.
+            Some(distinct) => (distinct, Some(primary)),
+            // Standard single layout: the main stream_url is the landscape pair.
+            None => (primary, None),
+        },
+        None => {
+            let Some(landscape) = multi.first().cloned() else {
+                return Err(RoomError::MissingField {
+                    field: "stream_url.rtmp_push_url",
+                });
+            };
+            let portrait = multi.iter().find(|url| **url != landscape).cloned();
+            (landscape, portrait)
+        }
     };
-
-    // Portrait: the first multi entry that is a different push URL from landscape
-    // (when multi holds both, entry 1 is portrait; when rtmp_push_url was used for
-    // landscape, scan for the non-matching one).
-    let portrait_raw = multi.iter().find(|url| **url != landscape_raw).cloned();
 
     let (landscape_url, landscape_key) =
         split_push_url(&landscape_raw).ok_or(RoomError::BadPushUrl)?;
@@ -1821,23 +1834,34 @@ mod tests {
 
     #[test]
     fn create_credentials_read_the_real_room_payload() {
-        // Probed shape: `data` IS the room (id_str at the top level) and the portrait pair is
-        // the sibling object `data.multi_stream_url`, not a key inside stream_url.
+        // Probed shape: `data` IS the room (id_str at the top level). In dual layout the
+        // main `stream_url.rtmp_push_url` is the portrait (vertical) canvas; the sibling
+        // `data.multi_stream_url` object carries the landscape (horizontal) canvas.
         let body = json!({
             "status_code": 0,
             "data": {
                 "id_str": "7456123456789012345",
                 "status": 1,
                 "stream_status": 0,
-                "stream_url": { "rtmp_push_url": LANDSCAPE, "resolution_name": "SD" },
-                "multi_stream_url": { "rtmp_push_url": PORTRAIT, "resolution_name": "HD" },
+                "stream_url": { "rtmp_push_url": PORTRAIT, "resolution_name": "SD" },
+                "multi_stream_url": { "rtmp_push_url": LANDSCAPE, "resolution_name": "HD" },
                 "multi_stream_scene": 1
             }
         });
         let creds = parse_stream_credentials(&body).unwrap();
         assert_eq!(creds.room_id, "7456123456789012345");
         assert!(creds.is_dual());
+        // Horizontal output must use the landscape key from multi_stream_url.
+        assert_eq!(
+            creds.landscape_rtmp_url,
+            "rtmp://p11-webcast-rtmp.tiktokv.com/stream-010/"
+        );
         assert_eq!(creds.landscape_stream_key, "land-key-abcdef?x-expires=90");
+        // Vertical output must use the portrait key from the main stream_url.
+        assert_eq!(
+            creds.portrait_rtmp_url.as_deref(),
+            Some("rtmp://p11-webcast-rtmp.tiktokv.com/stream-020/")
+        );
         assert_eq!(
             creds.portrait_stream_key.as_deref(),
             Some("port-key-987654?x-expires=90")
@@ -1887,10 +1911,10 @@ mod tests {
             "data": {
                 "room": { "id": 12345 },
                 "stream_url": {
-                    "rtmp_push_url": LANDSCAPE,
+                    "rtmp_push_url": PORTRAIT,
                     "multi_stream_url": [
-                        { "rtmp_push_url": LANDSCAPE },
-                        { "default_resolution": { "rtmp_push_url": PORTRAIT } }
+                        { "rtmp_push_url": PORTRAIT },
+                        { "default_resolution": { "rtmp_push_url": LANDSCAPE } }
                     ]
                 }
             }
@@ -1898,6 +1922,11 @@ mod tests {
         let creds = parse_stream_credentials(&body).unwrap();
         assert_eq!(creds.room_id, "12345");
         assert!(creds.is_dual());
+        assert_eq!(
+            creds.landscape_rtmp_url,
+            "rtmp://p11-webcast-rtmp.tiktokv.com/stream-010/"
+        );
+        assert_eq!(creds.landscape_stream_key, "land-key-abcdef?x-expires=90");
         assert_eq!(
             creds.portrait_rtmp_url.as_deref(),
             Some("rtmp://p11-webcast-rtmp.tiktokv.com/stream-020/")
