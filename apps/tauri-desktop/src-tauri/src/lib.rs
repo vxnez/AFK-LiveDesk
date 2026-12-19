@@ -13,6 +13,7 @@ mod updates;
 
 use crate::server::ServerBootState;
 use crate::tiktok_rtmp::TikTokLiveState;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use tauri::{ 
@@ -43,6 +44,11 @@ pub struct DesktopState {
     pub minimize_epoch: Mutex<u64>,
     /// Server boot diagnostics state.
     pub boot_state: server::ServerBootState,
+    /// Set only for an explicit full exit (tray Salir or updater). Closing the dashboard
+    /// hides it to the tray while this stays false.
+    pub exiting: AtomicBool,
+    /// Windows Job Object that terminates the sidecar and its children if this shell dies.
+    sidecar_job: Mutex<Option<process_job::JobHandle>>,
 }
 
 /// Content filters for what event types appear in the HUD.
@@ -171,14 +177,15 @@ pub fn run() {
         hud_visible_before_auto: Mutex::new(None),
         minimize_epoch: Mutex::new(0),
         boot_state: ServerBootState::default(),
+        exiting: AtomicBool::new(false),
+        sidecar_job: Mutex::new(process_job::create_kill_on_close()),
     };
 
     let built = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            // The shortcut or a second launch lands here while the original process
+            // may be hidden in the tray, minimized, or rebuilt after being closed.
+            show_main_window(app);
         }))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -341,6 +348,16 @@ pub fn run() {
                         }
                     }
                     WindowEvent::Focused(true) => on_main_restored(window),
+                    WindowEvent::CloseRequested { api, .. } => {
+                        let app = window.app_handle();
+                        let exiting = app.state::<DesktopState>().exiting.load(Ordering::SeqCst);
+                        if !exiting {
+                            // X / Alt+F4 hides the dashboard to the tray instead of
+                            // killing the sidecar and the global shortcuts.
+                            api.prevent_close();
+                            let _ = window.hide();
+                        }
+                    }
                     WindowEvent::Destroyed => {
                         // The dashboard is gone: no ffmpeg copy relay may outlive it.
                         // shutdown_relays kills and reaps both children (no-op when
@@ -366,7 +383,24 @@ pub fn run() {
         )),
     };
     app.run(|app, event| match event {
-        RunEvent::ExitRequested { .. } | RunEvent::Exit => stop_sidecar(app),
+        RunEvent::ExitRequested { api, code, .. } => {
+            let exiting = app.state::<DesktopState>().exiting.load(Ordering::SeqCst);
+            if code.is_none() && !exiting {
+                // Closing the last window must not tear down the tray-resident app.
+                api.prevent_exit();
+                return;
+            }
+            app.state::<DesktopState>()
+                .exiting
+                .store(true, Ordering::SeqCst);
+            stop_sidecar(app);
+        }
+        RunEvent::Exit => {
+            app.state::<DesktopState>()
+                .exiting
+                .store(true, Ordering::SeqCst);
+            stop_sidecar(app);
+        }
         _ => {}
     });
 }
@@ -418,6 +452,15 @@ fn boot(app: tauri::AppHandle, port: u16) {
 
     // Start the sidecar with port fallback
     let started = server::start_with_fallback(&app, port, &data_dir, boot_state).and_then(|(child, actual_port)| {
+        // The Job Object keeps the sidecar (and the ffmpeg relays it spawns) from
+        // outliving a crashed or force-closed shell.
+        if let Ok(job) = state.sidecar_job.lock() {
+            if let Some(job) = job.as_ref() {
+                if !process_job::assign(&child, job) {
+                    startup::log("aviso: no se pudo asociar el sidecar al Job Object");
+                }
+            }
+        }
         // Store the actual port for later use (shortcuts, etc.)
         if let Ok(mut p) = state.actual_port.lock() {
             *p = Some(actual_port);
@@ -480,7 +523,7 @@ fn boot(app: tauri::AppHandle, port: u16) {
 
 fn build_tray(app: &tauri::AppHandle) {
     use tauri::menu::{Menu, MenuItem};
-    use tauri::tray::TrayIconBuilder;
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
     let open = MenuItem::with_id(app, "open", "Abrir panel", true, None::<&str>).unwrap();
     let refresh = MenuItem::with_id(app, "refresh", "Recargar atajos", true, None::<&str>).unwrap();
@@ -490,7 +533,18 @@ fn build_tray(app: &tauri::AppHandle) {
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
+        .show_menu_on_left_click(false)
         .tooltip("AFK LiveDesk")
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        })
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => show_main_window(app),
             "refresh" => shortcuts::refresh_shortcuts(app),
@@ -506,7 +560,7 @@ fn build_tray(app: &tauri::AppHandle) {
                     let _ = hud::hide_hud_window(app);
                 }
             }
-            "quit" => app.exit(0),
+            "quit" => request_app_exit(app),
             _ => {}
         });
     if let Some(icon) = app.default_window_icon() {
@@ -640,7 +694,10 @@ fn on_main_minimized(app: &tauri::AppHandle) {
 
 /// The main window is back: the HUD that came up automatically goes down with it.
 fn on_main_restored(window: &tauri::Window) {
-    let app = window.app_handle();
+    restore_hud_after_main_restore(window.app_handle());
+}
+
+fn restore_hud_after_main_restore(app: &tauri::AppHandle) {
     // Any pending minimize check is now stale.
     bump_minimize_epoch(app);
     let auto_shown = app
@@ -671,17 +728,44 @@ fn on_main_restored(window: &tauri::Window) {
     }
 }
 
-fn show_main_window(app: &tauri::AppHandle) {
+/// Shows, unminimizes and focuses the dashboard; rebuilds it if it no longer exists.
+/// Used by the single-instance callback, the tray icon click and the tray menu.
+fn restore_main_window(app: &tauri::AppHandle) -> Result<(), String> {
+    restore_hud_after_main_restore(app);
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
+        window
+            .show()
+            .map_err(|e| format!("could not show the dashboard window: {e}"))?;
         let _ = window.unminimize();
-        let _ = window.set_focus();
-        return;
+        window
+            .set_focus()
+            .map_err(|e| format!("could not focus the dashboard window: {e}"))?;
+        return Ok(());
     }
     // The window was closed to the tray; rebuild it against the running sidecar.
-    let port = app.state::<DesktopState>().actual_port.lock().ok().and_then(|p| *p).unwrap_or(app.state::<DesktopState>().port);
+    let state = app.state::<DesktopState>();
+    let port = state
+        .actual_port
+        .lock()
+        .ok()
+        .and_then(|p| *p)
+        .unwrap_or(state.port);
     let url = format!("http://127.0.0.1:{port}/multichat.html");
-    let _ = show_dashboard(app, &url);
+    show_dashboard(app, &url)
+}
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Err(error) = restore_main_window(app) {
+        startup::log(&format!("no se pudo restaurar la ventana principal: {error}"));
+    }
+}
+
+/// Explicit full exit: closes the tray-resident app and lets cleanup stop the sidecar.
+pub(crate) fn request_app_exit(app: &tauri::AppHandle) {
+    app.state::<DesktopState>()
+        .exiting
+        .store(true, Ordering::SeqCst);
+    app.exit(0);
 }
 
 /// Terminates the sidecar once from any exit path. The compiled Bun server (or the
@@ -690,6 +774,7 @@ fn show_main_window(app: &tauri::AppHandle) {
 fn stop_sidecar(app: &tauri::AppHandle) {
     // Release the game's keys first so nothing fires while the server goes down.
     shortcuts::unregister_all(app);
+    app.state::<TikTokLiveState>().shutdown_relays();
     let child = app
         .state::<DesktopState>()
         .child
@@ -779,6 +864,77 @@ fn retry_server_start(app: tauri::AppHandle) -> Result<(), String> {
     std::thread::spawn(move || boot(handle, port));
     
     Ok(())
+}
+
+/// Windows Job Object with KILL_ON_JOB_CLOSE: the OS closes the handle when this
+/// process terminates for any reason (normal exit, panic, Task Manager), and kills
+/// the sidecar plus every child it inherited into the job.
+mod process_job {
+    #[cfg(target_os = "windows")]
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
+
+    #[cfg(target_os = "windows")]
+    pub struct JobHandle(isize);
+
+    #[cfg(not(target_os = "windows"))]
+    pub struct JobHandle;
+
+    #[cfg(target_os = "windows")]
+    pub fn create_kill_on_close() -> Option<JobHandle> {
+        use std::ffi::c_void;
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::JobObjects::{
+            CreateJobObjectW, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JobObjectExtendedLimitInformation,
+        };
+        unsafe {
+            let raw = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if raw.is_null() {
+                return None;
+            }
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok = SetInformationJobObject(
+                raw,
+                JobObjectExtendedLimitInformation,
+                &limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION as *const c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            if ok == 0 {
+                CloseHandle(raw);
+                return None;
+            }
+            Some(JobHandle(raw as isize))
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn create_kill_on_close() -> Option<JobHandle> {
+        None
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn assign(child: &Child, job: &JobHandle) -> bool {
+        use windows_sys::Win32::Foundation::HANDLE;
+        use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+        unsafe { AssignProcessToJobObject(job.0 as HANDLE, child.as_raw_handle() as HANDLE) != 0 }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn assign(_child: &Child, _job: &JobHandle) -> bool {
+        true
+    }
+
+    #[cfg(target_os = "windows")]
+    impl Drop for JobHandle {
+        fn drop(&mut self) {
+            use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+            unsafe {
+                CloseHandle(self.0 as HANDLE);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -933,6 +1089,45 @@ mod tests {
     fn main_window_destroy_stops_the_relays() {
         assert!(LIB_SOURCE.contains("WindowEvent::Destroyed =>"));
         assert!(LIB_SOURCE.contains("shutdown_relays()"));
+    }
+
+    /// Launching the shortcut again, left-clicking the tray icon and choosing
+    /// "Abrir panel" must all reach the same restore path; closing the dashboard hides
+    /// it to the tray unless an explicit full exit is in progress.
+    #[test]
+    fn single_instance_tray_and_close_to_tray_share_restore() {
+        assert!(LIB_SOURCE.contains("show_main_window(app);"));
+        assert!(LIB_SOURCE.contains(".show_menu_on_left_click(false)"));
+        assert!(LIB_SOURCE.contains("TrayIconEvent::Click"));
+        assert!(LIB_SOURCE.contains("button: MouseButton::Left"));
+        assert!(LIB_SOURCE.contains("button_state: MouseButtonState::Up"));
+        assert!(LIB_SOURCE.contains("WindowEvent::CloseRequested { api, .. }"));
+        assert!(LIB_SOURCE.contains("api.prevent_close();"));
+        assert!(LIB_SOURCE.contains("window.hide()"));
+        assert!(LIB_SOURCE.contains("fn restore_main_window("));
+        assert!(LIB_SOURCE.contains("show_dashboard(app, &url)"));
+    }
+
+    /// Tray Salir and the updater must be full exits; closing the last window must
+    /// not silently quit the tray-resident process.
+    #[test]
+    fn explicit_exit_paths_clean_up_sidecar_and_relays() {
+        assert!(LIB_SOURCE.contains("pub(crate) fn request_app_exit("));
+        assert!(LIB_SOURCE.contains("\"quit\" => request_app_exit(app)"));
+        assert!(LIB_SOURCE.contains("code.is_none() && !exiting"));
+        assert!(LIB_SOURCE.contains("api.prevent_exit();"));
+        assert!(LIB_SOURCE.contains("app.state::<TikTokLiveState>().shutdown_relays();"));
+        assert!(!LIB_SOURCE.contains("\"quit\" => app.exit(0)"));
+        let updates = include_str!("updates.rs");
+        assert!(updates.contains("crate::request_app_exit(&app)"));
+        assert!(!updates.contains("app.exit(0)"));
+    }
+
+    /// A crashed shell must not orphan the Bun server or its relays on Windows.
+    #[test]
+    fn sidecar_is_bound_to_kill_on_close_job() {
+        assert!(LIB_SOURCE.contains("JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE"));
+        assert!(LIB_SOURCE.contains("process_job::assign(&child, job)"));
     }
 
     #[test]

@@ -29,9 +29,13 @@ deliberately different from the CLI server's 8080 (`bun run dev`) so both can ru
 3. Reads `GET /api/soundboard` and registers every pad shortcut (e.g. `Ctrl+Shift+1`, `Alt+F7`) as a native
    global shortcut; on press it POSTs `/api/soundboard/:id/play` without touching window focus. The list is
    refreshed every 10 s and from the tray's _Recargar atajos_ item.
-4. Single instance: a second launch focuses/reopens the main window instead of starting another server.
-5. On exit (tray _Salir_ or closing the app), global shortcuts are unregistered and the sidecar child process
-   is killed — no orphaned Bun processes.
+4. Single instance: a second launch (for example from the desktop or Start-menu shortcut) restores the existing
+   main window — hidden in the tray, minimized, or closed — and focuses it instead of starting another server.
+   Left-clicking the tray icon or choosing _Abrir panel_ uses the same restore path.
+5. Closing the dashboard (X / Alt+F4) hides it to the tray; the sidecar, hidden audio player and global shortcuts
+   keep running. Only an explicit full exit (tray _Salir_ or installing an update) unregisters the global
+   shortcuts, shuts down the relays, stops the sidecar and closes the single-instance lock. A Windows Job Object
+   with kill-on-close also tears down the sidecar and its children if the shell crashes or is force-closed.
 
 Server data lives in the platform app-data directory for `app.afklivedesk.desktop` (`%APPDATA%\app.afklivedesk.desktop`
 on Windows), separate from the command-line server's `~/.afklivedesk` data.

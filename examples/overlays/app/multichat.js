@@ -2208,6 +2208,16 @@
     return overlaps;
   }
 
+  const giftPickerControllers = new WeakMap();
+
+  function normalizeGiftSearch(value) {
+    return String(value ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+  }
+
   function setupGiftPicker(wrapper, parameter, trigger) {
     const selected = new Set(ruleGiftIdList(trigger));
     wrapper.dataset.giftPicker = "1";
@@ -2219,9 +2229,16 @@
     search.placeholder = "Buscar regalo…";
     search.setAttribute("aria-label", "Buscar regalo");
     search.className = "gift-picker-search";
-    const selectAll = el("button", "btn btn-small", "Seleccionar todos");
-    selectAll.type = "button";
-    const clear = el("button", "btn btn-small", "Limpiar");
+    const selectedOnlyLabel = el("label", "gift-picker-toggle");
+    const selectedOnly = document.createElement("input");
+    selectedOnly.type = "checkbox";
+    selectedOnly.className = "gift-picker-selected-only";
+    selectedOnlyLabel.append(selectedOnly, el("span", "", "Solo seleccionados"));
+    const selectVisible = el("button", "btn btn-small gift-picker-select", "Seleccionar todos");
+    selectVisible.type = "button";
+    const deselectVisible = el("button", "btn btn-small gift-picker-deselect", "Quitar todos");
+    deselectVisible.type = "button";
+    const clear = el("button", "btn btn-small gift-picker-clear", "Limpiar");
     clear.type = "button";
     const grid = el("div", "gift-picker-grid");
     grid.setAttribute("role", "group");
@@ -2230,12 +2247,13 @@
     status.setAttribute("aria-live", "polite");
     const notice = el("p", "form-note rule-gift-overlap");
     notice.hidden = true;
-    tools.append(search, selectAll, clear);
+    tools.append(search, selectedOnlyLabel, selectVisible, deselectVisible, clear);
     wrapper.append(label, help, tools, grid, status, notice);
+    giftPickerControllers.set(wrapper, { selectedIds: () => [...selected] });
 
     let catalog = null;
 
-    const rows = () => {
+    const allItems = () => {
       const list = [];
       const seen = new Set();
       for (const gift of catalog || []) {
@@ -2250,11 +2268,21 @@
       for (const id of selected) {
         if (!seen.has(id)) list.push({ id, name: `Regalo ${id} (fuera del catálogo)`, price: "" });
       }
-      const query = search.value.trim().toLowerCase();
-      if (!query) return list;
-      return list.filter(
-        (item) => item.id.toLowerCase().includes(query) || item.name.toLowerCase().includes(query),
+      return list;
+    };
+
+    const searchMatches = () => {
+      const query = normalizeGiftSearch(search.value);
+      const items = allItems();
+      if (!query) return items;
+      return items.filter(
+        (item) => item.id.toLowerCase().includes(query) || normalizeGiftSearch(item.name).includes(query),
       );
+    };
+
+    const visibleItems = () => {
+      const items = searchMatches();
+      return selectedOnly.checked ? items.filter((item) => selected.has(item.id)) : items;
     };
 
     const updateSummary = () => {
@@ -2274,28 +2302,43 @@
         .join("; ")}. Se aplicará primero la coincidencia exacta y luego la prioridad; el audio duplicado se omite.`;
     };
 
+    const syncActions = () => {
+      const hasQuery = search.value.trim().length > 0;
+      const matches = catalog ? searchMatches() : [];
+      const remaining = matches.filter((item) => !selected.has(item.id));
+      const selectedMatches = matches.filter((item) => selected.has(item.id));
+      selectVisible.textContent = hasQuery ? "Seleccionar visibles" : "Seleccionar todos";
+      deselectVisible.textContent = hasQuery ? "Quitar visibles" : "Quitar todos";
+      selectVisible.disabled = !catalog || remaining.length === 0;
+      deselectVisible.disabled = selectedMatches.length === 0;
+      clear.disabled = selected.size === 0;
+    };
+
     const draw = () => {
-      selectAll.textContent = search.value.trim() ? "Seleccionar visibles" : "Seleccionar todos";
+      syncActions();
       if (!catalog) {
         grid.replaceChildren(el("p", "condition-help", "Cargando catálogo de regalos…"));
         return;
       }
-      const items = rows();
+      const all = allItems();
+      const items = visibleItems();
       if (!items.length) {
-        grid.replaceChildren(
-          el(
-            "p",
-            "condition-help",
-            (catalog || []).length
-              ? "Ningún regalo coincide con la búsqueda."
-              : "No se pudo cargar el catálogo; puedes filtrar por nombre o escribir el ID en el campo de nombre.",
-          ),
-        );
+        let message = "Ningún regalo coincide con la búsqueda.";
+        if (!all.length) {
+          message =
+            "No se pudo cargar el catálogo; puedes filtrar por nombre o escribir el ID en el campo de nombre.";
+        } else if (selectedOnly.checked && !search.value.trim()) {
+          message = "No hay regalos seleccionados.";
+        } else if (selectedOnly.checked) {
+          message = "Ningún regalo seleccionado coincide con la búsqueda.";
+        }
+        grid.replaceChildren(el("p", "condition-help", message));
         return;
       }
       grid.replaceChildren(
         ...items.map((item) => {
-          const row = el("div", "gift-picker-row");
+          const chip = el("div", "gift-picker-chip");
+          chip.dataset.giftId = item.id;
           const option = document.createElement("label");
           option.className = "gift-picker-item";
           const checkbox = document.createElement("input");
@@ -2306,29 +2349,39 @@
             if (checkbox.checked) selected.add(item.id);
             else selected.delete(item.id);
             updateSummary();
+            if (selectedOnly.checked) draw();
+            else syncActions();
           });
           const name = el("span", "gift-picker-name", item.name);
           if (item.price) name.appendChild(el("small", "condition-help", ` · ${item.price}`));
           option.append(checkbox, name);
-          const only = el("button", "btn btn-small", "Solo");
+          const only = el("button", "btn btn-small gift-picker-only-btn", "Solo");
           only.type = "button";
           only.title = "Seleccionar solo este regalo";
+          only.setAttribute("aria-label", `Seleccionar solo ${item.name}`);
           only.addEventListener("click", () => {
             selected.clear();
             selected.add(item.id);
             draw();
             updateSummary();
           });
-          row.append(option, only);
-          return row;
+          chip.append(option, only);
+          return chip;
         }),
       );
     };
 
     search.addEventListener("input", draw);
-    selectAll.addEventListener("click", () => {
+    selectedOnly.addEventListener("change", draw);
+    selectVisible.addEventListener("click", () => {
       if (!catalog) return;
-      for (const item of rows()) selected.add(item.id);
+      for (const item of searchMatches()) selected.add(item.id);
+      draw();
+      updateSummary();
+    });
+    deselectVisible.addEventListener("click", () => {
+      if (!catalog) return;
+      for (const item of searchMatches()) selected.delete(item.id);
       draw();
       updateSummary();
     });
@@ -2604,11 +2657,16 @@
     }
     const giftPicker = container.querySelector("[data-gift-picker]");
     if (giftPicker) {
+      const controller = giftPickerControllers.get(giftPicker);
       const ids = [
         ...new Set(
-          [...giftPicker.querySelectorAll("input[data-gift-id]")]
-            .filter((input) => input.checked)
-            .map((input) => input.dataset.giftId)
+          (controller
+            ? controller.selectedIds()
+            : [...giftPicker.querySelectorAll("input[data-gift-id]")]
+                .filter((input) => input.checked)
+                .map((input) => input.dataset.giftId)
+          )
+            .map((id) => String(id ?? "").trim())
             .filter(Boolean),
         ),
       ];

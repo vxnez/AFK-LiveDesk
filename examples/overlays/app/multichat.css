@@ -2318,49 +2318,95 @@ html[data-compact="1"] .chat-line {
   gap: 6px;
 }
 .gift-picker-search {
-  flex: 1 1 160px;
+  flex: 1 1 180px;
   min-width: 120px;
-  width: 190px;
+  width: 200px;
+}
+.gift-picker-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.3;
+  cursor: pointer;
+  user-select: none;
+}
+.gift-picker-toggle:has(input:checked) {
+  border-color: var(--accent, var(--border-strong));
+  background: var(--accent-soft, var(--panel-2));
+  color: var(--text);
+}
+.gift-picker-toggle input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.gift-picker-tools .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .gift-picker-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 5px;
-  max-height: 210px;
+  align-content: start;
+  max-height: 190px;
   overflow-y: auto;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--panel);
 }
-.gift-picker-row {
+.gift-picker-grid > p {
+  grid-column: 1 / -1;
+  margin: 4px;
+}
+.gift-picker-chip {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 2px;
   min-width: 0;
+  padding: 0 2px 0 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-2, transparent);
+}
+.gift-picker-chip:has(input:checked) {
+  border-color: var(--accent, var(--border-strong));
+  background: var(--accent-soft, var(--panel-2));
 }
 .gift-picker-item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex: 1 1 auto;
   min-width: 0;
-  padding: 4px 6px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  padding: 4px 5px;
   cursor: pointer;
 }
-.gift-picker-item:has(input:checked) {
-  border-color: var(--accent, var(--border-strong));
+.gift-picker-item input {
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--accent);
 }
 .gift-picker-name {
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: 11px;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
-.gift-picker-row .btn {
+.gift-picker-only-btn {
   flex: 0 0 auto;
-  padding: 4px 7px;
+  padding: 2px 5px;
+  font-size: 10px;
+  line-height: 1.2;
 }
 .gift-picker-status {
   overflow-wrap: anywhere;

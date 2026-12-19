@@ -20,9 +20,11 @@ yet, so Windows SmartScreen warns when you run them. Click **More info**, then *
 Your data lives in `%APPDATA%\app.afklivedesk.desktop` (server state, media, settings), separate from the
 command-line server's directory.
 
-The app is single-instance: starting it a second time does not open another one. Closing the window quits the app
-and stops the sidecar. A tray icon offers quick access, including **Recargar atajos** to reload the soundboard
-global shortcuts.
+The app is single-instance: starting it a second time from a desktop or Start-menu shortcut restores the
+existing window (hidden in the tray, minimized, or closed) and brings it to the front. Closing the dashboard with
+X or Alt+F4 hides it to the tray, so the sidecar, OBS overlays and soundboard shortcuts keep running. Left-click the
+tray icon or choose **Abrir panel** to bring it back; choose **Salir** for a full exit that stops the sidecar and
+unregisters the shortcuts. The tray menu also includes **Recargar atajos** to reload the soundboard global shortcuts.
 
 ## Port 8090
 

@@ -159,7 +159,7 @@ pub fn install_update_package(app: tauri::AppHandle, path: String) -> Result<Str
     // via stop_sidecar and lets the installer replace the binaries).
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(600));
-        app.exit(0);
+        crate::request_app_exit(&app);
     });
     Ok(format!("Instalador iniciado: {}", candidate.display()))
 }

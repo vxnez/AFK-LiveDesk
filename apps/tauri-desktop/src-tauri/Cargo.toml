@@ -27,6 +27,16 @@ rodio = { version = "0.23", default-features = false, features = ["playback", "w
 rquickjs = "0.15.0"
 thiserror = "2.0.21"
 
+# Kill-on-close Job Object so a crashed/forced-closed shell never leaves the sidecar
+# (or its ffmpeg relays) running as an orphan process.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
 # Tests and the phase 2 example CLI only. Tauri v2 already runs on tokio, so this adds no
 # new runtime to the app; it just lets #[tokio::test] / #[tokio::main] drive reqwest futures.
 [dev-dependencies]
