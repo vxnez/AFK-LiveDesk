@@ -7,6 +7,9 @@ import {
   GiftInfo,
   MultichatOverlayControl,
   MultichatServerMessage,
+  OverlayAppearance,
+  OverlayBaseTheme,
+  ObsSettings,
   PointsAdjustRequest,
   PointsSettings,
   LIVE_EVENT_TYPES,
@@ -15,6 +18,7 @@ import {
   Rule,
   RuleGiftOverlap,
   RuleSet,
+  SaveObsSettingsRequest,
   SaveSoundboardPadRequest,
   ServerMessage,
   SessionStatus,
@@ -469,5 +473,132 @@ describe("multichat tts queue and soundboard", () => {
         Schema.is(SoundboardPad)({ id: "p", label: "x", url: "/media/a.mp3", volume: 1, shortcut }),
       ).toBe(true);
     }
+  });
+});
+
+describe("overlay appearance", () => {
+  it("accepts valid base themes", () => {
+    for (const theme of ["light", "dark", "auto"] as const) {
+      expect(Schema.is(OverlayBaseTheme)(theme)).toBe(true);
+    }
+    expect(Schema.is(OverlayBaseTheme)("system")).toBe(false);
+    expect(Schema.is(OverlayBaseTheme)("")).toBe(false);
+  });
+
+  it("validates all numeric ranges in OverlayAppearance", () => {
+    const valid = {
+      baseTheme: "auto" as const,
+      opacity: 0.8,
+      translucentSurface: 0.86,
+      transparentBackground: true,
+      glassBlur: 20,
+      borderRadius: 16,
+      borderOpacity: 0.14,
+      shadowIntensity: 0.12,
+      density: 1,
+      fontScale: 1,
+      accentTone: "#334155",
+    };
+    expect(Schema.is(OverlayAppearance)(valid)).toBe(true);
+
+    // Out of range values should fail
+    expect(Schema.is(OverlayAppearance)({ ...valid, opacity: 1.5 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, opacity: -0.1 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, translucentSurface: 1.5 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, glassBlur: 150 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, borderRadius: 100 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, borderOpacity: 2 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, shadowIntensity: 2 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, density: 3 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, density: 0.3 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, fontScale: 2 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, fontScale: 0.5 })).toBe(false);
+  });
+
+  it("validates accentTone hex format", () => {
+    const valid = {
+      baseTheme: "auto" as const,
+      opacity: 1,
+      translucentSurface: 0.86,
+      transparentBackground: true,
+      glassBlur: 20,
+      borderRadius: 16,
+      borderOpacity: 0.14,
+      shadowIntensity: 0.12,
+      density: 1,
+      fontScale: 1,
+    };
+    expect(Schema.is(OverlayAppearance)({ ...valid, accentTone: "#334155" })).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ ...valid, accentTone: "#abcdef" })).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ ...valid, accentTone: "#ABCDEF" })).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ ...valid, accentTone: "334155" })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, accentTone: "#gggggg" })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, accentTone: "red" })).toBe(false);
+  });
+
+  it("accepts partial OverlayAppearance (all fields optional)", () => {
+    expect(Schema.is(OverlayAppearance)({})).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ baseTheme: "dark" })).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ opacity: 0.5 })).toBe(true);
+  });
+
+  it("ObsSettings includes optional appearance", () => {
+    const valid = {
+      enabled: false,
+      url: "ws://127.0.0.1:4455",
+      hasPassword: false,
+      autoConnect: false,
+      appearance: {
+        baseTheme: "auto",
+        opacity: 1,
+        translucentSurface: 0.86,
+        transparentBackground: true,
+        glassBlur: 20,
+        borderRadius: 16,
+        borderOpacity: 0.14,
+        shadowIntensity: 0.12,
+        density: 1,
+        fontScale: 1,
+        accentTone: "#334155",
+      },
+    };
+    expect(Schema.is(ObsSettings)(valid)).toBe(true);
+
+    // Without appearance should also work (backwards compatibility)
+    expect(Schema.is(ObsSettings)({ enabled: false, url: "ws://127.0.0.1:4455", hasPassword: false, autoConnect: false })).toBe(true);
+  });
+
+  it("SaveObsSettingsRequest accepts optional appearance fields", () => {
+    const valid = {
+      enabled: true,
+      url: "ws://127.0.0.1:4455",
+      password: "secret",
+      clearPassword: false,
+      autoConnect: true,
+      appearance: {
+        baseTheme: "dark",
+        opacity: 0.9,
+      },
+    };
+    expect(Schema.is(SaveObsSettingsRequest)(valid)).toBe(true);
+
+    // Without appearance should work
+    expect(Schema.is(SaveObsSettingsRequest)({ enabled: true, url: "ws://127.0.0.1:4455", autoConnect: true })).toBe(true);
+  });
+
+  it("DEFAULT_MULTICHAT_SETTINGS has appearance defaults", () => {
+    const obs = DEFAULT_MULTICHAT_SETTINGS.obs;
+    expect(obs.appearance).toBeDefined();
+    expect(obs.appearance?.baseTheme).toBe("auto");
+    expect(obs.appearance?.opacity).toBe(1);
+    expect(obs.appearance?.translucentSurface).toBe(0.86);
+    expect(obs.appearance?.transparentBackground).toBe(true);
+    expect(obs.appearance?.glassBlur).toBe(20);
+    expect(obs.appearance?.borderRadius).toBe(16);
+    expect(obs.appearance?.borderOpacity).toBe(0.14);
+    expect(obs.appearance?.shadowIntensity).toBe(0.12);
+    expect(obs.appearance?.density).toBe(1);
+    expect(obs.appearance?.fontScale).toBe(1);
+    expect(obs.appearance?.accentTone).toBe("#334155");
   });
 });

@@ -366,3 +366,237 @@ export class ParticleField {
     this.layer = null;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Overlay Appearance — parametric theme & appearance normalization           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Default overlay appearance values. These match the server defaults in
+ * packages/contracts/src/multichat.ts DEFAULT_MULTICHAT_SETTINGS.
+ */
+export const DEFAULT_OVERLAY_APPEARANCE = Object.freeze({
+  baseTheme: "auto",
+  opacity: 1,
+  translucentSurface: 0.86,
+  transparentBackground: true,
+  glassBlur: 20,
+  borderRadius: 16,
+  borderOpacity: 0.14,
+  shadowIntensity: 0.12,
+  density: 1,
+  fontScale: 1,
+  accentTone: "#334155",
+});
+
+/**
+ * Normalizes and clamps overlay appearance parameters from a plain object
+ * (e.g. URLSearchParams, server settings, or localStorage).
+ * Returns a complete, validated appearance object with all fields present.
+ */
+export function normalizeOverlayAppearance(raw) {
+  const out = { ...DEFAULT_OVERLAY_APPEARANCE };
+  if (!raw || typeof raw !== "object") return out;
+
+  if (raw.baseTheme === "light" || raw.baseTheme === "dark" || raw.baseTheme === "auto") {
+    out.baseTheme = raw.baseTheme;
+  }
+  if (typeof raw.opacity === "number" && Number.isFinite(raw.opacity)) {
+    out.opacity = clamp(raw.opacity, 0, 1);
+  }
+  if (typeof raw.translucentSurface === "number" && Number.isFinite(raw.translucentSurface)) {
+    out.translucentSurface = clamp(raw.translucentSurface, 0, 1);
+  }
+  if (typeof raw.transparentBackground === "boolean") {
+    out.transparentBackground = raw.transparentBackground;
+  }
+  if (typeof raw.glassBlur === "number" && Number.isFinite(raw.glassBlur)) {
+    out.glassBlur = clamp(raw.glassBlur, 0, 100);
+  }
+  if (typeof raw.borderRadius === "number" && Number.isFinite(raw.borderRadius)) {
+    out.borderRadius = clamp(raw.borderRadius, 0, 50);
+  }
+  if (typeof raw.borderOpacity === "number" && Number.isFinite(raw.borderOpacity)) {
+    out.borderOpacity = clamp(raw.borderOpacity, 0, 1);
+  }
+  if (typeof raw.shadowIntensity === "number" && Number.isFinite(raw.shadowIntensity)) {
+    out.shadowIntensity = clamp(raw.shadowIntensity, 0, 1);
+  }
+  if (typeof raw.density === "number" && Number.isFinite(raw.density)) {
+    out.density = clamp(raw.density, 0.5, 2);
+  }
+  if (typeof raw.fontScale === "number" && Number.isFinite(raw.fontScale)) {
+    out.fontScale = clamp(raw.fontScale, 0.75, 1.5);
+  }
+  if (typeof raw.accentTone === "string" && /^#[0-9a-fA-F]{6}$/.test(raw.accentTone)) {
+    out.accentTone = raw.accentTone;
+  }
+  return out;
+}
+
+/**
+ * Parses overlay appearance from URL query parameters.
+ * Expected params: ov_theme, ov_opacity, ov_translucent, ov_transparent, ov_blur,
+ * ov_radius, ov_border_opacity, ov_shadow, ov_density, ov_font_scale, ov_accent
+ */
+export function parseOverlayAppearanceFromUrl(searchParams) {
+  const raw = {};
+  const get = (key, parse) => {
+    const v = searchParams.get(key);
+    return v !== null ? parse(v) : undefined;
+  };
+
+  raw.baseTheme = get("ov_theme", String);
+  raw.opacity = get("ov_opacity", Number);
+  raw.translucentSurface = get("ov_translucent", Number);
+  raw.transparentBackground = get("ov_transparent", (v) => v === "1");
+  raw.glassBlur = get("ov_blur", Number);
+  raw.borderRadius = get("ov_radius", Number);
+  raw.borderOpacity = get("ov_border_opacity", Number);
+  raw.shadowIntensity = get("ov_shadow", Number);
+  raw.density = get("ov_density", Number);
+  raw.fontScale = get("ov_font_scale", Number);
+  raw.accentTone = get("ov_accent", String);
+
+  return normalizeOverlayAppearance(raw);
+}
+
+/**
+ * Applies overlay appearance as CSS custom properties on the given element
+ * (typically document.documentElement or a shadow root host).
+ * Emits --ov-* tokens that overlay stylesheets can consume.
+ */
+export function applyOverlayAppearance(element, appearance) {
+  const a = appearance;
+  const style = element.style;
+
+  // Base theme: set data-theme attribute for CSS :root[data-theme="..."] selectors
+  if (a.baseTheme !== "auto") {
+    element.dataset.theme = a.baseTheme;
+  } else {
+    // Auto: respect prefers-color-scheme, but don't force an attribute
+    delete element.dataset.theme;
+  }
+
+  // CSS custom properties for parametric styling
+  style.setProperty("--ov-opacity", String(a.opacity));
+  style.setProperty("--ov-translucent-surface", String(a.translucentSurface));
+  style.setProperty("--ov-transparent-bg", a.transparentBackground ? "1" : "0");
+  style.setProperty("--ov-glass-blur", `${a.glassBlur}px`);
+  style.setProperty("--ov-border-radius", `${a.borderRadius}px`);
+  style.setProperty("--ov-border-opacity", String(a.borderOpacity));
+  style.setProperty("--ov-shadow-intensity", String(a.shadowIntensity));
+  style.setProperty("--ov-density", String(a.density));
+  style.setProperty("--ov-font-scale", String(a.fontScale));
+  style.setProperty("--ov-accent-tone", a.accentTone);
+
+  // Also expose legacy --glass-* tokens for backwards compatibility
+  // These map the new parametric values to the existing overlay-theme.css tokens
+  const surfaceAlpha = a.translucentSurface;
+  const blur = a.glassBlur;
+  const borderAlpha = a.borderOpacity;
+  const shadowIntensity = a.shadowIntensity;
+
+  // Light theme glass tokens (used when data-theme="light" or unset)
+  style.setProperty("--ov-glass-bg-light", `rgba(255, 255, 255, ${surfaceAlpha})`);
+  style.setProperty("--ov-glass-bg-strong-light", `rgba(255, 255, 255, ${Math.min(1, surfaceAlpha + 0.08)})`);
+  style.setProperty("--ov-glass-bg-soft-light", `rgba(15, 23, 42, ${0.05 * shadowIntensity})`);
+  style.setProperty("--ov-glass-border-light", `rgba(15, 23, 42, ${borderAlpha})`);
+  style.setProperty("--ov-glass-blur-light", `${blur}px`);
+
+  // Dark theme glass tokens (used when data-theme="dark")
+  style.setProperty("--ov-glass-bg-dark", `rgba(15, 17, 21, ${surfaceAlpha})`);
+  style.setProperty("--ov-glass-bg-strong-dark", `rgba(15, 17, 21, ${Math.min(1, surfaceAlpha + 0.1)})`);
+  style.setProperty("--ov-glass-bg-soft-dark", `rgba(226, 232, 240, ${0.06 * shadowIntensity})`);
+  style.setProperty("--ov-glass-border-dark", `rgba(226, 232, 240, ${borderAlpha})`);
+  style.setProperty("--ov-glass-blur-dark", `${blur}px`);
+
+  // Accent tone mapping to status colors (restrained, non-gradient)
+  const accent = a.accentTone;
+  style.setProperty("--ov-accent", accent);
+  style.setProperty("--ov-accent-soft", `${accent}20`); // 12% alpha approx
+}
+
+/**
+ * Builds a URLSearchParams object with the current overlay appearance,
+ * suitable for appending to overlay URLs (e.g. /overlays/chat.html?...).
+ */
+export function buildOverlayAppearanceQuery(appearance) {
+  const params = new URLSearchParams();
+  params.set("ov_theme", appearance.baseTheme);
+  params.set("ov_opacity", String(appearance.opacity));
+  params.set("ov_translucent", String(appearance.translucentSurface));
+  params.set("ov_transparent", appearance.transparentBackground ? "1" : "0");
+  params.set("ov_blur", String(appearance.glassBlur));
+  params.set("ov_radius", String(appearance.borderRadius));
+  params.set("ov_border_opacity", String(appearance.borderOpacity));
+  params.set("ov_shadow", String(appearance.shadowIntensity));
+  params.set("ov_density", String(appearance.density));
+  params.set("ov_font_scale", String(appearance.fontScale));
+  params.set("ov_accent", appearance.accentTone);
+  return params;
+}
+
+/**
+ * Synchronizes overlay appearance from the server's multichat settings
+ * via the /ws/multichat WebSocket. Call this in overlay pages to receive
+ * live appearance updates from the dashboard.
+ *
+ * @param {Function} onAppearanceChange - Called with normalized appearance when it changes
+ * @returns {Function} Cleanup function to stop listening
+ */
+export function syncOverlayAppearanceFromServer(onAppearanceChange) {
+  const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+  const wsUrl = `${scheme}//${location.host}/ws/multichat?subscribe=1&types=`;
+  let socket;
+
+  function connect() {
+    try {
+      socket = new WebSocket(wsUrl);
+    } catch {
+      return;
+    }
+    socket.addEventListener("message", (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (msg && msg.type === "status" && msg.status && msg.status.obs) {
+        const appearance = msg.status.obs.appearance;
+        if (appearance) {
+          onAppearanceChange(normalizeOverlayAppearance(appearance));
+        }
+      }
+    });
+    socket.addEventListener("close", () => setTimeout(connect, 3000));
+    socket.addEventListener("error", () => socket?.close());
+  }
+
+  connect();
+  return () => {
+    socket?.close();
+  };
+}
+
+/**
+ * Listens for overlay appearance updates sent via postMessage from the parent
+ * dashboard window (e.g., multichat.html preview iframe). The message format is:
+ * { source: "afklivedesk:appearance", appearance: { ... } }
+ *
+ * @param {Function} onAppearanceChange - Called with normalized appearance when it changes
+ * @returns {Function} Cleanup function to remove the listener
+ */
+export function listenForAppearancePostMessage(onAppearanceChange) {
+  function handleMessage(event) {
+    // Only accept messages from the same origin for security
+    if (event.origin !== location.origin) return;
+    const msg = event.data;
+    if (msg && msg.source === "afklivedesk:appearance" && msg.appearance) {
+      onAppearanceChange(normalizeOverlayAppearance(msg.appearance));
+    }
+  }
+  window.addEventListener("message", handleMessage);
+  return () => window.removeEventListener("message", handleMessage);
+}

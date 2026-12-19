@@ -346,13 +346,30 @@
   <body>
     <div id="chat" role="log" aria-live="polite" aria-relevant="additions"></div>
     <script type="module">
-      import { userColor, safeHttpUrl, giftArt, finiteNumber } from "/overlays/overlays-fx.js";
+      import { userColor, safeHttpUrl, giftArt, finiteNumber, parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from "/overlays/overlays-fx.js";
 
       const params = new URLSearchParams(location.search);
       // Optional layout override: ?layout=vertical|horizontal (auto-detects otherwise).
       const layout = params.get("layout");
       if (layout === "vertical" || layout === "portrait") document.documentElement.classList.add("is-portrait");
       else if (layout === "horizontal" || layout === "landscape") document.documentElement.classList.add("is-landscape");
+
+      // Parse and apply parametric overlay appearance from URL params.
+      const appearance = parseOverlayAppearanceFromUrl(params);
+      applyOverlayAppearance(document.documentElement, appearance);
+      document.documentElement.dataset.ovTransparent = appearance.transparentBackground ? "true" : "false";
+
+      // Listen for live appearance updates from the dashboard (via /ws/multichat).
+      const cleanupAppearanceSync = syncOverlayAppearanceFromServer((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+      });
+
+      // Listen for live appearance updates from the dashboard via postMessage (preview iframe).
+      const cleanupPostMessageSync = listenForAppearancePostMessage((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+      });
 
       // Numeric option with a default; a missing or non-numeric value falls back to `def`.
       const numParam = (k, def) =>

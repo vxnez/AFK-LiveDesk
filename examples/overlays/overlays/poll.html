@@ -168,11 +168,17 @@
       </div>
     </div>
     <script type="module">
+      import { parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from "/overlays/overlays-fx.js";
+
       const params = new URLSearchParams(location.search);
       const demo = params.get("demo") === "1";
       const width = Math.min(720, Math.max(280, Number(params.get("width")) || 420));
       const hideAfter = Math.min(600, Math.max(0, Number(params.get("hideAfter") ?? 15) || 0));
-      const accent = /^#[0-9a-fA-F]{6}$/.test(params.get("accent") ?? "") ? params.get("accent") : "";
+
+      // Parse and apply parametric overlay appearance from URL params.
+      const appearance = parseOverlayAppearanceFromUrl(params);
+      applyOverlayAppearance(document.documentElement, appearance);
+      document.documentElement.dataset.ovTransparent = appearance.transparentBackground ? "true" : "false";
 
       const card = document.getElementById("poll");
       const titleEl = document.getElementById("title");
@@ -181,11 +187,24 @@
       const totalEl = document.getElementById("total");
       const hintEl = document.getElementById("hint");
       card.style.setProperty("--w", `${width}px`);
-      if (accent) card.style.setProperty("--accent", accent);
-      const themeOverride = params.get("theme");
-      if (themeOverride === "dark" || themeOverride === "light") {
-        document.documentElement.dataset.theme = themeOverride;
-      }
+      // Use accent from appearance if no explicit accent param provided
+      const explicitAccent = /^#[0-9a-fA-F]{6}$/.test(params.get("accent") ?? "") ? params.get("accent") : "";
+      if (explicitAccent) card.style.setProperty("--accent", explicitAccent);
+
+      // Listen for live appearance updates from the dashboard (via /ws/multichat).
+      const cleanupAppearanceSync = syncOverlayAppearanceFromServer((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        // Update explicit accent if it was set
+        if (!explicitAccent) card.style.setProperty("--accent", newAppearance.accentTone);
+      });
+
+      // Listen for live appearance updates from the dashboard via postMessage (preview iframe).
+      const cleanupPostMessageSync = listenForAppearancePostMessage((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        if (!explicitAccent) card.style.setProperty("--accent", newAppearance.accentTone);
+      });
 
       let poll = null;
       let rows = [];

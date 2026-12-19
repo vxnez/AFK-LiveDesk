@@ -24,6 +24,33 @@
         if (t && typeof t === "object") t = t.theme || t.mode || t.name;
         document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
       } catch {}
+      // Sync theme changes from the dashboard or other overlays
+      window.addEventListener("afklivedesk:theme", function (event) {
+        var theme = event.detail;
+        if (theme === "dark" || theme === "light") {
+          document.documentElement.dataset.theme = theme;
+        }
+      });
+      window.addEventListener("storage", function (event) {
+        if (event.key === "afklivedesk.theme") {
+          try {
+            var t = event.newValue;
+            if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
+            if (t && typeof t === "object") t = t.theme || t.mode || t.name;
+            document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
+          } catch {}
+        }
+      });
+      // Support ?theme=dark|light URL override for standalone use
+      (function () {
+        try {
+          var params = new URLSearchParams(location.search);
+          var themeOverride = params.get("theme");
+          if (themeOverride === "dark" || themeOverride === "light") {
+            document.documentElement.dataset.theme = themeOverride;
+          }
+        } catch {}
+      })();
     </script>
     <style>
       :root {
@@ -107,16 +134,13 @@
         max-width: calc(100% - 28px);
         display: flex;
         flex-direction: column;
-        background: color-mix(in srgb, #ffffff calc(var(--hud-opacity, 0.88) * 100%), transparent);
+        background: var(--bg);
         backdrop-filter: blur(12px);
         -webkit-backdrop-filter: blur(12px);
         border: 1px solid var(--line-strong);
         border-radius: var(--radius);
         box-shadow: var(--shadow);
         overflow: hidden;
-      }
-      :root[data-theme="dark"] .hud-panel {
-        background: color-mix(in srgb, #0f1115 calc(var(--hud-opacity, 0.86) * 100%), transparent);
       }
 
       /* Click-through mode: all pointer events pass through */
@@ -840,8 +864,33 @@
         }))
         .catch(() => ({ normalize: null, allowed: null }));
 
-      // ---- Config & State ----
+      // ---- Overlay Appearance (parametric) ----
+      const { parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } =
+        await import("/overlays/overlays-fx.js").catch(() => ({
+          parseOverlayAppearanceFromUrl: () => ({ baseTheme: "auto", transparentBackground: true }),
+          applyOverlayAppearance: () => {},
+          syncOverlayAppearanceFromServer: () => () => {},
+          listenForAppearancePostMessage: () => () => {},
+        }));
+
       const params = new URLSearchParams(location.search);
+      const appearance = parseOverlayAppearanceFromUrl(params);
+      applyOverlayAppearance(document.documentElement, appearance);
+      document.documentElement.dataset.ovTransparent = appearance.transparentBackground ? "true" : "false";
+
+      // Listen for live appearance updates from the dashboard (via /ws/multichat).
+      const cleanupAppearanceSync = syncOverlayAppearanceFromServer((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+      });
+
+      // Listen for live appearance updates from the dashboard via postMessage (preview iframe).
+      const cleanupPostMessageSync = listenForAppearancePostMessage((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+      });
+
+      // ---- Config & State ----
       const token = params.get("token") || "";
       const wsScheme = location.protocol === "https:" ? "wss:" : "ws:";
       const withToken = (path) =>

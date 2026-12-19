@@ -146,6 +146,195 @@
             </div>
           </section>
 
+          <section class="section" aria-labelledby="sec-obs">
+            <h2 class="section-title" id="sec-obs">OBS Studio</h2>
+            <div class="group">
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">OBS WebSocket</div>
+                  <div class="row-desc">Connection URL and password for OBS Studio WebSocket v5.</div>
+                </div>
+                <div class="row-control">
+                  <button class="btn btn-small" type="button" id="obs-connect">Connect</button>
+                  <button class="btn btn-ghost btn-small" type="button" id="obs-disconnect" hidden>Disconnect</button>
+                  <span class="pill" id="obs-pill"></span>
+                </div>
+              </div>
+              <div class="row" id="obs-url-row">
+                <div class="row-text">
+                  <div class="row-title">WebSocket URL</div>
+                  <div class="row-desc">ws:// or wss:// URL of the OBS WebSocket server.</div>
+                </div>
+                <div class="row-control">
+                  <input class="input" id="obs-url" type="url" placeholder="ws://127.0.0.1:4455" style="width: 280px;" />
+                </div>
+              </div>
+              <div class="row" id="obs-password-row">
+                <div class="row-text">
+                  <div class="row-title">Password</div>
+                  <div class="row-desc">Leave empty to keep the current password.</div>
+                </div>
+                <div class="row-control">
+                  <input class="input" id="obs-password" type="password" placeholder="••••••••" style="width: 200px;" autocomplete="current-password" />
+                </div>
+              </div>
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Auto-connect</div>
+                  <div class="row-desc">Automatically connect to OBS when the server starts.</div>
+                </div>
+                <div class="row-control">
+                  <button class="switch" id="obs-autoconnect" type="button" role="switch" aria-checked="false" aria-label="Auto-connect to OBS"></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="group" style="margin-top: 16px;">
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Overlay Appearance</div>
+                  <div class="row-desc">Parametric theme and appearance for browser overlays in OBS. Changes apply live to preview and OBS Browser Sources.</div>
+                </div>
+              </div>
+
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Base Theme</div>
+                  <div class="row-desc">Color scheme for overlays. Auto follows system preference.</div>
+                </div>
+                <div class="row-control">
+                  <div class="segmented" role="radiogroup" aria-label="Overlay base theme" id="ov-theme">
+                    <label><input type="radio" name="ov-theme" value="auto" /> Auto</label>
+                    <label><input type="radio" name="ov-theme" value="light" /> Light</label>
+                    <label><input type="radio" name="ov-theme" value="dark" /> Dark</label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Opacity</div>
+                  <div class="row-desc">Overall overlay canvas opacity.</div>
+                </div>
+                <div class="row-control">
+                  <input class="range" id="ov-opacity" type="range" min="0" max="100" step="1" aria-label="Overlay opacity" />
+                  <span class="tabular muted" id="ov-opacity-value" style="min-width: 3.2em; text-align: right"></span>
+                </div>
+              </div>
+
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Surface Translucency</div>
+                  <div class="row-desc">Card/panel background alpha (glass surface opacity).</div>
+                </div>
+                <div class="row-control">
+                  <input class="range" id="ov-translucent" type="range" min="0" max="100" step="1" aria-label="Surface translucency" />
+                  <span class="tabular muted" id="ov-translucent-value" style="min-width: 3.2em; text-align: right"></span>
+                </div>
+              </div>
+
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Transparent Background</div>
+                  <div class="row-desc">Canvas transparency for OBS Browser Source (recommended).</div>
+                </div>
+                <div class="row-control">
+                  <button class="switch" id="ov-transparent" type="button" role="switch" aria-checked="true" aria-label="Transparent background"></button>
+                </div>
+              </div>
+
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Glass Blur</div>
+                  <div class="row-desc">Backdrop blur strength for glass surfaces.</div>
+                </div>
+                <div class="row-control">
+                  <input class="range" id="ov-blur" type="range" min="0" max="100" step="1" aria-label="Glass blur" />
+                  <span class="tabular muted" id="ov-blur-value" style="min-width: 3.2em; text-align: right">px</span>
+                </div>
+              </div>
+
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Border Radius</div>
+                  <div class="row-desc">Corner rounding for cards, panels, and alerts.</div>
+                </div>
+                <div class="row-control">
+                  <input class="range" id="ov-radius" type="range" min="0" max="50" step="1" aria-label="Border radius" />
+                  <span class="tabular muted" id="ov-radius-value" style="min-width: 3.2em; text-align: right">px</span>
+                </div>
+              </div>
+
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Border Opacity</div>
+                  <div class="row-desc">Glass surface border visibility.</div>
+                </div>
+                <div class="row-control">
+                  <input class="range" id="ov-border-opacity" type="range" min="0" max="100" step="1" aria-label="Border opacity" />
+                  <span class="tabular muted" id="ov-border-opacity-value" style="min-width: 3.2em; text-align: right"></span>
+                </div>
+              </div>
+
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Shadow Intensity</div>
+                  <div class="row-desc">Elevation and depth shadow strength.</div>
+                </div>
+                <div class="row-control">
+                  <input class="range" id="ov-shadow" type="range" min="0" max="100" step="1" aria-label="Shadow intensity" />
+                  <span class="tabular muted" id="ov-shadow-value" style="min-width: 3.2em; text-align: right"></span>
+                </div>
+              </div>
+
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Density (Spacing)</div>
+                  <div class="row-desc">Compact ↔ spacious layout scaling.</div>
+                </div>
+                <div class="row-control">
+                  <input class="range" id="ov-density" type="range" min="50" max="200" step="5" aria-label="Density" />
+                  <span class="tabular muted" id="ov-density-value" style="min-width: 3.2em; text-align: right">×</span>
+                </div>
+              </div>
+
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Font Scale</div>
+                  <div class="row-desc">Global text size multiplier.</div>
+                </div>
+                <div class="row-control">
+                  <input class="range" id="ov-font-scale" type="range" min="75" max="150" step="5" aria-label="Font scale" />
+                  <span class="tabular muted" id="ov-font-scale-value" style="min-width: 3.2em; text-align: right">×</span>
+                </div>
+              </div>
+
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Accent Tone</div>
+                  <div class="row-desc">Restrained accent color (hex, no gradients).</div>
+                </div>
+                <div class="row-control">
+                  <input class="input" id="ov-accent" type="color" value="#334155" aria-label="Accent tone" style="width: 48px; height: 32px; border-radius: var(--radius-sm);" />
+                  <input class="input" id="ov-accent-text" type="text" value="#334155" style="width: 90px; font-family: var(--font-mono);" aria-label="Accent tone hex" />
+                </div>
+              </div>
+
+              <div class="row">
+                <div class="row-text">
+                  <div class="row-title">Overlay Preview</div>
+                  <div class="row-desc">Live preview of chat, alerts, goal, and leaderboard overlays.</div>
+                </div>
+                <div class="row-control">
+                  <button class="btn btn-primary btn-small" type="button" id="ov-preview-chat">Chat</button>
+                  <button class="btn btn-small" type="button" id="ov-preview-alerts">Alerts</button>
+                  <button class="btn btn-small" type="button" id="ov-preview-goal">Goal</button>
+                  <button class="btn btn-small" type="button" id="ov-preview-leaderboard">Leaderboard</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <section class="section" aria-labelledby="sec-appearance">
             <h2 class="section-title" id="sec-appearance">Appearance</h2>
             <div class="group">
@@ -248,6 +437,7 @@
         setTheme,
         toast,
         el,
+        debounce,
       } from "/app/shell.js";
 
       const $ = (id) => document.getElementById(id);
@@ -370,6 +560,270 @@
           );
           $("player-skip").disabled = v.offline || !v.playing;
           $("player-clear").disabled = v.offline || !busy;
+        });
+      }
+
+      // ---- OBS Studio & Overlay Appearance ----
+      // Fetch current OBS settings and overlay appearance from the server.
+      async function fetchObsSettings() {
+        try {
+          const res = await fetch("/api/multichat/settings");
+          if (res.ok) {
+            const settings = await res.json();
+            return settings.obs || {};
+          }
+        } catch {
+          // Ignore errors, use defaults.
+        }
+        return {};
+      }
+
+      // Save OBS settings (including appearance) to the server.
+      async function saveObsSettings(patch) {
+        try {
+          const res = await fetch("/api/multichat/settings/obs", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(patch),
+          });
+          return res.ok;
+        } catch {
+          return false;
+        }
+      }
+
+      // Load and render OBS settings.
+      const obsSettings = await fetchObsSettings();
+      const appearance = obsSettings.appearance || {};
+
+      // OBS Connection controls.
+      const obsConnectBtn = $("obs-connect");
+      const obsDisconnectBtn = $("obs-disconnect");
+      const obsPill = $("obs-pill");
+      const obsUrl = $("obs-url");
+      const obsPassword = $("obs-password");
+      const obsAutoconnect = $("obs-autoconnect");
+      const obsUrlRow = $("obs-url-row");
+      const obsPasswordRow = $("obs-password-row");
+
+      function renderObsStatus() {
+        const status = obsSettings.enabled
+          ? (obsSettings.url ? "connecting" : "disconnected")
+          : "disabled";
+        const pillEl = pill(status);
+        obsPill.replaceChildren(pillEl);
+        obsConnectBtn.hidden = status !== "disconnected";
+        obsDisconnectBtn.hidden = status !== "connected";
+        obsUrl.value = obsSettings.url || "";
+        obsAutoconnect.setAttribute("aria-checked", String(obsSettings.autoConnect));
+      }
+
+      renderObsStatus();
+
+      obsConnectBtn.addEventListener("click", async () => {
+        const ok = await saveObsSettings({
+          enabled: true,
+          url: obsUrl.value || "ws://127.0.0.1:4455",
+          password: obsPassword.value || undefined,
+          clearPassword: obsPassword.value === "",
+          autoConnect: obsAutoconnect.getAttribute("aria-checked") === "true",
+        });
+        if (ok) {
+          toast("OBS connection settings saved. Connecting…");
+          setTimeout(() => location.reload(), 500);
+        } else {
+          toast("Failed to save OBS settings.", { error: true });
+        }
+      });
+
+      obsDisconnectBtn.addEventListener("click", async () => {
+        const ok = await saveObsSettings({ enabled: false });
+        if (ok) {
+          toast("Disconnected from OBS.");
+          setTimeout(() => location.reload(), 500);
+        } else {
+          toast("Failed to disconnect.", { error: true });
+        }
+      });
+
+      obsAutoconnect.addEventListener("click", async () => {
+        const next = obsAutoconnect.getAttribute("aria-checked") !== "true";
+        obsAutoconnect.setAttribute("aria-checked", String(next));
+        await saveObsSettings({ autoConnect: next });
+      });
+
+      // ---- Overlay Appearance Controls ----
+      // Theme segmented control.
+      const ovThemeRadios = document.querySelectorAll('input[name="ov-theme"]');
+      const setOvTheme = (value) => {
+        for (const radio of ovThemeRadios) radio.checked = radio.value === value;
+      };
+      setOvTheme(appearance.baseTheme || "auto");
+
+      // Range inputs with value displays.
+      const rangeConfig = [
+        { id: "ov-opacity", valueId: "ov-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
+        { id: "ov-translucent", valueId: "ov-translucent-value", min: 0, max: 100, divisor: 100, suffix: "" },
+        { id: "ov-blur", valueId: "ov-blur-value", min: 0, max: 100, divisor: 1, suffix: "px" },
+        { id: "ov-radius", valueId: "ov-radius-value", min: 0, max: 50, divisor: 1, suffix: "px" },
+        { id: "ov-border-opacity", valueId: "ov-border-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
+        { id: "ov-shadow", valueId: "ov-shadow-value", min: 0, max: 100, divisor: 100, suffix: "" },
+        { id: "ov-density", valueId: "ov-density-value", min: 50, max: 200, divisor: 100, suffix: "×" },
+        { id: "ov-font-scale", valueId: "ov-font-scale-value", min: 75, max: 150, divisor: 100, suffix: "×" },
+      ];
+
+      function initRange(config) {
+        const input = $(config.id);
+        const valueEl = $(config.valueId);
+        if (!input || !valueEl) return;
+        const val = (appearance[config.id.replace("ov-", "")] ?? (config.min / config.divisor)) * config.divisor;
+        input.value = String(Math.round(val));
+        valueEl.textContent = `${(Number(input.value) / config.divisor).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+
+        const saveAndApply = debounce(async () => {
+          const key = config.id.replace("ov-", "").replace("-opacity", "Opacity").replace("translucent", "translucentSurface").replace("border-opacity", "borderOpacity").replace("shadow", "shadowIntensity").replace("density", "density").replace("font-scale", "fontScale");
+          const appearancePatch = { [key]: Number(input.value) / config.divisor };
+          await saveObsSettings({ appearance: appearancePatch });
+          // Broadcast to all open overlay previews via postMessage.
+          broadcastAppearanceUpdate(appearancePatch);
+        }, 150);
+
+        input.addEventListener("input", () => {
+          valueEl.textContent = `${(Number(input.value) / config.divisor).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+          saveAndApply();
+        });
+      }
+
+      for (const config of rangeConfig) initRange(config);
+
+      // Theme radios.
+      for (const radio of ovThemeRadios) {
+        radio.addEventListener("change", async () => {
+          if (radio.checked) {
+            await saveObsSettings({ appearance: { baseTheme: radio.value } });
+            broadcastAppearanceUpdate({ baseTheme: radio.value });
+          }
+        });
+      }
+
+      // Transparent background switch.
+      const ovTransparent = $("ov-transparent");
+      ovTransparent.setAttribute("aria-checked", String(appearance.transparentBackground !== false));
+      ovTransparent.addEventListener("click", async () => {
+        const next = ovTransparent.getAttribute("aria-checked") !== "true";
+        ovTransparent.setAttribute("aria-checked", String(next));
+        await saveObsSettings({ appearance: { transparentBackground: next } });
+        broadcastAppearanceUpdate({ transparentBackground: next });
+      });
+
+      // Accent tone color picker + text input sync.
+      const ovAccent = $("ov-accent");
+      const ovAccentText = $("ov-accent-text");
+      ovAccent.value = appearance.accentTone || "#334155";
+      ovAccentText.value = appearance.accentTone || "#334155";
+
+      const saveAccent = debounce(async () => {
+        const value = ovAccent.value;
+        ovAccentText.value = value;
+        await saveObsSettings({ appearance: { accentTone: value } });
+        broadcastAppearanceUpdate({ accentTone: value });
+      }, 150);
+
+      ovAccent.addEventListener("input", saveAccent);
+      ovAccentText.addEventListener("input", () => {
+        if (/^#[0-9a-fA-F]{6}$/.test(ovAccentText.value)) {
+          ovAccent.value = ovAccentText.value;
+          saveAccent();
+        }
+      });
+
+      // Overlay preview buttons - open preview windows with current appearance params.
+      function openOverlayPreview(overlayName) {
+        const params = new URLSearchParams();
+        params.set("username", getUsername() || "demo");
+        // Add current appearance params.
+        const currentAppearance = {
+          baseTheme: appearance.baseTheme || "auto",
+          opacity: appearance.opacity ?? 1,
+          translucentSurface: appearance.translucentSurface ?? 0.86,
+          transparentBackground: appearance.transparentBackground !== false,
+          glassBlur: appearance.glassBlur ?? 20,
+          borderRadius: appearance.borderRadius ?? 16,
+          borderOpacity: appearance.borderOpacity ?? 0.14,
+          shadowIntensity: appearance.shadowIntensity ?? 0.12,
+          density: appearance.density ?? 1,
+          fontScale: appearance.fontScale ?? 1,
+          accentTone: appearance.accentTone || "#334155",
+        };
+        for (const [key, value] of Object.entries(currentAppearance)) {
+          const paramKey = key
+            .replace("baseTheme", "ov_theme")
+            .replace("translucentSurface", "ov_translucent")
+            .replace("transparentBackground", "ov_transparent")
+            .replace("glassBlur", "ov_blur")
+            .replace("borderRadius", "ov_radius")
+            .replace("borderOpacity", "ov_border_opacity")
+            .replace("shadowIntensity", "ov_shadow")
+            .replace("density", "ov_density")
+            .replace("fontScale", "ov_font_scale")
+            .replace("accentTone", "ov_accent");
+          params.set(paramKey, typeof value === "boolean" ? (value ? "1" : "0") : String(value));
+        }
+        const url = `/overlays/${overlayName}.html?${params.toString()}`;
+        window.open(url, `_blank`, "noopener,noreferrer,width=1280,height=720");
+      }
+
+      $("ov-preview-chat")?.addEventListener("click", () => openOverlayPreview("chat"));
+      $("ov-preview-alerts")?.addEventListener("click", () => openOverlayPreview("alerts"));
+      $("ov-preview-goal")?.addEventListener("click", () => openOverlayPreview("goal"));
+      $("ov-preview-leaderboard")?.addEventListener("click", () => openOverlayPreview("leaderboard"));
+
+      // Broadcast appearance updates to all open overlay preview windows.
+      function broadcastAppearanceUpdate(patch) {
+        const message = { source: "afklivedesk:appearance", appearance: patch };
+        // Send to all iframes in the page (previews embedded in dashboard).
+        document.querySelectorAll("iframe").forEach((iframe) => {
+          try {
+            iframe.contentWindow?.postMessage(message, location.origin);
+          } catch {
+            // Cross-origin, ignore.
+          }
+        });
+        // Also send to window.open() previews via BroadcastChannel if available.
+        if (window.BroadcastChannel) {
+          const channel = new BroadcastChannel("afklivedesk:appearance");
+          channel.postMessage(message);
+          channel.close();
+        }
+      }
+
+      // Listen for appearance updates from other tabs/windows.
+      if (window.BroadcastChannel) {
+        const channel = new BroadcastChannel("afklivedesk:appearance");
+        channel.addEventListener("message", (event) => {
+          if (event.data?.source === "afklivedesk:appearance") {
+            // Update local controls to match.
+            const patch = event.data.appearance;
+            if (patch.baseTheme) setOvTheme(patch.baseTheme);
+            for (const config of rangeConfig) {
+              const key = config.id.replace("ov-", "").replace("-opacity", "Opacity").replace("translucent", "translucentSurface").replace("border-opacity", "borderOpacity").replace("shadow", "shadowIntensity").replace("density", "density").replace("font-scale", "fontScale");
+              if (patch[key] !== undefined) {
+                const input = $(config.id);
+                const valueEl = $(config.valueId);
+                if (input && valueEl) {
+                  input.value = String(Math.round(patch[key] * config.divisor));
+                  valueEl.textContent = `${(patch[key]).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+                }
+              }
+            }
+            if (patch.transparentBackground !== undefined) {
+              ovTransparent.setAttribute("aria-checked", String(patch.transparentBackground));
+            }
+            if (patch.accentTone) {
+              ovAccent.value = patch.accentTone;
+              ovAccentText.value = patch.accentTone;
+            }
+          }
         });
       }
 

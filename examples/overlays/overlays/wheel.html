@@ -171,12 +171,19 @@
       <div class="banner gone" id="banner"><small>Result</small><span id="winner"></span></div>
     </div>
     <script type="module">
+      import { parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from "/overlays/overlays-fx.js";
+
       const params = new URLSearchParams(location.search);
       const demo = params.get("demo") === "1";
       const size = Math.min(560, Math.max(200, Number(params.get("size")) || 360));
       const hold = Math.min(600, Math.max(0, Number(params.get("hold") ?? 5) || 0));
       const turns = Math.min(9, Math.max(1, Number(params.get("turns")) || 4));
       const captionText = params.get("label") !== null ? params.get("label") : "Ruleta";
+
+      // Parse and apply parametric overlay appearance from URL params.
+      const appearance = parseOverlayAppearanceFromUrl(params);
+      applyOverlayAppearance(document.documentElement, appearance);
+      document.documentElement.dataset.ovTransparent = appearance.transparentBackground ? "true" : "false";
 
       const card = document.getElementById("wheel");
       const caption = document.getElementById("caption");
@@ -186,6 +193,20 @@
       card.style.setProperty("--w", `${size}px`);
       if (captionText) caption.textContent = captionText;
       else caption.classList.add("gone");
+
+      // Listen for live appearance updates from the dashboard (via /ws/multichat).
+      const cleanupAppearanceSync = syncOverlayAppearanceFromServer((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        if (segments.length > 0) draw();
+      });
+
+      // Listen for live appearance updates from the dashboard via postMessage (preview iframe).
+      const cleanupPostMessageSync = listenForAppearancePostMessage((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        if (segments.length > 0) draw();
+      });
 
       const PALETTE = ["#334155", "#475569", "#64748b", "#1e293b", "#64748b", "#334155"];
       let segments = [];
@@ -253,10 +274,6 @@
           angle += sweep;
         });
       }
-
-      window.addEventListener("afklivedesk:theme", () => {
-        if (segments.length > 0) draw();
-      });
 
       function setSegments(next) {
         segments = next;

@@ -435,47 +435,68 @@ describe("Theme-aware icon polarity and media fallbacks", () => {
 });
 
 describe("Shared overlay theme and standalone overlays", () => {
-  it("uses Light glass defaults with a Dark override and restrained alias tokens", async () => {
+  it("uses parametric overlay appearance tokens with Light/Dark overrides", async () => {
     const css = await readRepoFile("examples/overlays/overlays/overlays-theme.css");
+
+    // Parametric --ov-* tokens with defaults
     for (const declaration of [
-      "--studio-surface: rgba(255, 255, 255, 0.86);",
-      "--studio-surface-strong: rgba(255, 255, 255, 0.94);",
-      "--studio-border: rgba(15, 23, 42, 0.14);",
+      "--ov-opacity: 1;",
+      "--ov-translucent-surface: 0.86;",
+      "--ov-transparent-bg: 1;",
+      "--ov-glass-blur: 20px;",
+      "--ov-border-radius: 16px;",
+      "--ov-border-opacity: 0.14;",
+      "--ov-shadow-intensity: 0.12;",
+      "--ov-density: 1;",
+      "--ov-font-scale: 1;",
+      "--ov-accent-tone: #334155;",
+    ]) {
+      expect(css).toContain(declaration);
+    }
+
+    // Studio tokens derived from parametric --ov-* tokens (light theme)
+    for (const declaration of [
+      "--studio-surface: rgba(255, 255, 255, var(--ov-translucent-surface));",
+      "--studio-surface-strong: rgba(255, 255, 255, calc(var(--ov-translucent-surface) + 0.08));",
+      "--studio-border: rgba(15, 23, 42, var(--ov-border-opacity));",
       "--studio-text: #0f172a;",
       "--studio-muted: #334155;",
       "--studio-faint: #475569;",
       "--studio-icon: #334155;",
       "--studio-on-accent: #f8fafc;",
-      "--glass-bg-solid: #ffffff;",
-      "--glass-gold: #334155;",
-      "--glass-pink: #475569;",
-      "--glass-cyan: #334155;",
+      "--glass-bg: var(--studio-surface);",
+      "--glass-gold: var(--ov-accent-tone);",
+      "--glass-pink: var(--ov-accent-tone);",
+      "--glass-cyan: var(--ov-accent-tone);",
       "--glass-green: #166534;",
       "--glass-red: #991b1b;",
       "--glass-amber: #92400e;",
-      "--glass-violet: #475569;",
-      "--studio-surface: rgba(15, 17, 21, 0.78);",
-      "--studio-surface-strong: rgba(15, 17, 21, 0.88);",
-      "--studio-border: rgba(226, 232, 240, 0.16);",
-      "--studio-text: #e5e9f0;",
-      "--studio-muted: #c3cad6;",
-      "--studio-faint: #94a3b8;",
-      "--studio-icon: #cbd5e1;",
-      "--studio-on-accent: #0f172a;",
-      "--glass-bg-solid: #0f1115;",
-      "--glass-gold: #cbd5e1;",
-      "--glass-pink: #94a3b8;",
-      "--glass-cyan: #cbd5e1;",
-      "--glass-green: #86c9a4;",
-      "--glass-red: #e69a9a;",
-      "--glass-amber: #e0b252;",
-      "--glass-violet: #94a3b8;",
+      "--glass-violet: var(--ov-accent-tone);",
     ]) {
       expect(css).toContain(declaration);
     }
+
+    // Dark theme overrides
     expect(css).toContain(':root[data-theme="dark"]');
-    expect(css).toContain("--glass-icon: var(--studio-icon);");
-    expect(css).toContain("background: rgba(100, 116, 139, 0.12);");
+    expect(css).toContain("--studio-surface: rgba(15, 17, 21, var(--ov-translucent-surface));");
+    expect(css).toContain("--studio-text: #e5e9f0;");
+    expect(css).toContain("--glass-gold: var(--ov-accent-tone);");
+
+    // Transparent background support
+    expect(css).toContain(':root[data-ov-transparent="true"]');
+    expect(css).toContain("--glass-bg-solid: transparent;");
+
+    // Parametric radius, shadows, spacing
+    expect(css).toContain("--radius-sm: calc(10px * var(--ov-density));");
+    expect(css).toContain("--glass-shadow:");
+    expect(css).toContain("calc(10px * var(--ov-shadow-intensity))");
+    expect(css).toContain("--safe-top: calc(16px * var(--ov-density));");
+
+    // Layout slots use parametric density
+    expect(css).toContain("--layout-goal-width: calc(100vw - var(--safe-left) - var(--safe-right));");
+    expect(css).toContain("calc(560px * var(--ov-density))");
+
+    // No radial gradients or prefers-color-scheme in parametric system
     expect(css).not.toContain("radial-gradient");
     expect(css).not.toContain("prefers-color-scheme");
   });
@@ -519,20 +540,24 @@ describe("Shared overlay theme and standalone overlays", () => {
     expect(hud).toContain("--icon: #cbd5e1;");
     expect(hud).toContain("background: var(--surface);\n        color: var(--text);\n        border: 1px solid var(--line-strong);");
     expect(hud).toContain("background: var(--faint);");
-    expect(hud).toContain(':root[data-theme="dark"] .hud-panel');
+    expect(hud).toContain("background: var(--bg);");
+    expect(hud).toContain(':root[data-theme="dark"] {');
     expect(hud).not.toContain("rgba(10, 12, 20");
 
     const poll = await readRepoFile("examples/overlays/overlays/poll.html");
     expect(poll).toContain("&theme=dark     dark | light                (default light)");
     expect(poll).toContain("&accent=#334155 bar color                     (default #334155)");
+    expect(poll).toContain("import { parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from");
+    expect(poll).toContain("const appearance = parseOverlayAppearanceFromUrl(params);");
+    expect(poll).toContain("applyOverlayAppearance(document.documentElement, appearance);");
+    expect(poll).toContain("syncOverlayAppearanceFromServer((newAppearance)");
+    expect(poll).toContain("listenForAppearancePostMessage((newAppearance)");
     expect(poll).toContain("--accent: #334155;");
     expect(poll).toContain("--accent: #cbd5e1;");
     expect(poll).toContain("--success: #166534;");
     expect(poll).toContain("--success: #86c9a4;");
     expect(poll).toContain("--danger: #991b1b;");
     expect(poll).toContain("--danger: #e69a9a;");
-    expect(poll).toContain('if (themeOverride === "dark" || themeOverride === "light")');
-    expect(poll).toContain("document.documentElement.dataset.theme = themeOverride;");
     expect(poll).not.toContain("lighten(");
     expect(poll).not.toContain("--accent-2");
     expect(poll).not.toContain("bar gradient start");
@@ -567,7 +592,12 @@ describe("Shared overlay theme and standalone overlays", () => {
     expect(wheel).toContain("--segment-stroke: rgba(226, 232, 240, 0.22);");
     expect(wheel).toContain("function labelInk(hex)");
     expect(wheel).toContain('getPropertyValue("--segment-stroke")');
-    expect(wheel).toContain('window.addEventListener("afklivedesk:theme"');
+    expect(wheel).toContain("import { parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from");
+    expect(wheel).toContain("const appearance = parseOverlayAppearanceFromUrl(params);");
+    expect(wheel).toContain("applyOverlayAppearance(document.documentElement, appearance);");
+    expect(wheel).toContain("syncOverlayAppearanceFromServer((newAppearance)");
+    expect(wheel).toContain("listenForAppearancePostMessage((newAppearance)");
+    expect(wheel).not.toContain('window.addEventListener("afklivedesk:theme"');
     expect(wheel).toContain(
       'const PALETTE = ["#334155", "#475569", "#64748b", "#1e293b", "#64748b", "#334155"];',
     );

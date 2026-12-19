@@ -57,6 +57,19 @@
     view: "inicio",
     obsPreviewOverlay: "chat",
     overlayCustomized: {},
+    overlayAppearance: {
+      baseTheme: "auto",
+      opacity: 1,
+      translucentSurface: 0.86,
+      transparentBackground: true,
+      glassBlur: 20,
+      borderRadius: 16,
+      borderOpacity: 0.14,
+      shadowIntensity: 0.12,
+      density: 1,
+      fontScale: 1,
+      accentTone: "#334155",
+    },
   };
 
   const $ = (id) => document.getElementById(id);
@@ -1725,6 +1738,22 @@
     $("obs-password").placeholder = settings.obs.hasPassword ? "Contraseña guardada" : "Sin contraseña";
     $("appearance-timestamps").checked = settings.chat.timestamps !== false;
     if (!state.pointsUsername) state.pointsUsername = settings.tiktok.username || "";
+    // Load overlay appearance from server settings
+    const appearance = settings.obs?.appearance || {};
+    state.overlayAppearance = {
+      baseTheme: appearance.baseTheme || "auto",
+      opacity: appearance.opacity ?? 1,
+      translucentSurface: appearance.translucentSurface ?? 0.86,
+      transparentBackground: appearance.transparentBackground !== false,
+      glassBlur: appearance.glassBlur ?? 20,
+      borderRadius: appearance.borderRadius ?? 16,
+      borderOpacity: appearance.borderOpacity ?? 0.14,
+      shadowIntensity: appearance.shadowIntensity ?? 0.12,
+      density: appearance.density ?? 1,
+      fontScale: appearance.fontScale ?? 1,
+      accentTone: appearance.accentTone || "#334155",
+    };
+    renderOverlayAppearanceControls();
     renderOverlayLinks();
     renderComposeState();
   }
@@ -4812,6 +4841,19 @@
       if (!field.always && value === field.def) continue;
       params.set(field.key, field.kind === "switch" ? (value ? "1" : "0") : String(value));
     }
+    // Add global appearance parameters
+    const appearance = state.overlayAppearance;
+    params.set("ov_theme", appearance.baseTheme);
+    params.set("ov_opacity", String(appearance.opacity));
+    params.set("ov_translucent", String(appearance.translucentSurface));
+    params.set("ov_transparent", appearance.transparentBackground ? "1" : "0");
+    params.set("ov_blur", String(appearance.glassBlur));
+    params.set("ov_radius", String(appearance.borderRadius));
+    params.set("ov_border_opacity", String(appearance.borderOpacity));
+    params.set("ov_shadow", String(appearance.shadowIntensity));
+    params.set("ov_density", String(appearance.density));
+    params.set("ov_font_scale", String(appearance.fontScale));
+    params.set("ov_accent", appearance.accentTone);
     return params.toString();
   }
 
@@ -4909,6 +4951,246 @@
       host.appendChild(details);
     }
     applyOverlayBadges();
+  }
+
+  // ---------- Overlay Appearance (global parametric theme) ----------
+  function renderOverlayAppearanceControls() {
+    const appearance = state.overlayAppearance;
+
+    // Theme segmented control
+    const ovThemeRadios = document.querySelectorAll('input[name="ov-theme"]');
+    const setOvTheme = (value) => {
+      for (const radio of ovThemeRadios) radio.checked = radio.value === value;
+    };
+    setOvTheme(appearance.baseTheme);
+
+    // Range inputs with value displays
+    const rangeConfig = [
+      { id: "ov-opacity", valueId: "ov-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
+      { id: "ov-translucent", valueId: "ov-translucent-value", min: 0, max: 100, divisor: 100, suffix: "" },
+      { id: "ov-blur", valueId: "ov-blur-value", min: 0, max: 100, divisor: 1, suffix: "px" },
+      { id: "ov-radius", valueId: "ov-radius-value", min: 0, max: 50, divisor: 1, suffix: "px" },
+      { id: "ov-border-opacity", valueId: "ov-border-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
+      { id: "ov-shadow", valueId: "ov-shadow-value", min: 0, max: 100, divisor: 100, suffix: "" },
+      { id: "ov-density", valueId: "ov-density-value", min: 50, max: 200, divisor: 100, suffix: "×" },
+      { id: "ov-font-scale", valueId: "ov-font-scale-value", min: 75, max: 150, divisor: 100, suffix: "×" },
+    ];
+
+    function initRange(config) {
+      const input = $(config.id);
+      const valueEl = $(config.valueId);
+      if (!input || !valueEl) return;
+      const key = config.id.replace("ov-", "");
+      const val = (appearance[key] ?? (config.min / config.divisor)) * config.divisor;
+      input.value = String(Math.round(val));
+      valueEl.textContent = `${(Number(input.value) / config.divisor).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+
+      const saveAndApply = debounce(async () => {
+        const appearanceKey = key
+          .replace("-opacity", "Opacity")
+          .replace("translucent", "translucentSurface")
+          .replace("border-opacity", "borderOpacity")
+          .replace("shadow", "shadowIntensity")
+          .replace("density", "density")
+          .replace("font-scale", "fontScale");
+        const appearancePatch = { [appearanceKey]: Number(input.value) / config.divisor };
+        await saveOverlayAppearance(appearancePatch);
+        broadcastAppearanceUpdate(appearancePatch);
+      }, 150);
+
+      input.addEventListener("input", () => {
+        valueEl.textContent = `${(Number(input.value) / config.divisor).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+        saveAndApply();
+      });
+    }
+
+    for (const config of rangeConfig) initRange(config);
+
+    // Theme radios
+    for (const radio of ovThemeRadios) {
+      radio.addEventListener("change", async () => {
+        if (radio.checked) {
+          await saveOverlayAppearance({ baseTheme: radio.value });
+          broadcastAppearanceUpdate({ baseTheme: radio.value });
+        }
+      });
+    }
+
+    // Transparent background switch
+    const ovTransparent = $("ov-transparent");
+    ovTransparent.setAttribute("aria-checked", String(appearance.transparentBackground));
+    ovTransparent.addEventListener("click", async () => {
+      const next = ovTransparent.getAttribute("aria-checked") !== "true";
+      ovTransparent.setAttribute("aria-checked", String(next));
+      await saveOverlayAppearance({ transparentBackground: next });
+      broadcastAppearanceUpdate({ transparentBackground: next });
+    });
+
+    // Accent tone color picker + text input sync
+    const ovAccent = $("ov-accent");
+    const ovAccentText = $("ov-accent-text");
+    ovAccent.value = appearance.accentTone;
+    ovAccentText.value = appearance.accentTone;
+
+    const saveAccent = debounce(async () => {
+      const value = ovAccent.value;
+      ovAccentText.value = value;
+      await saveOverlayAppearance({ accentTone: value });
+      broadcastAppearanceUpdate({ accentTone: value });
+    }, 150);
+
+    ovAccent.addEventListener("input", saveAccent);
+    ovAccentText.addEventListener("input", () => {
+      if (/^#[0-9a-fA-F]{6}$/.test(ovAccentText.value)) {
+        ovAccent.value = ovAccentText.value;
+        saveAccent();
+      }
+    });
+
+    // Overlay preview buttons - open preview windows with current appearance params
+    $("ov-preview-chat")?.addEventListener("click", () => openOverlayPreviewWithAppearance("chat"));
+    $("ov-preview-alerts")?.addEventListener("click", () => openOverlayPreviewWithAppearance("alerts"));
+    $("ov-preview-goal")?.addEventListener("click", () => openOverlayPreviewWithAppearance("goal"));
+    $("ov-preview-leaderboard")?.addEventListener("click", () => openOverlayPreviewWithAppearance("leaderboard"));
+
+    // Listen for appearance updates from other tabs/windows (BroadcastChannel)
+    if (window.BroadcastChannel) {
+      if (state.appearanceChannel) {
+        state.appearanceChannel.close();
+      }
+      state.appearanceChannel = new BroadcastChannel("afklivedesk:appearance");
+      state.appearanceChannel.addEventListener("message", (event) => {
+        if (event.data?.source === "afklivedesk:appearance") {
+          const patch = event.data.appearance;
+          applyAppearancePatch(patch);
+        }
+      });
+    }
+  }
+
+  function applyAppearancePatch(patch) {
+    const appearance = state.overlayAppearance;
+    Object.assign(appearance, patch);
+
+    // Update UI controls
+    if (patch.baseTheme) {
+      const ovThemeRadios = document.querySelectorAll('input[name="ov-theme"]');
+      for (const radio of ovThemeRadios) radio.checked = radio.value === patch.baseTheme;
+    }
+
+    const rangeConfig = [
+      { id: "ov-opacity", valueId: "ov-opacity-value", divisor: 100, suffix: "" },
+      { id: "ov-translucent", valueId: "ov-translucent-value", divisor: 100, suffix: "" },
+      { id: "ov-blur", valueId: "ov-blur-value", divisor: 1, suffix: "px" },
+      { id: "ov-radius", valueId: "ov-radius-value", divisor: 1, suffix: "px" },
+      { id: "ov-border-opacity", valueId: "ov-border-opacity-value", divisor: 100, suffix: "" },
+      { id: "ov-shadow", valueId: "ov-shadow-value", divisor: 100, suffix: "" },
+      { id: "ov-density", valueId: "ov-density-value", divisor: 100, suffix: "×" },
+      { id: "ov-font-scale", valueId: "ov-font-scale-value", divisor: 100, suffix: "×" },
+    ];
+
+    for (const config of rangeConfig) {
+      const key = config.id.replace("ov-", "")
+        .replace("-opacity", "Opacity")
+        .replace("translucent", "translucentSurface")
+        .replace("border-opacity", "borderOpacity")
+        .replace("shadow", "shadowIntensity")
+        .replace("density", "density")
+        .replace("font-scale", "fontScale");
+      if (patch[key] !== undefined) {
+        const input = $(config.id);
+        const valueEl = $(config.valueId);
+        if (input && valueEl) {
+          input.value = String(Math.round(patch[key] * config.divisor));
+          valueEl.textContent = `${(patch[key]).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+        }
+      }
+    }
+
+    if (patch.transparentBackground !== undefined) {
+      const ovTransparent = $("ov-transparent");
+      ovTransparent.setAttribute("aria-checked", String(patch.transparentBackground));
+    }
+
+    if (patch.accentTone) {
+      const ovAccent = $("ov-accent");
+      const ovAccentText = $("ov-accent-text");
+      ovAccent.value = patch.accentTone;
+      ovAccentText.value = patch.accentTone;
+    }
+
+    // Refresh overlay URLs and preview
+    scheduleOverlaySync();
+  }
+
+  async function saveOverlayAppearance(patch) {
+    try {
+      const res = await fetch(withToken("/api/multichat/settings/obs"), {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ appearance: patch }),
+      });
+      if (res.ok) {
+        const settings = await res.json();
+        state.settings = settings;
+        const appearance = settings.obs?.appearance || {};
+        state.overlayAppearance = {
+          baseTheme: appearance.baseTheme || "auto",
+          opacity: appearance.opacity ?? 1,
+          translucentSurface: appearance.translucentSurface ?? 0.86,
+          transparentBackground: appearance.transparentBackground !== false,
+          glassBlur: appearance.glassBlur ?? 20,
+          borderRadius: appearance.borderRadius ?? 16,
+          borderOpacity: appearance.borderOpacity ?? 0.14,
+          shadowIntensity: appearance.shadowIntensity ?? 0.12,
+          density: appearance.density ?? 1,
+          fontScale: appearance.fontScale ?? 1,
+          accentTone: appearance.accentTone || "#334155",
+        };
+      }
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  function broadcastAppearanceUpdate(patch) {
+    const message = { source: "afklivedesk:appearance", appearance: patch };
+    // Send to all iframes in the page (previews embedded in dashboard)
+    document.querySelectorAll("iframe").forEach((iframe) => {
+      try {
+        iframe.contentWindow?.postMessage(message, location.origin);
+      } catch {
+        // Cross-origin, ignore
+      }
+    });
+    // Also send to window.open() previews via BroadcastChannel
+    if (window.BroadcastChannel) {
+      const channel = new BroadcastChannel("afklivedesk:appearance");
+      channel.postMessage(message);
+      channel.close();
+    }
+  }
+
+  function openOverlayPreviewWithAppearance(overlayName) {
+    const params = new URLSearchParams();
+    params.set("username", state.settings?.tiktok?.username || state.status?.tiktok?.channel || "demo");
+    if (TOKEN) params.set("token", TOKEN);
+    // Add current appearance params
+    const appearance = state.overlayAppearance;
+    params.set("ov_theme", appearance.baseTheme);
+    params.set("ov_opacity", String(appearance.opacity));
+    params.set("ov_translucent", String(appearance.translucentSurface));
+    params.set("ov_transparent", appearance.transparentBackground ? "1" : "0");
+    params.set("ov_blur", String(appearance.glassBlur));
+    params.set("ov_radius", String(appearance.borderRadius));
+    params.set("ov_border_opacity", String(appearance.borderOpacity));
+    params.set("ov_shadow", String(appearance.shadowIntensity));
+    params.set("ov_density", String(appearance.density));
+    params.set("ov_font_scale", String(appearance.fontScale));
+    params.set("ov_accent", appearance.accentTone);
+    const url = `/overlays/${overlayName}.html?${params.toString()}`;
+    window.open(url, "_blank", "noopener,noreferrer,width=1280,height=720");
   }
 
   let overlaySyncTimer = null;

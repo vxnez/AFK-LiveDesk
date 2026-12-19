@@ -1410,6 +1410,7 @@ export const make = (options: MultichatOptions = {}) =>
             obsPassword = request.password;
             yield* attempt(() => secrets.set(OBS_PASSWORD_KEY, request.password ?? ""));
           }
+          const appearance = request.appearance ?? {};
           settings = yield* updateSettings({
             ...settings,
             obs: {
@@ -1417,6 +1418,10 @@ export const make = (options: MultichatOptions = {}) =>
               url: request.url,
               autoConnect: request.autoConnect,
               hasPassword: obsPassword.length > 0,
+              appearance: {
+                ...settings.obs.appearance,
+                ...appearance,
+              },
             },
           });
           const wasConnected = obs?.isConnected === true;
