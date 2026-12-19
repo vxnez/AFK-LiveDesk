@@ -15,6 +15,7 @@ import { CounterStore } from "./rules/counters.ts";
 import * as RuleEngine from "./rules/RuleEngine.ts";
 import * as RulesStore from "./rules/RulesStore.ts";
 import * as SoundSearch from "./rules/SoundSearch.ts";
+import * as WebMediaSearch from "./rules/WebMediaSearch.ts";
 import * as SessionManager from "./SessionManager.ts";
 import * as PiperTts from "./tts/PiperTts.ts";
 
@@ -47,12 +48,14 @@ export interface ServerOptions extends HttpOptions {
 }
 
 /**
- * The server as a Layer that needs an `HttpServer`. `sounds` is the MyInstants search; tests pass a
- * fake. It isn't a ServerOptions field, so it's not part of the public options.
+ * The server as a Layer that needs an `HttpServer`. `sounds` is the MyInstants search and `webMedia`
+ * the Openverse/Commons search; tests pass fakes. They aren't ServerOptions fields, so they're not
+ * part of the public options.
  */
 export const layer = (
   options: ServerOptions = {},
   sounds: Layer.Layer<SoundSearch.SoundSearch> = SoundSearch.layer(),
+  webMedia: Layer.Layer<WebMediaSearch.WebMediaSearch> = WebMediaSearch.layer(),
 ) => {
   const tiktok =
     options.tiktok ?? LiveConnection.layer(options.userAgent ? { userAgent: options.userAgent } : {});
@@ -84,6 +87,6 @@ export const layer = (
   }).pipe(Layer.provideMerge(Layer.mergeAll(sessionsBase, points)));
 
   return HttpRouter.serve(routes(options), { disableLogger: !options.logRequests }).pipe(
-    Layer.provide(Layer.mergeAll(sessions, engine, rules, media, points, tiktok, sounds, tts)),
+    Layer.provide(Layer.mergeAll(sessions, engine, rules, media, points, tiktok, sounds, webMedia, tts)),
   );
 };

@@ -83,6 +83,7 @@ import { MediaStore } from "./rules/MediaStore.ts";
 import { RuleEngine } from "./rules/RuleEngine.ts";
 import { RulesStore } from "./rules/RulesStore.ts";
 import { cleanQuery, isAllowedSoundUrl, SoundSearch } from "./rules/SoundSearch.ts";
+import { WebMediaSearch } from "./rules/WebMediaSearch.ts";
 import { SessionManager } from "./SessionManager.ts";
 import { makePublicationEncoder } from "./encodePublication.ts";
 import { MAX_TTS_TEXT, PiperTts } from "./tts/PiperTts.ts";
@@ -1608,6 +1609,25 @@ export const routes = (options: HttpOptions = {}) => {
     ),
   );
 
+  const mediaSearchRoute = HttpRouter.add(
+    "*",
+    "/api/media/search",
+    guarded((request, url) =>
+      Effect.gen(function* () {
+        if (request.method !== "GET") return jsonError(405, "Method not allowed");
+        const type = url.searchParams.get("type") ?? "";
+        if (type !== "image" && type !== "video") return jsonError(400, "type must be image or video");
+        const query = cleanQuery(url.searchParams.get("q") ?? "");
+        if (query === undefined) return jsonError(400, "Type 1 to 100 characters");
+        const webMedia = yield* WebMediaSearch;
+        return yield* webMedia.search(type, query, Number(url.searchParams.get("page") ?? "1")).pipe(
+          Effect.map((found) => json(found)),
+          Effect.catchTag("WebMediaSearchError", (error) => Effect.succeed(jsonError(502, error.message))),
+        );
+      }),
+    ),
+  );
+
   const importRoute = HttpRouter.add(
     "*",
     "/api/media/import",
@@ -1617,15 +1637,27 @@ export const routes = (options: HttpOptions = {}) => {
         const parsed = yield* readJson(request, MAX_IMPORT_BODY);
         if (!parsed.ok) return parsed.response;
         const body = Schema.decodeUnknownExit(ImportMediaRequest)(parsed.value);
-        if (body._tag === "Failure") return jsonError(400, 'Body must be {"url": "<MyInstants sound link>"}');
-        const { url, name } = body.value;
-        if (!isAllowedSoundUrl(url)) return jsonError(400, "Only MyInstants sound links can be imported");
+        if (body._tag === "Failure") return jsonError(400, 'Body must be {"url": "<media link>", "kind"?: "audio"|"image"|"video"}');
+        const { url, name, kind = "audio" } = body.value;
 
+        const media = yield* MediaStore;
+        if (kind === "image" || kind === "video") {
+          const webMedia = yield* WebMediaSearch;
+          const downloaded = yield* webMedia.download(url, kind).pipe(Effect.result);
+          if (downloaded._tag === "Failure") return jsonError(502, downloaded.failure.message);
+          const file = decodeHeader(new URL(url).pathname.split("/").pop()?.replace(/\.[A-Za-z0-9]{1,5}$/, ""), kind);
+          return yield* media.add(name ?? file, downloaded.success.contentType, downloaded.success.bytes).pipe(
+            Effect.map((item) => json(item, 201)),
+            Effect.catchTag("MediaError", (error) =>
+              Effect.succeed(jsonError(MEDIA_STATUS[error.reason], error.message)),
+            ),
+          );
+        }
+
+        if (!isAllowedSoundUrl(url)) return jsonError(400, "Only MyInstants sound links can be imported");
         const sounds = yield* SoundSearch;
         const downloaded = yield* sounds.download(url).pipe(Effect.result);
         if (downloaded._tag === "Failure") return jsonError(502, downloaded.failure.message);
-
-        const media = yield* MediaStore;
         const file = decodeHeader(
           new URL(url).pathname
             .split("/")
@@ -2108,6 +2140,7 @@ export const routes = (options: HttpOptions = {}) => {
     overlayAlertControlRoute,
     overlaySourceRoute,
     soundSearchRoute,
+    mediaSearchRoute,
     importRoute,
     giftCatalog,
     wsRoute,

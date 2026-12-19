@@ -34,6 +34,12 @@ import * as PointsStore from "./points/PointsStore.ts";
 import * as RuleEngine from "./rules/RuleEngine.ts";
 import * as RulesStore from "./rules/RulesStore.ts";
 import { layer as soundSearchLayer, SoundSearch, SoundSearchError } from "./rules/SoundSearch.ts";
+import {
+  layer as webMediaSearchLayer,
+  WebMediaSearch,
+  WebMediaSearchError,
+} from "./rules/WebMediaSearch.ts";
+import type { MediaSearchResponse } from "@afklivedesk/contracts";
 import * as PiperTts from "./tts/PiperTts.ts";
 import { make as makeSessionManager, SessionManager } from "./SessionManager.ts";
 
@@ -44,13 +50,21 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 /** Fake TikTok + fake WebSocket so nothing touches the network. */
 const fakeTikTok = () => Layer.mergeAll(fakeTikTokWebLayer({ live: true }), fakeWebSocketLayer().layer);
 
+/** Fetch for default test layers: any real search call fails fast instead of touching the network. */
+const offlineFetch = (() => Promise.reject(new Error("no network in tests"))) as unknown as typeof globalThis.fetch;
+
 /** The server with an ephemeral port, plus the Node HTTP server it runs on. */
 const serverLayer = (
   httpServer: HttpNodeServer,
   options: ServerOptions = {},
   sounds?: Layer.Layer<SoundSearch>,
+  webMedia?: Layer.Layer<WebMediaSearch>,
 ) =>
-  Server.layer({ tiktok: fakeTikTok(), serverVersion: "test", ...options }, sounds).pipe(
+  Server.layer(
+    { tiktok: fakeTikTok(), serverVersion: "test", ...options },
+    sounds,
+    webMedia ?? webMediaSearchLayer({ fetch: offlineFetch }),
+  ).pipe(
     Layer.provideMerge(
       NodeHttpServer.layer(() => httpServer, {
         port: 0,
@@ -126,6 +140,7 @@ const racingServerLayer = (
         points,
         tiktok,
         soundSearchLayer(),
+        webMediaSearchLayer({ fetch: offlineFetch }),
         PiperTts.layer({ piperDir: join(tmpdir(), "afklivedesk-no-piper"), voicesDirs: [] }),
       ),
     ),
@@ -144,7 +159,8 @@ const serve = (
   options: ServerOptions,
   body: (base: Base) => Promise<void>,
   sounds?: Layer.Layer<SoundSearch>,
-) => serveWith((httpServer) => serverLayer(httpServer, options, sounds), body);
+  webMedia?: Layer.Layer<WebMediaSearch>,
+) => serveWith((httpServer) => serverLayer(httpServer, options, sounds, webMedia), body);
 
 const serveWith = (
   build: (httpServer: HttpNodeServer) => ReturnType<typeof serverLayer>,
@@ -2286,6 +2302,156 @@ describe("sound search", () => {
         expect((await res.json()) as Msg).toHaveProperty("error");
       },
       sounds.layer,
+    );
+  });
+});
+
+describe("web media search", () => {
+  const IMAGE = "https://cdn.example.org/openverse/cat.png";
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const SOUND_URL = "https://www.myinstants.com/media/sounds/dj-airhorn.mp3";
+  const MP3 = new Uint8Array([0x49, 0x44, 0x33, 1, 2]);
+  const newDataDir = () => {
+    const dir = mkdtempSync(join(tmpdir(), "afklivedesk-webmedia-"));
+    tmpDirs.push(dir);
+    return dir;
+  };
+
+  /** A WebMediaSearch that records its calls and returns canned media. */
+  const fakeWebMedia = (
+    answers: {
+      readonly search?: (
+        kind: "image" | "video",
+        query: string,
+        page: number,
+      ) => Effect.Effect<MediaSearchResponse, WebMediaSearchError>;
+      readonly download?: (
+        url: string,
+        kind: "image" | "video",
+      ) => Effect.Effect<{ readonly bytes: Uint8Array; readonly contentType: string }, WebMediaSearchError>;
+    } = {},
+  ) => {
+    const calls = { search: [] as Array<[string, string, number]>, download: [] as Array<[string, string]> };
+    const layer = Layer.succeed(WebMediaSearch)(
+      WebMediaSearch.of({
+        search: (kind, query, page) => {
+          calls.search.push([kind, query, page]);
+          return answers.search?.(kind, query, page) ?? Effect.succeed({ results: [], page, hasMore: false });
+        },
+        download: (url, kind) => {
+          calls.download.push([url, kind]);
+          return answers.download?.(url, kind) ?? Effect.succeed({ bytes: PNG, contentType: "image/png" });
+        },
+      }),
+    );
+    return { layer, calls };
+  };
+
+  /** A SoundSearch that only records downloads, to prove the audio path is untouched. */
+  const fakeSoundsLocal = () => {
+    const calls: Array<string> = [];
+    const layer = Layer.succeed(SoundSearch)(
+      SoundSearch.of({
+        search: (_query, page) => Effect.succeed({ results: [], page, hasMore: false }),
+        download: (url) => {
+          calls.push(url);
+          return Effect.succeed(MP3);
+        },
+      }),
+    );
+    return { layer, calls };
+  };
+
+  const importMedia = (base: Base, body: unknown) =>
+    fetch(`${base.http}/api/media/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  it.live("searches images and videos by type, rejecting bad type or query", () => {
+    const web = fakeWebMedia({
+      search: (kind, _query, page) =>
+        Effect.succeed({
+          results: [{ title: "Cat", url: IMAGE, thumb: IMAGE, pageUrl: IMAGE }],
+          page,
+          hasMore: false,
+        }),
+    });
+    return serve(
+      {},
+      async (base) => {
+        const ok = await fetch(`${base.http}/api/media/search?type=image&q=%20cat%20`);
+        expect(ok.status).toBe(200);
+        expect(await ok.json()).toEqual({
+          results: [{ title: "Cat", url: IMAGE, thumb: IMAGE, pageUrl: IMAGE }],
+          page: 1,
+          hasMore: false,
+        });
+        expect((await fetch(`${base.http}/api/media/search?type=video&q=cat`)).status).toBe(200);
+        expect(web.calls.search).toEqual([
+          ["image", "cat", 1],
+          ["video", "cat", 1],
+        ]);
+        expect((await fetch(`${base.http}/api/media/search?q=cat`)).status).toBe(400);
+        expect((await fetch(`${base.http}/api/media/search?type=gif&q=cat`)).status).toBe(400);
+        expect((await fetch(`${base.http}/api/media/search?type=image`)).status).toBe(400);
+        expect((await fetch(`${base.http}/api/media/search?type=image&q=cat`, { method: "POST" })).status).toBe(405);
+      },
+      undefined,
+      web.layer,
+    );
+  });
+
+  it.live("imports a web image with the content type the host reported", () => {
+    const web = fakeWebMedia();
+    return serve(
+      { dataDir: newDataDir() },
+      async (base) => {
+        const created = await importMedia(base, { url: IMAGE, kind: "image" });
+        expect(created.status).toBe(201);
+        const item = (await created.json()) as Msg;
+        expect(item).toMatchObject({ name: "cat", kind: "image", contentType: "image/png", size: PNG.length });
+        expect(item.url).toMatch(/^\/media\/[A-Za-z0-9._-]+\.png$/);
+        expect(web.calls.download).toEqual([[IMAGE, "image"]]);
+        const served = await fetch(`${base.http}${item.url}`);
+        expect(served.headers.get("content-type")).toBe("image/png");
+      },
+      undefined,
+      web.layer,
+    );
+  });
+
+  it.live("keeps audio imports on MyInstants and never touches the web media service", () => {
+    const sounds = fakeSoundsLocal();
+    const web = fakeWebMedia();
+    return serve(
+      { dataDir: newDataDir() },
+      async (base) => {
+        const res = await importMedia(base, { url: SOUND_URL, name: "Air" });
+        expect(res.status).toBe(201);
+        expect(((await res.json()) as Msg).kind).toBe("audio");
+        expect(web.calls.download).toHaveLength(0);
+        expect(sounds.calls).toEqual([SOUND_URL]);
+      },
+      sounds.layer,
+      web.layer,
+    );
+  });
+
+  it.live("returns 502 when the web media download fails", () => {
+    const web = fakeWebMedia({
+      download: () => Effect.fail(new WebMediaSearchError({ message: "That link isn't a video file" })),
+    });
+    return serve(
+      { dataDir: newDataDir() },
+      async (base) => {
+        const res = await importMedia(base, { url: "https://upload.wikimedia.org/x.ogv", kind: "video" });
+        expect(res.status).toBe(502);
+        expect(await res.json()).toEqual({ error: "That link isn't a video file" });
+      },
+      undefined,
+      web.layer,
     );
   });
 });

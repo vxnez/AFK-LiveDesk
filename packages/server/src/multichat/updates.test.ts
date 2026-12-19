@@ -84,6 +84,12 @@ describe("isNewerTag", () => {
   it("canary remoto sobre build estable sin tag canary: fallback seguro => notificar", () => {
     expect(isNewerTag("canary-20261217-2026", "0.6.0", "canary")).toBe(true);
   });
+
+  it("canary run-number tags compare numerically, not as text", () => {
+    expect(isNewerTag("canary-10", "canary-5", "canary")).toBe(true);
+    expect(isNewerTag("canary-5", "canary-10", "canary")).toBe(false);
+    expect(isNewerTag("canary-7", "canary-7", "canary")).toBe(false);
+  });
 });
 
 describe("selectRelease / pickInstaller", () => {

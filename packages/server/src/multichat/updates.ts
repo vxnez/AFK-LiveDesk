@@ -20,6 +20,8 @@ import { pipeline } from "node:stream/promises";
 export const UPDATE_REPO = "vxnez/AFK-LiveDesk";
 const RELEASES_API = `https://api.github.com/repos/${UPDATE_REPO}/releases`;
 const CANARY_TAG = /^canary-\d{8}-\d{4}$/;
+/** Manual-dispatch canary builds are tagged `canary-<github run number>`. */
+const CANARY_RUN_TAG = /^canary-(\d+)$/;
 /** Cap for the JSON body of the release list (GitHub returns megabytes of notes+assets). */
 const MAX_RELEASES_BYTES = 8 * 1024 * 1024;
 /**
@@ -132,13 +134,20 @@ export const compareVersions = (a: string, b: string): number => {
  * Whether `latestTag` is an update over the running `currentVersion` on `channel`.
  * Stable channels need a strictly greater semver. Canary tags are timestamps: a canary
  * tag is newer when it sorts after the running canary tag; over a stable build any
- * canary pre-release counts as newer.
+ * canary pre-release counts as newer. Manual-dispatch builds carry plain `canary-<n>`
+ * run numbers, and those compare numerically (text order would call canary-10 older
+ * than canary-5).
  */
 export const isNewerTag = (latestTag: string, currentVersion: string, channel: UpdateChannel): boolean => {
   const latest = stripV(latestTag);
   const current = stripV(currentVersion);
   if (channel === "canary") {
-    if (!CANARY_TAG.test(latest)) return compareVersions(latest, current) > 0;
+    if (!CANARY_TAG.test(latest)) {
+      const runLatest = CANARY_RUN_TAG.exec(latest);
+      const runCurrent = CANARY_RUN_TAG.exec(current);
+      if (runLatest && runCurrent) return Number(runLatest[1]) > Number(runCurrent[1]);
+      return compareVersions(latest, current) > 0;
+    }
     if (CANARY_TAG.test(current)) return latest > current;
     return true;
   }

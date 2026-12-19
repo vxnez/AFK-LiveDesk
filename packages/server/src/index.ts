@@ -9,6 +9,7 @@ export * as MediaStore from "./rules/MediaStore.ts";
 export * as PointsStore from "./points/PointsStore.ts";
 export * as RuleEngine from "./rules/RuleEngine.ts";
 export * as SoundSearch from "./rules/SoundSearch.ts";
+export * as WebMediaSearch from "./rules/WebMediaSearch.ts";
 export * as Multichat from "./multichat/MultichatService.ts";
 export * as MultichatHub from "./multichat/MultichatHub.ts";
 export type { SecretStorage } from "./multichat/secrets.ts";

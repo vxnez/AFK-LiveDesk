@@ -241,7 +241,10 @@ Uploads, pasted links and imported sounds are listed in the **Media library** at
 It's collapsed until you open it. The **Media** page in the sidebar shows the whole library: play, rename and delete
 files, upload by dropping them on the page, and see how many actions use each one. On **All** and **Sounds**, its
 search box works like the sound picker's: typing filters your files, and Enter also searches MyInstants. **Add**
-copies a result into your library.
+copies a result into your library. In the desktop app's **Library** tab the same Enter key searches by tab filter:
+**Images** queries Openverse and **Videos** queries Wikimedia Commons, thumbnails are shown and **Seleccionar**
+copies the file into your library; sound results have a **▶** button to preview them before importing. Commons
+clips are often larger than the 25 MB library limit, which the import then reports clearly.
 
 ### Record a sound
 
