@@ -975,9 +975,14 @@ export const UnifiedRuleTrigger = Schema.Struct({
   giftName: Schema.optionalKey(TriggerText),
   /**
    * Only this exact gift id (`UnifiedGift.id`, decimal string; TikTok Rose = 5655).
-   * Complements `giftName`: when both are set, both must pass.
+   * Complements `giftName`: when both are set, both must pass. Legacy single-gift field.
    */
   giftId: Schema.optionalKey(GiftId),
+  /**
+   * Exact gift ids that trigger this rule. One rule/audio can map to several gifts
+   * (many-to-one). Combined with the legacy `giftId` (deduplicated) during evaluation.
+   */
+  giftIds: Schema.optionalKey(Schema.Array(GiftId).check(Schema.isMaxLength(200))),
   /** Only events from this platform username, case-insensitive. */
   username: Schema.optionalKey(TriggerText),
   /** Only actions by moderators. */
@@ -1014,6 +1019,8 @@ export const UnifiedRule = Schema.Struct({
   introSound: Schema.optionalKey(SoundStep),
   cooldown: Schema.optionalKey(Count),
   userCooldown: Schema.optionalKey(Count),
+  /** Explicit precedence when several rules match the same event (higher wins, default 0). */
+  priority: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))),
 });
 export type UnifiedRule = typeof UnifiedRule.Type;
 
@@ -1084,10 +1091,20 @@ export const SimulatedAction = Schema.Struct({
 });
 export type SimulatedAction = typeof SimulatedAction.Type;
 
+export const RuleGiftOverlap = Schema.Struct({
+  giftId: GiftId,
+  giftName: Schema.optionalKey(TriggerText),
+  ruleIds: Schema.Array(Schema.String),
+  ruleNames: Schema.Array(Schema.String),
+});
+export type RuleGiftOverlap = typeof RuleGiftOverlap.Type;
+
 export const SimulateEventResult = Schema.Struct({
   event: UnifiedEvent,
   actions: Schema.Array(SimulatedAction),
   matched: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** Enabled rules that target the same gift id, surfaced as explicit overlap warnings. */
+  conflicts: Schema.optionalKey(Schema.Array(RuleGiftOverlap)),
 });
 export type SimulateEventResult = typeof SimulateEventResult.Type;
 
@@ -1504,8 +1521,8 @@ export const EVENT_CATALOG_PARAMETERS: Readonly<Record<EventCatalogParameterId, 
   },
   giftId: {
     id: "giftId",
-    label: "Regalo específico",
-    help: "Identificador exacto del regalo. El selector se llena con el catálogo real de TikTok (por ejemplo, Rosa = 5655), así cada regalo puede tener su propio audio. Deja «Cualquier regalo» para filtrar solo por nombre o cantidad. En Kick y YouTube este campo coincide con el identificador que reporta cada plataforma.",
+    label: "Regalos específicos",
+    help: "Uno o varios regalos del catálogo real de TikTok (por ejemplo, Rosa = 5655). Puedes seleccionar varios para reutilizar el mismo audio o marcar uno de forma exclusiva. Déjalo vacío para filtrar solo por nombre o cantidad. En Kick y YouTube este campo coincide con el identificador que reporta cada plataforma.",
     type: "gift",
   },
   moderatorsOnly: {

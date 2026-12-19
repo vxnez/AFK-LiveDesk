@@ -449,6 +449,11 @@ describe("sessions API", () => {
     serve({}, async (base) => {
       expect((await fetch(`${base.http}/api/sessions/nobody`)).status).toBe(404);
       expect((await fetch(`${base.http}/api/sessions/${encodeURIComponent("bad name!")}`)).status).toBe(400);
+      const malformed = await fetch(`${base.http}/api/sessions/%E0%A4%A`);
+      expect([400, 404]).toContain(malformed.status);
+      const encodedMalformed = await fetch(`${base.http}/api/sessions/%25E0%25A4%25A`);
+      expect(encodedMalformed.status).toBe(400);
+      expect(await encodedMalformed.json()).toEqual({ error: "Invalid username" });
     }),
   );
 });

@@ -13,6 +13,7 @@ import {
   LiveEvent,
   normalizeUsername,
   Rule,
+  RuleGiftOverlap,
   RuleSet,
   SaveSoundboardPadRequest,
   ServerMessage,
@@ -21,6 +22,7 @@ import {
   SoundboardPad,
   SubscribeMessage,
   TtsControlRequest,
+  UnifiedRule,
   UnifiedRuleTrigger,
   Username,
 } from "./index.ts";
@@ -342,6 +344,44 @@ describe("unified rule gift filters", () => {
   it("rejects non numeric gift ids", () => {
     expect(() => decode({ types: ["gift"], giftId: "rose" })).toThrow();
     expect(() => decode({ types: ["gift"], giftId: "" })).toThrow();
+  });
+  it("accepts many gift ids on one rule and rejects invalid entries", () => {
+    expect(decode({ types: ["gift"], giftIds: ["5655", "8183"] })).toEqual({
+      types: ["gift"],
+      giftIds: ["5655", "8183"],
+    });
+    expect(() => decode({ types: ["gift"], giftIds: ["5655", "rose"] })).toThrow();
+    expect(() => decode({ types: ["gift"], giftIds: [""] })).toThrow();
+  });
+  it("validates optional rule priority and simulation conflict metadata", () => {
+    const rule = Schema.decodeUnknownSync(UnifiedRule)({
+      id: "priority-rule",
+      name: "Prioridad",
+      enabled: true,
+      platforms: [],
+      trigger: { types: ["gift"], giftIds: ["5655"] },
+      steps: [{ kind: "sound", url: "/media/a.mp3" }],
+      priority: 100,
+    });
+    expect(rule.priority).toBe(100);
+    expect(() =>
+      Schema.decodeUnknownSync(UnifiedRule)({
+        id: "bad-priority",
+        name: "Prioridad inválida",
+        enabled: true,
+        platforms: [],
+        trigger: { types: ["gift"] },
+        steps: [],
+        priority: 1001,
+      }),
+    ).toThrow();
+    const conflict = {
+      giftId: "5655",
+      giftName: "Rosa",
+      ruleIds: ["a", "b"],
+      ruleNames: ["A", "B"],
+    };
+    expect(Schema.is(RuleGiftOverlap)(conflict)).toBe(true);
   });
   it("lets simulated gifts carry the id", () => {
     const decoded = Schema.decodeUnknownSync(SimulateEventRequest)({

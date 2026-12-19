@@ -255,6 +255,10 @@ describe("multichat status and settings", () => {
       expect(invalidScene.status).toBe(400);
       expect(await json(invalidScene)).toEqual({ error: 'Body must be {"scene":"<name>"}' });
 
+      const connectObs = await fetch(`${base.http}/api/multichat/obs`, { method: "POST" });
+      expect(connectObs.status).toBe(400);
+      expect(await json(connectObs)).toEqual({ error: "OBS está deshabilitado en Configuración" });
+
       const history = await json(await fetch(`${base.http}/api/multichat/history?limit=25`));
       expect(Array.isArray(history.events)).toBe(true);
       expect(history.status.twitch.state).toBe("disconnected");
@@ -395,6 +399,135 @@ describe("exact gift id rules", () => {
         }),
       );
       expect(anonymous.matched).toBe(0);
+    }),
+  );
+});
+
+describe("many-to-one gift rules and deterministic precedence", () => {
+  it.live("maps one audio to several gift ids, resolves overlaps deterministically and reports conflicts", () =>
+    serve({ dataDir: dataDir() }, async (base) => {
+      const sharedRule = {
+        id: "shared-sound",
+        name: "Regalos compartidos",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftIds: ["5655", "8183"] },
+        steps: [{ kind: "speak", text: "Regalo compartido {giftName}" }],
+        introSound: { kind: "sound", url: "/media/shared.mp3", volume: 0.8 },
+        priority: 10,
+      };
+      const exactRule = {
+        id: "exact-rose-priority",
+        name: "Rosa prioritaria",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftId: "5655" },
+        steps: [{ kind: "speak", text: "Rosa prioritaria" }],
+        introSound: { kind: "sound", url: "/media/shared.mp3", volume: 0.8 },
+        priority: 50,
+      };
+      const catchAll = {
+        id: "catch-all-gift",
+        name: "Cualquier regalo",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"] },
+        steps: [{ kind: "sound", url: "/media/shared.mp3" }, { kind: "speak", text: "Cualquiera" }],
+        priority: 999,
+      };
+      expect(
+        (await put(base, "/api/multichat/rules", { revision: 0, rules: [catchAll, sharedRule, exactRule] }))
+          .status,
+      ).toBe(200);
+
+      for (const gift of [
+        { giftId: "5655", giftName: "Rosa" },
+        { giftId: "8183", giftName: "León" },
+      ]) {
+        const result = await json(
+          await simulate(base, {
+            platform: "tiktok",
+            type: "gift",
+            username: "fan",
+            giftId: gift.giftId,
+            giftName: gift.giftName,
+            giftCount: 1,
+            giftCoins: 10,
+            live: false,
+          }),
+        );
+        if (gift.giftId === "5655") {
+          expect(result.matched).toBe(3);
+          expect(result.actions.map((action: Msg) => action.ruleId)).toEqual([
+            "exact-rose-priority",
+            "shared-sound",
+            "catch-all-gift",
+          ]);
+          expect(result.actions[0].steps[0]).toMatchObject({
+            kind: "sound",
+            url: "/media/shared.mp3",
+            intro: true,
+          });
+          // The shared audio plays once; later matching rules keep only their speech step.
+          expect(result.actions[1].steps.some((step: Msg) => step.kind === "sound")).toBe(false);
+          expect(result.actions[1].steps).toEqual([{ kind: "speak", text: "Regalo compartido Rosa" }]);
+          expect(result.actions[2].steps).toEqual([{ kind: "speak", text: "Cualquiera" }]);
+        } else {
+          // The catch-all has the highest priority but no exact gift-id match, so exact match wins.
+          expect(result.matched).toBe(2);
+          expect(result.actions.map((action: Msg) => action.ruleId)).toEqual([
+            "shared-sound",
+            "catch-all-gift",
+          ]);
+          expect(result.actions[0].steps.some((step: Msg) => step.kind === "sound")).toBe(true);
+          // Catch-all still has its speech after its duplicated sound is removed.
+          expect(result.actions[1].steps).toEqual([{ kind: "speak", text: "Cualquiera" }]);
+        }
+        expect(result.conflicts).toEqual([
+          {
+            giftId: "5655",
+            ruleIds: ["shared-sound", "exact-rose-priority"],
+            ruleNames: ["Regalos compartidos", "Rosa prioritaria"],
+          },
+        ]);
+      }
+    }),
+  );
+
+  it.live("prioritizes matching rules with the same specificity by explicit priority", () =>
+    serve({ dataDir: dataDir() }, async (base) => {
+      const low = {
+        id: "low-priority",
+        name: "Baja",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftIds: ["5655", "8183"] },
+        steps: [{ kind: "speak", text: "baja" }],
+        priority: 1,
+      };
+      const high = {
+        id: "high-priority",
+        name: "Alta",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftIds: ["5655"] },
+        steps: [{ kind: "speak", text: "alta" }],
+        priority: 9,
+      };
+      expect((await put(base, "/api/multichat/rules", { revision: 0, rules: [low, high] })).status).toBe(200);
+      const result = await json(
+        await simulate(base, {
+          platform: "tiktok",
+          type: "gift",
+          username: "fan",
+          giftId: "5655",
+          giftName: "Rosa",
+          giftCount: 1,
+          giftCoins: 1,
+          live: false,
+        }),
+      );
+      expect(result.actions.map((action: Msg) => action.ruleId)).toEqual(["high-priority", "low-priority"]);
     }),
   );
 });
@@ -1774,6 +1907,14 @@ describe("Fase C interactivity", () => {
           const pushed = await player.waitFor((m) => m.type === "wheel.spin", "wheel.spin");
           expect(pushed.spin.spinId).toBe(spun.spin.spinId);
           expect(pushed.spin.angleDeg).toBe(spun.spin.angleDeg);
+
+          for (const platform of ["tiktok", "twitch", "kick", "youtube"]) {
+            const byPlatform = await json(await post(base, `/api/wheel/spin?platform=${platform}`));
+            expect(byPlatform.spin.platform).toBe(platform);
+          }
+          const invalidPlatform = await post(base, "/api/wheel/spin?platform=discord");
+          expect(invalidPlatform.status).toBe(400);
+          expect(await json(invalidPlatform)).toEqual({ error: "Plataforma no válida" });
         } finally {
           closeAll(open);
         }

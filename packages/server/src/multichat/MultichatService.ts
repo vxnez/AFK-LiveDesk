@@ -34,6 +34,7 @@ import {
   type Platform,
   type PollState,
   type RewardShopState,
+  type RuleGiftOverlap,
   type RuleStep,
   type SoundboardPad,
   type SpeakStep,
@@ -396,6 +397,40 @@ const renderRule = (rule: UnifiedRule, event: UnifiedEvent, counters?: CounterDr
   };
 };
 
+/** Canonical gift id list for a rule: `giftIds` plus the legacy single `giftId`, deduplicated. */
+const ruleGiftIds = (rule: UnifiedRule): ReadonlyArray<string> => {
+  const ids = new Set<string>();
+  for (const id of rule.trigger.giftIds ?? []) ids.add(id);
+  if (rule.trigger.giftId) ids.add(rule.trigger.giftId);
+  return [...ids];
+};
+
+/** Enabled rules that target the same gift id, deterministic by gift id and rule order. */
+const giftRuleOverlaps = (rules: ReadonlyArray<UnifiedRule>): ReadonlyArray<RuleGiftOverlap> => {
+  const byGift = new Map<string, Array<UnifiedRule>>();
+  for (const rule of rules) {
+    if (!rule.enabled) continue;
+    for (const giftId of ruleGiftIds(rule)) {
+      const owners = byGift.get(giftId);
+      if (owners) owners.push(rule);
+      else byGift.set(giftId, [rule]);
+    }
+  }
+  const overlaps: Array<RuleGiftOverlap> = [];
+  for (const giftId of [...byGift.keys()].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b))) {
+    const owners = byGift.get(giftId) ?? [];
+    if (owners.length < 2) continue;
+    const named = owners.find((rule) => rule.trigger.giftName)?.trigger.giftName;
+    overlaps.push({
+      giftId,
+      ...(named ? { giftName: named } : {}),
+      ruleIds: owners.map((rule) => rule.id),
+      ruleNames: owners.map((rule) => rule.name),
+    });
+  }
+  return overlaps;
+};
+
 export const make = (options: MultichatOptions = {}) =>
   Effect.gen(function* () {
     const layerScope = yield* Effect.scope;
@@ -711,7 +746,8 @@ export const make = (options: MultichatOptions = {}) =>
           if (!active.has(key.slice(0, key.indexOf(":"))) || now - at >= 86_400_000) ruleUsers.delete(key);
         }
       }
-      for (const rule of rulesStore.value.rules) {
+      const candidates: Array<{ rule: UnifiedRule; order: number; specificity: number }> = [];
+      for (const [order, rule] of rulesStore.value.rules.entries()) {
         if (evaluation.ruleId && rule.id !== evaluation.ruleId) continue;
         if (!rule.enabled) continue;
         if (rule.platforms.length > 0 && !rule.platforms.includes(event.platform)) continue;
@@ -784,8 +820,9 @@ export const make = (options: MultichatOptions = {}) =>
                 : undefined;
           if (count === undefined || count > trigger.maxCount) continue;
         }
-        if (trigger.giftId && trigger.giftId.length > 0) {
-          if (event.type !== "gift" || event.gift.id !== trigger.giftId) continue;
+        const wantedGiftIds = ruleGiftIds(rule);
+        if (wantedGiftIds.length > 0) {
+          if (event.type !== "gift" || !wantedGiftIds.includes(event.gift.id)) continue;
         }
         if (trigger.giftName && trigger.giftName.length > 0) {
           if (
@@ -803,22 +840,49 @@ export const make = (options: MultichatOptions = {}) =>
           const tier = "tier" in event && typeof event.tier === "string" ? event.tier : undefined;
           if (tier !== trigger.tier) continue;
         }
+        const specificity =
+          event.type === "gift" && wantedGiftIds.includes(event.gift.id)
+            ? 2
+            : trigger.giftName && trigger.giftName.length > 0
+              ? 1
+              : 0;
+        candidates.push({ rule, order, specificity });
+      }
+      // Deterministic precedence: an exact gift-id rule runs before a name-only or catch-all
+      // rule; higher explicit priority wins next, and declaration order breaks ties.
+      candidates.sort(
+        (a, b) =>
+          b.specificity - a.specificity ||
+          (b.rule.priority ?? 0) - (a.rule.priority ?? 0) ||
+          a.order - b.order,
+      );
+      const playedSoundUrls = new Set<string>();
+      for (const { rule } of candidates) {
         const userKey = event.user?.id ?? event.user?.username ?? "unknown";
         if (!simulate) {
           const globalLast = ruleGlobal.get(rule.id) ?? 0;
           if (rule.cooldown && now - globalLast < rule.cooldown * 1000) continue;
           const userLast = ruleUsers.get(`${rule.id}:${userKey}`) ?? 0;
           if (rule.userCooldown && now - userLast < rule.userCooldown * 1000) continue;
-          ruleGlobal.set(rule.id, now);
-          ruleUsers.set(`${rule.id}:${userKey}`, now);
         }
         // Simulate and the Test button preview counters on a scratch copy: nothing is persisted.
-        const action = renderRule(
+        const rendered = renderRule(
           rule,
           event,
           simulate ? scratchDriver(counters.all()).driver : counters.driver,
         );
+        // Never replay the same audio URL twice for one event when several rules overlap.
+        const steps = rendered.steps.filter((step) => {
+          if (step.kind !== "sound") return true;
+          if (playedSoundUrls.has(step.url)) return false;
+          playedSoundUrls.add(step.url);
+          return true;
+        });
+        if (steps.length === 0) continue;
+        const action = { ...rendered, steps };
         if (!simulate) {
+          ruleGlobal.set(rule.id, now);
+          ruleUsers.set(`${rule.id}:${userKey}`, now);
           for (const step of action.steps) {
             if (step.kind === "obsScene" && obs?.isConnected) {
               void obs.setScene(step.scene).catch(() => undefined);
@@ -1276,12 +1340,19 @@ export const make = (options: MultichatOptions = {}) =>
       // Piper TTS, OBS, webhooks), persisted counters and cooldowns, poll votes and points.
       // The per-rule Test button and `live: false` stay isolated previews.
       const preview = request.live === false || request.ruleId !== undefined;
+      const conflicts = giftRuleOverlaps(rulesStore.value.rules);
+      const conflictField = conflicts.length > 0 ? { conflicts: [...conflicts] } : {};
       if (preview) {
         const previewActions = evaluateRules(localized, {
           simulate: true,
           ...(request.ruleId ? { ruleId: request.ruleId } : {}),
         });
-        return { event: localized, actions: [...previewActions], matched: previewActions.length };
+        return {
+          event: localized,
+          actions: [...previewActions],
+          matched: previewActions.length,
+          ...conflictField,
+        };
       }
       if (hub.add(localized)) {
         Effect.runFork(handleInteractivity(localized));
@@ -1290,7 +1361,7 @@ export const make = (options: MultichatOptions = {}) =>
         }
       }
       const actions = evaluateRules(localized);
-      return { event: localized, actions: [...actions], matched: actions.length };
+      return { event: localized, actions: [...actions], matched: actions.length, ...conflictField };
     };
 
     const service: MultichatServiceShape = {
@@ -1501,7 +1572,7 @@ export const make = (options: MultichatOptions = {}) =>
       disconnectYouTube: Effect.sync(() => {
         youtube?.disconnect();
       }),
-      connectObs: Effect.sync(() => {
+      connectObs: attemptSync(() => {
         if (!obs) throw new Error("OBS está deshabilitado en Configuración");
         obs.connect();
       }),

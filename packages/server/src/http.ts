@@ -349,8 +349,12 @@ export const routes = (options: HttpOptions = {}) => {
       });
 
   const parseUsername = (raw: string) => {
-    const name = normalizeUsername(decodeURIComponent(raw));
-    return Schema.is(Username)(name) ? name : undefined;
+    try {
+      const name = normalizeUsername(decodeURIComponent(raw));
+      return Schema.is(Username)(name) ? name : undefined;
+    } catch {
+      return undefined;
+    }
   };
 
   // ---- REST ----
@@ -830,9 +834,26 @@ export const routes = (options: HttpOptions = {}) => {
     guarded((_request, url) =>
       Effect.gen(function* () {
         const service = yield* MultichatService;
-        const platform = url.searchParams.get("platform");
+        const rawPlatform = url.searchParams.get("platform");
+        if (rawPlatform !== null && rawPlatform !== "") {
+          if (
+            rawPlatform !== "tiktok" &&
+            rawPlatform !== "twitch" &&
+            rawPlatform !== "kick" &&
+            rawPlatform !== "youtube"
+          ) {
+            return jsonError(400, "Plataforma no válida");
+          }
+        }
+        const platform =
+          rawPlatform === "tiktok" ||
+          rawPlatform === "twitch" ||
+          rawPlatform === "kick" ||
+          rawPlatform === "youtube"
+            ? rawPlatform
+            : undefined;
         const spin = yield* serviceResult(
-          Effect.map(service.spinWheel(platform === "twitch" ? "twitch" : undefined), (spin) => ({ spin })),
+          Effect.map(service.spinWheel(platform), (spin) => ({ spin })),
         );
         return spin;
       }),
@@ -1344,7 +1365,10 @@ export const routes = (options: HttpOptions = {}) => {
           return json({ ok: true, status: service.status });
         }
         if (request.method !== "POST") return jsonError(405, "Method not allowed");
-        yield* serviceResult(service.connectObs);
+        const outcome = yield* Effect.result(service.connectObs);
+        if (outcome._tag === "Failure") {
+          return jsonError(400, outcome.failure.message);
+        }
         return json({ ok: true, status: service.status });
       }),
     ),
