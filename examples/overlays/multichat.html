@@ -1423,9 +1423,20 @@
                                   step="1"
                                   placeholder="0"
                               /></label>
+                              <label
+                                >Prioridad<input
+                                  id="rule-priority"
+                                  type="number"
+                                  min="0"
+                                  max="1000"
+                                  step="1"
+                                  placeholder="0"
+                              /></label>
                             </div>
                             <p class="form-note">
-                              El enfriamiento evita repeticiones: 0 o vacío significa sin espera.
+                              El enfriamiento evita repeticiones: 0 o vacío significa sin espera. La prioridad
+                              (0–1000) desempata reglas que coinciden en el mismo regalo: gana la coincidencia
+                              exacta de ID, luego la prioridad mayor y después el orden de la lista.
                             </p>
                             <div class="rule-roles" id="rule-roles">
                               <span class="condition-label">Roles permitidos</span>
@@ -2059,7 +2070,9 @@
                   </select>
                   <div class="golive-grid-2">
                     <div>
-                      <label class="field-label" for="golive-topic">Tema (descubribilidad)</label>
+                      <label class="field-label" for="golive-topic"
+                        >Categoría / Tema (hashtag_id)</label
+                      >
                       <select class="input" id="golive-topic">
                         <option value="">Automático</option>
                         <option value="5">Juegos</option>
@@ -2072,19 +2085,36 @@
                         <option value="43">Noticias y eventos</option>
                         <option value="45">Educación</option>
                       </select>
+                      <p class="form-note golive-field-note" id="golive-topic-status" aria-live="polite">
+                        Catálogo local. Al indicar cookies.json se cargan las categorías reales de TikTok.
+                      </p>
                     </div>
                     <div>
-                      <label class="field-label" for="golive-game">ID de juego (game_tag_id)</label>
-                      <input
-                        class="input"
-                        id="golive-game"
-                        type="number"
-                        min="1"
-                        step="1"
-                        inputmode="numeric"
-                        placeholder="Opcional · solo con tema Juegos"
-                        autocomplete="off"
-                      />
+                      <label class="field-label" for="golive-game-search">Juego (game_tag_id)</label>
+                      <div class="golive-combobox" id="golive-game-box">
+                        <input
+                          class="input"
+                          id="golive-game-search"
+                          type="text"
+                          role="combobox"
+                          aria-autocomplete="list"
+                          aria-expanded="false"
+                          aria-controls="golive-game-menu"
+                          placeholder="Busca tu juego o escribe el ID manualmente"
+                          autocomplete="off"
+                        />
+                        <input id="golive-game" type="hidden" value="" />
+                        <div
+                          class="golive-combobox-menu"
+                          id="golive-game-menu"
+                          role="listbox"
+                          aria-label="Sugerencias de juegos de TikTok"
+                          hidden
+                        ></div>
+                      </div>
+                      <p class="form-note golive-field-note" id="golive-game-status" aria-live="polite">
+                        Escribe al menos 2 letras para buscar tu juego o escribe el ID numérico manualmente.
+                      </p>
                     </div>
                   </div>
                   <div class="golive-grid-2">

@@ -2155,7 +2155,7 @@
 
   // The rule builder's per-gift selector reuses the same TikTok gift catalog the
   // classic editor uses (GET /api/gifts, cached in memory). On fetch failure the
-  // select degrades to "Cualquier regalo" and the free-text giftName field remains.
+  // picker still keeps selected ids and the free-text giftName field remains.
   async function loadGifts() {
     if (state.gifts) return state.gifts;
     if (state.giftsLoading) return [];
@@ -2177,15 +2177,175 @@
     return `${gift.name}${price}`;
   }
 
-  async function fillGiftSelect(select, selected) {
-    const placeholder = new Option("Cualquier regalo", "");
-    select.replaceChildren(placeholder);
-    const gifts = await loadGifts();
-    for (const gift of gifts) select.appendChild(new Option(giftOptionLabel(gift), String(gift.giftId)));
-    const wanted = selected === undefined || selected === null ? "" : String(selected);
-    if (wanted && ![...select.options].some((option) => option.value === wanted))
-      select.appendChild(new Option(`Regalo ${wanted} (fuera del catálogo)`, wanted));
-    select.value = wanted;
+  function ruleGiftIdList(trigger) {
+    const ids = [];
+    if (Array.isArray(trigger?.giftIds)) {
+      for (const id of trigger.giftIds) {
+        const value = String(id ?? "").trim();
+        if (value) ids.push(value);
+      }
+    }
+    const legacy = String(trigger?.giftId ?? "").trim();
+    if (legacy) ids.push(legacy);
+    return [...new Set(ids)];
+  }
+
+  function giftLabelForId(id) {
+    const value = String(id);
+    const gift = (state.gifts || []).find((item) => String(item.giftId) === value);
+    return gift ? `${gift.name} (${value})` : `Regalo ${value}`;
+  }
+
+  function ruleGiftOverlaps(ids, excludeId) {
+    const wanted = new Set(ids);
+    if (!wanted.size) return [];
+    const overlaps = [];
+    for (const rule of state.rules?.rules || []) {
+      if (!rule.enabled || rule.id === excludeId) continue;
+      const shared = ruleGiftIdList(rule.trigger).filter((id) => wanted.has(id));
+      if (shared.length) overlaps.push({ name: rule.name || rule.id, giftIds: shared });
+    }
+    return overlaps;
+  }
+
+  function setupGiftPicker(wrapper, parameter, trigger) {
+    const selected = new Set(ruleGiftIdList(trigger));
+    wrapper.dataset.giftPicker = "1";
+    const label = el("span", "condition-label", parameter.label);
+    const help = el("small", "condition-help", parameter.help);
+    const tools = el("div", "gift-picker-tools");
+    const search = document.createElement("input");
+    search.type = "search";
+    search.placeholder = "Buscar regalo…";
+    search.setAttribute("aria-label", "Buscar regalo");
+    search.className = "gift-picker-search";
+    const selectAll = el("button", "btn btn-small", "Seleccionar todos");
+    selectAll.type = "button";
+    const clear = el("button", "btn btn-small", "Limpiar");
+    clear.type = "button";
+    const grid = el("div", "gift-picker-grid");
+    grid.setAttribute("role", "group");
+    grid.setAttribute("aria-label", parameter.label);
+    const status = el("span", "condition-help gift-picker-status");
+    status.setAttribute("aria-live", "polite");
+    const notice = el("p", "form-note rule-gift-overlap");
+    notice.hidden = true;
+    tools.append(search, selectAll, clear);
+    wrapper.append(label, help, tools, grid, status, notice);
+
+    let catalog = null;
+
+    const rows = () => {
+      const list = [];
+      const seen = new Set();
+      for (const gift of catalog || []) {
+        const id = String(gift.giftId);
+        seen.add(id);
+        list.push({
+          id,
+          name: gift.name || `Regalo ${id}`,
+          price: gift.diamondCount !== undefined ? `${gift.diamondCount} 💎` : "",
+        });
+      }
+      for (const id of selected) {
+        if (!seen.has(id)) list.push({ id, name: `Regalo ${id} (fuera del catálogo)`, price: "" });
+      }
+      const query = search.value.trim().toLowerCase();
+      if (!query) return list;
+      return list.filter(
+        (item) => item.id.toLowerCase().includes(query) || item.name.toLowerCase().includes(query),
+      );
+    };
+
+    const updateSummary = () => {
+      const ids = [...selected];
+      status.textContent = ids.length
+        ? `${ids.length} regalo(s): ${ids.map(giftLabelForId).join(", ")}`
+        : "Cualquier regalo (sin filtro por ID).";
+      const conflicts = ruleGiftOverlaps(ids, state.editingRule);
+      if (!conflicts.length) {
+        notice.hidden = true;
+        notice.textContent = "";
+        return;
+      }
+      notice.hidden = false;
+      notice.textContent = `⚠ Posible solapamiento: ${conflicts
+        .map((item) => `«${item.name}» comparte ${item.giftIds.map(giftLabelForId).join(", ")}`)
+        .join("; ")}. Se aplicará primero la coincidencia exacta y luego la prioridad; el audio duplicado se omite.`;
+    };
+
+    const draw = () => {
+      selectAll.textContent = search.value.trim() ? "Seleccionar visibles" : "Seleccionar todos";
+      if (!catalog) {
+        grid.replaceChildren(el("p", "condition-help", "Cargando catálogo de regalos…"));
+        return;
+      }
+      const items = rows();
+      if (!items.length) {
+        grid.replaceChildren(
+          el(
+            "p",
+            "condition-help",
+            (catalog || []).length
+              ? "Ningún regalo coincide con la búsqueda."
+              : "No se pudo cargar el catálogo; puedes filtrar por nombre o escribir el ID en el campo de nombre.",
+          ),
+        );
+        return;
+      }
+      grid.replaceChildren(
+        ...items.map((item) => {
+          const row = el("div", "gift-picker-row");
+          const option = document.createElement("label");
+          option.className = "gift-picker-item";
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.dataset.giftId = item.id;
+          checkbox.checked = selected.has(item.id);
+          checkbox.addEventListener("change", () => {
+            if (checkbox.checked) selected.add(item.id);
+            else selected.delete(item.id);
+            updateSummary();
+          });
+          const name = el("span", "gift-picker-name", item.name);
+          if (item.price) name.appendChild(el("small", "condition-help", ` · ${item.price}`));
+          option.append(checkbox, name);
+          const only = el("button", "btn btn-small", "Solo");
+          only.type = "button";
+          only.title = "Seleccionar solo este regalo";
+          only.addEventListener("click", () => {
+            selected.clear();
+            selected.add(item.id);
+            draw();
+            updateSummary();
+          });
+          row.append(option, only);
+          return row;
+        }),
+      );
+    };
+
+    search.addEventListener("input", draw);
+    selectAll.addEventListener("click", () => {
+      if (!catalog) return;
+      for (const item of rows()) selected.add(item.id);
+      draw();
+      updateSummary();
+    });
+    clear.addEventListener("click", () => {
+      selected.clear();
+      draw();
+      updateSummary();
+    });
+
+    draw();
+    updateSummary();
+    void loadGifts().then((gifts) => {
+      if (!wrapper.isConnected) return;
+      catalog = Array.isArray(gifts) ? gifts : [];
+      draw();
+      updateSummary();
+    });
   }
 
   async function loadEventCatalog() {    try {
@@ -2279,12 +2439,9 @@
       const text = el("span", "condition-label", parameter.label);
       if (parameter.unit) text.appendChild(el("small", "condition-unit", ` (${parameter.unit})`));
       if (parameter.type === "gift") {
-        const select = document.createElement("select");
-        select.dataset.param = id;
-        select.id = `rule-param-${id}`;
-        void fillGiftSelect(select, trigger[id]);
-        label.append(text, select, el("small", "condition-help", parameter.help));
-        container.appendChild(label);
+        const picker = el("div", "rule-condition rule-gift-picker");
+        setupGiftPicker(picker, parameter, trigger);
+        container.appendChild(picker);
         continue;
       }
       const input = document.createElement("input");
@@ -2444,6 +2601,18 @@
       } else {
         values[id] = raw;
       }
+    }
+    const giftPicker = container.querySelector("[data-gift-picker]");
+    if (giftPicker) {
+      const ids = [
+        ...new Set(
+          [...giftPicker.querySelectorAll("input[data-gift-id]")]
+            .filter((input) => input.checked)
+            .map((input) => input.dataset.giftId)
+            .filter(Boolean),
+        ),
+      ];
+      if (ids.length) values.giftIds = ids;
     }
     for (const [min, max, label] of [
       ["minLength", "maxLength", "longitud"],
@@ -3244,8 +3413,13 @@
     const count = rule.trigger.minCount ?? rule.trigger.maxCount;
     if (type === "gift") {
       const giftCount = Math.max(1, count || 1);
-      payload.giftName = rule.trigger.giftName || "Regalo de prueba";
-      if (rule.trigger.giftId) payload.giftId = String(rule.trigger.giftId);
+      const giftIds = ruleGiftIdList(rule.trigger);
+      const giftId = giftIds[0];
+      const catalogGift = giftId
+        ? (state.gifts || []).find((item) => String(item.giftId) === String(giftId))
+        : null;
+      payload.giftName = rule.trigger.giftName || catalogGift?.name || "Regalo de prueba";
+      if (giftId) payload.giftId = giftId;
       payload.giftCount = giftCount;
       payload.giftCoins = Math.max(1, Math.round((amount || 1) / giftCount));
     }
@@ -3272,10 +3446,19 @@
       const outcome = await api("/api/multichat/simulate", { method: "POST", body: ruleTestPayload(rule) });
       addEvents(outcome.event ? [outcome.event] : []);
       recordRuleActions(outcome.actions, true);
+      const conflictNote =
+        Array.isArray(outcome.conflicts) && outcome.conflicts.length
+          ? ` Aviso de solapamiento: ${outcome.conflicts
+              .map(
+                (item) =>
+                  `${giftLabelForId(item.giftId)} (${(item.ruleNames || item.ruleIds || []).join(" vs ")})`,
+              )
+              .join("; ")}.`
+          : "";
       if (outcome.matched > 0) {
         result.classList.add("state-success");
         const steps = (outcome.actions[0]?.steps || []).map((step) => step.kind).join(", ");
-        result.textContent = `La regla se ejecutó con ${outcome.matched} coincidencia(s). Acciones: ${steps || "sin acciones visibles"}. El evento de prueba está marcado en el chat.`;
+        result.textContent = `La regla se ejecutó con ${outcome.matched} coincidencia(s). Acciones: ${steps || "sin acciones visibles"}. El evento de prueba está marcado en el chat.${conflictNote}`;
       } else {
         result.classList.add("state-warning");
         result.textContent =
@@ -3301,8 +3484,21 @@
     const event = catalogEvents().find((item) => item.id === (rule.trigger.types[0] || ""));
     const type = event ? event.label : rule.trigger.types[0] || "cualquier evento";
     const extras = [];
+    const giftIds = ruleGiftIdList(rule.trigger);
+    if (giftIds.length) {
+      const names = giftIds.map(giftLabelForId);
+      extras.push(giftIds.length === 1 ? `regalo: ${names[0]}` : `regalos: ${names.join(", ")}`);
+    }
     for (const [id, value] of Object.entries(rule.trigger)) {
-      if (id === "types" || value === undefined || value === "" || value === false) continue;
+      if (
+        id === "types" ||
+        id === "giftIds" ||
+        id === "giftId" ||
+        value === undefined ||
+        value === "" ||
+        value === false
+      )
+        continue;
       const parameter = state.catalog && state.catalog.parameters ? state.catalog.parameters[id] : null;
       const amount =
         event && state.catalog && state.catalog.amountLabels ? state.catalog.amountLabels[event.id] : null;
@@ -3311,13 +3507,9 @@
       if (amount && id === "maxAmount") label = amount.max;
       if (amount && id === "minCount" && amount.countMin) label = amount.countMin;
       if (amount && id === "maxCount" && amount.countMax) label = amount.countMax;
-      if (id === "giftId") {
-        const gift = (state.gifts || []).find((item) => String(item.giftId) === String(value));
-        extras.push(gift ? `regalo exacto: ${gift.name} (${value})` : `regalo exacto: id ${value}`);
-        continue;
-      }
       extras.push(`${label}: ${value}`);
     }
+    if (rule.priority !== undefined) extras.push(`prioridad ${rule.priority}`);
     if (rule.cooldown) extras.push(`enfriamiento ${rule.cooldown}s`);
     if (
       Array.isArray(rule.allowedRoles) &&
@@ -3358,6 +3550,19 @@
       const meta = el("div", "rule-meta", summary);
       meta.title = summary;
       body.appendChild(meta);
+      if (rule.enabled) {
+        const overlaps = ruleGiftOverlaps(ruleGiftIdList(rule.trigger), rule.id);
+        if (overlaps.length) {
+          const sharedIds = [...new Set(overlaps.flatMap((item) => item.giftIds))];
+          const warning = el(
+            "div",
+            "rule-meta rule-meta-warning",
+            `⚠ Posible solapamiento con ${overlaps.map((item) => `«${item.name}»`).join(", ")} en ${sharedIds.map(giftLabelForId).join(", ")}.`,
+          );
+          warning.title = warning.textContent;
+          body.appendChild(warning);
+        }
+      }
       const actions = el("div", "rule-actions");
       const test = el("button", "btn btn-small", "Probar");
       test.type = "button";
@@ -3431,6 +3636,7 @@
     syncRuleTemplates();
     $("rule-cooldown").value = rule.cooldown ?? "";
     $("rule-user-cooldown").value = rule.userCooldown ?? "";
+    $("rule-priority").value = rule.priority ?? "";
     const advanced = $("rule-advanced");
     if (advanced) {
       const hasFilters = Object.entries(rule.trigger).some(
@@ -3440,6 +3646,7 @@
         hasFilters ||
         rule.cooldown != null ||
         rule.userCooldown != null ||
+        rule.priority != null ||
         (Array.isArray(rule.allowedRoles) && rule.allowedRoles.length > 0);
     }
     setRuleRoles(rule.allowedRoles);
@@ -3556,6 +3763,14 @@
         addInvalid(userCooldownInput, "El enfriamiento por usuario debe ser un número igual o mayor que 0.");
       }
     }
+    const priorityInput = $("rule-priority");
+    const rawPriority = priorityInput?.value.trim() ?? "";
+    if (rawPriority !== "") {
+      const priority = Number(rawPriority);
+      if (!Number.isInteger(priority) || priority < 0 || priority > 1000) {
+        addInvalid(priorityInput, "La prioridad debe ser un número entero entre 0 y 1000.");
+      }
+    }
 
     const kind = $("rule-step-kind").value;
     const valueInput = $("rule-step-value");
@@ -3662,6 +3877,7 @@
     };
     if (rawCooldown !== "") rule.cooldown = Number(rawCooldown);
     if (rawUserCooldown !== "") rule.userCooldown = Number(rawUserCooldown);
+    if (rawPriority !== "") rule.priority = Number(rawPriority);
     const roles = readRuleRoles();
     if (roles) rule.allowedRoles = roles;
     if (introEnabled) {
@@ -7027,6 +7243,14 @@
     safetyError: "",
     safetyBusy: false,
     safetyAt: 0,
+    topicsLoaded: false,
+    topicsSource: "",
+    gameResults: [],
+    gameActiveIndex: -1,
+    gameSearchTimer: null,
+    gameSearchSeq: 0,
+    gameId: null,
+    gameName: "",
   };
 
   // Shared sanitizer: strips control characters, collapses whitespace, truncates.
@@ -7160,6 +7384,322 @@
       return Promise.reject(new Error("RTMP TikTok solo está disponible en la aplicación de escritorio."));
     }
     return window.__afklivedeskTauri.invoke(command, args);
+  }
+
+  function goliveFieldNote(nodeId, text, isError) {
+    const node = $(nodeId);
+    if (!node) return;
+    node.textContent = text;
+    node.classList.toggle("is-error", Boolean(isError));
+  }
+
+  function goliveCurrentCookiesPath() {
+    const input = $("golive-cookies");
+    const typed = ((input && input.value) || "").trim();
+    return typed || goliveReadPath();
+  }
+
+  function goliveCurrentRegion() {
+    const regionSel = $("golive-region");
+    return ((regionSel && regionSel.value) || "").trim();
+  }
+
+  function goliveSelectedGameId() {
+    const hidden = $("golive-game");
+    const direct = ((hidden && hidden.value) || "").trim();
+    if (/^[1-9]\d{0,15}$/.test(direct)) return Number(direct);
+    const search = $("golive-game-search");
+    const typed = ((search && search.value) || "").trim();
+    const manual = /^[1-9]\d{0,15}$/.test(typed) ? typed : "";
+    if (manual) {
+      const id = Number(manual);
+      goliveState.gameId = id;
+      goliveState.gameName = "";
+      return id;
+    }
+    return null;
+  }
+
+  function goliveCloseGameMenu() {
+    const menu = $("golive-game-menu");
+    const search = $("golive-game-search");
+    if (menu) {
+      menu.hidden = true;
+      menu.replaceChildren();
+    }
+    if (search) {
+      search.setAttribute("aria-expanded", "false");
+      search.removeAttribute("aria-activedescendant");
+    }
+    goliveState.gameActiveIndex = -1;
+  }
+
+  function goliveUpdateActiveGameOption() {
+    const menu = $("golive-game-menu");
+    const search = $("golive-game-search");
+    if (!menu) return;
+    const buttons = [...menu.querySelectorAll(".golive-combobox-option")];
+    buttons.forEach((button, index) => {
+      const active = index === goliveState.gameActiveIndex;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+      if (active) {
+        if (button.id) search?.setAttribute("aria-activedescendant", button.id);
+        button.scrollIntoView?.({ block: "nearest" });
+      }
+    });
+    if (goliveState.gameActiveIndex < 0) search?.removeAttribute("aria-activedescendant");
+  }
+
+  function goliveRenderGameMenu(games) {
+    const menu = $("golive-game-menu");
+    const search = $("golive-game-search");
+    if (!menu) return;
+    menu.replaceChildren();
+    goliveState.gameActiveIndex = -1;
+    if (!games.length) {
+      menu.hidden = true;
+      search?.setAttribute("aria-expanded", "false");
+      search?.removeAttribute("aria-activedescendant");
+      return;
+    }
+    games.forEach((game, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "golive-combobox-option";
+      button.id = `golive-game-opt-${index}`;
+      button.dataset.index = String(index);
+      button.setAttribute("role", "option");
+      button.setAttribute("aria-selected", "false");
+      const name = document.createElement("span");
+      name.textContent = game.name;
+      const id = document.createElement("span");
+      id.className = "golive-combobox-option-id";
+      id.textContent = String(game.id);
+      button.append(name, id);
+      menu.append(button);
+    });
+    menu.hidden = false;
+    search?.setAttribute("aria-expanded", "true");
+  }
+
+  function goliveChooseGame(game) {
+    if (!game) return;
+    const id = Number(game.id);
+    if (!Number.isInteger(id) || id < 1) return;
+    goliveState.gameId = id;
+    goliveState.gameName = String(game.name || "");
+    const hidden = $("golive-game");
+    if (hidden) hidden.value = String(id);
+    const search = $("golive-game-search");
+    if (search) {
+      search.value = goliveState.gameName || String(id);
+      search.removeAttribute("aria-activedescendant");
+    }
+    goliveCloseGameMenu();
+    goliveFieldNote(
+      "golive-game-status",
+      `Juego seleccionado: ${goliveState.gameName || "ID " + id} (game_tag_id ${id}).`,
+      false,
+    );
+  }
+
+  function goliveSetManualGameInput() {
+    const search = $("golive-game-search");
+    const hidden = $("golive-game");
+    const raw = ((search && search.value) || "").trim();
+    const numeric = /^[1-9]\d{0,15}$/.test(raw);
+    if (hidden) hidden.value = numeric ? raw : "";
+    if (numeric) {
+      goliveState.gameId = Number(raw);
+      goliveState.gameName = "";
+    } else {
+      goliveState.gameId = null;
+      goliveState.gameName = "";
+    }
+    return raw;
+  }
+
+  async function goliveSearchGames(query) {
+    const seq = ++goliveState.gameSearchSeq;
+    goliveState.gameResults = [];
+    goliveCloseGameMenu();
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri) {
+      goliveFieldNote(
+        "golive-game-status",
+        "La búsqueda en vivo solo está disponible en la app de escritorio; escribe el ID numérico manualmente.",
+        false,
+      );
+      return;
+    }
+    const path = goliveCurrentCookiesPath();
+    if (!path) {
+      goliveFieldNote(
+        "golive-game-status",
+        "Indica la ruta de cookies.json para buscar juegos; puedes escribir el ID numérico manualmente.",
+        false,
+      );
+      return;
+    }
+    goliveFieldNote("golive-game-status", "Buscando juegos en TikTok...", false);
+    try {
+      const region = goliveCurrentRegion();
+      const response = await goliveInvoke("tiktok_search_games", {
+        cookiesPath: path,
+        query: query,
+        ...(region ? { region: region } : {}),
+      });
+      if (seq !== goliveState.gameSearchSeq) return;
+      const games = Array.isArray(response && response.games) ? response.games : [];
+      goliveState.gameResults = games;
+      const note = response && response.message ? ` ${clipText(String(response.message), 160)}` : "";
+      if (!games.length) {
+        goliveCloseGameMenu();
+        goliveFieldNote(
+          "golive-game-status",
+          `Sin coincidencias para «${clipText(query, 60)}».${note} Puedes escribir el game_tag_id manualmente.`,
+          false,
+        );
+        return;
+      }
+      goliveFieldNote(
+        "golive-game-status",
+        `${games.length} juego(s) encontrado(s). Usa las flechas y Enter o haz clic en una sugerencia.${note}`,
+        false,
+      );
+      goliveRenderGameMenu(games.slice(0, 30));
+    } catch (err) {
+      if (seq !== goliveState.gameSearchSeq) return;
+      goliveCloseGameMenu();
+      goliveFieldNote(
+        "golive-game-status",
+        `No se pudo buscar en TikTok: ${describeGoLiveError(err)} Puedes escribir el game_tag_id manualmente.`,
+        true,
+      );
+    }
+  }
+
+  function goliveHandleGameInput() {
+    const raw = goliveSetManualGameInput();
+    if (goliveState.gameSearchTimer) clearTimeout(goliveState.gameSearchTimer);
+    goliveState.gameSearchTimer = null;
+    if (raw.length < 2) {
+      goliveState.gameSearchSeq++;
+      goliveCloseGameMenu();
+      if (/^[1-9]\d*$/.test(raw)) goliveFieldNote("golive-game-status", `ID manual: ${raw} (sin nombre verificado).`, false);
+      else goliveFieldNote("golive-game-status", "Escribe al menos 2 letras para buscar tu juego o escribe el ID numérico manualmente.", false);
+      return;
+    }
+    if (/^[1-9]\d*$/.test(raw)) {
+      goliveFieldNote("golive-game-status", `ID manual: ${raw}. También puedes elegir una sugerencia de la lista.`, false);
+    }
+    goliveState.gameSearchTimer = setTimeout(() => {
+      goliveState.gameSearchTimer = null;
+      void goliveSearchGames(raw);
+    }, 280);
+  }
+
+  function goliveHandleGameKeydown(event) {
+    const menu = $("golive-game-menu");
+    const open = menu && !menu.hidden;
+    const count = goliveState.gameResults.length;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!open || !count) return;
+      event.preventDefault();
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      const current = goliveState.gameActiveIndex;
+      const next = current < 0 ? (delta > 0 ? 0 : count - 1) : (current + delta + count) % count;
+      goliveState.gameActiveIndex = next;
+      goliveUpdateActiveGameOption();
+      return;
+    }
+    if (event.key === "Enter") {
+      if (open && goliveState.gameActiveIndex >= 0 && goliveState.gameResults[goliveState.gameActiveIndex]) {
+        event.preventDefault();
+        goliveChooseGame(goliveState.gameResults[goliveState.gameActiveIndex]);
+      }
+      return;
+    }
+    if (event.key === "Escape" && open) {
+      event.preventDefault();
+      goliveCloseGameMenu();
+    }
+  }
+
+  async function goliveLoadTopics() {
+    const select = $("golive-topic");
+    if (!select) return;
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri) return;
+    const path = goliveCurrentCookiesPath();
+    if (!path) {
+      goliveFieldNote(
+        "golive-topic-status",
+        "Catálogo local. Indica la ruta de cookies.json para cargar las categorías reales de TikTok.",
+        false,
+      );
+      return;
+    }
+    const previous = select.value;
+    goliveFieldNote("golive-topic-status", "Cargando categorías reales de TikTok...", false);
+    try {
+      const region = goliveCurrentRegion();
+      const response = await goliveInvoke("tiktok_room_topics", {
+        cookiesPath: path,
+        ...(region ? { region: region } : {}),
+      });
+      const topics = Array.isArray(response && response.topics) ? response.topics : [];
+      if (!topics.length) {
+        const message = response && response.message ? clipText(String(response.message), 180) : "";
+        goliveFieldNote("golive-topic-status", message || "Se mantiene el catálogo local de categorías.", false);
+        return;
+      }
+      const options = [];
+      const auto = document.createElement("option");
+      auto.value = "";
+      auto.textContent = "Automático";
+      options.push(auto);
+      let foundPrevious = !previous;
+      for (const topic of topics) {
+        const id = String(topic.hashtagId || topic.hashtag_id || "").trim();
+        const name = clipText(String(topic.name || ""), 120);
+        if (!/^[1-9]\d{0,11}$/.test(id) || !name) continue;
+        const option = document.createElement("option");
+        option.value = id;
+        option.textContent = `${name} · ID ${id}`;
+        options.push(option);
+        if (id === previous) foundPrevious = true;
+      }
+      if (previous && !foundPrevious) {
+        const existing = [...select.options].find((option) => option.value === previous);
+        const custom = document.createElement("option");
+        custom.value = previous;
+        custom.textContent = existing ? existing.textContent : `ID ${previous}`;
+        options.push(custom);
+      }
+      select.replaceChildren(...options);
+      select.value = [...select.options].some((option) => option.value === previous) ? previous : "";
+      goliveState.topicsLoaded = true;
+      goliveState.topicsSource = String((response && response.source) || "live");
+      const source = goliveState.topicsSource;
+      const count = options.length - 1;
+      if (response && response.message) {
+        goliveFieldNote("golive-topic-status", clipText(String(response.message), 180), source === "fallback");
+      } else if (source === "live" || source === "cache") {
+        goliveFieldNote(
+          "golive-topic-status",
+          `${count} categorías de TikTok cargadas (hashtag_id exacto por opción).`,
+          false,
+        );
+      } else {
+        goliveFieldNote("golive-topic-status", `Catálogo local (${count} categorías).`, false);
+      }
+    } catch (err) {
+      goliveFieldNote(
+        "golive-topic-status",
+        `No se pudieron cargar las categorías reales; se mantiene el catálogo local. ${describeGoLiveError(err)}`,
+        true,
+      );
+    }
   }
 
   function goliveSetStatus(stateKey, text) {
@@ -7710,6 +8250,7 @@
       return;
     }
     goliveSavePath(path);
+    void goliveLoadTopics();
     goliveSetStatus("connecting", "Comprobando elegibilidad...");
     const regionSel = $("golive-region");
     const region = ((regionSel && regionSel.value) || "").trim();
@@ -7762,16 +8303,13 @@
     const topicSel = $("golive-topic");
     const topic = ((topicSel && topicSel.value) || "").trim();
     if (topic) config.topicId = topic;
-    const gameInput = $("golive-game");
-    const rawGame = ((gameInput && gameInput.value) || "").trim();
-    if (rawGame) {
-      const gameTagId = Number(rawGame);
-      if (!Number.isInteger(gameTagId) || gameTagId < 1) {
-        goliveSetError("El ID de juego debe ser un número entero positivo.");
-        return;
-      }
-      config.gameTagId = gameTagId;
+    const gameTagId = goliveSelectedGameId();
+    const gameSearchText = (($("golive-game-search") && $("golive-game-search").value) || "").trim();
+    if (gameTagId === null && gameSearchText) {
+      goliveSetError("Elige un juego de las sugerencias o escribe un game_tag_id numérico válido.");
+      return;
     }
+    if (gameTagId !== null) config.gameTagId = gameTagId;
     const regionSel = $("golive-region");
     const region = ((regionSel && regionSel.value) || "").trim();
     if (region) config.region = region;
@@ -7822,21 +8360,18 @@
     goliveRefresh();
     const payload = { title: title, categoryId: categoryId };
     // El ID de juego también se puede mover en vivo (room/update acepta game_tag_id).
-    const gameInput = $("golive-game");
-    const rawGame = ((gameInput && gameInput.value) || "").trim();
-    if (rawGame) {
-      const gameTagId = Number(rawGame);
-      if (!Number.isInteger(gameTagId) || gameTagId < 1) {
-        goliveState.busy = false;
-        goliveRefresh();
-        goliveSetError("El ID de juego debe ser un número entero positivo.");
-        return;
-      }
-      payload.gameTagId = gameTagId;
+    const gameTagId = goliveSelectedGameId();
+    const gameSearchText = (($("golive-game-search") && $("golive-game-search").value) || "").trim();
+    if (gameTagId === null && gameSearchText) {
+      goliveState.busy = false;
+      goliveRefresh();
+      goliveSetError("Elige un juego de las sugerencias o escribe un game_tag_id numérico válido.");
+      return;
     }
+    if (gameTagId !== null) payload.gameTagId = gameTagId;
     try {
       await goliveInvoke("tiktok_update_stream", payload);
-      toast(rawGame ? "Título, categoría y juego actualizados en vivo." : "Título y categoría actualizados en vivo.", "ok");
+      toast(gameTagId !== null ? "Título, categoría y juego actualizados en vivo." : "Título y categoría actualizados en vivo.", "ok");
     } catch (err) {
       goliveSetError(
         `No se pudo actualizar el título y la categoría en vivo: ${describeGoLiveError(err)} La transmisión y los relés siguen activos.`,
@@ -8106,8 +8641,30 @@
     if (pathInput) pathInput.value = goliveReadPath();
     void goliveDiagnose(pathInput ? pathInput.value : "");
     void goliveRefreshSdk();
+    void goliveLoadTopics();
     void golivePollLiveState();
     setInterval(() => void golivePollLiveState(), GOLIVE_POLL_MS);
+    if (pathInput) {
+      pathInput.addEventListener("change", () => void goliveLoadTopics());
+    }
+    const gameSearch = $("golive-game-search");
+    if (gameSearch) {
+      gameSearch.addEventListener("input", goliveHandleGameInput);
+      gameSearch.addEventListener("keydown", goliveHandleGameKeydown);
+    }
+    const gameMenu = $("golive-game-menu");
+    if (gameMenu) {
+      gameMenu.addEventListener("click", (event) => {
+        const option = event.target && event.target.closest ? event.target.closest("[data-index]") : null;
+        if (!option) return;
+        const index = Number(option.dataset.index);
+        if (Number.isInteger(index)) goliveChooseGame(goliveState.gameResults[index]);
+      });
+    }
+    document.addEventListener("click", (event) => {
+      const box = $("golive-game-box");
+      if (box && event.target && !box.contains(event.target)) goliveCloseGameMenu();
+    });
     document.querySelectorAll("[data-golive-mode]").forEach((tab) => {
       tab.addEventListener("click", () => goliveSetMode(tab.dataset.goliveMode || "cookies"));
     });
