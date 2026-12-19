@@ -65,8 +65,8 @@ TikTok app, or ask a moderator.
 ## Going LIVE on TikTok (RTMP)
 
 The **Go LIVE** tab streams your OBS output to TikTok through two local RTMP relays (127.0.0.1:19350 horizontal,
-127.0.0.1:19351 vertical). Everything the connector does is read-only except creating, updating and finishing your
-own room; it never uses third-party signing services.
+127.0.0.1:19351 vertical). Everything the connector does is read-only except creating, updating, pausing and
+finishing your own room; it never uses third-party signing services.
 
 1. **Session.** Get a `cookies.json` from the QR panel, an existing TikTok LIVE Studio install, or the built-in
    login window. Only the path is stored, never the cookie values.
@@ -89,6 +89,16 @@ own room; it never uses third-party signing services.
 6. **Safety.** The **Seguridad de la cuenta** card shows TikTok's own violation list (active and history) with
    room, violation, reason and time window, refreshed on demand and after each eligibility check. It is
    read-only; appeals stay in TikTok.
+7. **Pause and resume.** **Pause** sends the same `room/ping/anchor` status LIVE Studio uses: the room stays open
+   on TikTok, the local relays stop, and the keep-alive switches to the paused cadence. **Resume** reopens the
+   relays with the same stream keys (kept in memory only, never written to disk) and returns the room to the
+   live cadence. Pause needs the room's paired stream id; if TikTok did not grant one the panel disables pause
+   and you end the stream instead. A paused session survives nothing else: restarting the app ends it.
+8. **End LIVE.** Ending stops the relays, then calls TikTok's finish endpoints and **confirms the room actually
+   closed** by reading it back (`room/info`, with one `anchor` status-4 retry when a stream id is paired). When
+   closure is confirmed the panel says so; when TikTok refuses or the room is still open afterwards, the panel
+   keeps the room id and tells you to end the LIVE manually in TikTok LIVE Studio. Errors never carry cookies,
+   tokens or stream keys.
 
 Client modes Mobile and TV (XArgus/Ladon signers) are intentionally unavailable: those signers are third-party
 signing services, prohibited by this project's rules. Everything runs on the anonymous web client only.
