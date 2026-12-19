@@ -148,10 +148,12 @@
         z-index: 20;
         min-width: 210px;
         padding: 6px;
-        background: var(--surface);
-        border: 1px solid var(--line-strong);
-        border-radius: var(--radius-sm);
+        background: var(--surface-glass-strong);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-md);
         box-shadow: var(--shadow);
+        -webkit-backdrop-filter: blur(var(--blur-md)) saturate(150%);
+        backdrop-filter: blur(var(--blur-md)) saturate(150%);
       }
       .menu-item {
         display: flex;
@@ -161,7 +163,7 @@
         padding: 0 10px;
         background: transparent;
         border: 0;
-        border-radius: 6px;
+        border-radius: var(--radius-xs);
         color: var(--text);
         font-size: 13px;
         text-align: left;
@@ -369,10 +371,12 @@
         width: min(320px, calc(100vw - 32px));
         max-height: 360px;
         padding: 6px;
-        background: var(--surface);
-        border: 1px solid var(--line-strong);
-        border-radius: var(--radius-sm);
+        background: var(--surface-glass-strong);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-md);
         box-shadow: var(--shadow);
+        -webkit-backdrop-filter: blur(var(--blur-md)) saturate(150%);
+        backdrop-filter: blur(var(--blur-md)) saturate(150%);
       }
       .filters-pop {
         left: 0;
@@ -442,7 +446,7 @@
         align-items: center;
         gap: 10px;
         padding: 6px 8px;
-        border-radius: 6px;
+        border-radius: var(--radius-xs);
       }
       .silenced-item:hover {
         background: var(--hover);
@@ -639,9 +643,12 @@
         height: 30px;
         padding: 0 12px;
         transform: translateX(-50%);
-        background: var(--surface);
+        background: var(--surface-glass-strong);
+        border: 1px solid var(--border-glass);
         border-radius: 999px;
         box-shadow: var(--shadow);
+        -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(140%);
+        backdrop-filter: blur(var(--blur-sm)) saturate(140%);
       }
 
       /* ---------- Preview panel ---------- */

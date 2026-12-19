@@ -85,7 +85,7 @@
         margin: 0;
         padding: 2px 0;
         border: 0;
-        border-radius: 6px;
+        border-radius: var(--radius-xs);
         background: none;
         color: inherit;
         text-align: left;
@@ -131,10 +131,12 @@
         display: grid;
         min-width: 168px;
         padding: 4px;
-        background: var(--surface);
-        border: 1px solid var(--line-strong);
-        border-radius: var(--radius-sm);
+        background: var(--surface-glass-strong);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-md);
         box-shadow: var(--shadow);
+        -webkit-backdrop-filter: blur(var(--blur-md)) saturate(150%);
+        backdrop-filter: blur(var(--blur-md)) saturate(150%);
       }
       .menu button {
         display: flex;
@@ -143,7 +145,7 @@
         height: 30px;
         padding: 0 10px;
         border: 0;
-        border-radius: 6px;
+        border-radius: var(--radius-xs);
         background: none;
         color: var(--text);
         font-size: 13px;
@@ -341,7 +343,7 @@
         place-items: center;
         height: 72px;
         overflow: hidden;
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
         background: var(--bg);
         color: var(--muted);
         font-size: 12px;
@@ -380,10 +382,12 @@
         max-height: calc(100vh - 48px);
         padding: 0;
         color: var(--text);
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: var(--radius);
+        background: var(--surface-glass-strong);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-lg);
         box-shadow: var(--shadow);
+        -webkit-backdrop-filter: blur(var(--blur-md)) saturate(140%);
+        backdrop-filter: blur(var(--blur-md)) saturate(140%);
       }
       dialog.editor[open] {
         display: flex;
@@ -438,8 +442,8 @@
         justify-content: flex-end;
         gap: 8px;
         padding: 12px 22px;
-        border-top: 1px solid var(--line);
-        background: var(--surface);
+        border-top: 1px solid var(--border-glass);
+        background: transparent;
       }
       .ed-foot .foot-error {
         margin-right: auto;
@@ -638,7 +642,7 @@
         width: 56px;
         height: 40px;
         object-fit: cover;
-        border-radius: 6px;
+        border-radius: var(--radius-xs);
         background: var(--field);
       }
       .media-current .mname,
@@ -710,7 +714,7 @@
         align-items: center;
         gap: 6px;
         padding: 4px 6px;
-        border-radius: 8px;
+        border-radius: var(--radius-sm);
       }
       .sound-row:hover {
         background: var(--hover);

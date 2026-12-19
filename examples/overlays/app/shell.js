@@ -1322,6 +1322,7 @@ function buildSidebar(sidebar, page) {
     }),
   );
   syncThemeItems();
+  window.addEventListener("afklivedesk:theme", syncThemeItems);
 
   // --- Search: full width, magnifier left, "/" hint right, "/" shortcut anywhere ---
   const searchInput = el("input", {

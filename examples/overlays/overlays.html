@@ -31,9 +31,12 @@
       }
       .overlay-card {
         overflow: hidden;
-        background: var(--surface);
-        border: 1px solid var(--line);
+        background: var(--surface-glass);
+        border: 1px solid var(--border-glass);
         border-radius: var(--radius);
+        box-shadow: var(--glass-shadow);
+        -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(125%);
+        backdrop-filter: blur(var(--blur-sm)) saturate(125%);
       }
       .overlay-body {
         display: flex;
@@ -87,8 +90,9 @@
         text-align: center;
       }
       .detail-preview {
-        border: 1px solid var(--line);
+        border: 1px solid var(--border-glass);
         border-radius: var(--radius);
+        background: var(--surface-glass);
       }
       .detail-desc {
         margin: 10px 0 28px 4px;
@@ -166,10 +170,12 @@
         gap: 2px;
         min-width: 200px;
         padding: 4px;
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: var(--radius-sm);
+        background: var(--surface-glass-strong);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-md);
         box-shadow: var(--shadow);
+        -webkit-backdrop-filter: blur(var(--blur-md)) saturate(150%);
+        backdrop-filter: blur(var(--blur-md)) saturate(150%);
       }
       .menu button {
         display: flex;
@@ -177,7 +183,7 @@
         height: 30px;
         padding: 0 10px;
         border: 0;
-        border-radius: 6px;
+        border-radius: var(--radius-xs);
         background: none;
         color: var(--text);
         font-size: 13px;

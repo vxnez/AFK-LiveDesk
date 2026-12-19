@@ -257,12 +257,6 @@
   document.querySelectorAll("[data-ruleset-tab]").forEach((button) => {
     button.addEventListener("click", () => setRulesetTab(button.dataset.rulesetTab));
   });
-  document.querySelectorAll("[data-open-classic-rules]").forEach((button) => {
-    button.addEventListener("click", () => {
-      showView("alertas");
-      setRulesetTab("clasicas");
-    });
-  });
   document.querySelectorAll("#config-tabs [data-config-tab]").forEach((button) => {
     button.addEventListener("click", () => {
       document.querySelectorAll("#config-tabs [data-config-tab]").forEach((other) => {
@@ -4392,6 +4386,109 @@
   });
 
   // ---------- Appearance ----------
+  const THEME_KEY = "afklivedesk.theme";
+  const THEMES = ["light", "dark"];
+
+  function normalizeTheme(value) {
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) return "light";
+      if (trimmed.startsWith("{") || trimmed.startsWith('"')) {
+        try {
+          return normalizeTheme(JSON.parse(trimmed));
+        } catch {
+          /* fall through to literal parsing */
+        }
+      }
+      const lower = trimmed.toLowerCase();
+      return lower === "dark" || lower === "oscuro" || lower === "night" ? "dark" : "light";
+    }
+    if (value && typeof value === "object") {
+      return normalizeTheme(value.theme ?? value.mode ?? value.name);
+    }
+    return "light";
+  }
+
+  function getTheme() {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(THEME_KEY);
+    } catch {
+      /* private mode */
+    }
+    const theme = normalizeTheme(raw);
+    if (raw != null && raw !== theme) {
+      try {
+        localStorage.setItem(THEME_KEY, theme);
+      } catch {
+        /* private mode */
+      }
+    }
+    return theme;
+  }
+
+  function themeColors() {
+    const cs = getComputedStyle(document.documentElement);
+    const out = {};
+    for (const name of ["bg", "surface", "text", "muted", "faint", "icon", "accent", "focus", "live", "danger"]) {
+      out[name] = cs.getPropertyValue(`--${name}`).trim();
+    }
+    return out;
+  }
+
+  function applyTheme(theme) {
+    const resolved = normalizeTheme(theme);
+    document.documentElement.dataset.theme = resolved;
+    window.dispatchEvent(new CustomEvent("afklivedesk:theme", { detail: resolved }));
+    window.dispatchEvent(new CustomEvent("afklivedesk:theme-resolved", { detail: themeColors() }));
+  }
+
+  function withThemeCrossfade(fn) {
+    const root = document.documentElement;
+    if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      root.classList.add("theme-anim");
+      fn();
+      window.setTimeout(() => root.classList.remove("theme-anim"), 260);
+      return;
+    }
+    fn();
+  }
+
+  function syncThemeChoice() {
+    const current = getTheme();
+    document.querySelectorAll("#theme-segmented [data-theme-choice]").forEach((button) => {
+      const active = button.dataset.themeChoice === current;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+  }
+
+  function setTheme(theme) {
+    if (!THEMES.includes(theme) && theme !== "system") {
+      throw new Error(`Unknown theme: ${theme}`);
+    }
+    const next = normalizeTheme(theme);
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {
+      /* private mode */
+    }
+    withThemeCrossfade(() => applyTheme(next));
+    syncThemeChoice();
+  }
+
+  document.querySelectorAll("#theme-segmented [data-theme-choice]").forEach((button) => {
+    button.addEventListener("click", () => setTheme(button.dataset.themeChoice));
+  });
+  window.addEventListener("afklivedesk:theme", syncThemeChoice);
+  window.addEventListener("storage", (event) => {
+    if (event.key === null || event.key === THEME_KEY) {
+      applyTheme(getTheme());
+      syncThemeChoice();
+    }
+  });
+  syncThemeChoice();
+
   function applyAppearance() {
     document.documentElement.dataset.compact = $("appearance-compact").checked ? "1" : "";
     document.documentElement.dataset.hidetimes = $("appearance-timestamps").checked ? "" : "1";
@@ -8973,6 +9070,8 @@
 
   // ---------- Boot ----------
   async function boot() {
+    applyTheme(getTheme());
+    syncThemeChoice();
     // Restore appearance toggles from localStorage.
     try {
       const saved = JSON.parse(localStorage.getItem("multichat.appearance") || "{}");

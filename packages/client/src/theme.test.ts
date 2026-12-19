@@ -599,3 +599,116 @@ describe("Shared overlay theme and standalone overlays", () => {
     expect(fx).not.toContain("Tailwind-300-ish");
   });
 });
+
+describe("2026 glass UI upgrade", () => {
+  it("reorganizes the dashboard sidebar around live-streaming workflows", async () => {
+    const html = await readRepoFile("examples/overlays/multichat.html");
+    for (const category of ["envivo", "escena", "comunidad", "sistema", "updates"]) {
+      expect(html).toContain(`data-cat="${category}"`);
+      expect(html).toContain(`aria-controls="nav-cat-${category}"`);
+    }
+    for (const label of ["En vivo", "Escena y contenido", "Comunidad", "Sistema", "Actualizaciones"]) {
+      expect(html).toContain(`<span class="nav-cat-label">${label}</span>`);
+    }
+    expect(html).not.toContain('<span class="nav-cat-label">General</span>');
+    expect(html).not.toContain('<span class="nav-cat-label">Herramientas</span>');
+    expect(html.indexOf('data-view="updates"')).toBeGreaterThan(html.indexOf('data-view="config"'));
+    const categories = [...html.matchAll(/data-cat="([^"]+)"/g)].map((match) => match[1]);
+    expect(categories).toEqual(["envivo", "escena", "comunidad", "sistema", "updates"]);
+  });
+
+  it("removes redirect-only configuration stubs from the dashboard", async () => {
+    const html = await readRepoFile("examples/overlays/multichat.html");
+    const js = await readRepoFile("examples/overlays/app/multichat.js");
+    for (const stub of ["alertas", "obs", "estadisticas"]) {
+      expect(html).not.toContain(`data-config-tab="${stub}"`);
+      expect(html).not.toContain(`data-config-panel="${stub}"`);
+    }
+    const tabs = [...html.matchAll(/data-config-tab="([^"]+)"/g)].map((match) => match[1]);
+    expect(tabs).toEqual(["cuentas", "conexiones", "apariencia", "chat", "audio", "almacenamiento"]);
+    const panels = [...html.matchAll(/data-config-panel="([^"]+)"/g)].map((match) => match[1]);
+    expect(panels).toEqual(tabs);
+    expect(html).not.toContain("data-open-classic-rules");
+    expect(js).not.toContain("data-open-classic-rules");
+  });
+
+  it("defines glass, blur, spacing and rounded geometry tokens in both themes", async () => {
+    for (const file of ["examples/overlays/app/app.css", "examples/overlays/app/multichat.css"]) {
+      const css = await readRepoFile(file);
+      for (const token of [
+        "--surface-glass:",
+        "--surface-glass-strong:",
+        "--border-glass:",
+        "--glass-shadow:",
+        "--blur-sm: 8px;",
+        "--blur-md: 16px;",
+        "--space-1: 4px;",
+        "--space-4: 16px;",
+        "--space-6: 24px;",
+        "--space-8: 32px;",
+        "--radius-lg: 20px;",
+        "--radius: 16px;",
+        "--radius-md: 12px;",
+        "--radius-sm: 10px;",
+        "--radius-xs: 8px;",
+        "backdrop-filter: blur(var(--blur-md)) saturate(",
+        "@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))",
+        "@media (prefers-reduced-transparency: reduce)",
+      ]) {
+        expect(css, `${file} should declare ${token}`).toContain(token);
+      }
+      expect(css).not.toContain("prefers-color-scheme");
+    }
+  });
+
+  it("offers a Light/Dark picker inside the dashboard appearance settings", async () => {
+    const html = await readRepoFile("examples/overlays/multichat.html");
+    expect(html).toContain('id="theme-segmented"');
+    expect(html).toContain('data-theme-choice="light" aria-pressed="true">Claro</button>');
+    expect(html).toContain('data-theme-choice="dark" aria-pressed="false">Oscuro</button>');
+    expect(html).toContain('<span class="label">Tema</span>');
+
+    const js = await readRepoFile("examples/overlays/app/multichat.js");
+    for (const marker of [
+      'const THEME_KEY = "afklivedesk.theme";',
+      'const THEMES = ["light", "dark"];',
+      "function normalizeTheme(value)",
+      "function getTheme()",
+      "function applyTheme(theme)",
+      "function syncThemeChoice()",
+      "function setTheme(theme)",
+      'window.dispatchEvent(new CustomEvent("afklivedesk:theme", { detail: resolved }));',
+      'window.dispatchEvent(new CustomEvent("afklivedesk:theme-resolved", { detail: themeColors() }));',
+      'document.querySelectorAll("#theme-segmented [data-theme-choice]")',
+      'window.addEventListener("storage", (event) => {',
+      "syncThemeChoice();",
+    ]) {
+      expect(js).toContain(marker);
+    }
+  });
+
+  it("keeps the app shell brand theme picker in sync with theme changes", async () => {
+    const shell = await readRepoFile("examples/overlays/app/shell.js");
+    expect(shell).toContain('window.addEventListener("afklivedesk:theme", syncThemeItems);');
+    expect(shell).toContain("syncThemeItems();");
+  });
+
+  it("gives the Tauri splash a deterministic theme-aware glass surface", async () => {
+    const splash = await readRepoFile("apps/tauri-desktop/web/index.html");
+    for (const marker of [
+      'localStorage.getItem("afklivedesk.theme")',
+      "document.documentElement.dataset.theme",
+      "--surface-glass:",
+      "--border-glass:",
+      "--radius:",
+      "backdrop-filter: blur(var(--blur-md)) saturate(",
+      "@supports not",
+      "prefers-reduced-motion: reduce",
+    ]) {
+      expect(splash).toContain(marker);
+    }
+    expect(splash).not.toContain("prefers-color-scheme");
+    expect(splash).not.toContain("#121319");
+    expect(splash).not.toContain("#b6c4ff");
+  });
+});

@@ -2,26 +2,199 @@
 <html lang="es">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>AFK LiveDesk</title>
+    <script>
+      try {
+        let t = localStorage.getItem("afklivedesk.theme");
+        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
+        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
+        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
+      } catch {
+        document.documentElement.dataset.theme = "light";
+      }
+    </script>
     <style>
-      * { box-sizing: border-box; }
-      body { font-family: "Instrument Sans", system-ui, -apple-system, sans-serif; margin: 0; padding: 2rem; background: #121319; color: #e2e1eb; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-      .container { max-width: 600px; width: 100%; text-align: center; }
-      .spinner { width: 48px; height: 48px; border: 4px solid #33343b; border-top-color: #b6c4ff; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 1.5rem; }
-      @keyframes spin { to { transform: rotate(360deg); } }
-      h1 { font-size: 1.5rem; font-weight: 600; margin: 0 0 0.5rem; }
-      .status { color: #c4c5d5; font-size: 0.95rem; margin-bottom: 1.5rem; min-height: 1.5em; }
-      .details { background: #1a1b22; border: 1px solid #444652; border-radius: 6px; padding: 1rem; margin: 1rem 0; text-align: left; font-family: "Spline Sans Mono", ui-monospace, SFMono-Regular, monospace; font-size: 0.8rem; color: #c4c5d5; max-height: 200px; overflow: auto; white-space: pre-wrap; display: none; }
-      .details.visible { display: block; }
-      .error { color: #e6a2a2; }
-      .success { color: #8fd3ae; }
-      .warning { color: #e8c48b; }
-      button { background: #3455b9; color: #ffffff; border: 1px solid rgba(182, 196, 255, 0.3); padding: 0.75rem 1.5rem; border-radius: 6px; font-size: 1rem; font-weight: 600; cursor: pointer; transition: background 0.12s cubic-bezier(0.2, 0, 0, 1), transform 0.1s; margin-top: 1rem; display: none; }
-      button:hover { background: #4a6bcf; }
-      button:active { transform: scale(0.98); }
-      button.visible { display: inline-block; }
-      button:disabled { background: #282a30; color: #8e909e; cursor: not-allowed; }
-      .port-badge { display: inline-block; background: #282a30; color: #b6c4ff; padding: 0.2rem 0.6rem; border-radius: 4px; font-family: "Spline Sans Mono", ui-monospace, monospace; font-size: 0.85rem; margin-left: 0.5rem; }
+      :root {
+        color-scheme: light;
+        --bg: #f8fafc;
+        --surface-glass: rgba(255, 255, 255, 0.8);
+        --border-glass: rgba(15, 23, 42, 0.08);
+        --border: #d5dce6;
+        --field: #ffffff;
+        --text: #0f172a;
+        --muted: #334155;
+        --faint: #475569;
+        --accent: #334155;
+        --accent-hover: #1e293b;
+        --on-accent: #f8fafc;
+        --danger: #991b1b;
+        --success: #166534;
+        --warning: #92400e;
+        --radius: 20px;
+        --radius-md: 12px;
+        --radius-sm: 10px;
+        --blur-md: 16px;
+        --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 32px rgba(15, 23, 42, 0.08);
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #0f1115;
+        --surface-glass: rgba(22, 26, 33, 0.82);
+        --border-glass: rgba(226, 232, 240, 0.1);
+        --border: #2a313d;
+        --field: #0d1015;
+        --text: #e5e9f0;
+        --muted: #c3cad6;
+        --faint: #94a3b8;
+        --accent: #cbd5e1;
+        --accent-hover: #e2e8f0;
+        --on-accent: #0f172a;
+        --danger: #e69a9a;
+        --success: #86c9a4;
+        --warning: #e0b252;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font-family: "Instrument Sans", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+        margin: 0;
+        padding: 2rem;
+        background: var(--bg);
+        color: var(--text);
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        -webkit-font-smoothing: antialiased;
+      }
+      .container {
+        max-width: 460px;
+        width: 100%;
+        text-align: center;
+        padding: 2rem 1.75rem;
+        background: var(--surface-glass);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+        -webkit-backdrop-filter: blur(var(--blur-md)) saturate(140%);
+        backdrop-filter: blur(var(--blur-md)) saturate(140%);
+      }
+      .spinner {
+        width: 44px;
+        height: 44px;
+        border: 3px solid var(--border);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+        margin: 0 auto 1.5rem;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      h1 {
+        font-size: 1.5rem;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        margin: 0 0 0.5rem;
+      }
+      .status {
+        color: var(--muted);
+        font-size: 0.95rem;
+        margin-bottom: 1.25rem;
+        min-height: 1.5em;
+      }
+      .details {
+        background: var(--field);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 1rem;
+        margin: 1rem 0 0;
+        text-align: left;
+        font-family: "Spline Sans Mono", ui-monospace, SFMono-Regular, monospace;
+        font-size: 0.8rem;
+        color: var(--muted);
+        max-height: 200px;
+        overflow: auto;
+        white-space: pre-wrap;
+        display: none;
+      }
+      .details.visible {
+        display: block;
+      }
+      .error {
+        color: var(--danger);
+      }
+      .success {
+        color: var(--success);
+      }
+      .warning {
+        color: var(--warning);
+      }
+      button {
+        background: var(--accent);
+        color: var(--on-accent);
+        border: 1px solid transparent;
+        padding: 0.7rem 1.4rem;
+        border-radius: var(--radius-sm);
+        font: inherit;
+        font-size: 0.95rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition:
+          background 0.12s cubic-bezier(0.2, 0, 0, 1),
+          transform 0.1s;
+        margin-top: 1rem;
+        display: none;
+      }
+      button:hover {
+        background: var(--accent-hover);
+      }
+      button:active {
+        transform: scale(0.98);
+      }
+      button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      button.visible {
+        display: inline-block;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .port-badge {
+        display: inline-block;
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+        color: var(--text);
+        padding: 0.2rem 0.6rem;
+        border-radius: 999px;
+        font-family: "Spline Sans Mono", ui-monospace, monospace;
+        font-size: 0.85rem;
+        margin-left: 0.5rem;
+      }
+      @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        :root {
+          --surface-glass: #ffffff;
+        }
+        :root[data-theme="dark"] {
+          --surface-glass: #161a21;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .spinner {
+          animation: none;
+        }
+        button {
+          transition: none;
+        }
+      }
     </style>
   </head>
   <body>

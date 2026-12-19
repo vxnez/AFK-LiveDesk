@@ -557,19 +557,19 @@
           <div class="brand-text"><strong>AFK</strong><span>LiveDesk</span></div>
         </div>
         <nav class="nav" id="nav" aria-label="Secciones">
-          <div class="nav-cat is-open" data-cat="general">
+          <div class="nav-cat is-open" data-cat="envivo">
             <button
               class="nav-cat-toggle"
               type="button"
               aria-expanded="true"
-              aria-controls="nav-cat-general"
+              aria-controls="nav-cat-envivo"
             >
-              <span class="nav-cat-label">General</span>
+              <span class="nav-cat-label">En vivo</span>
               <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#mod-chevron-down"></use>
               </svg>
             </button>
-            <div class="nav-cat-items" id="nav-cat-general">
+            <div class="nav-cat-items" id="nav-cat-envivo">
               <button class="nav-item is-active" data-view="inicio" type="button">
                 <span class="nav-badge tone-azure"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-home"></use></svg
@@ -582,39 +582,27 @@
                 ></span>
                 <span>Multichat</span>
               </button>
-              <button class="nav-item" data-view="alertas" type="button">
-                <span class="nav-badge tone-amber"
-                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bell"></use></svg
-                ></span>
-                <span>Alertas y eventos</span>
-              </button>
               <button class="nav-item" data-view="golive" type="button">
                 <span class="nav-badge tone-azure"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-golive"></use></svg
                 ></span>
                 <span>RTMP TikTok</span>
               </button>
-              <button class="nav-item" data-view="media" type="button">
-                <span class="nav-badge tone-indigo"
-                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-film"></use></svg
-                ></span>
-                <span>Biblioteca</span>
-              </button>
             </div>
           </div>
-          <div class="nav-cat" data-cat="herramientas">
+          <div class="nav-cat" data-cat="escena">
             <button
               class="nav-cat-toggle"
               type="button"
               aria-expanded="false"
-              aria-controls="nav-cat-herramientas"
+              aria-controls="nav-cat-escena"
             >
-              <span class="nav-cat-label">Herramientas</span>
+              <span class="nav-cat-label">Escena y contenido</span>
               <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#mod-chevron-down"></use>
               </svg>
             </button>
-            <div class="nav-cat-items" id="nav-cat-herramientas" hidden>
+            <div class="nav-cat-items" id="nav-cat-escena" hidden>
               <button class="nav-item" data-view="hud" type="button">
                 <span class="nav-badge tone-violet"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-monitor"></use></svg
@@ -627,11 +615,32 @@
                 ></span>
                 <span>OBS Studio</span>
               </button>
-              <button class="nav-item" data-view="stats" type="button">
-                <span class="nav-badge tone-violet"
-                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bars"></use></svg
+              <button class="nav-item" data-view="media" type="button">
+                <span class="nav-badge tone-indigo"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-film"></use></svg
                 ></span>
-                <span>Estadísticas</span>
+                <span>Biblioteca</span>
+              </button>
+            </div>
+          </div>
+          <div class="nav-cat" data-cat="comunidad">
+            <button
+              class="nav-cat-toggle"
+              type="button"
+              aria-expanded="false"
+              aria-controls="nav-cat-comunidad"
+            >
+              <span class="nav-cat-label">Comunidad</span>
+              <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#mod-chevron-down"></use>
+              </svg>
+            </button>
+            <div class="nav-cat-items" id="nav-cat-comunidad" hidden>
+              <button class="nav-item" data-view="alertas" type="button">
+                <span class="nav-badge tone-amber"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bell"></use></svg
+                ></span>
+                <span>Alertas y eventos</span>
               </button>
               <button class="nav-item" data-view="points" type="button">
                 <span class="nav-badge tone-amber"
@@ -644,6 +653,12 @@
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-gamepad"></use></svg
                 ></span>
                 <span>Interactividad</span>
+              </button>
+              <button class="nav-item" data-view="stats" type="button">
+                <span class="nav-badge tone-violet"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bars"></use></svg
+                ></span>
+                <span>Estadísticas</span>
               </button>
             </div>
           </div>
@@ -3147,17 +3162,8 @@
                 <button data-config-tab="chat" type="button">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-chat"></use></svg>Chat
                 </button>
-                <button data-config-tab="alertas" type="button">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bell"></use></svg>Alertas
-                </button>
                 <button data-config-tab="audio" type="button">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-volume"></use></svg>Audio
-                </button>
-                <button data-config-tab="obs" type="button">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-video"></use></svg>OBS
-                </button>
-                <button data-config-tab="estadisticas" type="button">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bars"></use></svg>Estadísticas
                 </button>
                 <button data-config-tab="almacenamiento" type="button">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-hard-drive"></use></svg
@@ -3306,6 +3312,16 @@
                   </h2>
                   <p class="card-note">Se guarda en este equipo y no afecta a los overlays de OBS.</p>
                   <div class="form">
+                    <span class="label">Tema</span>
+                    <div
+                      class="segmented appearance-theme"
+                      id="theme-segmented"
+                      role="group"
+                      aria-label="Tema"
+                    >
+                      <button type="button" data-theme-choice="light" aria-pressed="true">Claro</button>
+                      <button type="button" data-theme-choice="dark" aria-pressed="false">Oscuro</button>
+                    </div>
                     <span class="label">Acento (pizarra)</span>
                     <div class="swatches" id="accent-swatches">
                       <button
@@ -3356,22 +3372,6 @@
                   </form>
                 </article>
 
-                <article class="card config-panel" data-config-panel="alertas">
-                  <h2>
-                    <span class="module-badge tone-amber"
-                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bell"></use></svg></span
-                    >Alertas
-                  </h2>
-                  <p class="card-note">
-                    Las reglas TikTok existentes siguen en el editor clásico. Las reglas unificadas de Twitch
-                    se editan en la sección Alertas y eventos.
-                  </p>
-                  <div class="card-actions wrap">
-                    <button class="btn" data-goto="alertas" type="button">Abrir Alertas y eventos</button>
-                    <button class="btn" type="button" data-open-classic-rules>Reglas clásicas</button>
-                  </div>
-                </article>
-
                 <article class="card config-panel" data-config-panel="audio">
                   <h2>
                     <span class="module-badge tone-emerald"
@@ -3420,31 +3420,6 @@
                     </div>
                   </div>
                   <p class="save-state" id="audio-device-status" role="status" aria-live="polite" hidden></p>
-                </article>
-
-                <article class="card config-panel" data-config-panel="obs">
-                  <h2>
-                    <span class="module-badge tone-indigo"
-                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-video"></use></svg></span
-                    >OBS
-                  </h2>
-                  <p class="card-note">
-                    La conexión se configura en la sección OBS Studio para ver escenas y probar cambios.
-                  </p>
-                  <button class="btn btn-primary" data-goto="obs" type="button">Abrir OBS Studio</button>
-                </article>
-
-                <article class="card config-panel" data-config-panel="estadisticas">
-                  <h2>
-                    <span class="module-badge tone-violet"
-                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bars"></use></svg></span
-                    >Estadísticas
-                  </h2>
-                  <p class="card-note">
-                    Los datos se calculan con los eventos recibidos en esta sesión. Las estadísticas
-                    originales de TikTok se reinician por stream, igual que en AFK LiveDesk.
-                  </p>
-                  <button class="btn btn-primary" data-goto="stats" type="button">Ver estadísticas</button>
                 </article>
 
                 <article class="card config-panel" data-config-panel="almacenamiento">

@@ -45,9 +45,12 @@
         margin: 0;
         padding: 0;
         overflow: hidden;
-        background: var(--surface);
-        border: 1px solid var(--line);
+        background: var(--surface-glass);
+        border: 1px solid var(--border-glass);
         border-radius: var(--radius);
+        box-shadow: var(--glass-shadow);
+        -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(125%);
+        backdrop-filter: blur(var(--blur-sm)) saturate(125%);
       }
       .item {
         display: flex;
@@ -104,9 +107,12 @@
         display: flex;
         flex-direction: column;
         overflow: hidden;
-        background: var(--surface);
-        border: 1px solid var(--line);
+        background: var(--surface-glass);
+        border: 1px solid var(--border-glass);
         border-radius: var(--radius);
+        box-shadow: var(--glass-shadow);
+        -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(125%);
+        backdrop-filter: blur(var(--blur-sm)) saturate(125%);
       }
       .media-card.is-new {
         box-shadow: inset 0 0 0 2px var(--accent);
@@ -242,7 +248,7 @@
         display: grid;
         place-items: center;
         border: 2px dashed var(--accent);
-        border-radius: 18px;
+        border-radius: var(--radius);
         background: color-mix(in srgb, var(--bg) 84%, transparent);
       }
       .drop-overlay[hidden] {
@@ -261,10 +267,12 @@
         width: min(540px, calc(100vw - 32px));
         padding: 0;
         color: var(--text);
-        background: var(--surface);
-        border: 1px solid var(--line-strong);
-        border-radius: 16px;
+        background: var(--surface-glass-strong);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius-lg);
         box-shadow: var(--shadow);
+        -webkit-backdrop-filter: blur(var(--blur-md)) saturate(140%);
+        backdrop-filter: blur(var(--blur-md)) saturate(140%);
       }
       dialog.recorder::backdrop {
         background: var(--color-scrim, rgba(15, 23, 42, 0.35));
@@ -334,7 +342,7 @@
         height: 8px;
         overflow: hidden;
         background: var(--segmented);
-        border-radius: 99px;
+        border-radius: 999px;
       }
       .meter-bar {
         display: block;
@@ -350,7 +358,7 @@
       .wave-wrap {
         padding: 8px 0;
         background: var(--segmented);
-        border-radius: 10px;
+        border-radius: var(--radius-sm);
       }
       .wave {
         display: block;
