@@ -171,15 +171,28 @@ fn ffmpeg_candidates() -> Vec<PathBuf> {
 
 const FFMPEG_PATH_NAME: &str = "ffmpeg";
 
+/// Windows: ffmpeg is a console binary, so spawning it from the GUI shell makes a black
+/// window flash on screen (CREATE_NO_WINDOW suppresses that). No-op elsewhere.
+#[cfg(windows)]
+fn hide_child_window(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn hide_child_window(_command: &mut Command) {}
+
 /// PATH probe: a bare name is only usable if it actually runs.
 fn ffmpeg_runs_on_path() -> bool {
-    Command::new(FFMPEG_PATH_NAME)
+    let mut command = Command::new(FFMPEG_PATH_NAME);
+    command
         .arg("-version")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .stderr(Stdio::null());
+    hide_child_window(&mut command);
+    command.status().is_ok_and(|status| status.success())
 }
 
 fn resolve_ffmpeg_program() -> Result<PathBuf, RelayError> {
@@ -315,15 +328,16 @@ impl RelayManager {
         if !is_valid_rtmp_target(target_url) {
             return Err(RelayError::InvalidTarget);
         }
-        let child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(build_ffmpeg_args(listen_url, target_url))
             // Null stdio: ffmpeg prints the push target (stream key included) in its
             // banner, so nothing from the child may reach the app logs.
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(spawn_error)?;
+            .stderr(Stdio::null());
+        hide_child_window(&mut command);
+        let child = command.spawn().map_err(spawn_error)?;
         *slot = Some(child);
         Ok(())
     }

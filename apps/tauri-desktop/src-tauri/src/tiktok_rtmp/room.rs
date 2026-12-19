@@ -650,16 +650,19 @@ fn parse_capabilities(
 }
 
 /// Split an rtmp push URL into (base-with-trailing-slash, stream-key). The key is the
-/// final path segment; query and fragment are dropped (they are short-lived signing
-/// parameters that ffmpeg does not need on TikTok webcast).
+/// final path segment, and it KEEPS the query/fragment: TikTok signs the push URL with
+/// parameters on `rtmp_push_url`, and an ffmpeg target without them gets rejected by the
+/// ingest server (the relay child dies seconds after spawning). The search for the final
+/// slash runs only over the path portion so slashes inside the query cannot corrupt the
+/// split.
 fn split_push_url(raw: &str) -> Option<(String, String)> {
-    let path = raw.split(['?', '#']).next()?;
-    if !path.starts_with("rtmp") {
+    if !raw.starts_with("rtmp") {
         return None;
     }
-    let idx = path.rfind('/')?;
-    let base = &path[..idx];
-    let key = &path[idx + 1..];
+    let path_end = raw.find(['?', '#']).unwrap_or(raw.len());
+    let idx = raw[..path_end].rfind('/')?;
+    let base = &raw[..idx];
+    let key = &raw[idx + 1..];
     // base is scheme://host/app...: it must keep a host plus at least one app
     // segment after the authority so rtmp://host (no key) is rejected.
     let after_authority = base.split_once("//")?.1;
@@ -1555,10 +1558,15 @@ mod tests {
     fn split_push_url_separates_base_and_key() {
         let (base, key) = split_push_url(LANDSCAPE).unwrap();
         assert_eq!(base, "rtmp://p11-webcast-rtmp.tiktokv.com/stream-010/");
-        assert_eq!(key, "land-key-abcdef");
+        assert_eq!(key, "land-key-abcdef?x-expires=90");
         assert!(split_push_url("https://not-rtmp/x/y").is_none());
         assert!(split_push_url("rtmp://host/app/").is_none());
         assert!(split_push_url("rtmp://hostkeyonly").is_none());
+        // A signed push URL keeps its query inside the key so push_target can rebuild the
+        // exact ingest URL; slashes inside the query must not move the split point.
+        let (base, key) = split_push_url("rtmp://p.live.com/live-app/abc?signature=x%2Fy&t=1").unwrap();
+        assert_eq!(base, "rtmp://p.live.com/live-app/");
+        assert_eq!(key, "abc?signature=x%2Fy&t=1");
     }
 
     /// create_info body as returned by the live probes: no `data.user`, no capability flags,
@@ -1673,10 +1681,10 @@ mod tests {
         let creds = parse_stream_credentials(&body).unwrap();
         assert_eq!(creds.room_id, "7456123456789012345");
         assert!(creds.is_dual());
-        assert_eq!(creds.landscape_stream_key, "land-key-abcdef");
+        assert_eq!(creds.landscape_stream_key, "land-key-abcdef?x-expires=90");
         assert_eq!(
             creds.portrait_stream_key.as_deref(),
-            Some("port-key-987654")
+            Some("port-key-987654?x-expires=90")
         );
     }
 
@@ -1710,7 +1718,7 @@ mod tests {
             creds.landscape_rtmp_url,
             "rtmp://p11-webcast-rtmp.tiktokv.com/stream-010/"
         );
-        assert_eq!(creds.landscape_stream_key, "land-key-abcdef");
+        assert_eq!(creds.landscape_stream_key, "land-key-abcdef?x-expires=90");
         assert!(creds.portrait_rtmp_url.is_none());
         assert!(creds.portrait_stream_key.is_none());
         assert!(!creds.is_dual());
@@ -1740,7 +1748,7 @@ mod tests {
         );
         assert_eq!(
             creds.portrait_stream_key.as_deref(),
-            Some("port-key-987654")
+            Some("port-key-987654?x-expires=90")
         );
     }
 
@@ -1760,10 +1768,10 @@ mod tests {
         });
         let creds = parse_stream_credentials(&object_form).unwrap();
         // No rtmp_push_url: multi[0] becomes landscape.
-        assert_eq!(creds.landscape_stream_key, "land-key-abcdef");
+        assert_eq!(creds.landscape_stream_key, "land-key-abcdef?x-expires=90");
         assert_eq!(
             creds.portrait_stream_key.as_deref(),
-            Some("port-key-987654")
+            Some("port-key-987654?x-expires=90")
         );
         assert_eq!(creds.room_id, "99");
 
