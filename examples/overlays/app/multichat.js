@@ -2,6 +2,49 @@
 (() => {
   "use strict";
 
+  // Local debounce: shell.js defines one but it is an ES-module export and this file loads as a
+  // classic script, so it is not reachable here (was the cause of "debounce is not defined").
+  function debounce(fn, wait) {
+    let timer = null;
+    const wrapped = (...args) => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        fn(...args);
+      }, wait);
+    };
+    wrapped.cancel = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    return wrapped;
+  }
+
+  // Appearance slider configs — id maps to the state/appearance key it edits. Shared by
+  // renderOverlayAppearanceControls and applyAppearancePatch so the two never drift apart.
+  let appearanceListenersBound = false;
+
+  // Re-render sliders only when they are not focused (a pending debounced save must not
+  // overwrite a value the user is still dragging).
+  function refreshAppearanceSliders() {
+    const active = document.activeElement;
+    if (active && active.classList && active.classList.contains("range") && active.id.startsWith("ov-")) return;
+    renderOverlayAppearanceControls();
+  }
+
+  const APPEARANCE_RANGE_CONFIG = [
+    { id: "ov-opacity", key: "opacity", valueId: "ov-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
+    { id: "ov-translucent", key: "translucentSurface", valueId: "ov-translucent-value", min: 0, max: 100, divisor: 100, suffix: "" },
+    { id: "ov-blur", key: "glassBlur", valueId: "ov-blur-value", min: 0, max: 100, divisor: 1, suffix: "px" },
+    { id: "ov-radius", key: "borderRadius", valueId: "ov-radius-value", min: 0, max: 50, divisor: 1, suffix: "px" },
+    { id: "ov-border-opacity", key: "borderOpacity", valueId: "ov-border-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
+    { id: "ov-shadow", key: "shadowIntensity", valueId: "ov-shadow-value", min: 0, max: 100, divisor: 100, suffix: "" },
+    { id: "ov-density", key: "density", valueId: "ov-density-value", min: 50, max: 200, divisor: 100, suffix: "×" },
+    { id: "ov-font-scale", key: "fontScale", valueId: "ov-font-scale-value", min: 75, max: 150, divisor: 100, suffix: "×" },
+  ];
+
   // The desktop shell injects `window.__afklivedeskTauri` in the windows it builds. The main
   // window comes from the Tauri config and only exposes the global API, so the bridge is
   // rebuilt on top of `window.__TAURI__.core` when it is missing.
@@ -5078,37 +5121,20 @@
     setOvTheme(appearance.baseTheme);
 
     // Range inputs with value displays
-    const rangeConfig = [
-      { id: "ov-opacity", valueId: "ov-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
-      { id: "ov-translucent", valueId: "ov-translucent-value", min: 0, max: 100, divisor: 100, suffix: "" },
-      { id: "ov-blur", valueId: "ov-blur-value", min: 0, max: 100, divisor: 1, suffix: "px" },
-      { id: "ov-radius", valueId: "ov-radius-value", min: 0, max: 50, divisor: 1, suffix: "px" },
-      { id: "ov-border-opacity", valueId: "ov-border-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
-      { id: "ov-shadow", valueId: "ov-shadow-value", min: 0, max: 100, divisor: 100, suffix: "" },
-      { id: "ov-density", valueId: "ov-density-value", min: 50, max: 200, divisor: 100, suffix: "×" },
-      { id: "ov-font-scale", valueId: "ov-font-scale-value", min: 75, max: 150, divisor: 100, suffix: "×" },
-    ];
-
     function initRange(config) {
       const input = $(config.id);
       const valueEl = $(config.valueId);
       if (!input || !valueEl) return;
-      const key = config.id.replace("ov-", "");
+      const key = config.key;
       const val = (appearance[key] ?? (config.min / config.divisor)) * config.divisor;
       input.value = String(Math.round(val));
       valueEl.textContent = `${(Number(input.value) / config.divisor).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
 
       const saveAndApply = debounce(async () => {
-        const appearanceKey = key
-          .replace("-opacity", "Opacity")
-          .replace("translucent", "translucentSurface")
-          .replace("border-opacity", "borderOpacity")
-          .replace("shadow", "shadowIntensity")
-          .replace("density", "density")
-          .replace("font-scale", "fontScale");
-        const appearancePatch = { [appearanceKey]: Number(input.value) / config.divisor };
+        const appearancePatch = { [key]: Number(input.value) / config.divisor };
         await saveOverlayAppearance(appearancePatch);
         broadcastAppearanceUpdate(appearancePatch);
+        refreshAppearanceSliders();
       }, 150);
 
       input.addEventListener("input", () => {
@@ -5117,27 +5143,7 @@
       });
     }
 
-    for (const config of rangeConfig) initRange(config);
-
-    // Theme radios
-    for (const radio of ovThemeRadios) {
-      radio.addEventListener("change", async () => {
-        if (radio.checked) {
-          await saveOverlayAppearance({ baseTheme: radio.value });
-          broadcastAppearanceUpdate({ baseTheme: radio.value });
-        }
-      });
-    }
-
-    // Transparent background switch
-    const ovTransparent = $("ov-transparent");
-    ovTransparent.setAttribute("aria-checked", String(appearance.transparentBackground));
-    ovTransparent.addEventListener("click", async () => {
-      const next = ovTransparent.getAttribute("aria-checked") !== "true";
-      ovTransparent.setAttribute("aria-checked", String(next));
-      await saveOverlayAppearance({ transparentBackground: next });
-      broadcastAppearanceUpdate({ transparentBackground: next });
-    });
+    for (const config of APPEARANCE_RANGE_CONFIG) initRange(config);
 
     // Accent tone color picker + text input sync
     const ovAccent = $("ov-accent");
@@ -5152,42 +5158,64 @@
       broadcastAppearanceUpdate({ accentTone: value });
     }, 150);
 
-    ovAccent.addEventListener("input", saveAccent);
-    ovAccentText.addEventListener("input", () => {
-      if (/^#[0-9a-fA-F]{6}$/.test(ovAccentText.value)) {
-        ovAccent.value = ovAccentText.value;
-        saveAccent();
-      }
-    });
+    if (!appearanceListenersBound) {
+      appearanceListenersBound = true;
 
-    // Unified preview tabs - switch overlay in single iframe
-    const ovPreviewTabs = $("ov-preview-tabs");
-    if (ovPreviewTabs) {
-      ovPreviewTabs.addEventListener("click", (e) => {
-        const btn = e.target.closest("button[data-ov-preview]");
-        if (!btn) return;
-        const overlay = btn.dataset.ovPreview;
-        setOvUnifiedPreviewOverlay(overlay);
+      // Theme radios
+      for (const radio of ovThemeRadios) {
+        radio.addEventListener("change", async () => {
+          if (radio.checked) {
+            await saveOverlayAppearance({ baseTheme: radio.value });
+            broadcastAppearanceUpdate({ baseTheme: radio.value });
+          }
+        });
+      }
+
+      // Transparent background switch
+      const ovTransparent = $("ov-transparent");
+      ovTransparent.addEventListener("click", async () => {
+        const next = ovTransparent.getAttribute("aria-checked") !== "true";
+        ovTransparent.setAttribute("aria-checked", String(next));
+        await saveOverlayAppearance({ transparentBackground: next });
+        broadcastAppearanceUpdate({ transparentBackground: next });
       });
-    }
-    // Copy full URL (per-overlay params + appearance params) for the selected overlay
-    $("ov-copy-url")?.addEventListener("click", copySelectedOverlayUrl);
-    // Initial load of unified preview
-    setOvUnifiedPreviewOverlay(state.ovUnifiedPreviewOverlay);
 
-    // Listen for appearance updates from other tabs/windows (BroadcastChannel)
-    if (window.BroadcastChannel) {
-      if (state.appearanceChannel) {
-        state.appearanceChannel.close();
-      }
-      state.appearanceChannel = new BroadcastChannel("afklivedesk:appearance");
-      state.appearanceChannel.addEventListener("message", (event) => {
-        if (event.data?.source === "afklivedesk:appearance") {
-          const patch = event.data.appearance;
-          applyAppearancePatch(patch);
+      ovAccent.addEventListener("input", saveAccent);
+      ovAccentText.addEventListener("input", () => {
+        if (/^#[0-9a-fA-F]{6}$/.test(ovAccentText.value)) {
+          ovAccent.value = ovAccentText.value;
+          saveAccent();
         }
       });
+
+      // Unified preview tabs - switch overlay in single iframe
+      const ovPreviewTabs = $("ov-preview-tabs");
+      if (ovPreviewTabs) {
+        ovPreviewTabs.addEventListener("click", (e) => {
+          const btn = e.target.closest("button[data-ov-preview]");
+          if (!btn) return;
+          const overlay = btn.dataset.ovPreview;
+          setOvUnifiedPreviewOverlay(overlay);
+        });
+      }
+      // Copy full URL (per-overlay params + appearance params) for the selected overlay
+      $("ov-copy-url")?.addEventListener("click", copySelectedOverlayUrl);
+
+      // Listen for appearance updates from other tabs/windows (BroadcastChannel)
+      if (window.BroadcastChannel) {
+        state.appearanceChannel = new BroadcastChannel("afklivedesk:appearance");
+        state.appearanceChannel.addEventListener("message", (event) => {
+          if (event.data?.source === "afklivedesk:appearance") {
+            applyAppearancePatch(event.data.appearance);
+          }
+        });
+      }
     }
+
+    // Reflect current state in controls whose value lives outside the sliders
+    $("ov-transparent").setAttribute("aria-checked", String(appearance.transparentBackground));
+    // Initial load of unified preview
+    setOvUnifiedPreviewOverlay(state.ovUnifiedPreviewOverlay);
   }
 
   function applyAppearancePatch(patch) {
@@ -5200,25 +5228,8 @@
       for (const radio of ovThemeRadios) radio.checked = radio.value === patch.baseTheme;
     }
 
-    const rangeConfig = [
-      { id: "ov-opacity", valueId: "ov-opacity-value", divisor: 100, suffix: "" },
-      { id: "ov-translucent", valueId: "ov-translucent-value", divisor: 100, suffix: "" },
-      { id: "ov-blur", valueId: "ov-blur-value", divisor: 1, suffix: "px" },
-      { id: "ov-radius", valueId: "ov-radius-value", divisor: 1, suffix: "px" },
-      { id: "ov-border-opacity", valueId: "ov-border-opacity-value", divisor: 100, suffix: "" },
-      { id: "ov-shadow", valueId: "ov-shadow-value", divisor: 100, suffix: "" },
-      { id: "ov-density", valueId: "ov-density-value", divisor: 100, suffix: "×" },
-      { id: "ov-font-scale", valueId: "ov-font-scale-value", divisor: 100, suffix: "×" },
-    ];
-
-    for (const config of rangeConfig) {
-      const key = config.id.replace("ov-", "")
-        .replace("-opacity", "Opacity")
-        .replace("translucent", "translucentSurface")
-        .replace("border-opacity", "borderOpacity")
-        .replace("shadow", "shadowIntensity")
-        .replace("density", "density")
-        .replace("font-scale", "fontScale");
+    for (const config of APPEARANCE_RANGE_CONFIG) {
+      const key = config.key;
       if (patch[key] !== undefined) {
         const input = $(config.id);
         const valueEl = $(config.valueId);
@@ -5241,7 +5252,17 @@
       ovAccentText.value = patch.accentTone;
     }
 
-    // Refresh overlay URLs and preview
+    // Refresh overlay URLs and previews: unified iframe is reloaded by broadcastAppearanceUpdate,
+    // the main OBS preview gets the patch pushed live via postMessage (no reload, instant).
+    const frame = $("obs-preview-frame");
+    try {
+      frame?.contentWindow?.postMessage(
+        { source: "afklivedesk:appearance", appearance: { ...patch } },
+        location.origin,
+      );
+    } catch {
+      // Cross-origin, ignore
+    }
     scheduleOverlaySync();
   }
 

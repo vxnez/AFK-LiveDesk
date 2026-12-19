@@ -2518,57 +2518,6 @@
                 </article>
                 <article class="card">
                   <div class="card-head">
-                    <span class="module-badge tone-indigo"
-                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-film"></use></svg
-                    ></span>
-                    <h2>Escenas</h2>
-                    <button class="btn btn-small" id="obs-refresh" type="button">Actualizar</button>
-                  </div>
-                  <p class="card-note" id="obs-connection-note">
-                    Conecta OBS WebSocket v5 para listar y cambiar escenas.
-                  </p>
-                  <div class="scene-grid" id="obs-scenes"><p class="empty">Sin escenas.</p></div>
-                  <div class="card-actions">
-                    <button class="btn btn-primary" data-action="obs-connect" type="button">Conectar</button>
-                    <button class="btn" data-action="obs-disconnect" type="button">Desconectar</button>
-                  </div>
-                </article>
-              </div>
-              <div class="stack">
-                <article class="card">
-                  <div class="card-head">
-                    <span class="module-badge tone-azure"
-                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-link"></use></svg
-                    ></span>
-                    <h2>Conexión</h2>
-                    <span class="badge" id="obs-state-badge">Desconectado</span>
-                  </div>
-                  <form id="obs-form" class="form">
-                    <label class="check"
-                      ><input id="obs-enabled" type="checkbox" /> Activar control de OBS</label
-                    >
-                    <label>URL WebSocket<input id="obs-url" placeholder="ws://127.0.0.1:4455" /></label>
-                    <label
-                      >Contraseña<input
-                        id="obs-password"
-                        type="password"
-                        placeholder="Sin cambios"
-                        autocomplete="new-password"
-                    /></label>
-                    <label class="check"
-                      ><input id="obs-clear-password" type="checkbox" /> Borrar contraseña guardada</label
-                    >
-                    <label class="check"
-                      ><input id="obs-autoconnect" type="checkbox" /> Conectar al iniciar</label
-                    >
-                    <button class="btn btn-primary" type="submit">Guardar conexión</button>
-                    <p class="form-note">
-                      La contraseña se guarda cifrada por el sistema; nunca se muestra de vuelta.
-                    </p>
-                  </form>
-                </article>
-                <article class="card">
-                  <div class="card-head">
                     <span class="module-badge tone-violet"
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-palette"></use></svg
                     ></span>
@@ -2578,6 +2527,8 @@
                     Tema y apariencia paramétrica para los overlays del navegador en OBS. Los cambios se aplican
                     en vivo a la vista previa y a las Browser Sources de OBS.
                   </p>
+
+                  <div class="ov-group">Tema y opacidad</div>
 
                   <div class="row">
                     <div class="row-text">
@@ -2603,6 +2554,8 @@
                       <span class="tabular muted" id="ov-opacity-value" style="min-width: 3.2em; text-align: right"></span>
                     </div>
                   </div>
+
+                  <div class="ov-group">Superficie y glass</div>
 
                   <div class="row">
                     <div class="row-text">
@@ -2635,6 +2588,8 @@
                       <span class="tabular muted" id="ov-blur-value" style="min-width: 3.2em; text-align: right">px</span>
                     </div>
                   </div>
+
+                  <div class="ov-group">Geometría y espaciado</div>
 
                   <div class="row">
                     <div class="row-text">
@@ -2680,6 +2635,8 @@
                     </div>
                   </div>
 
+                  <div class="ov-group">Tipografía y acento</div>
+
                   <div class="row">
                     <div class="row-text">
                       <div class="row-title">Escala de fuente</div>
@@ -2701,6 +2658,8 @@
                       <input class="input" id="ov-accent-text" type="text" value="#334155" style="width: 90px; font-family: var(--font-mono);" aria-label="Tono de acento hex" />
                     </div>
                   </div>
+
+                  <div class="ov-group">Vista previa y presets</div>
 
                   <div class="row">
                     <div class="row-text">
@@ -2775,6 +2734,57 @@
                       </div>
                     </div>
                   </div>
+                </article>
+                <article class="card">
+                  <div class="card-head">
+                    <span class="module-badge tone-indigo"
+                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-film"></use></svg
+                    ></span>
+                    <h2>Escenas</h2>
+                    <button class="btn btn-small" id="obs-refresh" type="button">Actualizar</button>
+                  </div>
+                  <p class="card-note" id="obs-connection-note">
+                    Conecta OBS WebSocket v5 para listar y cambiar escenas.
+                  </p>
+                  <div class="scene-grid" id="obs-scenes"><p class="empty">Sin escenas.</p></div>
+                  <div class="card-actions">
+                    <button class="btn btn-primary" data-action="obs-connect" type="button">Conectar</button>
+                    <button class="btn" data-action="obs-disconnect" type="button">Desconectar</button>
+                  </div>
+                </article>
+              </div>
+              <div class="stack">
+                <article class="card">
+                  <div class="card-head">
+                    <span class="module-badge tone-azure"
+                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-link"></use></svg
+                    ></span>
+                    <h2>Conexión</h2>
+                    <span class="badge" id="obs-state-badge">Desconectado</span>
+                  </div>
+                  <form id="obs-form" class="form">
+                    <label class="check"
+                      ><input id="obs-enabled" type="checkbox" /> Activar control de OBS</label
+                    >
+                    <label>URL WebSocket<input id="obs-url" placeholder="ws://127.0.0.1:4455" /></label>
+                    <label
+                      >Contraseña<input
+                        id="obs-password"
+                        type="password"
+                        placeholder="Sin cambios"
+                        autocomplete="new-password"
+                    /></label>
+                    <label class="check"
+                      ><input id="obs-clear-password" type="checkbox" /> Borrar contraseña guardada</label
+                    >
+                    <label class="check"
+                      ><input id="obs-autoconnect" type="checkbox" /> Conectar al iniciar</label
+                    >
+                    <button class="btn btn-primary" type="submit">Guardar conexión</button>
+                    <p class="form-note">
+                      La contraseña se guarda cifrada por el sistema; nunca se muestra de vuelta.
+                    </p>
+                  </form>
                 </article>
 
                 <article class="card">

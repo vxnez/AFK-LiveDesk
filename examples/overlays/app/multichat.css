@@ -2305,6 +2305,19 @@ html[data-compact="1"] .chat-line {
   background: color-mix(in srgb, var(--color-status-warning-ink) 14.000000000000002%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-status-warning-ink) 40%, transparent);
 }
+/* Subsection headers inside the overlay appearance card (compact grouped controls) */
+.ov-group {
+  padding: 10px 18px 6px;
+  border-top: 1px solid var(--divider);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted-fg);
+}
+.card-note + .ov-group {
+  border-top: 0;
+}
 .obs-preview,
 .ov-preview-wrapper {
   position: relative;

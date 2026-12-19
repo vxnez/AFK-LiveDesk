@@ -563,11 +563,16 @@ export function syncOverlayAppearanceFromServer(onAppearanceChange) {
       } catch {
         return;
       }
-      if (msg && msg.type === "status" && msg.status && msg.status.obs) {
-        const appearance = msg.status.obs.appearance;
-        if (appearance) {
-          onAppearanceChange(normalizeOverlayAppearance(appearance));
-        }
+      // The server pushes appearance changes in two shapes: full status snapshots
+      // (status.obs.appearance) and settings broadcasts (settings.update.appearance).
+      const appearance =
+        msg && msg.type === "status" && msg.status && msg.status.obs
+          ? msg.status.obs.appearance
+          : msg && msg.type === "settings.update"
+            ? msg.appearance
+            : undefined;
+      if (appearance) {
+        onAppearanceChange(normalizeOverlayAppearance(appearance));
       }
     });
     socket.addEventListener("close", () => setTimeout(connect, 3000));
