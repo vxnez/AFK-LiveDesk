@@ -7269,6 +7269,38 @@
     goliveRenderDiagnostics();
   }
 
+  // "streaming" era solo un espejo local: si TikTok cerraba la sala vacía (OBS nunca empujó)
+  // o el heartbeat desistía, la UI seguía mostrando "En directo" con relés muertos. Este
+  // sondeo reconcilia el flag contra la verdad viva que reporta el puente: sala activa + relés.
+  const GOLIVE_POLL_MS = 5000;
+  async function golivePollLiveState() {
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri) return;
+    const input = $("golive-cookies");
+    let diag = null;
+    try {
+      diag = await goliveInvoke("tiktok_golive_diagnostics", { cookiesPath: input ? input.value.trim() : "" });
+    } catch {
+      return; // El sidecar todavía no expone el comando: nada que reconciliar.
+    }
+    goliveState.diagnostics = diag;
+    const roomAlive = Boolean(diag && diag.activeRoomId);
+    if (roomAlive === goliveState.streaming) {
+      goliveRenderPorts();
+      return;
+    }
+    goliveState.streaming = roomAlive;
+    if (roomAlive) {
+      goliveRefresh();
+      return;
+    }
+    goliveState.session = null;
+    goliveSetError(
+      "La aplicación ya no tiene una sala activa: TikTok terminó el directo (el relé no recibió señal de " +
+        "OBS) o se detuvo desde otra parte. Revisa la guía de conexión con OBS y vuelve a iniciar.",
+    );
+    goliveRefresh();
+  }
+
   // --- SDK local de firmado (webmssdk.js): origen real + refresco manual. ---
   // El puente solo reporta metadatos (origen, tamaño, edad, huella): nunca el
   // contenido del archivo, cookies ni tokens.
@@ -7549,9 +7581,12 @@
   function goliveRenderPorts() {
     const live = goliveState.streaming;
     const dual = Boolean(live && goliveState.session && goliveState.session.isDual);
+    // Los relés ffmpeg son la verdad: si el diagnóstico está disponible, el estado sale de él
+    // (hijos ya reaperados) y no del flag de streaming, que solo refleja la intención de la UI.
+    const relays = goliveState.diagnostics && goliveState.diagnostics.relays;
     const rows = [
-      ["landscape", live, "Horizontal"],
-      ["portrait", dual, "Vertical"],
+      ["landscape", relays ? Boolean(relays.landscapeActive) : live, "Horizontal"],
+      ["portrait", relays ? Boolean(relays.portraitActive) : dual, "Vertical"],
     ];
     rows.forEach((row) => {
       const stateText = document.querySelector(`[data-port-state="${row[0]}"]`);
@@ -8065,6 +8100,8 @@
     if (pathInput) pathInput.value = goliveReadPath();
     void goliveDiagnose(pathInput ? pathInput.value : "");
     void goliveRefreshSdk();
+    void golivePollLiveState();
+    setInterval(() => void golivePollLiveState(), GOLIVE_POLL_MS);
     document.querySelectorAll("[data-golive-mode]").forEach((tab) => {
       tab.addEventListener("click", () => goliveSetMode(tab.dataset.goliveMode || "cookies"));
     });
