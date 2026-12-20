@@ -357,6 +357,37 @@ describe("unified rule gift filters", () => {
     expect(() => decode({ types: ["gift"], giftIds: ["5655", "rose"] })).toThrow();
     expect(() => decode({ types: ["gift"], giftIds: [""] })).toThrow();
   });
+  it("accepts optional diamond tier metadata on triggers and conflicts", () => {
+    expect(decode({ types: ["gift"], giftIds: ["5655", "8183"], diamondTier: 5 })).toEqual({
+      types: ["gift"],
+      giftIds: ["5655", "8183"],
+      diamondTier: 5,
+    });
+    expect(decode({ types: ["gift"], giftName: "Rosa", diamondTier: 0 })).toEqual({
+      types: ["gift"],
+      giftName: "Rosa",
+      diamondTier: 0,
+    });
+    for (const diamondTier of [-1, 1.5, "5", 10_000_001]) {
+      expect(() => decode({ types: ["gift"], giftIds: ["5655"], diamondTier })).toThrow();
+    }
+    expect(
+      Schema.is(RuleGiftOverlap)({
+        giftId: "5655",
+        diamondTier: 1,
+        ruleIds: ["a", "b"],
+        ruleNames: ["A", "B"],
+      }),
+    ).toBe(true);
+    expect(
+      Schema.is(RuleGiftOverlap)({
+        giftId: "5655",
+        diamondTier: -1,
+        ruleIds: ["a", "b"],
+        ruleNames: ["A", "B"],
+      }),
+    ).toBe(false);
+  });
   it("validates optional rule priority and simulation conflict metadata", () => {
     const rule = Schema.decodeUnknownSync(UnifiedRule)({
       id: "priority-rule",

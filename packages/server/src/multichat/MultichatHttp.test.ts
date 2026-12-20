@@ -599,6 +599,83 @@ describe("many-to-one gift rules and deterministic precedence", () => {
     }),
   );
 
+  it.live("persists diamond tier metadata and surfaces it on overlapping tier rules", () =>
+    serve({ dataDir: dataDir() }, async (base) => {
+      const tierOneRule = {
+        id: "tier-one-sound",
+        name: "Tier 1 diamante",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftIds: ["5655", "8183"], diamondTier: 1 },
+        steps: [{ kind: "speak", text: "Regalo de un diamante" }],
+        introSound: { kind: "sound", url: "/media/tier-one.mp3", volume: 0.8 },
+        priority: 5,
+      };
+      const tierOneSpeak = {
+        id: "tier-one-speak",
+        name: "Voz tier 1 diamante",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftIds: ["5655"], diamondTier: 1 },
+        steps: [{ kind: "speak", text: "Tier uno" }],
+        priority: 3,
+      };
+      const legacyRule = {
+        id: "legacy-rose",
+        name: "Rosa heredada",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftId: "7171" },
+        steps: [{ kind: "speak", text: "Rosa" }],
+        introSound: { kind: "sound", url: "/media/legacy.mp3", volume: 0.8 },
+      };
+      expect(
+        (
+          await put(base, "/api/multichat/rules", {
+            revision: 0,
+            rules: [{ ...tierOneRule, priority: 10 }, tierOneSpeak, legacyRule],
+          })
+        ).status,
+      ).toBe(200);
+
+      const saved = await json(await fetch(`${base.http}/api/multichat/rules`));
+      const stored = saved.rules.find((rule: Msg) => rule.id === "tier-one-sound");
+      expect(stored.trigger.diamondTier).toBe(1);
+      expect(stored.trigger.giftIds).toEqual(["5655", "8183"]);
+      expect(stored.trigger.giftId).toBeUndefined();
+      const legacyStored = saved.rules.find((rule: Msg) => rule.id === "legacy-rose");
+      expect(legacyStored.trigger.giftId).toBe("7171");
+      expect(legacyStored.trigger.giftIds).toBeUndefined();
+      expect(legacyStored.trigger.diamondTier).toBeUndefined();
+
+      const result = await json(
+        await simulate(base, {
+          platform: "tiktok",
+          type: "gift",
+          username: "fan",
+          giftId: "5655",
+          giftName: "Rosa",
+          giftCount: 1,
+          giftCoins: 1,
+          live: false,
+        }),
+      );
+      expect(result.actions.map((action: Msg) => action.ruleId)).toEqual([
+        "tier-one-sound",
+        "tier-one-speak",
+      ]);
+      // Every overlapping rule targets the same diamond tier, so the conflict surfaces it.
+      expect(result.conflicts).toEqual([
+        {
+          giftId: "5655",
+          diamondTier: 1,
+          ruleIds: ["tier-one-sound", "tier-one-speak"],
+          ruleNames: ["Tier 1 diamante", "Voz tier 1 diamante"],
+        },
+      ]);
+    }),
+  );
+
   it.live("prioritizes matching rules with the same specificity by explicit priority", () =>
     serve({ dataDir: dataDir() }, async (base) => {
       const low = {

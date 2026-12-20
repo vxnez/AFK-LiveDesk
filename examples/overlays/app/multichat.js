@@ -2525,8 +2525,17 @@
   }
 
   function giftOptionLabel(gift) {
-    const price = gift.diamondCount !== undefined ? ` · ${gift.diamondCount} 💎` : "";
+    const diamonds = giftDiamondCost(gift);
+    const price = diamonds === null ? "" : ` · ${diamonds} 💎`;
     return `${gift.name}${price}`;
+  }
+
+  /** Normalizes the catalog diamond price: accepts `diamondCount`, `diamonds` or `diamondCost`. */
+  function giftDiamondCost(gift) {
+    const raw = gift?.diamondCount ?? gift?.diamonds ?? gift?.diamondCost;
+    if (raw === undefined || raw === null || raw === "") return null;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? Math.trunc(value) : null;
   }
 
   function ruleGiftIdList(trigger) {
@@ -2555,7 +2564,13 @@
     for (const rule of state.rules?.rules || []) {
       if (!rule.enabled || rule.id === excludeId) continue;
       const shared = ruleGiftIdList(rule.trigger).filter((id) => wanted.has(id));
-      if (shared.length) overlaps.push({ name: rule.name || rule.id, giftIds: shared });
+      if (!shared.length) continue;
+      const tier = Number(rule.trigger?.diamondTier);
+      overlaps.push({
+        name: rule.name || rule.id,
+        giftIds: shared,
+        ...(Number.isInteger(tier) && tier >= 0 ? { diamondTier: tier } : {}),
+      });
     }
     return overlaps;
   }
@@ -2592,6 +2607,59 @@
     deselectVisible.type = "button";
     const clear = el("button", "btn btn-small gift-picker-clear", "Limpiar");
     clear.type = "button";
+    // Diamond tier filter: quick pills for common prices plus a min/max range for custom values.
+    const tierRow = el("div", "gift-picker-tiers");
+    const tierPills = el("div", "gift-picker-tier-pills");
+    tierPills.setAttribute("role", "group");
+    tierPills.setAttribute("aria-label", "Filtrar regalos por diamantes");
+    const tierPresets = [
+      { value: "all", label: "Todos" },
+      { value: "1", label: "1 💎" },
+      { value: "5", label: "5 💎" },
+      { value: "10", label: "10 💎" },
+      { value: "50", label: "50 💎" },
+      { value: "100", label: "100 💎" },
+    ];
+    const tierMin = document.createElement("input");
+    tierMin.type = "number";
+    tierMin.min = "0";
+    tierMin.step = "1";
+    tierMin.placeholder = "mín 💎";
+    tierMin.className = "gift-picker-tier-input";
+    tierMin.setAttribute("aria-label", "Diamantes mínimos");
+    const tierMax = document.createElement("input");
+    tierMax.type = "number";
+    tierMax.min = "0";
+    tierMax.step = "1";
+    tierMax.placeholder = "máx 💎";
+    tierMax.className = "gift-picker-tier-input";
+    tierMax.setAttribute("aria-label", "Diamantes máximos");
+    const applyTierRange = el("button", "btn btn-small gift-picker-tier-apply", "Filtrar");
+    applyTierRange.type = "button";
+    applyTierRange.title = "Aplicar un rango de diamantes (un solo valor = tier exacto)";
+    const selectTier = el("button", "btn btn-small gift-picker-tier-select", "Seleccionar tier");
+    selectTier.type = "button";
+    selectTier.title = "Seleccionar todos los regalos del filtro de diamantes activo";
+    const clearTier = el("button", "btn btn-small gift-picker-tier-clear", "Quitar tier");
+    clearTier.type = "button";
+    clearTier.title = "Quitar los regalos del filtro de diamantes activo";
+    const tierRangeError = el("small", "condition-help gift-picker-tier-error");
+    tierRangeError.hidden = true;
+    const tierButtons = tierPresets.map((preset) => {
+      const button = el("button", "btn btn-small gift-picker-tier-btn", preset.label);
+      button.type = "button";
+      button.dataset.tier = preset.value;
+      button.setAttribute("aria-pressed", "false");
+      button.addEventListener("click", () => {
+        tierMin.value = preset.value === "all" ? "" : preset.value;
+        tierMax.value = "";
+        tierRangeError.hidden = true;
+        setTier(preset.value === "all" ? { mode: "all" } : { mode: "exact", exact: Number(preset.value) });
+      });
+      tierPills.appendChild(button);
+      return button;
+    });
+    tierRow.append(tierPills, tierMin, tierMax, applyTierRange, selectTier, clearTier, tierRangeError);
     const grid = el("div", "gift-picker-grid");
     grid.setAttribute("role", "group");
     grid.setAttribute("aria-label", parameter.label);
@@ -2599,26 +2667,38 @@
     status.setAttribute("aria-live", "polite");
     const notice = el("p", "form-note rule-gift-overlap");
     notice.hidden = true;
-    tools.append(search, selectedOnlyLabel, selectVisible, deselectVisible, clear);
+    tools.append(search, selectedOnlyLabel, selectVisible, deselectVisible, clear, tierRow);
     wrapper.append(label, help, tools, grid, status, notice);
-    giftPickerControllers.set(wrapper, { selectedIds: () => [...selected] });
+    giftPickerControllers.set(wrapper, {
+      selectedIds: () => [...selected],
+      selectedTier: () => selectedTier(),
+    });
 
     let catalog = null;
+    const originalTier = Number(trigger?.diamondTier);
+    let tierFilter =
+      Number.isInteger(originalTier) && originalTier >= 0
+        ? { mode: "exact", exact: originalTier }
+        : { mode: "all" };
+    if (tierFilter.mode === "exact") tierMin.value = String(tierFilter.exact);
 
     const allItems = () => {
       const list = [];
       const seen = new Set();
       for (const gift of catalog || []) {
         const id = String(gift.giftId);
+        const diamonds = giftDiamondCost(gift);
         seen.add(id);
         list.push({
           id,
           name: gift.name || `Regalo ${id}`,
-          price: gift.diamondCount !== undefined ? `${gift.diamondCount} 💎` : "",
+          diamonds,
+          price: diamonds === null ? "" : `${diamonds} 💎`,
         });
       }
       for (const id of selected) {
-        if (!seen.has(id)) list.push({ id, name: `Regalo ${id} (fuera del catálogo)`, price: "" });
+        if (!seen.has(id))
+          list.push({ id, name: `Regalo ${id} (fuera del catálogo)`, diamonds: null, price: "" });
       }
       return list;
     };
@@ -2632,16 +2712,60 @@
       );
     };
 
+    const tierMatches = (item) => {
+      if (tierFilter.mode === "exact") return item.diamonds === tierFilter.exact;
+      if (tierFilter.mode === "range")
+        return (
+          item.diamonds !== null && item.diamonds >= tierFilter.min && item.diamonds <= tierFilter.max
+        );
+      return true;
+    };
+
+    const tierLabel = () => {
+      if (tierFilter.mode === "exact") return `${tierFilter.exact} 💎`;
+      if (tierFilter.mode === "range") return `${tierFilter.min}–${tierFilter.max} 💎`;
+      return "";
+    };
+
+    const tierMatchesAll = () => allItems().filter(tierMatches);
+
+    const selectedTier = () => {
+      if (!selected.size) return undefined;
+      const candidate = tierFilter.mode === "exact" ? tierFilter.exact : originalTier;
+      if (!Number.isInteger(candidate) || candidate < 0) return undefined;
+      const items = allItems();
+      const matches = [...selected].every((id) => {
+        const item = items.find((entry) => entry.id === id);
+        return item !== undefined && item.diamonds === candidate;
+      });
+      return matches ? candidate : undefined;
+    };
+
     const visibleItems = () => {
-      const items = searchMatches();
+      const items = searchMatches().filter(tierMatches);
       return selectedOnly.checked ? items.filter((item) => selected.has(item.id)) : items;
+    };
+
+    const setTier = (next) => {
+      tierFilter = next;
+      const active = next.mode === "all" ? "all" : next.mode === "exact" ? String(next.exact) : "";
+      for (const button of tierButtons) {
+        const on = button.dataset.tier === active;
+        button.classList.toggle("is-active", on);
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+      }
+      draw();
+      updateSummary();
     };
 
     const updateSummary = () => {
       const ids = [...selected];
+      const tier = tierLabel();
       status.textContent = ids.length
-        ? `${ids.length} regalo(s): ${ids.map(giftLabelForId).join(", ")}`
-        : "Cualquier regalo (sin filtro por ID).";
+        ? `${ids.length} regalo(s)${tier ? ` · tier ${tier}` : ""}: ${ids.map(giftLabelForId).join(", ")}`
+        : tier
+          ? `Sin regalos seleccionados · filtro tier ${tier}.`
+          : "Cualquier regalo (sin filtro por ID).";
       const conflicts = ruleGiftOverlaps(ids, state.editingRule);
       if (!conflicts.length) {
         notice.hidden = true;
@@ -2650,15 +2774,28 @@
       }
       notice.hidden = false;
       notice.textContent = `⚠ Posible solapamiento: ${conflicts
-        .map((item) => `«${item.name}» comparte ${item.giftIds.map(giftLabelForId).join(", ")}`)
+        .map(
+          (item) =>
+            `«${item.name}»${item.diamondTier !== undefined ? ` (tier ${item.diamondTier} 💎)` : ""} comparte ${item.giftIds.map(giftLabelForId).join(", ")}`,
+        )
         .join(
           "; ",
         )}. Se aplicará primero la coincidencia exacta y luego la prioridad; el audio duplicado se omite.`;
     };
 
+    const syncTierActions = () => {
+      const matching = tierFilter.mode === "all" ? [] : tierMatchesAll();
+      const remaining = matching.filter((item) => !selected.has(item.id));
+      const selectedMatching = matching.filter((item) => selected.has(item.id));
+      selectTier.textContent = tierFilter.mode === "all" ? "Seleccionar tier" : `Seleccionar tier (${matching.length})`;
+      clearTier.textContent = tierFilter.mode === "all" ? "Quitar tier" : `Quitar tier (${selectedMatching.length})`;
+      selectTier.disabled = !catalog || tierFilter.mode === "all" || remaining.length === 0;
+      clearTier.disabled = tierFilter.mode === "all" || selectedMatching.length === 0;
+    };
+
     const syncActions = () => {
       const hasQuery = search.value.trim().length > 0;
-      const matches = catalog ? searchMatches() : [];
+      const matches = catalog ? searchMatches().filter(tierMatches) : [];
       const remaining = matches.filter((item) => !selected.has(item.id));
       const selectedMatches = matches.filter((item) => selected.has(item.id));
       selectVisible.textContent = hasQuery ? "Seleccionar visibles" : "Seleccionar todos";
@@ -2666,6 +2803,7 @@
       selectVisible.disabled = !catalog || remaining.length === 0;
       deselectVisible.disabled = selectedMatches.length === 0;
       clear.disabled = selected.size === 0;
+      syncTierActions();
     };
 
     const draw = () => {
@@ -2677,14 +2815,17 @@
       const all = allItems();
       const items = visibleItems();
       if (!items.length) {
+        const tier = tierLabel();
         let message = "Ningún regalo coincide con la búsqueda.";
         if (!all.length) {
           message =
             "No se pudo cargar el catálogo; puedes filtrar por nombre o escribir el ID en el campo de nombre.";
-        } else if (selectedOnly.checked && !search.value.trim()) {
+        } else if (selectedOnly.checked && !search.value.trim() && tierFilter.mode === "all") {
           message = "No hay regalos seleccionados.";
         } else if (selectedOnly.checked) {
           message = "Ningún regalo seleccionado coincide con la búsqueda.";
+        } else if (tierFilter.mode !== "all") {
+          message = `Ningún regalo coincide con el filtro de diamantes${tier ? ` (${tier})` : ""}.`;
         }
         grid.replaceChildren(el("p", "condition-help", message));
         return;
@@ -2727,15 +2868,38 @@
 
     search.addEventListener("input", draw);
     selectedOnly.addEventListener("change", draw);
+    applyTierRange.addEventListener("click", () => {
+      const minRaw = tierMin.value.trim();
+      const maxRaw = tierMax.value.trim();
+      if (!minRaw && !maxRaw) {
+        tierRangeError.hidden = true;
+        setTier({ mode: "all" });
+        return;
+      }
+      const min = minRaw === "" ? 0 : Number(minRaw);
+      const max = maxRaw === "" ? undefined : Number(maxRaw);
+      const valid =
+        Number.isInteger(min) &&
+        min >= 0 &&
+        (max === undefined || (Number.isInteger(max) && max >= min));
+      if (!valid) {
+        tierRangeError.hidden = false;
+        tierRangeError.textContent = "Rango de diamantes inválido: usa enteros iguales o mayores que 0.";
+        return;
+      }
+      tierRangeError.hidden = true;
+      if (max === undefined || max === min) setTier({ mode: "exact", exact: min });
+      else setTier({ mode: "range", min, max });
+    });
     selectVisible.addEventListener("click", () => {
       if (!catalog) return;
-      for (const item of searchMatches()) selected.add(item.id);
+      for (const item of searchMatches().filter(tierMatches)) selected.add(item.id);
       draw();
       updateSummary();
     });
     deselectVisible.addEventListener("click", () => {
       if (!catalog) return;
-      for (const item of searchMatches()) selected.delete(item.id);
+      for (const item of searchMatches().filter(tierMatches)) selected.delete(item.id);
       draw();
       updateSummary();
     });
@@ -2744,9 +2908,20 @@
       draw();
       updateSummary();
     });
+    selectTier.addEventListener("click", () => {
+      if (!catalog || tierFilter.mode === "all") return;
+      for (const item of tierMatchesAll()) selected.add(item.id);
+      draw();
+      updateSummary();
+    });
+    clearTier.addEventListener("click", () => {
+      if (tierFilter.mode === "all") return;
+      for (const item of tierMatchesAll()) selected.delete(item.id);
+      draw();
+      updateSummary();
+    });
 
-    draw();
-    updateSummary();
+    setTier(tierFilter);
     void loadGifts().then((gifts) => {
       if (!wrapper.isConnected) return;
       catalog = Array.isArray(gifts) ? gifts : [];
@@ -3026,6 +3201,8 @@
         ),
       ];
       if (ids.length) values.giftIds = ids;
+      const tier = controller?.selectedTier?.();
+      if (Number.isInteger(tier) && tier >= 0) values.diamondTier = tier;
     }
     for (const [min, max, label] of [
       ["minLength", "maxLength", "longitud"],

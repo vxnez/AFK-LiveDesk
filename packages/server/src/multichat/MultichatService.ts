@@ -421,9 +421,17 @@ const giftRuleOverlaps = (rules: ReadonlyArray<UnifiedRule>): ReadonlyArray<Rule
     const owners = byGift.get(giftId) ?? [];
     if (owners.length < 2) continue;
     const named = owners.find((rule) => rule.trigger.giftName)?.trigger.giftName;
+    // Surface the diamond tier only when every overlapping rule agrees on it, so the
+    // indicator never claims a tier that one of the rules does not target.
+    const tiers = new Set(owners.map((rule) => rule.trigger.diamondTier));
+    const tier =
+      tiers.size === 1 && owners[0]?.trigger.diamondTier !== undefined
+        ? owners[0].trigger.diamondTier
+        : undefined;
     overlaps.push({
       giftId,
       ...(named ? { giftName: named } : {}),
+      ...(tier !== undefined ? { diamondTier: tier } : {}),
       ruleIds: owners.map((rule) => rule.id),
       ruleNames: owners.map((rule) => rule.name),
     });

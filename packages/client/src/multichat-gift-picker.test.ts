@@ -43,12 +43,42 @@ describe("Multichat multi-gift rule picker", () => {
   it("reads live selected ids even when search or selected-only hides checkboxes", async () => {
     const js = await readRepoFile("examples/overlays/app/multichat.js");
     expect(js).toContain("const giftPickerControllers = new WeakMap();");
-    expect(js).toContain("giftPickerControllers.set(wrapper, { selectedIds: () => [...selected] });");
+    expect(js).toContain("giftPickerControllers.set(wrapper, {");
+    expect(js).toContain("selectedIds: () => [...selected],");
+    expect(js).toContain("selectedTier: () => selectedTier(),");
     const read = js.slice(js.indexOf("function readRuleConditions"), js.indexOf("function renderRuleActions"));
     expect(read).toContain("giftPickerControllers.get(giftPicker)");
     expect(read).toContain("controller.selectedIds()");
     expect(read).toContain("if (ids.length) values.giftIds = ids;");
+    expect(read).toContain("if (Number.isInteger(tier) && tier >= 0) values.diamondTier = tier;");
     expect(read).toContain('container.querySelectorAll("[data-param]")');
+  });
+
+  it("filters gifts by diamond tier and exposes one-click tier bulk actions", async () => {
+    const js = await readRepoFile("examples/overlays/app/multichat.js");
+    for (const marker of [
+      "function giftDiamondCost(gift)",
+      "gift?.diamondCount ?? gift?.diamonds ?? gift?.diamondCost",
+      "gift-picker-tiers",
+      "gift-picker-tier-btn",
+      "Seleccionar tier",
+      "Quitar tier",
+      "const tierMatches = (item) =>",
+      "if (tierFilter.mode === \"exact\") return item.diamonds === tierFilter.exact;",
+      "tierFilter.mode === \"range\"",
+    ]) {
+      expect(js).toContain(marker);
+    }
+    const css = await readRepoFile("examples/overlays/app/multichat.css");
+    for (const marker of [
+      ".gift-picker-tiers",
+      ".gift-picker-tier-pills",
+      ".gift-picker-tier-btn.is-active",
+      ".gift-picker-tier-input",
+      ".gift-picker-tier-error",
+    ]) {
+      expect(css).toContain(marker);
+    }
   });
 
   it("normalizes legacy trigger gift ids and preserves giftName", async () => {

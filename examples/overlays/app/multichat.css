@@ -2059,6 +2059,36 @@ html[data-compact="1"] .chat-line {
   opacity: 0.45;
   cursor: not-allowed;
 }
+.gift-picker-tiers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 100%;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+}
+.gift-picker-tier-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.gift-picker-tier-btn.is-active {
+  border-color: var(--accent, var(--border-strong));
+  background: var(--accent-soft, var(--panel-2));
+  color: var(--text);
+}
+.gift-picker-tier-input {
+  width: 72px;
+  min-width: 56px;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+.gift-picker-tier-error {
+  flex: 1 1 100%;
+  color: var(--color-status-warning-ink);
+  margin: 0;
+}
 .gift-picker-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

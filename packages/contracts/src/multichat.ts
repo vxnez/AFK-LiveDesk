@@ -1030,6 +1030,8 @@ export type RewardShopState = typeof RewardShopState.Type;
 const TriggerText = Schema.String.check(Schema.isMaxLength(100));
 /** Gift ids arrive as numbers from TikTok and are normalized to decimal strings. */
 const GiftId = Schema.String.check(Schema.isPattern(/^\d{1,20}$/));
+/** Non-negative integer diamond cost (TikTok gift catalog prices). */
+const DiamondCost = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10_000_000 }));
 
 export const UnifiedRuleTrigger = Schema.Struct({
   /** Empty means every normalized event type below. */
@@ -1072,6 +1074,12 @@ export const UnifiedRuleTrigger = Schema.Struct({
    * (many-to-one). Combined with the legacy `giftId` (deduplicated) during evaluation.
    */
   giftIds: Schema.optionalKey(Schema.Array(GiftId).check(Schema.isMaxLength(200))),
+  /**
+   * Informational snapshot of the diamond tier the gift selection came from.
+   * `giftIds` stays the source of truth for matching: refreshing the catalog never changes
+   * which gifts a saved rule fires for. Evaluation ignores this field.
+   */
+  diamondTier: Schema.optionalKey(DiamondCost),
   /** Only events from this platform username, case-insensitive. */
   username: Schema.optionalKey(TriggerText),
   /** Only actions by moderators. */
@@ -1183,6 +1191,8 @@ export type SimulatedAction = typeof SimulatedAction.Type;
 export const RuleGiftOverlap = Schema.Struct({
   giftId: GiftId,
   giftName: Schema.optionalKey(TriggerText),
+  /** Shared diamond tier when every overlapping rule was saved with the same tier metadata. */
+  diamondTier: Schema.optionalKey(DiamondCost),
   ruleIds: Schema.Array(Schema.String),
   ruleNames: Schema.Array(Schema.String),
 });
