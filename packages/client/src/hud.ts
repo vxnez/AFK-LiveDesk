@@ -181,6 +181,52 @@ export function hudEventAllowed(filters: HudFilters, type: string): boolean {
   return filters[hudEventBucket(type)] !== false;
 }
 
+const VIEWER_COUNT_EVENT_TYPES: readonly string[] = ["viewers", "viewerCount", "viewersUpdate"];
+
+/**
+ * Whether an event type only carries a viewer counter. These events drive the header
+ * counters and have no user behind them, so they never render as feed rows.
+ */
+export function isViewerCountEvent(type: string): boolean {
+  return VIEWER_COUNT_EVENT_TYPES.includes(type);
+}
+
+/**
+ * Whether an event of the given type may appear as a feed row in the HUD. Viewer-count
+ * events are always excluded: the `viewers` filter controls the counter bar, not the feed.
+ */
+export function hudFeedAllowed(filters: HudFilters, type: string): boolean {
+  return !isViewerCountEvent(type) && hudEventAllowed(filters, type);
+}
+
+const DISPLAY_NAME_FIELDS = [
+  "nickname",
+  "displayName",
+  "username",
+  "uniqueId",
+  "name",
+  "userName",
+] as const;
+
+/**
+ * Pick the most readable name from a user payload. Empty and whitespace-only fields are
+ * skipped, so a genuine user never falls back to the placeholder while any name field
+ * is available.
+ */
+export function hudDisplayName(user: unknown, fallback = "Alguien"): string {
+  if (typeof user === "object" && user !== null) {
+    const source = user as Record<string, unknown>;
+    for (const field of DISPLAY_NAME_FIELDS) {
+      const value = source[field];
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (trimmed.length > 0) return trimmed;
+      }
+    }
+  }
+  return fallback;
+}
+
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
   const parsed = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(parsed)) return fallback;

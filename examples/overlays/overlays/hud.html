@@ -811,8 +811,17 @@
         .then((mod) => ({
           normalize: typeof mod.normalizeHudConfig === "function" ? mod.normalizeHudConfig : null,
           allowed: typeof mod.hudEventAllowed === "function" ? mod.hudEventAllowed : null,
+          feedAllowed: typeof mod.hudFeedAllowed === "function" ? mod.hudFeedAllowed : null,
+          isViewerCount: typeof mod.isViewerCountEvent === "function" ? mod.isViewerCountEvent : null,
+          displayName: typeof mod.hudDisplayName === "function" ? mod.hudDisplayName : null,
         }))
-        .catch(() => ({ normalize: null, allowed: null }));
+        .catch(() => ({
+          normalize: null,
+          allowed: null,
+          feedAllowed: null,
+          isViewerCount: null,
+          displayName: null,
+        }));
 
       // ---- Overlay Appearance (parametric) ----
       const { parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } =
@@ -987,7 +996,38 @@
       }
 
       function nameOf(user) {
-        return user?.nickname || user?.displayName || user?.username || user?.uniqueId || "Alguien";
+        if (hudHelpers.displayName) {
+          try {
+            return hudHelpers.displayName(user);
+          } catch (error) {
+            console.warn("[HUD] nombre inválido, usando el nombre local", error);
+          }
+        }
+        const candidates = [
+          user?.nickname,
+          user?.displayName,
+          user?.username,
+          user?.uniqueId,
+          user?.name,
+          user?.userName,
+        ];
+        for (const candidate of candidates) {
+          if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+        }
+        return "Alguien";
+      }
+
+      const FALLBACK_VIEWER_COUNT_TYPES = new Set(["viewers", "viewerCount", "viewersUpdate"]);
+
+      function isViewerCountType(type) {
+        if (hudHelpers.isViewerCount) {
+          try {
+            return hudHelpers.isViewerCount(type);
+          } catch (error) {
+            console.warn("[HUD] tipo de evento inválido", error);
+          }
+        }
+        return FALLBACK_VIEWER_COUNT_TYPES.has(type);
       }
 
       function giftNameEs(name) {
@@ -1405,7 +1445,12 @@
       }
 
       // Keeps the event in memory so the feed can be re-rendered when the filters change.
+      // Viewer-count events only drive the header counters: they never enter the feed.
       function pushFeedEvent(event) {
+        if (isViewerCountType(event.type)) {
+          notifyCustomHandlers(event);
+          return;
+        }
         state.feed.push(event);
         while (state.feed.length > state.maxFeedItems) state.feed.shift();
         if (eventAllowed(event.type)) addFeedItem(event);
@@ -1443,6 +1488,15 @@
       }
 
       function eventAllowed(type) {
+        if (hudHelpers.feedAllowed) {
+          try {
+            return hudHelpers.feedAllowed(currentFilters(), type);
+          } catch (error) {
+            console.warn("[HUD] filtro inválido, se aplica el filtro local", error);
+            return !isViewerCountType(type);
+          }
+        }
+        if (isViewerCountType(type)) return false;
         if (!hudHelpers.allowed) return true;
         try {
           return hudHelpers.allowed(currentFilters(), type);

@@ -5,9 +5,12 @@ import {
   HUD_FILTER_KEYS,
   HUD_FILTER_LABELS,
   HUD_POSITION_PRESETS,
+  hudDisplayName,
   hudEventAllowed,
   hudEventBucket,
+  hudFeedAllowed,
   hudPositionForPreset,
+  isViewerCountEvent,
   normalizeHudConfig,
 } from "./hud.ts";
 
@@ -146,6 +149,62 @@ describe("hudEventAllowed", () => {
   });
 });
 
+describe("isViewerCountEvent", () => {
+  it("recognizes every viewer-count event type", () => {
+    expect(isViewerCountEvent("viewers")).toBe(true);
+    expect(isViewerCountEvent("viewerCount")).toBe(true);
+    expect(isViewerCountEvent("viewersUpdate")).toBe(true);
+  });
+
+  it("does not match user events", () => {
+    for (const type of ["chat", "gift", "follow", "subscribe", "share", "raid", "join"]) {
+      expect(isViewerCountEvent(type)).toBe(false);
+    }
+  });
+});
+
+describe("hudFeedAllowed", () => {
+  it("never lets viewer-count events into the feed, even with the viewers filter on", () => {
+    const filters = { ...HUD_DEFAULT_CONFIG.filters, viewers: true };
+    expect(hudFeedAllowed(filters, "viewers")).toBe(false);
+    expect(hudFeedAllowed(filters, "viewerCount")).toBe(false);
+    expect(hudFeedAllowed(filters, "viewersUpdate")).toBe(false);
+  });
+
+  it("keeps applying the configured filters to user events", () => {
+    expect(hudFeedAllowed(HUD_DEFAULT_CONFIG.filters, "chat")).toBe(true);
+    expect(hudFeedAllowed({ ...HUD_DEFAULT_CONFIG.filters, chat: false }, "chat")).toBe(false);
+    expect(hudFeedAllowed({ ...HUD_DEFAULT_CONFIG.filters, gifts: false }, "gift")).toBe(false);
+    expect(hudFeedAllowed(HUD_DEFAULT_CONFIG.filters, "gift")).toBe(true);
+  });
+});
+
+describe("hudDisplayName", () => {
+  it("prefers the display name over the username", () => {
+    expect(hudDisplayName({ platform: "tiktok", username: "ana_tt", displayName: "Ana" })).toBe("Ana");
+    expect(hudDisplayName({ platform: "tiktok", username: "ana_tt" })).toBe("ana_tt");
+  });
+
+  it("falls back to alternative name fields before the placeholder", () => {
+    expect(hudDisplayName({ nickname: "Nico" })).toBe("Nico");
+    expect(hudDisplayName({ uniqueId: "unique_ana" })).toBe("unique_ana");
+    expect(hudDisplayName({ name: "Name" })).toBe("Name");
+    expect(hudDisplayName({ userName: "user_name" })).toBe("user_name");
+  });
+
+  it("skips empty and whitespace-only fields", () => {
+    expect(hudDisplayName({ displayName: "   ", username: "  real_user  " })).toBe("real_user");
+    expect(hudDisplayName({ displayName: "", username: "" })).toBe("Alguien");
+  });
+
+  it("uses the placeholder only when the user has no readable name", () => {
+    expect(hudDisplayName(undefined)).toBe("Alguien");
+    expect(hudDisplayName(null)).toBe("Alguien");
+    expect(hudDisplayName({})).toBe("Alguien");
+    expect(hudDisplayName({}, "Someone")).toBe("Someone");
+  });
+});
+
 describe("hudPositionForPreset", () => {
   const screen = { width: 1920, height: 1080, hudWidth: 420, hudHeight: 600, margin: 16 };
 
@@ -210,6 +269,28 @@ describe("HUD contract with the overlay pages", () => {
     expect(html).toContain('data-panel="updates"');
     expect(html).toContain("HUD Flotante");
     expect(html).toContain('data-panel="hud"');
+  });
+
+  it("keeps viewer-count events out of the feed while the counters still read them", async () => {
+    const html = await readRepoFile("examples/overlays/overlays/hud.html");
+    // The feed filter uses the shared helper that always excludes viewer-count events.
+    expect(html).toContain("hudHelpers.feedAllowed");
+    expect(html).toContain("hudHelpers.isViewerCount");
+    // Viewer events are skipped before entering the in-memory feed.
+    const skipAt = html.indexOf("if (isViewerCountType(event.type)) {");
+    const pushAt = html.indexOf("state.feed.push(event);");
+    expect(skipAt).toBeGreaterThan(-1);
+    expect(pushAt).toBeGreaterThan(skipAt);
+    expect(html).toContain("if (isViewerCountType(type)) return false;");
+    // The header counter reducer still receives every viewer event.
+    expect(html).toContain("handleViewerUpdate(event);");
+    expect(html).toContain('if (event.type === "viewers") count = event.viewers ?? 0;');
+  });
+
+  it("resolves HUD display names through the shared fallback chain", async () => {
+    const html = await readRepoFile("examples/overlays/overlays/hud.html");
+    expect(html).toContain("hudHelpers.displayName");
+    expect(html).toContain("for (const candidate of candidates)");
   });
 
   it("lets the HUD panel fill the resized window and keeps viewer chips from overlapping", async () => {
