@@ -338,6 +338,43 @@ export const PlatformStatus = Schema.Struct({
 });
 export type PlatformStatus = typeof PlatformStatus.Type;
 
+/**
+ * Legacy overlay base theme. Accepted so saved settings and older clients still decode, but
+ * overlays and the floating HUD always render with a fixed neutral glass surface and ignore it.
+ */
+export const OverlayBaseTheme = Schema.Literals(["light", "dark", "auto"]);
+export type OverlayBaseTheme = typeof OverlayBaseTheme.Type;
+
+/**
+ * Parametric overlay appearance configuration.
+ * All numeric fields are clamped to their valid ranges by the normalization helper.
+ */
+export const OverlayAppearance = Schema.Struct({
+  /** Deprecated and ignored by overlays (kept for saved-settings compatibility). */
+  baseTheme: Schema.optionalKey(OverlayBaseTheme),
+  /** Overall opacity of the overlay canvas (0-1). Applied to the root element. */
+  opacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  /** Card/panel surface alpha (0-1). Controls translucency of glass surfaces. */
+  translucentSurface: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  /** When true, the overlay canvas is transparent (for OBS Browser Source). */
+  transparentBackground: Schema.optionalKey(Schema.Boolean),
+  /** Backdrop blur strength in pixels (0-100). 0 disables glass blur. */
+  glassBlur: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  /** Border radius in pixels (0-50) for cards, panels, and alert bubbles. */
+  borderRadius: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 50 }))),
+  /** Border opacity (0-1) for glass surface borders. */
+  borderOpacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  /** Shadow intensity (0-1) for elevation and depth. */
+  shadowIntensity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  /** Density/padding scale (0.5-2). 1 = default spacing; <1 = compact; >1 = spacious. */
+  density: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0.5, maximum: 2 }))),
+  /** Global font scale multiplier (0.75-1.5). */
+  fontScale: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0.75, maximum: 1.5 }))),
+  /** Restrained accent tone as a CSS color string (e.g. "#334155"). No gradients. */
+  accentTone: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+});
+export type OverlayAppearance = typeof OverlayAppearance.Type;
+
 export const ObsStatus = Schema.Struct({
   state: Schema.Literals(["disconnected", "connecting", "connected", "error"]),
   url: Schema.optionalKey(Schema.String),
@@ -345,6 +382,8 @@ export const ObsStatus = Schema.Struct({
   scenes: Schema.Array(Schema.String),
   error: Schema.optionalKey(Schema.String),
   connectedSince: Schema.optionalKey(Count),
+  /** Persisted overlay appearance, included so overlays can hydrate their initial state. */
+  appearance: Schema.optionalKey(OverlayAppearance),
 });
 export type ObsStatus = typeof ObsStatus.Type;
 
@@ -578,40 +617,6 @@ export const ChatSettings = Schema.Struct({
 });
 export type ChatSettings = typeof ChatSettings.Type;
 
-/** Base theme for overlay rendering. "auto" follows the system preference. */
-export const OverlayBaseTheme = Schema.Literals(["light", "dark", "auto"]);
-export type OverlayBaseTheme = typeof OverlayBaseTheme.Type;
-
-/**
- * Parametric overlay appearance configuration.
- * All numeric fields are clamped to their valid ranges by the normalization helper.
- */
-export const OverlayAppearance = Schema.Struct({
-  /** Base color scheme for overlays. "auto" respects prefers-color-scheme. */
-  baseTheme: Schema.optionalKey(OverlayBaseTheme),
-  /** Overall opacity of the overlay canvas (0-1). Applied to the root element. */
-  opacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
-  /** Card/panel surface alpha (0-1). Controls translucency of glass surfaces. */
-  translucentSurface: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
-  /** When true, the overlay canvas is transparent (for OBS Browser Source). */
-  transparentBackground: Schema.optionalKey(Schema.Boolean),
-  /** Backdrop blur strength in pixels (0-100). 0 disables glass blur. */
-  glassBlur: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
-  /** Border radius in pixels (0-50) for cards, panels, and alert bubbles. */
-  borderRadius: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 50 }))),
-  /** Border opacity (0-1) for glass surface borders. */
-  borderOpacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
-  /** Shadow intensity (0-1) for elevation and depth. */
-  shadowIntensity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
-  /** Density/padding scale (0.5-2). 1 = default spacing; <1 = compact; >1 = spacious. */
-  density: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0.5, maximum: 2 }))),
-  /** Global font scale multiplier (0.75-1.5). */
-  fontScale: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0.75, maximum: 1.5 }))),
-  /** Restrained accent tone as a CSS color string (e.g. "#334155"). No gradients. */
-  accentTone: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
-});
-export type OverlayAppearance = typeof OverlayAppearance.Type;
-
 export const ObsSettings = Schema.Struct({
   enabled: Schema.Boolean,
   url: Schema.String,
@@ -725,6 +730,7 @@ export const DEFAULT_MULTICHAT_SETTINGS: MultichatSettings = {
     hasPassword: false,
     autoConnect: false,
     appearance: {
+      // Legacy field kept in defaults so existing persisted settings stay compatible; ignored by overlays.
       baseTheme: "auto",
       opacity: 1,
       translucentSurface: 0.86,
@@ -809,36 +815,27 @@ export const MultichatServerMessage = Schema.Union([
 ]).pipe(Schema.toTaggedUnion("type"));
 export type MultichatServerMessage = typeof MultichatServerMessage.Type;
 
+/**
+ * Partial update for OBS settings and overlay appearance. Every field is optional so the
+ * dashboard can send small patches (an appearance slider, a preset, auto-connect) without
+ * resending the OBS connection fields; omitted fields keep their saved values.
+ */
 export const SaveObsSettingsRequest = Schema.Struct({
-  enabled: Schema.Boolean,
-  url: Schema.String.check(
-    Schema.isMaxLength(512),
-    Schema.isPattern(/^wss?:\/\/[^\s]+$/i, { expected: "a ws:// or wss:// URL" }),
+  enabled: Schema.optionalKey(Schema.Boolean),
+  url: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isMaxLength(512),
+      Schema.isPattern(/^wss?:\/\/[^\s]+$/i, { expected: "a ws:// or wss:// URL" }),
+    ),
   ),
   /** New password. Omit to keep the saved one. */
   password: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
   clearPassword: Schema.optionalKey(Schema.Boolean),
-  autoConnect: Schema.Boolean,
+  autoConnect: Schema.optionalKey(Schema.Boolean),
   /** Parametric overlay appearance settings. All fields optional; absent = keep current. */
-  appearance: Schema.optionalKey(
-    Schema.Struct({
-      baseTheme: Schema.optionalKey(OverlayBaseTheme),
-      opacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
-      translucentSurface: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
-      transparentBackground: Schema.optionalKey(Schema.Boolean),
-      glassBlur: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
-      borderRadius: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 50 }))),
-      borderOpacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
-      shadowIntensity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
-      density: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0.5, maximum: 2 }))),
-      fontScale: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0.75, maximum: 1.5 }))),
-      accentTone: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
-    }),
-  ),
+  appearance: Schema.optionalKey(OverlayAppearance),
   /** Presets of full overlay appearance configurations. Key = preset name, value = OverlayAppearance object. */
-  appearancePresets: Schema.optionalKey(
-    Schema.Record(Schema.String, OverlayAppearance),
-  ),
+  appearancePresets: Schema.optionalKey(Schema.Record(Schema.String, OverlayAppearance)),
 });
 export type SaveObsSettingsRequest = typeof SaveObsSettingsRequest.Type;
 

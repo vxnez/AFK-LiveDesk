@@ -21,19 +21,25 @@ To check an overlay without going live, use `username=demo`. It shows fake event
 ## Overlay appearance
 
 The **OBS Studio** page of the dashboard has an **Overlay appearance** panel that styles every overlay at once.
-Changes apply live to embedded previews and to OBS Browser Sources: the dashboard sends each change to the server
+Overlay URLs stay fixed and canonical: copying or displaying an OBS URL never appends or rewrites `ov_*` appearance
+parameters when you edit a control, so Browser Sources already added to OBS do not need a new URL. On load, every overlay
+hydrates the persisted `obs.appearance` from `GET /api/multichat/status` (the same appearance is included in
+`/ws/multichat` `snapshot` / `status` messages), then receives live updates through `/ws/multichat` (`settings.update`),
+iframe `postMessage`, and the `afklivedesk:appearance` `BroadcastChannel`. The dashboard sends each change to the server
 (`PUT /api/multichat/settings/obs`), broadcasts it over `/ws/multichat` (`settings.update`) and to open previews
 (iframe `postMessage` and `BroadcastChannel`), so all devices stay in sync. The live preview iframe is **never
 reloaded** by an appearance change — tokens are pushed into the running document, so test events and continuous
-tests keep flowing while you tweak the look. Use the **Copy full URL** button in the preview toolbar to copy the
-URL of the overlay currently shown in the preview, already carrying the per-overlay options plus the appearance
-parameters.
+tests keep flowing while you tweak the look. Use the **Copy full URL** button in the preview toolbar to copy the fixed
+URL of the overlay currently shown in the preview (per-overlay options only, without appearance parameters).
 
-Every overlay reads the same 11 parameters from its URL (and from the dashboard's live updates):
+Every overlay still accepts the same 10 parameters in its URL if you intentionally want to override fields for one
+Browser Source; explicit `ov_*` parameters stay pinned for that page while the other fields keep following live server
+updates. Leave them out to use the saved appearance automatically. Overlays and the floating HUD use a fixed neutral
+semi-transparent glass surface that never switches with the desktop app's Light/Dark theme, so they stay legible over
+any stream background. The legacy `ov_theme` parameter is accepted for old URLs but ignored.
 
 | Param              | Default   | Meaning                                                        |
 | ------------------ | --------- | -------------------------------------------------------------- |
-| `ov_theme`         | `auto`    | `auto`, `light` or `dark` colour scheme (auto follows the OS)   |
 | `ov_opacity`       | `1`       | Global canvas opacity, `0` to `1`                               |
 | `ov_translucent`   | `0.86`    | Card/panel surface opacity (glass alpha), `0` to `1`            |
 | `ov_transparent`   | `1`       | `1` = transparent canvas for OBS Browser Sources                |
@@ -45,21 +51,21 @@ Every overlay reads the same 11 parameters from its URL (and from the dashboard'
 | `ov_font_scale`    | `1`       | Global text size multiplier, `0.75` to `1.5`                    |
 | `ov_accent`        | `#334155` | Accent colour, six-digit hex `#rrggbb` (no gradients)           |
 
-Example: `/overlays/chat.html?username=yourname&max=8&ov_theme=dark&ov_opacity=0.9&ov_accent=%2322c55e`
+Example: `/overlays/chat.html?username=yourname&max=8&ov_opacity=0.9&ov_accent=%2322c55e`
 
-**Controls:** each of the 11 properties is a compact card in a sectioned dashboard (theme, opacity, surface
+**Controls:** each of the 10 properties is a compact card in a sectioned dashboard (opacity, surface
 translucency, background transparency, glass blur, radius, border opacity, shadow, density, font scale, accent)
 with a slider, an editable numeric stepper with its bounds printed, and a `↺` button that resets that single
 property to its default; **Reset all** in the panel header restores every default at once. The **Overlay preview**
 card above is the single live preview: its tabs (Chat, Alerts, Goal, Leaderboard, Poll, Wheel) switch one iframe
 that receives every test event, the continuous test and all live appearance updates.
 
-**Presets:** the preset row saves the current 11 parameters under a name, applies a saved preset, deletes it, or
+**Presets:** the preset row saves the current 10 parameters under a name, applies a saved preset, deletes it, or
 exports/imports all presets as JSON. Presets are stored in `localStorage` and in the server settings
 (`obs.appearancePresets`), so they follow you across browsers/devices.
 
 **Current appearance export/import:** the **Export appearance** and **Import appearance** buttons download/load the
-current 11-parameter configuration as JSON (with `version`, `type: "appearance"` and `timestamp` metadata). Letting
+current 10-parameter configuration as JSON (with `version`, `type: "appearance"` and `timestamp` metadata). Letting
 one streamer share a look with another is just that file.
 
 **Per-overlay parameters:** the **Overlays in OBS** card below keeps each overlay's own options (see the tables

@@ -565,19 +565,19 @@
               </svg>
             </button>
             <div class="nav-cat-items" id="nav-cat-envivo">
-              <button class="nav-item is-active" data-view="inicio" type="button">
+              <button class="nav-item is-active" data-view="inicio" type="button" aria-label="Inicio" title="Inicio">
                 <span class="nav-badge tone-azure"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-home"></use></svg
                 ></span>
                 <span>Inicio</span>
               </button>
-              <button class="nav-item" data-view="chat" type="button">
+              <button class="nav-item" data-view="chat" type="button" aria-label="Multichat" title="Multichat">
                 <span class="nav-badge tone-azure"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-chat"></use></svg
                 ></span>
                 <span>Multichat</span>
               </button>
-              <button class="nav-item" data-view="golive" type="button">
+              <button class="nav-item" data-view="golive" type="button" aria-label="RTMP TikTok" title="RTMP TikTok">
                 <span class="nav-badge tone-azure"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-golive"></use></svg
                 ></span>
@@ -593,19 +593,19 @@
               </svg>
             </button>
             <div class="nav-cat-items" id="nav-cat-escena" hidden>
-              <button class="nav-item" data-view="hud" type="button">
+              <button class="nav-item" data-view="hud" type="button" aria-label="HUD Flotante" title="HUD Flotante">
                 <span class="nav-badge tone-violet"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-monitor"></use></svg
                 ></span>
                 <span>HUD Flotante</span>
               </button>
-              <button class="nav-item" data-view="obs" type="button">
+              <button class="nav-item" data-view="obs" type="button" aria-label="OBS Studio" title="OBS Studio">
                 <span class="nav-badge tone-indigo"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-video"></use></svg
                 ></span>
                 <span>OBS Studio</span>
               </button>
-              <button class="nav-item" data-view="media" type="button">
+              <button class="nav-item" data-view="media" type="button" aria-label="Biblioteca" title="Biblioteca">
                 <span class="nav-badge tone-indigo"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-film"></use></svg
                 ></span>
@@ -626,25 +626,25 @@
               </svg>
             </button>
             <div class="nav-cat-items" id="nav-cat-comunidad" hidden>
-              <button class="nav-item" data-view="alertas" type="button">
+              <button class="nav-item" data-view="alertas" type="button" aria-label="Alertas y eventos" title="Alertas y eventos">
                 <span class="nav-badge tone-amber"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bell"></use></svg
                 ></span>
                 <span>Alertas y eventos</span>
               </button>
-              <button class="nav-item" data-view="points" type="button">
+              <button class="nav-item" data-view="points" type="button" aria-label="Puntos y rankings" title="Puntos y rankings">
                 <span class="nav-badge tone-amber"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-award"></use></svg
                 ></span>
                 <span>Puntos y rankings</span>
               </button>
-              <button class="nav-item" data-view="interactividad" type="button">
+              <button class="nav-item" data-view="interactividad" type="button" aria-label="Interactividad" title="Interactividad">
                 <span class="nav-badge tone-violet"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-gamepad"></use></svg
                 ></span>
                 <span>Interactividad</span>
               </button>
-              <button class="nav-item" data-view="stats" type="button">
+              <button class="nav-item" data-view="stats" type="button" aria-label="Estadísticas" title="Estadísticas">
                 <span class="nav-badge tone-violet"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bars"></use></svg
                 ></span>
@@ -665,7 +665,7 @@
               </svg>
             </button>
             <div class="nav-cat-items" id="nav-cat-sistema" hidden>
-              <button class="nav-item" data-view="config" type="button">
+              <button class="nav-item" data-view="config" type="button" aria-label="Configuración" title="Configuración">
                 <span class="nav-badge tone-slate"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-settings"></use></svg
                 ></span>
@@ -687,7 +687,7 @@
               </svg>
             </button>
             <div class="nav-cat-items" id="nav-cat-updates" hidden>
-              <button class="nav-item" data-view="updates" type="button">
+              <button class="nav-item" data-view="updates" type="button" aria-label="Actualizaciones" title="Actualizaciones">
                 <span class="nav-badge tone-slate"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-refresh"></use></svg
                 ></span>
@@ -1305,6 +1305,7 @@
                   type="text"
                   maxlength="500"
                   placeholder="Escribe un mensaje para la plataforma seleccionada"
+                  aria-label="Mensaje para la plataforma seleccionada"
                   autocomplete="off"
                 />
                 <button class="btn btn-primary" id="compose-send" type="submit">Enviar</button>
@@ -1962,7 +1963,7 @@
                   y en el overlay de acciones para OBS. Para pasos avanzados (escenas, webhooks, contadores)
                   usa el editor completo.
                 </p>
-                <div class="rule-list" id="classic-rule-list"><p class="empty">Cargando reglas...</p></div>
+                <div class="rule-list" id="classic-rule-list"><p class="empty is-loading" role="status">Cargando reglas...</p></div>
                 <div class="card-actions wrap">
                   <button class="btn btn-small" id="classic-rule-reload" type="button">Recargar</button>
                   <a class="btn btn-small" href="/actions.html" target="_blank" rel="noopener"
@@ -2241,13 +2242,16 @@
                     terceros, prohibidos por la regla del proyecto, y quedan desactivados a propósito.
                   </p>
                   <div class="golive-dual-row">
-                    <span class="golive-dual-label"><span>Doble formato (horizontal + vertical)</span></span>
+                    <span class="golive-dual-label"
+                      ><span id="golive-dual-label">Doble formato (horizontal + vertical)</span></span
+                    >
                     <button
                       class="switch-btn"
                       id="golive-dual"
                       type="button"
                       role="switch"
                       aria-checked="false"
+                      aria-labelledby="golive-dual-label"
                     ></button>
                   </div>
                   <p class="form-note" id="golive-dual-hint">
@@ -2445,7 +2449,7 @@
               </div>
               <p class="media-status" id="media-status" role="status"></p>
               <div class="media-content" id="media-content">
-                <p class="empty">Cargando biblioteca...</p>
+                <p class="empty is-loading" role="status">Cargando biblioteca...</p>
               </div>
             </div>
           </section>
@@ -2561,7 +2565,7 @@
                       class="btn btn-small"
                       id="obs-copy-url"
                       type="button"
-                      title="Copiar la URL del overlay mostrado con los parámetros de apariencia incluidos"
+                      title="Copiar la URL fija del overlay mostrado (la apariencia se sincroniza en vivo)"
                     >
                       Copiar URL completa
                     </button>
@@ -2591,48 +2595,19 @@
                       class="btn btn-small"
                       id="ov-reset-all"
                       type="button"
-                      title="Restablecer los 11 parámetros de apariencia a sus valores predeterminados"
+                      title="Restablecer los 10 parámetros de apariencia a sus valores predeterminados"
                     >
                       Restablecer todo
                     </button>
                   </div>
                   <p class="card-note">
-                    Tema y apariencia paramétrica para los overlays del navegador en OBS. Los cambios se
+                    Apariencia paramétrica para los overlays del navegador en OBS. Usan una superficie
+                    neutra fija que no cambia con el tema Claro/Oscuro de la app. Los cambios se
                     aplican en vivo a la vista previa y a las Browser Sources de OBS.
                   </p>
 
-                  <div class="ov-group">Tema y opacidad</div>
+                  <div class="ov-group">Opacidad</div>
                   <div class="ov-dashboard">
-                    <div class="ov-prop ov-prop-wide" data-ov-prop="baseTheme">
-                      <div class="ov-prop-head">
-                        <span class="ov-prop-title">Tema base</span>
-                        <button
-                          class="ov-prop-reset"
-                          id="ov-reset-theme"
-                          type="button"
-                          title="Restablecer Tema base a Auto"
-                          aria-label="Restablecer Tema base"
-                        >
-                          ↺
-                        </button>
-                      </div>
-                      <div class="ov-prop-body">
-                        <div
-                          class="segmented"
-                          role="radiogroup"
-                          aria-label="Tema base del overlay"
-                          id="ov-theme"
-                        >
-                          <label><input type="radio" name="ov-theme" value="auto" /> Auto</label>
-                          <label><input type="radio" name="ov-theme" value="light" /> Claro</label>
-                          <label><input type="radio" name="ov-theme" value="dark" /> Oscuro</label>
-                        </div>
-                      </div>
-                      <div class="ov-prop-foot">
-                        Auto sigue la preferencia del sistema · predeterminado Auto
-                      </div>
-                    </div>
-
                     <div class="ov-prop" data-ov-prop="opacity">
                       <div class="ov-prop-head">
                         <span class="ov-prop-title">Opacidad</span>
@@ -3311,6 +3286,7 @@
                   <input
                     id="points-username"
                     placeholder="usuario (ej. @usuario o usuario)"
+                    aria-label="Usuario para consultar sus puntos"
                     autocomplete="off"
                   />
                   <input
@@ -3318,6 +3294,7 @@
                     type="search"
                     maxlength="100"
                     placeholder="Buscar espectador"
+                    aria-label="Buscar espectador"
                     autocomplete="off"
                   />
                   <button class="btn btn-small btn-primary" type="submit">Cargar</button>
@@ -3473,12 +3450,14 @@
                         class="poll-option-key"
                         maxlength="16"
                         placeholder="clave (opcional)"
+                        aria-label="Clave de la opción (opcional)"
                         autocomplete="off"
                       />
                       <input
                         class="poll-option-label"
                         maxlength="80"
                         placeholder="Texto de la opción"
+                        aria-label="Texto de la opción"
                         autocomplete="off"
                         required
                       />
@@ -3488,12 +3467,14 @@
                         class="poll-option-key"
                         maxlength="16"
                         placeholder="clave (opcional)"
+                        aria-label="Clave de la opción (opcional)"
                         autocomplete="off"
                       />
                       <input
                         class="poll-option-label"
                         maxlength="80"
                         placeholder="Texto de la opción"
+                        aria-label="Texto de la opción"
                         autocomplete="off"
                         required
                       />
@@ -3734,29 +3715,84 @@
           <!-- ============ CONFIGURACIÓN ============ -->
           <section class="view" data-panel="config">
             <div class="config-layout">
-              <nav class="config-tabs" id="config-tabs" aria-label="Configuración">
-                <button class="is-active" data-config-tab="cuentas" type="button">
+              <nav class="config-tabs" id="config-tabs" aria-label="Configuración" role="tablist">
+                <button
+                  class="is-active"
+                  data-config-tab="cuentas"
+                  type="button"
+                  role="tab"
+                  id="config-tab-cuentas"
+                  aria-selected="true"
+                  aria-controls="config-panel-cuentas"
+                  tabindex="0"
+                >
                   <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-user"></use></svg>Cuentas
                 </button>
-                <button data-config-tab="conexiones" type="button">
+                <button
+                  data-config-tab="conexiones"
+                  type="button"
+                  role="tab"
+                  id="config-tab-conexiones"
+                  aria-selected="false"
+                  aria-controls="config-panel-conexiones"
+                  tabindex="-1"
+                >
                   <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-link"></use></svg>Conexiones
                 </button>
-                <button data-config-tab="apariencia" type="button">
+                <button
+                  data-config-tab="apariencia"
+                  type="button"
+                  role="tab"
+                  id="config-tab-apariencia"
+                  aria-selected="false"
+                  aria-controls="config-panel-apariencia"
+                  tabindex="-1"
+                >
                   <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-palette"></use></svg>Apariencia
                 </button>
-                <button data-config-tab="chat" type="button">
+                <button
+                  data-config-tab="chat"
+                  type="button"
+                  role="tab"
+                  id="config-tab-chat"
+                  aria-selected="false"
+                  aria-controls="config-panel-chat"
+                  tabindex="-1"
+                >
                   <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-chat"></use></svg>Chat
                 </button>
-                <button data-config-tab="audio" type="button">
+                <button
+                  data-config-tab="audio"
+                  type="button"
+                  role="tab"
+                  id="config-tab-audio"
+                  aria-selected="false"
+                  aria-controls="config-panel-audio"
+                  tabindex="-1"
+                >
                   <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-volume"></use></svg>Audio
                 </button>
-                <button data-config-tab="almacenamiento" type="button">
+                <button
+                  data-config-tab="almacenamiento"
+                  type="button"
+                  role="tab"
+                  id="config-tab-almacenamiento"
+                  aria-selected="false"
+                  aria-controls="config-panel-almacenamiento"
+                  tabindex="-1"
+                >
                   <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-hard-drive"></use></svg
                   >Almacenamiento
                 </button>
               </nav>
               <div class="config-panels">
-                <article class="card config-panel is-active" data-config-panel="cuentas">
+                <article
+                  class="card config-panel is-active"
+                  data-config-panel="cuentas"
+                  role="tabpanel"
+                  id="config-panel-cuentas"
+                  aria-labelledby="config-tab-cuentas"
+                >
                   <h2>
                     <span class="module-badge tone-azure"
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-user"></use></svg></span
@@ -3877,7 +3913,13 @@
                   </form>
                 </article>
 
-                <article class="card config-panel" data-config-panel="conexiones">
+                <article
+                  class="card config-panel"
+                  data-config-panel="conexiones"
+                  role="tabpanel"
+                  id="config-panel-conexiones"
+                  aria-labelledby="config-tab-conexiones"
+                >
                   <h2>
                     <span class="module-badge tone-azure"
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-link"></use></svg></span
@@ -3889,7 +3931,13 @@
                   </p>
                 </article>
 
-                <article class="card config-panel" data-config-panel="apariencia">
+                <article
+                  class="card config-panel"
+                  data-config-panel="apariencia"
+                  role="tabpanel"
+                  id="config-panel-apariencia"
+                  aria-labelledby="config-tab-apariencia"
+                >
                   <h2>
                     <span class="module-badge tone-violet"
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-palette"></use></svg></span
@@ -3926,7 +3974,13 @@
                   </div>
                 </article>
 
-                <article class="card config-panel" data-config-panel="chat">
+                <article
+                  class="card config-panel"
+                  data-config-panel="chat"
+                  role="tabpanel"
+                  id="config-panel-chat"
+                  aria-labelledby="config-tab-chat"
+                >
                   <h2>
                     <span class="module-badge tone-azure"
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-chat"></use></svg></span
@@ -3957,7 +4011,13 @@
                   </form>
                 </article>
 
-                <article class="card config-panel" data-config-panel="audio">
+                <article
+                  class="card config-panel"
+                  data-config-panel="audio"
+                  role="tabpanel"
+                  id="config-panel-audio"
+                  aria-labelledby="config-tab-audio"
+                >
                   <h2>
                     <span class="module-badge tone-emerald"
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-volume"></use></svg></span
@@ -4007,7 +4067,13 @@
                   <p class="save-state" id="audio-device-status" role="status" aria-live="polite" hidden></p>
                 </article>
 
-                <article class="card config-panel" data-config-panel="almacenamiento">
+                <article
+                  class="card config-panel"
+                  data-config-panel="almacenamiento"
+                  role="tabpanel"
+                  id="config-panel-almacenamiento"
+                  aria-labelledby="config-tab-almacenamiento"
+                >
                   <h2>
                     <span class="module-badge tone-slate"
                       ><svg viewBox="0 0 24 24" aria-hidden="true">

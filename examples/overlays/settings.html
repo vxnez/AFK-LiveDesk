@@ -166,7 +166,7 @@
                   <div class="row-desc">ws:// or wss:// URL of the OBS WebSocket server.</div>
                 </div>
                 <div class="row-control">
-                  <input class="input" id="obs-url" type="url" placeholder="ws://127.0.0.1:4455" style="width: 280px;" />
+                  <input class="input" id="obs-url" type="url" placeholder="ws://127.0.0.1:4455" style="width: 280px;" aria-label="URL del WebSocket de OBS" />
                 </div>
               </div>
               <div class="row" id="obs-password-row">
@@ -175,7 +175,7 @@
                   <div class="row-desc">Leave empty to keep the current password.</div>
                 </div>
                 <div class="row-control">
-                  <input class="input" id="obs-password" type="password" placeholder="••••••••" style="width: 200px;" autocomplete="current-password" />
+                  <input class="input" id="obs-password" type="password" placeholder="••••••••" style="width: 200px;" autocomplete="current-password" aria-label="Contraseña del WebSocket de OBS" />
                 </div>
               </div>
               <div class="row">
@@ -193,21 +193,7 @@
               <div class="row">
                 <div class="row-text">
                   <div class="row-title">Overlay Appearance</div>
-                  <div class="row-desc">Parametric theme and appearance for browser overlays in OBS. Changes apply live to preview and OBS Browser Sources.</div>
-                </div>
-              </div>
-
-              <div class="row">
-                <div class="row-text">
-                  <div class="row-title">Base Theme</div>
-                  <div class="row-desc">Color scheme for overlays. Auto follows system preference.</div>
-                </div>
-                <div class="row-control">
-                  <div class="segmented" role="radiogroup" aria-label="Overlay base theme" id="ov-theme">
-                    <label><input type="radio" name="ov-theme" value="auto" /> Auto</label>
-                    <label><input type="radio" name="ov-theme" value="light" /> Light</label>
-                    <label><input type="radio" name="ov-theme" value="dark" /> Dark</label>
-                  </div>
+                  <div class="row-desc">Parametric appearance for browser overlays in OBS. Overlays keep a fixed neutral glass surface that never follows the app Light/Dark theme. Changes apply live to preview and OBS Browser Sources.</div>
                 </div>
               </div>
 
@@ -403,7 +389,7 @@
                 <div class="row-control">
                   <a
                     class="btn btn-small"
-                    href="https://github.com/vxnez/afklivedesk-multichat"
+                    href="https://github.com/vxnez/AFK-LiveDesk"
                     target="_blank"
                     rel="noreferrer"
                     >Open on GitHub</a
@@ -653,36 +639,29 @@
       });
 
       // ---- Overlay Appearance Controls ----
-      // Theme segmented control.
-      const ovThemeRadios = document.querySelectorAll('input[name="ov-theme"]');
-      const setOvTheme = (value) => {
-        for (const radio of ovThemeRadios) radio.checked = radio.value === value;
-      };
-      setOvTheme(appearance.baseTheme || "auto");
-
+      // Overlays use a fixed neutral glass surface; there is no overlay base-theme control.
       // Range inputs with value displays.
       const rangeConfig = [
-        { id: "ov-opacity", valueId: "ov-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
-        { id: "ov-translucent", valueId: "ov-translucent-value", min: 0, max: 100, divisor: 100, suffix: "" },
-        { id: "ov-blur", valueId: "ov-blur-value", min: 0, max: 100, divisor: 1, suffix: "px" },
-        { id: "ov-radius", valueId: "ov-radius-value", min: 0, max: 50, divisor: 1, suffix: "px" },
-        { id: "ov-border-opacity", valueId: "ov-border-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
-        { id: "ov-shadow", valueId: "ov-shadow-value", min: 0, max: 100, divisor: 100, suffix: "" },
-        { id: "ov-density", valueId: "ov-density-value", min: 50, max: 200, divisor: 100, suffix: "×" },
-        { id: "ov-font-scale", valueId: "ov-font-scale-value", min: 75, max: 150, divisor: 100, suffix: "×" },
+        { id: "ov-opacity", key: "opacity", valueId: "ov-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
+        { id: "ov-translucent", key: "translucentSurface", valueId: "ov-translucent-value", min: 0, max: 100, divisor: 100, suffix: "" },
+        { id: "ov-blur", key: "glassBlur", valueId: "ov-blur-value", min: 0, max: 100, divisor: 1, suffix: "px" },
+        { id: "ov-radius", key: "borderRadius", valueId: "ov-radius-value", min: 0, max: 50, divisor: 1, suffix: "px" },
+        { id: "ov-border-opacity", key: "borderOpacity", valueId: "ov-border-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
+        { id: "ov-shadow", key: "shadowIntensity", valueId: "ov-shadow-value", min: 0, max: 100, divisor: 100, suffix: "" },
+        { id: "ov-density", key: "density", valueId: "ov-density-value", min: 50, max: 200, divisor: 100, suffix: "×" },
+        { id: "ov-font-scale", key: "fontScale", valueId: "ov-font-scale-value", min: 75, max: 150, divisor: 100, suffix: "×" },
       ];
 
       function initRange(config) {
         const input = $(config.id);
         const valueEl = $(config.valueId);
         if (!input || !valueEl) return;
-        const val = (appearance[config.id.replace("ov-", "")] ?? (config.min / config.divisor)) * config.divisor;
+        const val = (appearance[config.key] ?? (config.min / config.divisor)) * config.divisor;
         input.value = String(Math.round(val));
         valueEl.textContent = `${(Number(input.value) / config.divisor).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
 
         const saveAndApply = debounce(async () => {
-          const key = config.id.replace("ov-", "").replace("-opacity", "Opacity").replace("translucent", "translucentSurface").replace("border-opacity", "borderOpacity").replace("shadow", "shadowIntensity").replace("density", "density").replace("font-scale", "fontScale");
-          const appearancePatch = { [key]: Number(input.value) / config.divisor };
+          const appearancePatch = { [config.key]: Number(input.value) / config.divisor };
           await saveObsSettings({ appearance: appearancePatch });
           // Broadcast to all open overlay previews via postMessage.
           broadcastAppearanceUpdate(appearancePatch);
@@ -695,16 +674,6 @@
       }
 
       for (const config of rangeConfig) initRange(config);
-
-      // Theme radios.
-      for (const radio of ovThemeRadios) {
-        radio.addEventListener("change", async () => {
-          if (radio.checked) {
-            await saveObsSettings({ appearance: { baseTheme: radio.value } });
-            broadcastAppearanceUpdate({ baseTheme: radio.value });
-          }
-        });
-      }
 
       // Transparent background switch.
       const ovTransparent = $("ov-transparent");
@@ -743,7 +712,6 @@
         params.set("username", getUsername() || "demo");
         // Add current appearance params.
         const currentAppearance = {
-          baseTheme: appearance.baseTheme || "auto",
           opacity: appearance.opacity ?? 1,
           translucentSurface: appearance.translucentSurface ?? 0.86,
           transparentBackground: appearance.transparentBackground !== false,
@@ -757,7 +725,6 @@
         };
         for (const [key, value] of Object.entries(currentAppearance)) {
           const paramKey = key
-            .replace("baseTheme", "ov_theme")
             .replace("translucentSurface", "ov_translucent")
             .replace("transparentBackground", "ov_transparent")
             .replace("glassBlur", "ov_blur")
@@ -804,9 +771,8 @@
           if (event.data?.source === "afklivedesk:appearance") {
             // Update local controls to match.
             const patch = event.data.appearance;
-            if (patch.baseTheme) setOvTheme(patch.baseTheme);
             for (const config of rangeConfig) {
-              const key = config.id.replace("ov-", "").replace("-opacity", "Opacity").replace("translucent", "translucentSurface").replace("border-opacity", "borderOpacity").replace("shadow", "shadowIntensity").replace("density", "density").replace("font-scale", "fontScale");
+              const key = config.key;
               if (patch[key] !== undefined) {
                 const input = $(config.id);
                 const valueEl = $(config.valueId);

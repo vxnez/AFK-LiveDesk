@@ -12,14 +12,6 @@
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
     <title>AFK LiveDesk · chat</title>
-    <script>
-      try {
-        var t = localStorage.getItem("afklivedesk.theme");
-        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
-        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
-        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
-      } catch {}
-    </script>
     <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
       html,

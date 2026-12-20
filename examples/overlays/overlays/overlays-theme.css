@@ -32,41 +32,42 @@
   --ov-font-scale: 1;
   --ov-accent-tone: #334155;
 
-  /* Studio tokens — Light default (near-colorless translucent glass)
-     These are now derived from parametric --ov-* tokens via CSS calc/color-mix
-     where possible, with explicit fallbacks for broad compatibility. */
-  --studio-surface: rgba(255, 255, 255, var(--ov-translucent-surface));
-  --studio-surface-strong: rgba(255, 255, 255, calc(var(--ov-translucent-surface) + 0.08));
-  --studio-surface-soft: rgba(15, 23, 42, calc(0.05 * var(--ov-shadow-intensity)));
-  --studio-surface-softer: rgba(15, 23, 42, calc(0.03 * var(--ov-shadow-intensity)));
-  --studio-border: rgba(15, 23, 42, var(--ov-border-opacity));
-  --studio-border-soft: rgba(15, 23, 42, calc(var(--ov-border-opacity) * 0.64));
-  --studio-border-strong: rgba(15, 23, 42, calc(var(--ov-border-opacity) * 1.57));
-  --studio-text: #0f172a;
-  --studio-muted: #334155;
-  --studio-faint: #475569;
-  --studio-icon: #334155;
-  --studio-on-accent: #f8fafc;
+  /* Studio tokens — fixed, screen-agnostic neutral dark glass.
+     Overlays never follow the desktop app Light/Dark theme; these tokens keep
+     text and surfaces legible over any stream background. Derived from the
+     parametric --ov-* tokens with defaults matching the prior glass look. */
+  --studio-surface: rgba(18, 18, 22, var(--ov-translucent-surface));
+  --studio-surface-strong: rgba(18, 18, 22, calc(var(--ov-translucent-surface) + 0.08));
+  --studio-surface-soft: rgba(255, 255, 255, calc(0.06 * var(--ov-shadow-intensity)));
+  --studio-surface-softer: rgba(255, 255, 255, calc(0.04 * var(--ov-shadow-intensity)));
+  --studio-border: rgba(255, 255, 255, var(--ov-border-opacity));
+  --studio-border-soft: rgba(255, 255, 255, calc(var(--ov-border-opacity) * 0.64));
+  --studio-border-strong: rgba(255, 255, 255, calc(var(--ov-border-opacity) * 1.57));
+  --studio-text: #f2f4f7;
+  --studio-muted: rgba(242, 244, 247, 0.68);
+  --studio-faint: rgba(242, 244, 247, 0.44);
+  --studio-icon: #cbd5e1;
+  --studio-on-accent: #0e0f13;
 
   /* Glass aliases (kept for existing overlays and shared classes) */
   --glass-bg: var(--studio-surface);
   --glass-bg-strong: var(--studio-surface-strong);
-  --glass-bg-solid: #ffffff;
+  --glass-bg-solid: #0e0f13;
   --glass-bg-soft: var(--studio-surface-soft);
   --glass-bg-softer: var(--studio-surface-softer);
   --glass-border: var(--studio-border);
   --glass-border-soft: var(--studio-border-soft);
   --glass-border-strong: var(--studio-border-strong);
-  --glass-highlight: rgba(15, 23, 42, calc(0.06 * var(--ov-shadow-intensity)));
+  --glass-highlight: rgba(255, 255, 255, calc(2 * var(--ov-shadow-intensity)));
   --glass-blur: var(--ov-glass-blur);
-  --glass-saturate: 115%;
+  --glass-saturate: 150%;
 
   /* Typography & ink */
   --glass-text: var(--studio-text);
   --glass-muted: var(--studio-muted);
   --glass-faint: var(--studio-faint);
   --glass-icon: var(--studio-icon);
-  --glass-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+  --glass-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
   --font-ui: "Segoe UI Variable Display", "Segoe UI", Inter, "Helvetica Neue", Arial, system-ui, sans-serif;
   --font-numeric: "Segoe UI Variable Display", "Segoe UI", Inter, system-ui, sans-serif;
 
@@ -74,9 +75,9 @@
   --glass-gold: var(--ov-accent-tone);
   --glass-pink: var(--ov-accent-tone);
   --glass-cyan: var(--ov-accent-tone);
-  --glass-green: #166534;
-  --glass-red: #991b1b;
-  --glass-amber: #92400e;
+  --glass-green: #72b892;
+  --glass-red: #c75b68;
+  --glass-amber: #c9a15a;
   --glass-violet: var(--ov-accent-tone);
 
   /* Shape, depth, motion — parametric */
@@ -86,11 +87,13 @@
   --radius-xl: calc(22px * var(--ov-density));
   --radius-pill: 999px;
   --glass-shadow:
-    0 calc(10px * var(--ov-shadow-intensity)) calc(28px * var(--ov-shadow-intensity)) rgba(15, 23, 42, calc(0.12 * var(--ov-shadow-intensity))),
-    inset 0 1px 0 rgba(255, 255, 255, calc(0.6 * var(--ov-shadow-intensity)));
+    0 12px 32px rgba(0, 0, 0, calc(2.17 * var(--ov-shadow-intensity))),
+    inset 0 1px 0 rgba(255, 255, 255, calc(2.33 * var(--ov-shadow-intensity))),
+    inset 0 -1px 0 rgba(255, 255, 255, calc(0.5 * var(--ov-shadow-intensity)));
   --glass-shadow-soft:
-    0 calc(6px * var(--ov-shadow-intensity)) calc(18px * var(--ov-shadow-intensity)) rgba(15, 23, 42, calc(0.09 * var(--ov-shadow-intensity))),
-    inset 0 1px 0 rgba(255, 255, 255, calc(0.55 * var(--ov-shadow-intensity)));
+    0 7px 20px rgba(0, 0, 0, calc(1.5 * var(--ov-shadow-intensity))),
+    inset 0 1px 0 rgba(255, 255, 255, calc(2 * var(--ov-shadow-intensity))),
+    inset 0 -1px 0 rgba(255, 255, 255, calc(0.4 * var(--ov-shadow-intensity)));
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-spring: cubic-bezier(0.22, 1.1, 0.36, 1);
@@ -133,43 +136,6 @@
 /* Transparent background for OBS Browser Source — canvas has no bg */
 :root[data-ov-transparent="true"] {
   --ov-root-bg: transparent;
-  --glass-bg-solid: transparent;
-}
-
-/* Dark glass tokens (secondary, explicit data-theme="dark" only) */
-:root[data-theme="dark"] {
-  --studio-surface: rgba(15, 17, 21, var(--ov-translucent-surface));
-  --studio-surface-strong: rgba(15, 17, 21, calc(var(--ov-translucent-surface) + 0.1));
-  --studio-surface-soft: rgba(226, 232, 240, calc(0.06 * var(--ov-shadow-intensity)));
-  --studio-surface-softer: rgba(226, 232, 240, calc(0.04 * var(--ov-shadow-intensity)));
-  --studio-border: rgba(226, 232, 240, var(--ov-border-opacity));
-  --studio-border-soft: rgba(226, 232, 240, calc(var(--ov-border-opacity) * 0.62));
-  --studio-border-strong: rgba(226, 232, 240, calc(var(--ov-border-opacity) * 1.5));
-  --studio-text: #e5e9f0;
-  --studio-muted: #c3cad6;
-  --studio-faint: #94a3b8;
-  --studio-icon: #cbd5e1;
-  --studio-on-accent: #0f172a;
-  --glass-bg-solid: #0f1115;
-  --glass-highlight: rgba(226, 232, 240, calc(0.12 * var(--ov-shadow-intensity)));
-  --glass-gold: var(--ov-accent-tone);
-  --glass-pink: var(--ov-accent-tone);
-  --glass-cyan: var(--ov-accent-tone);
-  --glass-green: #86c9a4;
-  --glass-red: #e69a9a;
-  --glass-amber: #e0b252;
-  --glass-violet: var(--ov-accent-tone);
-  --glass-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
-  --glass-shadow:
-    0 calc(12px * var(--ov-shadow-intensity)) calc(32px * var(--ov-shadow-intensity)) rgba(0, 0, 0, calc(0.34 * var(--ov-shadow-intensity))),
-    inset 0 1px 0 rgba(255, 255, 255, calc(0.12 * var(--ov-shadow-intensity)));
-  --glass-shadow-soft:
-    0 calc(7px * var(--ov-shadow-intensity)) calc(20px * var(--ov-shadow-intensity)) rgba(0, 0, 0, calc(0.24 * var(--ov-shadow-intensity))),
-    inset 0 1px 0 rgba(255, 255, 255, calc(0.10 * var(--ov-shadow-intensity)));
-}
-
-/* Transparent background override for dark theme */
-:root[data-theme="dark"][data-ov-transparent="true"] {
   --glass-bg-solid: transparent;
 }
 

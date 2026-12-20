@@ -157,6 +157,7 @@ describe("multichat status and settings", () => {
       expect(status.twitch.state).toBe("disconnected");
       expect(status.obs.state).toBe("disconnected");
       expect(Array.isArray(status.obs.scenes)).toBe(true);
+      expect(status.obs.appearance).toMatchObject({ baseTheme: "auto", opacity: 1, accentTone: "#334155" });
       expect(typeof status.serverTime).toBe("number");
 
       const defaults = await json(await fetch(`${base.http}/api/multichat/settings`));
@@ -195,7 +196,8 @@ describe("multichat status and settings", () => {
       try {
         const plain = await connect(`${base.ws}/ws/multichat`, open);
         const subscribed = await connect(`${base.ws}/ws/multichat?subscribe=1`, open);
-        await subscribed.waitFor((m) => m.type === "snapshot", "snapshot");
+        const snapshot = await subscribed.waitFor((m) => m.type === "snapshot", "snapshot");
+        expect(snapshot.status.obs.appearance).toMatchObject({ baseTheme: "auto", opacity: 1 });
 
         const appearance = {
           baseTheme: "dark",
@@ -236,6 +238,9 @@ describe("multichat status and settings", () => {
         expect(reloaded.obs.appearance).toEqual(appearance);
         expect(reloaded.obs.appearancePresets).toEqual(presets);
 
+        const statusAfterSave = await json(await fetch(`${base.http}/api/multichat/status`));
+        expect(statusAfterSave.obs.appearance).toEqual(appearance);
+
         // Partial updates merge rather than replace.
         const partial = await put(base, "/api/multichat/settings/obs", {
           enabled: false,
@@ -250,6 +255,30 @@ describe("multichat status and settings", () => {
         expect(merged.obs.appearance.opacity).toBe(0.9);
         expect(merged.obs.appearancePresets.Streamer).toEqual(presets.Streamer);
         expect(merged.obs.appearancePresets.Extra).toEqual({ baseTheme: "auto" });
+        const mergedStatus = await json(await fetch(`${base.http}/api/multichat/status`));
+        expect(mergedStatus.obs.appearance.accentTone).toBe("#0ea5e9");
+        expect(mergedStatus.obs.appearance.opacity).toBe(0.9);
+
+        // Appearance-only patches keep the stored OBS connection fields.
+        const appearanceOnly = await put(base, "/api/multichat/settings/obs", {
+          appearance: { opacity: 0.65, glassBlur: 24 },
+        });
+        expect(appearanceOnly.status).toBe(200);
+        const appearanceOnlyBody = await json(appearanceOnly);
+        expect(appearanceOnlyBody.obs.enabled).toBe(false);
+        expect(appearanceOnlyBody.obs.url).toBe("ws://127.0.0.1:4455");
+        expect(appearanceOnlyBody.obs.autoConnect).toBe(false);
+        expect(appearanceOnlyBody.obs.appearance.opacity).toBe(0.65);
+        expect(appearanceOnlyBody.obs.appearance.glassBlur).toBe(24);
+        expect(appearanceOnlyBody.obs.appearance.accentTone).toBe("#0ea5e9");
+        const appearanceOnlyReloaded = await json(await fetch(`${base.http}/api/multichat/settings`));
+        expect(appearanceOnlyReloaded.obs.appearance.opacity).toBe(0.65);
+        expect(appearanceOnlyReloaded.obs.url).toBe("ws://127.0.0.1:4455");
+
+        // Auto-connect-only toggle is also accepted without resending enabled/url.
+        const autoConnectOnly = await put(base, "/api/multichat/settings/obs", { autoConnect: false });
+        expect(autoConnectOnly.status).toBe(200);
+        expect((await json(autoConnectOnly)).obs.url).toBe("ws://127.0.0.1:4455");
 
         const invalid = await put(base, "/api/multichat/settings/obs", {
           enabled: false,

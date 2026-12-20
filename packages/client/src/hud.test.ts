@@ -211,4 +211,16 @@ describe("HUD contract with the overlay pages", () => {
     expect(html).toContain("HUD Flotante");
     expect(html).toContain('data-panel="hud"');
   });
+
+  it("lets the HUD panel fill the resized window and keeps viewer chips from overlapping", async () => {
+    const html = await readRepoFile("examples/overlays/overlays/hud.html");
+    // The panel follows the webview width instead of capping it at 430px, so widening
+    // the HUD window horizontally actually widens the content.
+    expect(html).toContain("width: calc(100% - 28px);");
+    expect(html).not.toContain("width: clamp(340px, 26vw, 430px);");
+    // Viewer chips wrap onto a new row and never shrink below their icon + label.
+    expect(html).toContain("flex-wrap: wrap;");
+    expect(html).toContain("flex: 0 0 auto;");
+    expect(html).toContain("max-width: 100%;");
+  });
 });

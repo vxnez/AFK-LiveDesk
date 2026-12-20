@@ -4,9 +4,9 @@
     http://localhost:8080/overlays/poll.html
   Reads GET /api/poll on load, then live `poll.update` messages from /ws/multichat.
   Hides itself when there is no poll; shows animated bars, votes and a countdown.
+  Uses a fixed neutral glass surface that does not follow the desktop app theme.
   Options:
     &demo=1         loop a sample poll locally (no server needed)
-    &theme=dark     dark | light                (default light)
     &accent=#334155 bar color                     (default #334155)
     &width=420      card width in px, 280-720   (default 420)
     &hideAfter=15   seconds the result stays on screen after closing, 0 = keep (default 15)
@@ -15,28 +15,10 @@
 <html>
   <head>
     <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
     <title>AFK LiveDesk · poll</title>
-    <script>
-      try {
-        var t = localStorage.getItem("afklivedesk.theme");
-        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
-        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
-        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
-      } catch {}
-    </script>
     <style>
       :root {
-        color-scheme: light;
-        --accent: #334155;
-        --success: #166534;
-        --danger: #991b1b;
-        --card: rgba(255, 255, 255, 0.92);
-        --text: #0f172a;
-        --muted: #334155;
-        --track: rgba(15, 23, 42, 0.12);
-        --shadow: 0 8px 30px rgba(15, 23, 42, 0.16);
-      }
-      :root[data-theme="dark"] {
         color-scheme: dark;
         --accent: #cbd5e1;
         --success: #86c9a4;

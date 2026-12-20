@@ -445,6 +445,7 @@ export const make = (options: MultichatOptions = {}) =>
     const rulesStore = yield* attempt(() => UnifiedRulesStore.load(options.dataDir));
     const maxHistory = settings.chat.historyLimit;
     const hub = new MultichatHub({ maxHistory, ...(options.now ? { now: options.now } : {}) });
+    hub.patchObs({ appearance: settings.obs.appearance });
     const soundboardStore = yield* attempt(() => SoundboardStore.load(options.dataDir));
     // Speak steps run through this queue instead of emitting straight to the overlays.
     const ttsQueue = new TtsQueue({
@@ -1103,6 +1104,7 @@ export const make = (options: MultichatOptions = {}) =>
         // Emit settings change for multi-device sync
         const appearanceChanged = JSON.stringify(prevSettings.obs?.appearance) !== JSON.stringify(saved.obs?.appearance);
         const presetsChanged = JSON.stringify(prevSettings.obs?.appearancePresets) !== JSON.stringify(saved.obs?.appearancePresets);
+        if (appearanceChanged) hub.patchObs({ appearance: saved.obs.appearance });
 
         if (appearanceChanged || presetsChanged) {
           hub.emitSettingsChange(
@@ -1429,9 +1431,9 @@ export const make = (options: MultichatOptions = {}) =>
           settings = yield* updateSettings({
             ...settings,
             obs: {
-              enabled: request.enabled,
-              url: request.url,
-              autoConnect: request.autoConnect,
+              enabled: request.enabled ?? settings.obs.enabled,
+              url: request.url ?? settings.obs.url,
+              autoConnect: request.autoConnect ?? settings.obs.autoConnect,
               hasPassword: obsPassword.length > 0,
               appearance: {
                 ...settings.obs.appearance,
@@ -1621,6 +1623,7 @@ export const make = (options: MultichatOptions = {}) =>
       reloadFromDisk: attempt(async () => {
         settings = await settingsStore.reload();
         hub.setMaxHistory(settings.chat.historyLimit);
+        hub.patchObs({ appearance: settings.obs.appearance });
         await rulesStore.reload();
         await counters.reload();
         await soundboardStore.reload();

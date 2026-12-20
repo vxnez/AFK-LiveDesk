@@ -35,10 +35,9 @@
     renderOverlayAppearanceControls();
   }
 
-  // Canonical default for the 11 appearance parameters (mirrors packages/contracts defaults).
+  // Canonical default for the 10 appearance parameters (mirrors packages/contracts defaults).
   // Used by the per-card "Restablecer" buttons and the global "Restablecer todo".
   const DEFAULT_OVERLAY_APPEARANCE = {
-    baseTheme: "auto",
     opacity: 1,
     translucentSurface: 0.86,
     transparentBackground: true,
@@ -177,20 +176,39 @@
     if (numEl) numEl.value = String(Number(sliderValue) / config.divisor);
   }
 
-  function resetOverlayAppearanceProperty(key) {
+  // Keeps only supported appearance parameters. Legacy baseTheme is tolerated in saved
+  // presets/exports but ignored: overlays use a fixed neutral surface.
+  function sanitizeOverlayAppearancePatch(patch) {
+    const clean = {};
+    if (!patch || typeof patch !== "object") return clean;
+    for (const key of Object.keys(DEFAULT_OVERLAY_APPEARANCE)) {
+      if (patch[key] !== undefined) clean[key] = patch[key];
+    }
+    return clean;
+  }
+
+  async function resetOverlayAppearanceProperty(key) {
     const value = DEFAULT_OVERLAY_APPEARANCE[key];
     if (value === undefined) return;
     const patch = { [key]: value };
     applyAppearancePatch(patch);
-    saveOverlayAppearance(patch);
+    const ok = await saveOverlayAppearance(patch);
+    if (!ok) {
+      toast("Error al guardar en servidor.", "error");
+      return;
+    }
     broadcastAppearanceUpdate(patch);
     toast("Propiedad de apariencia restablecida.", "ok");
   }
 
-  function resetOverlayAppearanceAll() {
+  async function resetOverlayAppearanceAll() {
     const patch = { ...DEFAULT_OVERLAY_APPEARANCE };
     applyAppearancePatch(patch);
-    saveOverlayAppearance(patch);
+    const ok = await saveOverlayAppearance(patch);
+    if (!ok) {
+      toast("Error al guardar en servidor.", "error");
+      return;
+    }
     broadcastAppearanceUpdate(patch);
     toast("Apariencia restablecida a los valores predeterminados.", "ok");
   }
@@ -270,14 +288,59 @@
     return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
   };
 
+  const activeToasts = new Map();
+  const MAX_VISIBLE_TOASTS = 6;
+
+  function dismissToast(key) {
+    const entry = activeToasts.get(key);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    activeToasts.delete(key);
+    entry.node.remove();
+  }
+
+  // Deduplicates repeated notifications (same kind + message) while a toast is visible,
+  // refreshing its lifetime instead of stacking identical toasts.
   function toast(message, kind = "") {
+    const container = $("toasts");
+    if (!container) return;
+    const key = `${kind}\u0000${message}`;
+    const existing = activeToasts.get(key);
+    if (existing) {
+      clearTimeout(existing.timer);
+      existing.node.textContent = message;
+      existing.timer = setTimeout(() => dismissToast(key), 5200);
+      return;
+    }
     const node = el("div", `toast ${kind}`, message);
-    $("toasts").appendChild(node);
-    setTimeout(() => node.remove(), 5200);
+    const entry = { node, timer: 0 };
+    activeToasts.set(key, entry);
+    while (container.children.length >= MAX_VISIBLE_TOASTS) {
+      const oldest = container.firstElementChild;
+      for (const [oldKey, oldEntry] of activeToasts) {
+        if (oldEntry.node === oldest) {
+          clearTimeout(oldEntry.timer);
+          activeToasts.delete(oldKey);
+          break;
+        }
+      }
+      oldest?.remove();
+    }
+    container.appendChild(node);
+    entry.timer = setTimeout(() => dismissToast(key), 5200);
   }
 
   function errorMessage(error) {
     return error instanceof Error ? error.message : String(error);
+  }
+
+  // Shared empty/loading/error placeholders so every module announces its state the same
+  // way instead of mixing plain text with silent failures.
+  function emptyState(message, kind = "") {
+    const node = el("p", `empty${kind ? ` is-${kind}` : ""}`, message);
+    if (kind === "loading") node.setAttribute("role", "status");
+    if (kind === "error") node.setAttribute("role", "alert");
+    return node;
   }
 
   function withToken(path) {
@@ -373,6 +436,19 @@
     updates: ["Actualizaciones", "Compara con GitHub, descarga e instala el instalador de Windows."],
   };
 
+  // Deep-linking: #<view> (or #view=<view>) selects a panel on load and via back/forward.
+  function viewFromLocation() {
+    let raw = (location.hash || "").replace(/^#\/?/, "");
+    if (raw.startsWith("view=")) raw = raw.slice(5);
+    try {
+      raw = decodeURIComponent(raw);
+    } catch {
+      return "";
+    }
+    return Object.prototype.hasOwnProperty.call(VIEW_META, raw) ? raw : "";
+  }
+  state.view = viewFromLocation() || "inicio";
+
   // ---------- Navigation ----------
   // The sidebar groups sections in collapsible categories. Opening a view also opens
   // its category (accordion: only one category expanded at a time).
@@ -392,18 +468,34 @@
     });
   }
 
-  function showView(view) {
+  function showView(view, options = {}) {
+    if (!Object.prototype.hasOwnProperty.call(VIEW_META, view)) view = "inicio";
     state.view = view;
     document.querySelectorAll("[data-panel]").forEach((panel) => {
       panel.classList.toggle("is-active", panel.dataset.panel === view);
     });
     document.querySelectorAll("#nav [data-view]").forEach((button) => {
-      button.classList.toggle("is-active", button.dataset.view === view);
+      const active = button.dataset.view === view;
+      button.classList.toggle("is-active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
     });
     syncNavCats(view);
-    const meta = VIEW_META[view] || VIEW_META.inicio;
+    const meta = VIEW_META[view];
     $("view-title").textContent = meta[0];
     $("view-subtitle").textContent = meta[1];
+    document.title = `${meta[0]} · AFK LiveDesk`;
+    const targetHash = `#${view}`;
+    const historyMode = options.history || "push";
+    try {
+      if (historyMode === "push" && location.hash !== targetHash) {
+        history.pushState({ view }, "", targetHash);
+      } else if (historyMode === "replace" && location.hash !== targetHash) {
+        history.replaceState({ view }, "", targetHash);
+      }
+    } catch {
+      /* history can be unavailable in sandboxed webviews */
+    }
     if (view === "points") loadPoints();
     if (view === "hud") {
       void loadHudConfig();
@@ -412,7 +504,10 @@
     if (view === "interactividad") void loadInteractivity();
     if (view === "golive") refreshGoLive();
     document.dispatchEvent(new CustomEvent("multichat:view", { detail: { view } }));
-    if (view === "obs" && state.status && state.status.obs.state === "connected") loadScenes();
+    if (view === "obs") {
+      if (state.status && effectiveState("obs", state.status.obs) === "connected") loadScenes();
+      else renderScenes([], undefined);
+    }
     if (view === "obs") {
       mountOverlayPreview();
       if (!state.overlayPresetsUIInitialized) {
@@ -423,6 +518,13 @@
     if (view === "updates") void renderUpdates();
     else stopUpdatesPoll();
   }
+
+  function syncViewFromLocation() {
+    const view = viewFromLocation() || "inicio";
+    if (view !== state.view) showView(view, { history: "none" });
+  }
+  window.addEventListener("popstate", syncViewFromLocation);
+  window.addEventListener("hashchange", syncViewFromLocation);
 
   document.querySelectorAll("#nav [data-view]").forEach((button) => {
     button.addEventListener("click", () => showView(button.dataset.view));
@@ -459,15 +561,37 @@
   document.querySelectorAll("[data-ruleset-tab]").forEach((button) => {
     button.addEventListener("click", () => setRulesetTab(button.dataset.rulesetTab));
   });
+  function selectConfigTab(tab, options = {}) {
+    const tabs = [...document.querySelectorAll("#config-tabs [data-config-tab]")];
+    const target = tabs.find((button) => button.dataset.configTab === tab) || tabs[0];
+    if (!target) return;
+    const name = target.dataset.configTab;
+    tabs.forEach((button) => {
+      const active = button === target;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+      button.tabIndex = active ? 0 : -1;
+    });
+    document.querySelectorAll("[data-config-panel]").forEach((panel) => {
+      panel.classList.toggle("is-active", panel.dataset.configPanel === name);
+    });
+    if (options.focus) target.focus();
+    if (name === "audio") void refreshAudioDevices();
+  }
   document.querySelectorAll("#config-tabs [data-config-tab]").forEach((button) => {
-    button.addEventListener("click", () => {
-      document.querySelectorAll("#config-tabs [data-config-tab]").forEach((other) => {
-        other.classList.toggle("is-active", other === button);
-      });
-      document.querySelectorAll("[data-config-panel]").forEach((panel) => {
-        panel.classList.toggle("is-active", panel.dataset.configPanel === button.dataset.configTab);
-      });
-      if (button.dataset.configTab === "audio") void refreshAudioDevices();
+    button.addEventListener("click", () => selectConfigTab(button.dataset.configTab));
+    button.addEventListener("keydown", (event) => {
+      const tabs = [...document.querySelectorAll("#config-tabs [data-config-tab]")];
+      const index = tabs.indexOf(button);
+      let next = -1;
+      if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+      else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = tabs.length - 1;
+      if (next < 0) return;
+      event.preventDefault();
+      const nextTab = tabs[next];
+      if (nextTab) selectConfigTab(nextTab.dataset.configTab, { focus: true });
     });
   });
 
@@ -1945,7 +2069,6 @@
     // Load overlay appearance from server settings
     const appearance = settings.obs?.appearance || {};
     state.overlayAppearance = {
-      baseTheme: appearance.baseTheme || "auto",
       opacity: appearance.opacity ?? 1,
       translucentSurface: appearance.translucentSurface ?? 0.86,
       transparentBackground: appearance.transparentBackground !== false,
@@ -1976,6 +2099,7 @@
   async function loadStatus() {
     try {
       state.status = await api("/api/multichat/status");
+      state.serverOnline = true;
       renderStatus();
     } catch {
       state.serverOnline = false;
@@ -4281,7 +4405,10 @@
       const scenes = await api("/api/multichat/obs/scenes");
       renderScenes(Array.isArray(scenes) ? scenes : [], state.status?.obs?.currentScene);
     } catch (error) {
-      toast(error.message, "error");
+      $("obs-scenes").replaceChildren(
+        emptyState(`No se pudieron cargar las escenas: ${errorMessage(error)}`, "error"),
+      );
+      toast(errorMessage(error), "error");
     }
   }
 
@@ -4352,7 +4479,7 @@
       $("points-username").value = state.pointsUsername;
     }
     if (!state.pointsUsername) return;
-    $("points-result").replaceChildren(el("p", "empty", "Cargando ranking…"));
+    $("points-result").replaceChildren(emptyState("Cargando ranking…", "loading"));
     try {
       const data = await api(pointsUrl(POINTS_PAGE, 0, state.points.query));
       state.pointsSettings = data.settings;
@@ -4370,7 +4497,7 @@
       if (error.status === 404) {
         $("points-result").replaceChildren(el("p", "empty", "Ese canal todavía no tiene puntos guardados."));
       } else {
-        $("points-result").replaceChildren(el("p", "empty", "No se pudo cargar el ranking."));
+        $("points-result").replaceChildren(emptyState("No se pudo cargar el ranking.", "error"));
         toast(error.message, "error");
       }
     }
@@ -4936,16 +5063,6 @@
       needsUsername: false,
       fields: [
         { key: "width", label: "Ancho (px)", kind: "number", def: 420, min: 280, max: 720 },
-        {
-          key: "theme",
-          label: "Tema",
-          kind: "select",
-          def: "light",
-          options: [
-            ["light", "Claro"],
-            ["dark", "Oscuro"],
-          ],
-        },
         { key: "accent", label: "Acento (#hex)", kind: "text", def: "", max: 7, placeholder: "#334155" },
         { key: "hideAfter", label: "Ocultar al cerrar (s)", kind: "number", def: 15, min: 0, max: 600 },
       ],
@@ -5084,19 +5201,7 @@
       if (!field.always && value === field.def) continue;
       params.set(field.key, field.kind === "switch" ? (value ? "1" : "0") : String(value));
     }
-    // Add global appearance parameters
-    const appearance = state.overlayAppearance;
-    params.set("ov_theme", appearance.baseTheme);
-    params.set("ov_opacity", String(appearance.opacity));
-    params.set("ov_translucent", String(appearance.translucentSurface));
-    params.set("ov_transparent", appearance.transparentBackground ? "1" : "0");
-    params.set("ov_blur", String(appearance.glassBlur));
-    params.set("ov_radius", String(appearance.borderRadius));
-    params.set("ov_border_opacity", String(appearance.borderOpacity));
-    params.set("ov_shadow", String(appearance.shadowIntensity));
-    params.set("ov_density", String(appearance.density));
-    params.set("ov_font_scale", String(appearance.fontScale));
-    params.set("ov_accent", appearance.accentTone);
+    // OBS URL stays canonical: appearance is hydrated live, never encoded in the query.
     return params.toString();
   }
 
@@ -5303,13 +5408,6 @@
   function renderOverlayAppearanceControls() {
     const appearance = state.overlayAppearance;
 
-    // Theme segmented control
-    const ovThemeRadios = document.querySelectorAll('input[name="ov-theme"]');
-    const setOvTheme = (value) => {
-      for (const radio of ovThemeRadios) radio.checked = radio.value === value;
-    };
-    setOvTheme(appearance.baseTheme);
-
     // Range inputs with value displays + paired numeric (stepper) inputs. Listeners are bound
     // once (the dashboard cards are static markup); each render only syncs values.
     function initRange(config) {
@@ -5372,16 +5470,6 @@
     if (!appearanceListenersBound) {
       appearanceListenersBound = true;
 
-      // Theme radios
-      for (const radio of ovThemeRadios) {
-        radio.addEventListener("change", async () => {
-          if (radio.checked) {
-            await saveOverlayAppearance({ baseTheme: radio.value });
-            broadcastAppearanceUpdate({ baseTheme: radio.value });
-          }
-        });
-      }
-
       // Transparent background switch
       const ovTransparent = $("ov-transparent");
       ovTransparent.addEventListener("click", async () => {
@@ -5399,7 +5487,7 @@
         }
       });
 
-      // Copy full URL (per-overlay params + appearance params) for the overlay shown in the
+      // Copy the fixed per-overlay URL (per-overlay params only) for the overlay shown in the
       // single main preview ("Vista previa del overlay").
       $("obs-copy-url")?.addEventListener("click", copySelectedOverlayUrl);
 
@@ -5408,7 +5496,6 @@
         if (config.resetId)
           $(config.resetId)?.addEventListener("click", () => resetOverlayAppearanceProperty(config.key));
       }
-      $("ov-reset-theme")?.addEventListener("click", () => resetOverlayAppearanceProperty("baseTheme"));
       $("ov-reset-transparent")?.addEventListener("click", () =>
         resetOverlayAppearanceProperty("transparentBackground"),
       );
@@ -5432,37 +5519,33 @@
 
   function applyAppearancePatch(patch) {
     const appearance = state.overlayAppearance;
-    Object.assign(appearance, patch);
+    const cleanPatch = sanitizeOverlayAppearancePatch(patch);
+    Object.assign(appearance, cleanPatch);
 
     // Update UI controls
-    if (patch.baseTheme) {
-      const ovThemeRadios = document.querySelectorAll('input[name="ov-theme"]');
-      for (const radio of ovThemeRadios) radio.checked = radio.value === patch.baseTheme;
-    }
-
     for (const config of APPEARANCE_RANGE_CONFIG) {
       const key = config.key;
-      if (patch[key] !== undefined) {
+      if (cleanPatch[key] !== undefined) {
         const input = $(config.id);
         const valueEl = $(config.valueId);
         if (input && valueEl) {
-          input.value = String(Math.round(patch[key] * config.divisor));
-          valueEl.textContent = `${patch[key].toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+          input.value = String(Math.round(cleanPatch[key] * config.divisor));
+          valueEl.textContent = `${cleanPatch[key].toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
           syncAppearanceNumberMirror(config, input.value);
         }
       }
     }
 
-    if (patch.transparentBackground !== undefined) {
+    if (cleanPatch.transparentBackground !== undefined) {
       const ovTransparent = $("ov-transparent");
-      ovTransparent.setAttribute("aria-checked", String(patch.transparentBackground));
+      ovTransparent.setAttribute("aria-checked", String(cleanPatch.transparentBackground));
     }
 
-    if (patch.accentTone) {
+    if (cleanPatch.accentTone) {
       const ovAccent = $("ov-accent");
       const ovAccentText = $("ov-accent-text");
-      ovAccent.value = patch.accentTone;
-      ovAccentText.value = patch.accentTone;
+      ovAccent.value = cleanPatch.accentTone;
+      ovAccentText.value = cleanPatch.accentTone;
     }
 
     // Refresh the copyable overlay URLs. The main OBS preview receives the patch live via
@@ -5471,7 +5554,7 @@
     const frame = $("obs-preview-frame");
     try {
       frame?.contentWindow?.postMessage(
-        { source: "afklivedesk:appearance", appearance: { ...patch } },
+        { source: "afklivedesk:appearance", appearance: { ...cleanPatch } },
         location.origin,
       );
     } catch {
@@ -5481,18 +5564,19 @@
   }
 
   async function saveOverlayAppearance(patch) {
+    const cleanPatch = sanitizeOverlayAppearancePatch(patch);
+    if (!Object.keys(cleanPatch).length) return true;
     try {
       const res = await fetch(withToken("/api/multichat/settings/obs"), {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ appearance: patch }),
+        body: JSON.stringify({ appearance: cleanPatch }),
       });
       if (res.ok) {
         const settings = await res.json();
         state.settings = settings;
         const appearance = settings.obs?.appearance || {};
         state.overlayAppearance = {
-          baseTheme: appearance.baseTheme || "auto",
           opacity: appearance.opacity ?? 1,
           translucentSurface: appearance.translucentSurface ?? 0.86,
           transparentBackground: appearance.transparentBackground !== false,
@@ -5606,25 +5690,38 @@
     if (deleteBtn) deleteBtn.hidden = !hasSelection;
   }
 
-  function applyOverlayPreset(name) {
+  async function applyOverlayPreset(name) {
     const preset = state.overlayPresets[name];
     if (!preset) {
       toast(`Preset "${name}" no encontrado.`, "error");
       return;
     }
-    // Apply all appearance settings from preset
-    const patch = { ...preset };
-    Object.assign(state.overlayAppearance, patch);
-    saveOverlayAppearance(patch).then((ok) => {
+    if (state.presetApplyInFlight) return; // avoid duplicated requests/notifications on double click
+    // Apply all supported appearance parameters from the preset (legacy baseTheme is ignored).
+    const patch = sanitizeOverlayAppearancePatch(preset);
+    if (!Object.keys(patch).length) {
+      toast(`Preset "${name}" inválido o vacío.`, "error");
+      return;
+    }
+    const previous = { ...state.overlayAppearance };
+    state.presetApplyInFlight = true;
+    applyAppearancePatch(patch);
+    renderOverlayAppearanceControls();
+    try {
+      const ok = await saveOverlayAppearance(patch);
       if (ok) {
         broadcastAppearanceUpdate(patch);
         applyAppearancePatch(patch);
         toast(`Preset "${name}" aplicado.`, "ok");
       } else {
+        state.overlayAppearance = previous;
+        applyAppearancePatch(previous);
         toast("Error al guardar en servidor.", "error");
       }
-    });
-    renderOverlayAppearanceControls();
+    } finally {
+      state.presetApplyInFlight = false;
+      renderOverlayAppearanceControls();
+    }
   }
 
   function saveOverlayPreset() {
@@ -5686,19 +5783,24 @@
         let imported = 0;
         let skipped = 0;
         for (const [name, preset] of Object.entries(data.presets)) {
-          if (preset && typeof preset === "object" && preset.baseTheme) {
+          const clean = sanitizeOverlayAppearancePatch(preset);
+          if (preset && typeof preset === "object" && Object.keys(clean).length > 0) {
             if (state.overlayPresets[name] && !confirm(`El preset "${name}" ya existe. ¿Sobrescribir?`)) {
               skipped++;
               continue;
             }
-            state.overlayPresets[name] = preset;
+            state.overlayPresets[name] = clean;
             imported++;
           }
         }
         saveOverlayPresetsToStorage();
-        await saveOverlayPresetsToServer();
+        const saved = await saveOverlayPresetsToServer();
         renderOverlayPresetsDropdown();
-        toast(`Importados: ${imported}${skipped ? ` · Omitidos: ${skipped}` : ""}`, "ok");
+        if (!saved) {
+          toast("Error al guardar en servidor.", "error");
+        } else {
+          toast(`Importados: ${imported}${skipped ? ` · Omitidos: ${skipped}` : ""}`, "ok");
+        }
       } catch (error) {
         toast(`Error al importar: ${error.message}`, "error");
       }
@@ -5733,12 +5835,23 @@
           throw new Error("Formato inválido: debe ser un archivo de apariencia exportado por afklivedesk");
         }
         const appearance = data.appearance;
-        // Validate required fields
-        if (!appearance.baseTheme) throw new Error("Apariencia incompleta: falta baseTheme");
+        const clean = sanitizeOverlayAppearancePatch(appearance);
+        // Validate supported fields (legacy baseTheme-only exports have nothing to apply)
+        if (!Object.keys(clean).length) {
+          throw new Error("Apariencia incompleta: no contiene parámetros válidos");
+        }
+        const previous = { ...state.overlayAppearance };
         // Apply appearance patch
-        applyAppearancePatch(appearance);
+        applyAppearancePatch(clean);
         // Save to server
-        await saveOverlayAppearance(appearance);
+        const ok = await saveOverlayAppearance(clean);
+        if (!ok) {
+          state.overlayAppearance = previous;
+          applyAppearancePatch(previous);
+          toast("Error al guardar en servidor.", "error");
+          return;
+        }
+        broadcastAppearanceUpdate(clean);
         toast("Apariencia importada y aplicada.", "ok");
       } catch (error) {
         toast(`Error al importar apariencia: ${error.message}`, "error");
@@ -5794,19 +5907,7 @@
     const params = new URLSearchParams();
     params.set("username", state.settings?.tiktok?.username || state.status?.tiktok?.channel || "demo");
     if (TOKEN) params.set("token", TOKEN);
-    // Add current appearance params
-    const appearance = state.overlayAppearance;
-    params.set("ov_theme", appearance.baseTheme);
-    params.set("ov_opacity", String(appearance.opacity));
-    params.set("ov_translucent", String(appearance.translucentSurface));
-    params.set("ov_transparent", appearance.transparentBackground ? "1" : "0");
-    params.set("ov_blur", String(appearance.glassBlur));
-    params.set("ov_radius", String(appearance.borderRadius));
-    params.set("ov_border_opacity", String(appearance.borderOpacity));
-    params.set("ov_shadow", String(appearance.shadowIntensity));
-    params.set("ov_density", String(appearance.density));
-    params.set("ov_font_scale", String(appearance.fontScale));
-    params.set("ov_accent", appearance.accentTone);
+    // Keep the opened OBS URL canonical; appearance syncs live over WebSocket postMessage.
     const url = `/overlays/${overlayName}.html?${params.toString()}`;
     window.open(url, "_blank", "noopener,noreferrer,width=1280,height=720");
   }
@@ -6639,6 +6740,7 @@
         }
         const voice = el("input", "tts-profile-voice");
         voice.placeholder = "voz (piper:… o nombre)";
+        voice.setAttribute("aria-label", `Voz para ${label}`);
         voice.value = profile.voice || "";
         const rate = el("input", "tts-profile-rate");
         rate.type = "number";
@@ -6646,6 +6748,7 @@
         rate.max = "2";
         rate.step = "0.1";
         rate.placeholder = "vel.";
+        rate.setAttribute("aria-label", `Velocidad para ${label}`);
         if (profile.rate !== undefined) rate.value = String(profile.rate);
         const volume = el("input", "tts-profile-volume");
         volume.type = "number";
@@ -6653,6 +6756,7 @@
         volume.max = "1";
         volume.step = "0.05";
         volume.placeholder = "vol.";
+        volume.setAttribute("aria-label", `Volumen para ${label}`);
         if (profile.volume !== undefined) volume.value = String(profile.volume);
         row.append(name, voice, rate, volume);
         return row;
@@ -7173,6 +7277,8 @@
     const controls = el("div", "update-controls");
     const channelLabel = el("label", "field-label", "Canal de actualizaciones");
     const channel = document.createElement("select");
+    channel.id = "update-channel";
+    channelLabel.htmlFor = "update-channel";
     channel.className = "input update-channel";
     for (const [value, label] of [
       ["stable", "Estable"],
@@ -7721,12 +7827,14 @@
     key.maxLength = 16;
     key.placeholder = "clave (opcional)";
     key.autocomplete = "off";
+    key.setAttribute("aria-label", "Clave de la opción (opcional)");
     const label = el("input");
     label.className = "poll-option-label";
     label.maxLength = 80;
     label.placeholder = "Texto de la opción";
     label.required = true;
     label.autocomplete = "off";
+    label.setAttribute("aria-label", "Texto de la opción");
     row.append(key, label);
     host.appendChild(row);
   }
@@ -9921,7 +10029,7 @@
       classicState.rules = [];
       if (list) {
         list.textContent = "";
-        list.appendChild(el("p", "empty", `No se pudieron leer las reglas: ${errorMessage(err)}`));
+        list.appendChild(emptyState(`No se pudieron leer las reglas: ${errorMessage(err)}`, "error"));
       }
     } finally {
       classicState.loading = false;
@@ -10073,6 +10181,8 @@
     void refreshOverlayCustomizations();
     mountGoLive();
     wireClassicRules();
+    // Reflect the deep-linked view (or Inicio) in the header, sidebar and document title.
+    showView(state.view, { history: location.hash ? "replace" : "none" });
     setInterval(() => {
       if (document.visibilityState === "visible" && !state.serverOnline) loadStatus();
     }, 15000);

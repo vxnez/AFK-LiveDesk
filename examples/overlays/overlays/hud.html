@@ -17,72 +17,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>AFK LiveDesk HUD</title>
-    <script>
-      try {
-        var t = localStorage.getItem("afklivedesk.theme");
-        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
-        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
-        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
-      } catch {}
-      // Sync theme changes from the dashboard or other overlays
-      window.addEventListener("afklivedesk:theme", function (event) {
-        var theme = event.detail;
-        if (theme === "dark" || theme === "light") {
-          document.documentElement.dataset.theme = theme;
-        }
-      });
-      window.addEventListener("storage", function (event) {
-        if (event.key === "afklivedesk.theme") {
-          try {
-            var t = event.newValue;
-            if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
-            if (t && typeof t === "object") t = t.theme || t.mode || t.name;
-            document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
-          } catch {}
-        }
-      });
-      // Support ?theme=dark|light URL override for standalone use
-      (function () {
-        try {
-          var params = new URLSearchParams(location.search);
-          var themeOverride = params.get("theme");
-          if (themeOverride === "dark" || themeOverride === "light") {
-            document.documentElement.dataset.theme = themeOverride;
-          }
-        } catch {}
-      })();
-    </script>
+    <link rel="icon" href="data:," />
     <style>
       :root {
-        color-scheme: light;
-        --bg: rgba(255, 255, 255, var(--hud-opacity, 0.88));
-        --bg-hover: rgba(241, 245, 249, var(--hud-opacity, 0.9));
-        --surface: rgba(255, 255, 255, 0.94);
-        --line: rgba(15, 23, 42, 0.10);
-        --line-strong: rgba(15, 23, 42, 0.18);
-        --text: #0f172a;
-        --muted: #334155;
-        --faint: rgba(15, 23, 42, 0.06);
-        --icon: #334155;
-        --icon-muted: #475569;
-        --accent: #334155;
-        --accent-soft: rgba(51, 65, 85, 0.12);
-        --success: #166534;
-        --warning: #92400e;
-        --danger: #991b1b;
-        --radius: 12px;
-        --radius-sm: 8px;
-        --shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
-        --text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
-        --font: system-ui, -apple-system, "Segoe UI", sans-serif;
-        --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        /* Platform identity colors: neutral slate, theme-aware. */
-        --tiktok: #334155;
-        --twitch: #475569;
-        --kick: #64748b;
-        --youtube: #334155;
-      }
-      :root[data-theme="dark"] {
+        /* Fixed neutral glass tokens — the HUD never follows the app Light/Dark theme. */
         color-scheme: dark;
         --bg: rgba(15, 17, 21, var(--hud-opacity, 0.86));
         --bg-hover: rgba(30, 37, 48, var(--hud-opacity, 0.88));
@@ -99,8 +37,13 @@
         --success: #86c9a4;
         --warning: #e0b252;
         --danger: #e69a9a;
+        --radius: 12px;
+        --radius-sm: 8px;
         --shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
         --text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+        --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+        --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        /* Platform identity colors: neutral, fixed for any stream background. */
         --tiktok: #cbd5e1;
         --twitch: #94a3b8;
         --kick: #94a3b8;
@@ -130,8 +73,9 @@
         inset-block: 14px;
         inset-inline-end: 14px;
         inset-inline-start: auto;
-        width: clamp(340px, 26vw, 430px);
-        max-width: calc(100% - 28px);
+        /* Fill the webview so dragging the HUD wider actually widens the panel. */
+        width: calc(100% - 28px);
+        max-width: none;
         display: flex;
         flex-direction: column;
         background: var(--bg);
@@ -194,9 +138,11 @@
       .hud-drag-controls {
         display: flex;
         gap: 4px;
+        flex: none;
       }
 
       .hud-drag-btn {
+        flex: none;
         width: 24px;
         height: 24px;
         border: none;
@@ -237,7 +183,8 @@
       .hud-viewer-bar {
         display: flex;
         align-items: center;
-        gap: 8px;
+        flex-wrap: wrap;
+        gap: 4px 8px;
         padding: 6px 10px;
         background: var(--faint);
         border: 1px solid var(--line);
@@ -262,7 +209,10 @@
         font-size: 12px;
         font-weight: 500;
         white-space: nowrap;
-        min-width: 0;
+        /* Chips keep their content width and wrap to a new row instead of
+           shrinking below their icon + label and overlapping each other. */
+        flex: 0 0 auto;
+        max-width: 100%;
       }
 
       .viewer-item .platform-icon {
@@ -302,6 +252,10 @@
         color: var(--muted);
         font-size: 12px;
         white-space: nowrap;
+        min-width: 0;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .viewer-idle .idle-dot {
@@ -697,10 +651,6 @@
       /* High contrast mode adjustments */
       @media (prefers-contrast: high) {
         :root {
-          --line: rgba(15, 23, 42, 0.35);
-          --line-strong: rgba(15, 23, 42, 0.55);
-        }
-        :root[data-theme="dark"] {
           --line: rgba(226, 232, 240, 0.35);
           --line-strong: rgba(226, 232, 240, 0.55);
         }
@@ -867,7 +817,18 @@
       // ---- Overlay Appearance (parametric) ----
       const { parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } =
         await import("/overlays/overlays-fx.js").catch(() => ({
-          parseOverlayAppearanceFromUrl: () => ({ baseTheme: "auto", transparentBackground: true }),
+          parseOverlayAppearanceFromUrl: () => ({
+            opacity: 1,
+            translucentSurface: 0.86,
+            transparentBackground: true,
+            glassBlur: 20,
+            borderRadius: 16,
+            borderOpacity: 0.14,
+            shadowIntensity: 0.12,
+            density: 1,
+            fontScale: 1,
+            accentTone: "#334155",
+          }),
           applyOverlayAppearance: () => {},
           syncOverlayAppearanceFromServer: () => () => {},
           listenForAppearancePostMessage: () => () => {},

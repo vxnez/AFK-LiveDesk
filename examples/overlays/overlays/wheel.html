@@ -18,14 +18,7 @@
   <head>
     <meta charset="utf-8" />
     <title>AFK LiveDesk · wheel</title>
-    <script>
-      try {
-        var t = localStorage.getItem("afklivedesk.theme");
-        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
-        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
-        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
-      } catch {}
-    </script>
+    <link rel="icon" href="data:," />
     <style>
       html,
       body {
@@ -39,19 +32,6 @@
         color: var(--text);
       }
       :root {
-        color-scheme: light;
-        --text: #0f172a;
-        --accent: #334155;
-        --ring: rgba(255, 255, 255, 0.92);
-        --ring-shadow: 0 14px 40px rgba(15, 23, 42, 0.22);
-        --hub: #ffffff;
-        --hub-ring: rgba(15, 23, 42, 0.18);
-        --banner: rgba(255, 255, 255, 0.94);
-        --banner-shadow: 0 8px 30px rgba(15, 23, 42, 0.16);
-        --caption-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
-        --segment-stroke: rgba(15, 23, 42, 0.22);
-      }
-      :root[data-theme="dark"] {
         color-scheme: dark;
         --text: #e5e9f0;
         --accent: #cbd5e1;

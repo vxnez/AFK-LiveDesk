@@ -586,6 +586,16 @@ describe("overlay appearance", () => {
     expect(Schema.is(SaveObsSettingsRequest)({ enabled: true, url: "ws://127.0.0.1:4455", autoConnect: true })).toBe(true);
   });
 
+  it("accepts partial SaveObsSettingsRequest patches for appearance and OBS fields", () => {
+    expect(Schema.is(SaveObsSettingsRequest)({})).toBe(true);
+    expect(Schema.is(SaveObsSettingsRequest)({ appearance: { opacity: 0.5 } })).toBe(true);
+    expect(Schema.is(SaveObsSettingsRequest)({ autoConnect: true })).toBe(true);
+    expect(Schema.is(SaveObsSettingsRequest)({ enabled: false })).toBe(true);
+    expect(Schema.is(SaveObsSettingsRequest)({ url: "wss://127.0.0.1:4455" })).toBe(true);
+    expect(Schema.is(SaveObsSettingsRequest)({ url: "not-a-websocket-url" })).toBe(false);
+    expect(Schema.is(SaveObsSettingsRequest)({ appearance: { opacity: 2 } })).toBe(false);
+  });
+
   it("DEFAULT_MULTICHAT_SETTINGS has appearance defaults", () => {
     const obs = DEFAULT_MULTICHAT_SETTINGS.obs;
     expect(obs.appearance).toBeDefined();

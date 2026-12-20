@@ -376,7 +376,6 @@ export class ParticleField {
  * packages/contracts/src/multichat.ts DEFAULT_MULTICHAT_SETTINGS.
  */
 export const DEFAULT_OVERLAY_APPEARANCE = Object.freeze({
-  baseTheme: "auto",
   opacity: 1,
   translucentSurface: 0.86,
   transparentBackground: true,
@@ -398,9 +397,6 @@ export function normalizeOverlayAppearance(raw) {
   const out = { ...DEFAULT_OVERLAY_APPEARANCE };
   if (!raw || typeof raw !== "object") return out;
 
-  if (raw.baseTheme === "light" || raw.baseTheme === "dark" || raw.baseTheme === "auto") {
-    out.baseTheme = raw.baseTheme;
-  }
   if (typeof raw.opacity === "number" && Number.isFinite(raw.opacity)) {
     out.opacity = clamp(raw.opacity, 0, 1);
   }
@@ -434,31 +430,40 @@ export function normalizeOverlayAppearance(raw) {
   return out;
 }
 
+const OVERLAY_APPEARANCE_URL_FIELDS = [
+  ["opacity", "ov_opacity", Number, Number.isFinite],
+  ["translucentSurface", "ov_translucent", Number, Number.isFinite],
+  ["transparentBackground", "ov_transparent", (value) => value === "1", () => true],
+  ["glassBlur", "ov_blur", Number, Number.isFinite],
+  ["borderRadius", "ov_radius", Number, Number.isFinite],
+  ["borderOpacity", "ov_border_opacity", Number, Number.isFinite],
+  ["shadowIntensity", "ov_shadow", Number, Number.isFinite],
+  ["density", "ov_density", Number, Number.isFinite],
+  ["fontScale", "ov_font_scale", Number, Number.isFinite],
+  ["accentTone", "ov_accent", (value) => value, (value) => /^#[0-9a-fA-F]{6}$/.test(value)],
+];
+
+function parseOverlayAppearanceUrlFields(searchParams) {
+  const raw = {};
+  const overridden = new Set();
+  for (const [property, param, parseValue, isValid] of OVERLAY_APPEARANCE_URL_FIELDS) {
+    const value = searchParams.get(param);
+    if (value === null) continue;
+    const parsed = parseValue(value);
+    if (!isValid(parsed)) continue;
+    raw[property] = parsed;
+    overridden.add(property);
+  }
+  return { raw, overridden };
+}
+
 /**
  * Parses overlay appearance from URL query parameters.
- * Expected params: ov_theme, ov_opacity, ov_translucent, ov_transparent, ov_blur,
+ * Expected params: ov_opacity, ov_translucent, ov_transparent, ov_blur,
  * ov_radius, ov_border_opacity, ov_shadow, ov_density, ov_font_scale, ov_accent
  */
 export function parseOverlayAppearanceFromUrl(searchParams) {
-  const raw = {};
-  const get = (key, parse) => {
-    const v = searchParams.get(key);
-    return v !== null ? parse(v) : undefined;
-  };
-
-  raw.baseTheme = get("ov_theme", String);
-  raw.opacity = get("ov_opacity", Number);
-  raw.translucentSurface = get("ov_translucent", Number);
-  raw.transparentBackground = get("ov_transparent", (v) => v === "1");
-  raw.glassBlur = get("ov_blur", Number);
-  raw.borderRadius = get("ov_radius", Number);
-  raw.borderOpacity = get("ov_border_opacity", Number);
-  raw.shadowIntensity = get("ov_shadow", Number);
-  raw.density = get("ov_density", Number);
-  raw.fontScale = get("ov_font_scale", Number);
-  raw.accentTone = get("ov_accent", String);
-
-  return normalizeOverlayAppearance(raw);
+  return normalizeOverlayAppearance(parseOverlayAppearanceUrlFields(searchParams).raw);
 }
 
 /**
@@ -469,14 +474,6 @@ export function parseOverlayAppearanceFromUrl(searchParams) {
 export function applyOverlayAppearance(element, appearance) {
   const a = appearance;
   const style = element.style;
-
-  // Base theme: set data-theme attribute for CSS :root[data-theme="..."] selectors
-  if (a.baseTheme !== "auto") {
-    element.dataset.theme = a.baseTheme;
-  } else {
-    // Auto: respect prefers-color-scheme, but don't force an attribute
-    delete element.dataset.theme;
-  }
 
   // CSS custom properties for parametric styling
   style.setProperty("--ov-opacity", String(a.opacity));
@@ -490,27 +487,6 @@ export function applyOverlayAppearance(element, appearance) {
   style.setProperty("--ov-font-scale", String(a.fontScale));
   style.setProperty("--ov-accent-tone", a.accentTone);
 
-  // Also expose legacy --glass-* tokens for backwards compatibility
-  // These map the new parametric values to the existing overlay-theme.css tokens
-  const surfaceAlpha = a.translucentSurface;
-  const blur = a.glassBlur;
-  const borderAlpha = a.borderOpacity;
-  const shadowIntensity = a.shadowIntensity;
-
-  // Light theme glass tokens (used when data-theme="light" or unset)
-  style.setProperty("--ov-glass-bg-light", `rgba(255, 255, 255, ${surfaceAlpha})`);
-  style.setProperty("--ov-glass-bg-strong-light", `rgba(255, 255, 255, ${Math.min(1, surfaceAlpha + 0.08)})`);
-  style.setProperty("--ov-glass-bg-soft-light", `rgba(15, 23, 42, ${0.05 * shadowIntensity})`);
-  style.setProperty("--ov-glass-border-light", `rgba(15, 23, 42, ${borderAlpha})`);
-  style.setProperty("--ov-glass-blur-light", `${blur}px`);
-
-  // Dark theme glass tokens (used when data-theme="dark")
-  style.setProperty("--ov-glass-bg-dark", `rgba(15, 17, 21, ${surfaceAlpha})`);
-  style.setProperty("--ov-glass-bg-strong-dark", `rgba(15, 17, 21, ${Math.min(1, surfaceAlpha + 0.1)})`);
-  style.setProperty("--ov-glass-bg-soft-dark", `rgba(226, 232, 240, ${0.06 * shadowIntensity})`);
-  style.setProperty("--ov-glass-border-dark", `rgba(226, 232, 240, ${borderAlpha})`);
-  style.setProperty("--ov-glass-blur-dark", `${blur}px`);
-
   // Accent tone mapping to status colors (restrained, non-gradient)
   const accent = a.accentTone;
   style.setProperty("--ov-accent", accent);
@@ -523,7 +499,6 @@ export function applyOverlayAppearance(element, appearance) {
  */
 export function buildOverlayAppearanceQuery(appearance) {
   const params = new URLSearchParams();
-  params.set("ov_theme", appearance.baseTheme);
   params.set("ov_opacity", String(appearance.opacity));
   params.set("ov_translucent", String(appearance.translucentSurface));
   params.set("ov_transparent", appearance.transparentBackground ? "1" : "0");
@@ -537,23 +512,109 @@ export function buildOverlayAppearanceQuery(appearance) {
   return params;
 }
 
+let overlayAppearanceSyncState;
+
+/** Shared per-page appearance state, seeded from URL overrides and current values. */
+function getOverlayAppearanceSyncState() {
+  if (!overlayAppearanceSyncState) {
+    let search = "";
+    try {
+      search = typeof location !== "undefined" ? location.search : "";
+    } catch {
+      search = "";
+    }
+    const urlFields = parseOverlayAppearanceUrlFields(new URLSearchParams(search));
+    overlayAppearanceSyncState = {
+      overrides: urlFields.raw,
+      current: normalizeOverlayAppearance(urlFields.raw),
+    };
+  }
+  return overlayAppearanceSyncState;
+}
+
+function mergeOverlayAppearance(base, patch) {
+  const merged = { ...base };
+  if (patch && typeof patch === "object") {
+    for (const key of Object.keys(DEFAULT_OVERLAY_APPEARANCE)) {
+      if (patch[key] !== undefined) merged[key] = patch[key];
+    }
+  }
+  return normalizeOverlayAppearance(merged);
+}
+
+/** Merges one live appearance update while keeping explicit URL ov_* overrides pinned. */
+function applyOverlayAppearanceUpdate(onAppearanceChange, incoming) {
+  const state = getOverlayAppearanceSyncState();
+  const next = mergeOverlayAppearance(mergeOverlayAppearance(state.current, incoming), state.overrides);
+  state.current = next;
+  onAppearanceChange(next);
+}
+
+function readOverlayAuthToken() {
+  try {
+    const fromUrl = new URLSearchParams(location.search).get("token");
+    if (fromUrl) return fromUrl;
+  } catch {
+    // Fall through to session storage.
+  }
+  try {
+    return sessionStorage.getItem("afklivedesk.token") || "";
+  } catch {
+    return "";
+  }
+}
+
 /**
- * Synchronizes overlay appearance from the server's multichat settings
- * via the /ws/multichat WebSocket. Call this in overlay pages to receive
- * live appearance updates from the dashboard.
+ * Hydrates overlay appearance on load from the persisted server status
+ * (GET /api/multichat/status), then keeps it live over /ws/multichat
+ * (snapshot/status messages and settings.update broadcasts). Explicit ov_*
+ * URL parameters remain pinned overrides.
  *
  * @param {Function} onAppearanceChange - Called with normalized appearance when it changes
  * @returns {Function} Cleanup function to stop listening
  */
 export function syncOverlayAppearanceFromServer(onAppearanceChange) {
-  const scheme = location.protocol === "https:" ? "wss:" : "ws:";
-  const wsUrl = `${scheme}//${location.host}/ws/multichat?subscribe=1&types=`;
+  let disposed = false;
   let socket;
+  let reconnectTimer;
+  const token = readOverlayAuthToken();
+  const wsAuthQuery = token ? `&token=${encodeURIComponent(token)}` : "";
+
+  const receive = (appearance) => {
+    if (disposed || !appearance || typeof appearance !== "object") return;
+    applyOverlayAppearanceUpdate(onAppearanceChange, appearance);
+  };
+
+  // Initial persisted state over plain HTTP; the WS snapshot also carries it.
+  try {
+    const statusUrl = new URL("/api/multichat/status", location.origin);
+    if (token) statusUrl.searchParams.set("token", token);
+    fetch(statusUrl.toString(), { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : undefined))
+      .then((data) => {
+        const appearance = data?.obs?.appearance ?? data?.status?.obs?.appearance;
+        if (appearance) receive(appearance);
+      })
+      .catch(() => {});
+  } catch {
+    // Without fetch, the WebSocket snapshot still hydrates the page.
+  }
+
+  const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+  const wsUrl = `${scheme}//${location.host}/ws/multichat?subscribe=1&types=${wsAuthQuery}`;
+
+  function scheduleReconnect() {
+    if (disposed) return;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(connect, 3000);
+  }
 
   function connect() {
+    if (disposed) return;
     try {
       socket = new WebSocket(wsUrl);
     } catch {
+      scheduleReconnect();
       return;
     }
     socket.addEventListener("message", (event) => {
@@ -563,45 +624,79 @@ export function syncOverlayAppearanceFromServer(onAppearanceChange) {
       } catch {
         return;
       }
-      // The server pushes appearance changes in two shapes: full status snapshots
-      // (status.obs.appearance) and settings broadcasts (settings.update.appearance).
-      const appearance =
-        msg && msg.type === "status" && msg.status && msg.status.obs
+      // The server sends appearance in snapshots, status pushes and settings.update.
+      const statusAppearance =
+        msg && (msg.type === "snapshot" || msg.type === "status") && msg.status && msg.status.obs
           ? msg.status.obs.appearance
-          : msg && msg.type === "settings.update"
-            ? msg.appearance
-            : undefined;
-      if (appearance) {
-        onAppearanceChange(normalizeOverlayAppearance(appearance));
-      }
+          : undefined;
+      const settingsAppearance =
+        msg && msg.type === "settings.update"
+          ? msg.appearance ?? msg.settings?.obs?.appearance
+          : undefined;
+      const appearance = statusAppearance ?? settingsAppearance;
+      if (appearance) receive(appearance);
     });
-    socket.addEventListener("close", () => setTimeout(connect, 3000));
-    socket.addEventListener("error", () => socket?.close());
+    const activeSocket = socket;
+    activeSocket.addEventListener("close", () => {
+      if (socket === activeSocket) scheduleReconnect();
+    });
+    activeSocket.addEventListener("error", () => activeSocket.close());
   }
 
   connect();
   return () => {
+    disposed = true;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
     socket?.close();
   };
 }
 
 /**
  * Listens for overlay appearance updates sent via postMessage from the parent
- * dashboard window (e.g., multichat.html preview iframe). The message format is:
+ * dashboard window (e.g., multichat.html preview iframe) and via the
+ * "afklivedesk:appearance" BroadcastChannel. The message format is:
  * { source: "afklivedesk:appearance", appearance: { ... } }
  *
  * @param {Function} onAppearanceChange - Called with normalized appearance when it changes
- * @returns {Function} Cleanup function to remove the listener
+ * @returns {Function} Cleanup function to remove listeners
  */
 export function listenForAppearancePostMessage(onAppearanceChange) {
+  const receive = (appearance) => {
+    if (!appearance || typeof appearance !== "object") return;
+    applyOverlayAppearanceUpdate(onAppearanceChange, appearance);
+  };
+
   function handleMessage(event) {
     // Only accept messages from the same origin for security
     if (event.origin !== location.origin) return;
     const msg = event.data;
     if (msg && msg.source === "afklivedesk:appearance" && msg.appearance) {
-      onAppearanceChange(normalizeOverlayAppearance(msg.appearance));
+      receive(msg.appearance);
     }
   }
   window.addEventListener("message", handleMessage);
-  return () => window.removeEventListener("message", handleMessage);
+
+  // Cross-window previews and dashboard tabs broadcast patches on this channel.
+  let channel = null;
+  try {
+    if (typeof BroadcastChannel === "function") {
+      channel = new BroadcastChannel("afklivedesk:appearance");
+      channel.addEventListener("message", (event) => {
+        const data = event.data;
+        if (data && data.source === "afklivedesk:appearance" && data.appearance) {
+          receive(data.appearance);
+        }
+      });
+    }
+  } catch {
+    channel = null;
+  }
+
+  return () => {
+    window.removeEventListener("message", handleMessage);
+    if (channel) {
+      channel.close();
+      channel = null;
+    }
+  };
 }
