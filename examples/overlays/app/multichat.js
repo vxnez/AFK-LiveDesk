@@ -2557,12 +2557,14 @@
     return gift ? `${gift.name} (${value})` : `Regalo ${value}`;
   }
 
-  function ruleGiftOverlaps(ids, excludeId) {
+  function ruleGiftOverlaps(ids, excludeId, platforms = []) {
     const wanted = new Set(ids);
     if (!wanted.size) return [];
     const overlaps = [];
     for (const rule of state.rules?.rules || []) {
       if (!rule.enabled || rule.id === excludeId) continue;
+      const otherPlatforms = rule.platforms || [];
+      if (platforms.length && otherPlatforms.length && !platforms.some((p) => otherPlatforms.includes(p))) continue;
       const shared = ruleGiftIdList(rule.trigger).filter((id) => wanted.has(id));
       if (!shared.length) continue;
       const tier = Number(rule.trigger?.diamondTier);
@@ -2731,9 +2733,16 @@
 
     const selectedTier = () => {
       if (!selected.size) return undefined;
-      const candidate = tierFilter.mode === "exact" ? tierFilter.exact : originalTier;
-      if (!Number.isInteger(candidate) || candidate < 0) return undefined;
       const items = allItems();
+      const firstSelected = items.find((entry) => entry.id === [...selected][0]);
+      const candidate =
+        tierFilter.mode === "exact"
+          ? tierFilter.exact
+          : tierFilter.mode === "range" && firstSelected
+            ? firstSelected.diamonds
+            : originalTier;
+      if (!Number.isInteger(candidate) || candidate < 0) return undefined;
+      if (!items.length) return candidate;
       const matches = [...selected].every((id) => {
         const item = items.find((entry) => entry.id === id);
         return item !== undefined && item.diamonds === candidate;
@@ -2766,7 +2775,8 @@
         : tier
           ? `Sin regalos seleccionados · filtro tier ${tier}.`
           : "Cualquier regalo (sin filtro por ID).";
-      const conflicts = ruleGiftOverlaps(ids, state.editingRule);
+      const formPlatform = $("rule-platform").value;
+      const conflicts = ruleGiftOverlaps(ids, state.editingRule, formPlatform === "all" ? [] : [formPlatform]);
       if (!conflicts.length) {
         notice.hidden = true;
         notice.textContent = "";
@@ -4141,7 +4151,7 @@
       meta.title = summary;
       body.appendChild(meta);
       if (rule.enabled) {
-        const overlaps = ruleGiftOverlaps(ruleGiftIdList(rule.trigger), rule.id);
+        const overlaps = ruleGiftOverlaps(ruleGiftIdList(rule.trigger), rule.id, rule.platforms || []);
         if (overlaps.length) {
           const sharedIds = [...new Set(overlaps.flatMap((item) => item.giftIds))];
           const warning = el(
@@ -4455,15 +4465,19 @@
         }
       }
     } else step = { kind, url: value };
-    const platforms = platform === "all" ? [] : [platform];
-    const trigger = { types: [eventDef.id], ...values };
+    const previous = state.editingRule
+      ? state.rules.rules.find((item) => item.id === state.editingRule)
+      : null;
+    const keepPlatforms = previous && platform === "all" && previous.platforms.length > 1;
+    const platforms = keepPlatforms ? previous.platforms : platform === "all" ? [] : [platform];
+    const trigger = { types: [eventDef.id, ...(previous?.trigger.types || []).slice(1)], ...values };
     const rule = {
       id: state.editingRule || `rule-${Date.now().toString(36)}`,
       name,
       enabled: true,
       platforms,
       trigger,
-      steps: [step],
+      steps: [step, ...(previous?.steps || []).slice(1)],
     };
     if (rawCooldown !== "") rule.cooldown = Number(rawCooldown);
     if (rawUserCooldown !== "") rule.userCooldown = Number(rawUserCooldown);
@@ -9174,17 +9188,11 @@
     const signer = d.signer && typeof d.signer === "object" ? d.signer : {};
     const signerLabels = { ready: "presente", missing: "ausente", unreadable: "ilegible" };
     const facts = [];
-    facts.push(
-      `Archivo de cookies: ${clipText(cookies.path || "sin ruta", 90)}${cookies.exists ? "" : " (no existe)"}.`,
-    );
+    facts.push(`Archivo de cookies: cookies.json${cookies.exists ? "" : " (no existe)"}.`);
     if (cookies.failure) {
       facts.push(`Sesión: ${clipText(String(cookies.failure), 60)}.`);
     } else {
-      facts.push(
-        `Sesión: ${clipText(cookies.sessionMarker || "sin cookie de sesión", 40)}${
-          cookies.cookieCount ? ` (${cookies.cookieCount} cookies de TikTok)` : ""
-        }.`,
-      );
+      facts.push(`Sesión: ${clipText(cookies.sessionMarker || "sin cookie de sesión", 40)}.`);
     }
     facts.push(
       signer.state === "ready"
@@ -9194,7 +9202,9 @@
           )} KB).`
         : `SDK de firmado: ${signerLabels[String(signer.state)] || clipText(signer.state || "desconocido", 30)}.`,
     );
-    facts.push(`ffmpeg para el relé: ${d.ffmpeg ? clipText(d.ffmpeg, 70) : "no encontrado"}.`);
+    facts.push(`ffmpeg para el relé: ${d.ffmpeg || "no encontrado"}.`);
+    facts.push(`WebView2: ${d.webview2 ? "instalado" : "faltante"}.`);
+    facts.push(`Visual C++ Redistributable x64: ${d.vcRedistX64 ? "instalado" : "faltante"}.`);
     if (Array.isArray(d.dualPorts) && d.dualPorts.length)
       facts.push(`Puertos del relé: ${d.dualPorts.join(" / ")}.`);
     if (d.activeRoomId) facts.push(`Sala registrada por la aplicación: ${clipText(d.activeRoomId, 24)}.`);

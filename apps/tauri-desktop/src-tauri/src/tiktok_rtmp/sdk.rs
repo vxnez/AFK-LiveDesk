@@ -627,7 +627,7 @@ pub async fn tiktok_sdk_status(app: tauri::AppHandle) -> SdkStateReport {
         cache_present: cache_path.as_ref().is_some_and(|path| path.exists()),
         cache_age_secs: age,
         stale: age.is_none_or(|age| age >= STALE_AFTER_SECS),
-        cache_path: cache_path.map(|path| path.display().to_string()),
+        cache_path: None,
     }
 }
 

@@ -47,6 +47,8 @@ pub struct DesktopState {
     /// Set only for an explicit full exit (tray Salir or updater). Closing the dashboard
     /// hides it to the tray while this stays false.
     pub exiting: AtomicBool,
+    /// True while a boot thread is starting the sidecar; prevents overlapping boots.
+    pub booting: AtomicBool,
     /// Windows Job Object that terminates the sidecar and its children if this shell dies.
     sidecar_job: Mutex<Option<process_job::JobHandle>>,
 }
@@ -178,6 +180,7 @@ pub fn run() {
         minimize_epoch: Mutex::new(0),
         boot_state: ServerBootState::default(),
         exiting: AtomicBool::new(false),
+        booting: AtomicBool::new(false),
         sidecar_job: Mutex::new(process_job::create_kill_on_close()),
     };
 
@@ -299,7 +302,7 @@ pub fn run() {
 
             // Boot off the main thread: spawn the sidecar with port fallback, wait for /api/health,
             // then open the dashboard window and sync the soundboard shortcuts.
-            std::thread::spawn(move || boot(handle, port));
+            spawn_boot(handle, port);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -440,6 +443,19 @@ fn migrate_legacy_app_dir(app: &tauri::AppHandle) {
     }
 }
 
+/// Starts a boot thread unless one is already running. Returns false when skipped.
+fn spawn_boot(app: tauri::AppHandle, port: u16) -> bool {
+    let state = app.state::<DesktopState>();
+    if state.booting.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    std::thread::spawn(move || {
+        boot(app.clone(), port);
+        app.state::<DesktopState>().booting.store(false, Ordering::SeqCst);
+    });
+    true
+}
+
 fn boot(app: tauri::AppHandle, port: u16) {
     let data_dir = app
         .path()
@@ -468,7 +484,13 @@ fn boot(app: tauri::AppHandle, port: u16) {
         app.state::<DesktopState>()
             .child
             .lock()
-            .map(|mut slot| *slot = Some(child))
+            .map(|mut slot| {
+                if let Some(mut previous) = slot.take() {
+                    let _ = previous.kill();
+                    let _ = previous.wait();
+                }
+                *slot = Some(child);
+            })
             .map_err(|e| e.to_string())
     });
     
@@ -836,6 +858,9 @@ fn get_server_port(app: tauri::AppHandle) -> u16 {
 #[tauri::command]
 fn retry_server_start(app: tauri::AppHandle) -> Result<(), String> {
     let state = app.state::<DesktopState>();
+    if state.booting.load(Ordering::SeqCst) {
+        return Err("server is already starting".to_string());
+    }
     let port = state.port;
     let boot_state = &state.boot_state;
     
@@ -861,7 +886,9 @@ fn retry_server_start(app: tauri::AppHandle) -> Result<(), String> {
     
     // Spawn new boot thread
     let handle = app.app_handle().clone();
-    std::thread::spawn(move || boot(handle, port));
+    if !spawn_boot(handle, port) {
+        return Err("server is already starting".to_string());
+    }
     
     Ok(())
 }

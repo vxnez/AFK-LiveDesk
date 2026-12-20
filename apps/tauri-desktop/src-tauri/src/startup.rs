@@ -254,7 +254,7 @@ pub fn vc_redist_present(system_dir: &Path) -> bool {
 
 /// Where System32 lives on this machine (from `SystemRoot`, defaulting to C:\Windows).
 #[cfg(windows)]
-fn system_dir() -> PathBuf {
+pub fn system_dir() -> PathBuf {
     let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
     root.join("System32")
 }

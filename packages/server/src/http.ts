@@ -2016,6 +2016,17 @@ export const routes = (options: HttpOptions = {}) => {
               subscribe(decoded.value.types, decoded.value.platforms, decoded.value.replay ?? true);
             });
 
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              controlCleanup();
+              soundboardCleanup();
+              pollCleanup();
+              wheelCleanup();
+              settingsCleanup();
+              clearSubscription();
+            }),
+          );
+
           const decoder = new TextDecoder();
           while (true) {
             const chunks = yield* reader.pull.pipe(Effect.orElseSucceed(() => undefined));
@@ -2029,12 +2040,6 @@ export const routes = (options: HttpOptions = {}) => {
               yield* handleText(text);
             }
           }
-          controlCleanup();
-          soundboardCleanup();
-          pollCleanup();
-          wheelCleanup();
-          settingsCleanup();
-          clearSubscription();
           return HttpServerResponse.empty();
         }),
       ),

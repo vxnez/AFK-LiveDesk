@@ -14,8 +14,9 @@
  */
 
 import { parseArgs } from "node:util";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 const REMOTE_GITHUB = "origin";
@@ -182,6 +183,17 @@ function findInstallers(): string[] {
   return found;
 }
 
+/** Generate a sidecar-free SHA-256 manifest containing installer filenames and hashes. */
+function generateChecksums(files: string[]): string {
+  const checksumPath = join(REPO_ROOT, "SHA256SUMS.txt");
+  const lines = files.map((file) => {
+    const hash = createHash("sha256").update(readFileSync(file)).digest("hex");
+    return `${hash}  ${basename(file)}`;
+  });
+  writeFileSync(checksumPath, `${lines.join("\n")}\n`, "utf8");
+  return checksumPath;
+}
+
 /**
  * Builds the sidecars + Windows installer and publishes them to GitHub Releases.
  * The code sync has already happened when this runs, so a missing/`gh`-unauthenticated
@@ -226,11 +238,14 @@ async function buildAndPublish(opts: {
   for (const f of installers) console.log(`   • ${f}`);
 
   console.log(`🚀 gh release create ${opts.tag} (${opts.prerelease ? "prerelease" : "latest"})...`);
+  const checksumPath = generateChecksums(installers);
+  console.log(`🧾 SHA256SUMS.txt generado: ${checksumPath}`);
   const args = [
     "release",
     "create",
     opts.tag,
     ...installers,
+    checksumPath,
     "--repo",
     GITHUB_REPO,
     "--target",

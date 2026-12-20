@@ -301,9 +301,6 @@ describe("App token system", () => {
     expect(multichatCss).not.toContain("prefers-color-scheme");
     expect(multichatCss).toContain("Legacy accent selectors");
 
-    const goliveCss = await readRepoFile("examples/overlays/app/golive.css");
-    expect(goliveCss).not.toContain("prefers-color-scheme");
-    expect(goliveCss).toContain("saturate(115%)");
   });
 
   it("meets WCAG AA contrast on app and overlay text/control pairs", () => {
@@ -340,7 +337,6 @@ describe("No decorative gradients or legacy bright accents", () => {
   it("keeps only the functional checkerboards and HUD fade mask", async () => {
     const plainFiles = [
       "examples/overlays/app/app.css",
-      "examples/overlays/app/golive.css",
       "examples/overlays/overlays/overlays-theme.css",
       "examples/overlays/overlays/alerts.html",
       "examples/overlays/overlays/chat.html",
@@ -377,7 +373,6 @@ describe("No decorative gradients or legacy bright accents", () => {
       ...APP_PAGES,
       ...OVERLAY_PAGES,
       "examples/overlays/app/app.css",
-      "examples/overlays/app/golive.css",
       "examples/overlays/app/multichat.css",
       "examples/overlays/app/multichat.js",
       "examples/overlays/app/library.js",

@@ -95,6 +95,9 @@ pub fn refresh_shortcuts(app: &tauri::AppHandle) {
         }
         *registered = Vec::new();
         for combo in &combos {
+            if app.state::<crate::DesktopState>().exiting.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
             if app.global_shortcut().register(combo.as_str()).is_ok() {
                 registered.push(combo.clone());
             }

@@ -1287,13 +1287,15 @@ pub struct GoLiveDiagnostics {
     pub cookies: auth::SessionInspection,
     pub signer: signer::SdkStatus,
     pub ffmpeg: Option<String>,
+    pub webview2: bool,
+    pub vc_redist_x64: bool,
     pub relays: relay::RelayStatus,
     pub active_room_id: Option<String>,
     pub dual_ports: [u16; 2],
 }
 
 fn diagnostics_ffmpeg_path() -> Option<String> {
-    relay::ffmpeg_path().map(|path| path.display().to_string())
+    relay::ffmpeg_path().map(|_| "disponible".to_string())
 }
 
 fn build_diagnostics(
@@ -1306,6 +1308,11 @@ fn build_diagnostics(
         cookies,
         signer: signer::status(),
         ffmpeg: diagnostics_ffmpeg_path(),
+        webview2: crate::startup::webview2_installed(),
+        #[cfg(windows)]
+        vc_redist_x64: crate::startup::vc_redist_present(&crate::startup::system_dir()),
+        #[cfg(not(windows))]
+        vc_redist_x64: true,
         relays,
         active_room_id,
         dual_ports: [relay::LANDSCAPE_PORT, relay::PORTRAIT_PORT],

@@ -1912,8 +1912,12 @@
 
       // ---- Opacity and configuration from Tauri ----
       window.addEventListener("message", (event) => {
+        if (event.origin !== location.origin) return;
         if (event.data?.type === "hud:opacity") {
-          document.documentElement.style.setProperty("--hud-opacity", String(event.data.value));
+          const value = Number(event.data.value);
+          if (!Number.isFinite(value)) return;
+          const clamped = Math.min(1, Math.max(0, value));
+          document.documentElement.style.setProperty("--hud-opacity", String(clamped));
         }
       });
 

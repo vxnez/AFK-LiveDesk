@@ -176,6 +176,7 @@
                 </div>
                 <div class="row-control">
                   <input class="input" id="obs-password" type="password" placeholder="••••••••" style="width: 200px;" autocomplete="current-password" aria-label="Contraseña del WebSocket de OBS" />
+                  <button class="btn" id="obs-password-clear" type="button" hidden>Clear</button>
                 </div>
               </div>
               <div class="row">
@@ -588,30 +589,49 @@
       const obsPill = $("obs-pill");
       const obsUrl = $("obs-url");
       const obsPassword = $("obs-password");
+      const obsPasswordClear = $("obs-password-clear");
       const obsAutoconnect = $("obs-autoconnect");
       const obsUrlRow = $("obs-url-row");
       const obsPasswordRow = $("obs-password-row");
 
-      function renderObsStatus() {
-        const status = obsSettings.enabled
-          ? (obsSettings.url ? "connecting" : "disconnected")
-          : "disabled";
-        const pillEl = pill(status);
-        obsPill.replaceChildren(pillEl);
-        obsConnectBtn.hidden = status !== "disconnected";
-        obsDisconnectBtn.hidden = status !== "connected";
-        obsUrl.value = obsSettings.url || "";
-        obsAutoconnect.setAttribute("aria-checked", String(obsSettings.autoConnect));
+      async function fetchObsStatus() {
+        try {
+          const res = await fetch("/api/multichat/status");
+          if (res.ok) {
+            const status = await res.json();
+            return status.obs || {};
+          }
+        } catch {
+          // Ignore errors, show disconnected.
+        }
+        return {};
       }
 
-      renderObsStatus();
+      function renderObsStatus(live) {
+        const liveState = live.state;
+        const status = liveState === "connected"
+          ? "connected"
+          : liveState === "connecting" || liveState === "reconnecting"
+            ? "connecting"
+            : obsSettings.enabled
+              ? "disconnected"
+              : "disabled";
+        const pillEl = pill(status);
+        obsPill.replaceChildren(pillEl);
+        obsConnectBtn.hidden = status !== "disconnected" && status !== "disabled";
+        obsDisconnectBtn.hidden = status !== "connected";
+      }
+
+      renderObsStatus(await fetchObsStatus());
+      obsUrl.value = obsSettings.url || "";
+      obsAutoconnect.setAttribute("aria-checked", String(obsSettings.autoConnect));
+      setInterval(async () => renderObsStatus(await fetchObsStatus()), 3000);
 
       obsConnectBtn.addEventListener("click", async () => {
         const ok = await saveObsSettings({
           enabled: true,
           url: obsUrl.value || "ws://127.0.0.1:4455",
-          password: obsPassword.value || undefined,
-          clearPassword: obsPassword.value === "",
+          ...(obsPassword.value ? { password: obsPassword.value } : {}),
           autoConnect: obsAutoconnect.getAttribute("aria-checked") === "true",
         });
         if (ok) {
@@ -630,6 +650,18 @@
         } else {
           toast("Failed to disconnect.", { error: true });
         }
+      });
+
+      obsPasswordClear.hidden = !(obsSettings.hasPassword === true);
+      obsPasswordClear.addEventListener("click", async () => {
+        const ok = await saveObsSettings({ clearPassword: true });
+        if (!ok) {
+          toast("Failed to clear the OBS password.", { error: true });
+          return;
+        }
+        obsPassword.value = "";
+        obsPasswordClear.hidden = true;
+        toast("OBS password cleared.");
       });
 
       obsAutoconnect.addEventListener("click", async () => {
@@ -728,32 +760,6 @@
       function openOverlayPreview(overlayName) {
         const params = new URLSearchParams();
         params.set("username", getUsername() || "demo");
-        // Add current appearance params.
-        const currentAppearance = {
-          opacity: appearance.opacity ?? 1,
-          translucentSurface: appearance.translucentSurface ?? 0.86,
-          transparentBackground: appearance.transparentBackground !== false,
-          glassBlur: appearance.glassBlur ?? 20,
-          borderRadius: appearance.borderRadius ?? 16,
-          borderOpacity: appearance.borderOpacity ?? 0.14,
-          shadowIntensity: appearance.shadowIntensity ?? 0.12,
-          density: appearance.density ?? 1,
-          fontScale: appearance.fontScale ?? 1,
-          accentTone: appearance.accentTone || "#334155",
-        };
-        for (const [key, value] of Object.entries(currentAppearance)) {
-          const paramKey = key
-            .replace("translucentSurface", "ov_translucent")
-            .replace("transparentBackground", "ov_transparent")
-            .replace("glassBlur", "ov_blur")
-            .replace("borderRadius", "ov_radius")
-            .replace("borderOpacity", "ov_border_opacity")
-            .replace("shadowIntensity", "ov_shadow")
-            .replace("density", "ov_density")
-            .replace("fontScale", "ov_font_scale")
-            .replace("accentTone", "ov_accent");
-          params.set(paramKey, typeof value === "boolean" ? (value ? "1" : "0") : String(value));
-        }
         const url = `/overlays/${overlayName}.html?${params.toString()}`;
         window.open(url, `_blank`, "noopener,noreferrer,width=1280,height=720");
       }

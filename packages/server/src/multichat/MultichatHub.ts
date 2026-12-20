@@ -105,14 +105,14 @@ export class MultichatHub {
     // and the HUD, and a redelivered closing frame dedupes by id.
     if (event.type === "gift" && event.gift.streaking === true) return false;
     if (this.#eventIds.has(event.id)) return false;
+    // Reject events more than five minutes late; they would reorder the visible chat unpredictably.
+    if (event.timestamp < this.#now() - 5 * 60_000) return false;
     this.#eventIds.add(event.id);
     this.#idQueue.push(event.id);
     while (this.#idQueue.length > this.#maxIds) {
       const oldest = this.#idQueue.shift();
       if (oldest) this.#eventIds.delete(oldest);
     }
-    // Reject events more than five minutes late; they would reorder the visible chat unpredictably.
-    if (event.timestamp < this.#now() - 5 * 60_000) return false;
     const last = this.#events.at(-1);
     if (!last || event.timestamp >= last.timestamp) {
       this.#events.push(event);
@@ -254,6 +254,7 @@ export class MultichatHub {
     this.#soundboardListeners.clear();
     this.#pollListeners.clear();
     this.#wheelListeners.clear();
+    this.#settingsListeners.clear();
   }
 
   #scheduleFlush(): void {

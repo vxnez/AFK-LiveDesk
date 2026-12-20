@@ -13,6 +13,7 @@ import {
   type Platform,
 } from "@afklivedesk/contracts";
 import * as Schema from "effect/Schema";
+import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -50,6 +51,17 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 export { isObject };
 
+function mergeObs(raw: unknown): unknown {
+  const defaults = DEFAULT_MULTICHAT_SETTINGS.obs;
+  if (!isObject(raw)) return defaults;
+  const appearanceRaw = isObject(raw.appearance) ? raw.appearance : {};
+  return {
+    ...defaults,
+    ...raw,
+    appearance: { ...defaults.appearance, ...appearanceRaw },
+  };
+}
+
 function mergeSettings(raw: unknown): unknown {
   if (!isObject(raw)) return DEFAULT_MULTICHAT_SETTINGS;
   const defaults = DEFAULT_MULTICHAT_SETTINGS;
@@ -67,7 +79,7 @@ function mergeSettings(raw: unknown): unknown {
     kick: merge("kick", defaults.kick),
     youtube: merge("youtube", defaults.youtube),
     chat: merge("chat", defaults.chat),
-    obs: merge("obs", defaults.obs),
+    obs: mergeObs(raw.obs),
     // The policy is merged field by field: partial older files keep the other defaults.
     tts:
       ttsRaw === undefined
@@ -99,7 +111,7 @@ async function backupInvalid(path: string, now: number): Promise<void> {
 
 export async function writeJson(path: string, value: unknown): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  const temp = `${path}.${process.pid}.tmp`;
+  const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
   await rename(temp, path);
 }
@@ -108,6 +120,7 @@ export class MultichatSettingsStore {
   #path: string | undefined;
   #value: MultichatSettings;
   #listeners = new Set<(settings: MultichatSettings) => void>();
+  #write = Promise.resolve();
 
   private constructor(path: string | undefined, value: MultichatSettings) {
     this.#path = path;
@@ -137,10 +150,15 @@ export class MultichatSettingsStore {
   }
 
   async save(settings: MultichatSettings): Promise<MultichatSettings> {
-    this.#value = settings;
-    if (this.#path) await writeJson(this.#path, settings);
-    for (const listener of this.#listeners) listener(settings);
-    return settings;
+    const normalized = decodeSettings({ ...settings, obs: mergeObs(settings.obs) });
+    const write = this.#write.catch(() => undefined).then(async () => {
+      if (this.#path) await writeJson(this.#path, normalized);
+      this.#value = normalized;
+    });
+    this.#write = write;
+    await write;
+    for (const listener of this.#listeners) listener(normalized);
+    return normalized;
   }
 
   async update(patch: Partial<MultichatSettings>): Promise<MultichatSettings> {
@@ -205,17 +223,20 @@ export class UnifiedRulesStore {
   }
 
   async replace(revision: number, rules: UnifiedRuleSet["rules"]): Promise<UnifiedRuleSet> {
-    if (revision !== this.#value.revision) {
-      throw new Error(`Rules changed elsewhere (current revision ${this.#value.revision}).`);
-    }
-    const next: UnifiedRuleSet = { revision: this.#value.revision + 1, rules };
-    const write = this.#write
-      .catch(() => undefined)
-      .then(() => (this.#path ? writeJson(this.#path, next) : Promise.resolve()));
-    this.#write = write;
-    await write;
-    this.#value = next;
-    return next;
+    const write = this.#write.catch(() => undefined).then(async () => {
+      if (revision !== this.#value.revision) {
+        throw new Error(`Rules changed elsewhere (current revision ${this.#value.revision}).`);
+      }
+      const next: UnifiedRuleSet = { revision: this.#value.revision + 1, rules };
+      if (this.#path) await writeJson(this.#path, next);
+      this.#value = next;
+      return next;
+    });
+    this.#write = write.then(
+      () => undefined,
+      () => undefined,
+    );
+    return write;
   }
 
   /** Re-reads the unified rules file into memory (used by backup import). */

@@ -405,7 +405,13 @@ const ruleGiftIds = (rule: UnifiedRule): ReadonlyArray<string> => {
   return [...ids];
 };
 
-/** Enabled rules that target the same gift id, deterministic by gift id and rule order. */
+/** Rules with no platform list apply everywhere, so they overlap any other rule. */
+const platformsOverlap = (a: UnifiedRule, b: UnifiedRule): boolean =>
+  a.platforms.length === 0 ||
+  b.platforms.length === 0 ||
+  a.platforms.some((platform) => b.platforms.includes(platform));
+
+/** Enabled rules that target the same gift id on an overlapping platform, deterministic by gift id and rule order. */
 const giftRuleOverlaps = (rules: ReadonlyArray<UnifiedRule>): ReadonlyArray<RuleGiftOverlap> => {
   const byGift = new Map<string, Array<UnifiedRule>>();
   for (const rule of rules) {
@@ -418,7 +424,9 @@ const giftRuleOverlaps = (rules: ReadonlyArray<UnifiedRule>): ReadonlyArray<Rule
   }
   const overlaps: Array<RuleGiftOverlap> = [];
   for (const giftId of [...byGift.keys()].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b))) {
-    const owners = byGift.get(giftId) ?? [];
+    const owners = (byGift.get(giftId) ?? []).filter((rule, _, all) =>
+      all.some((other) => other !== rule && platformsOverlap(rule, other)),
+    );
     if (owners.length < 2) continue;
     const named = owners.find((rule) => rule.trigger.giftName)?.trigger.giftName;
     // Surface the diamond tier only when every overlapping rule agrees on it, so the
@@ -1436,6 +1444,8 @@ export const make = (options: MultichatOptions = {}) =>
           }
           const appearance = request.appearance ?? {};
           const appearancePresets = request.appearancePresets ?? {};
+          const prevObs = settings.obs;
+          const passwordChanged = request.clearPassword === true || request.password !== undefined;
           settings = yield* updateSettings({
             ...settings,
             obs: {
@@ -1453,18 +1463,26 @@ export const make = (options: MultichatOptions = {}) =>
               },
             },
           });
-          const wasConnected = obs?.isConnected === true;
-          yield* attempt(rebuildObs);
-          if (wasConnected || settings.obs.autoConnect) {
-            yield* Effect.sync(() => obs?.connect());
+          const connectionChanged =
+            passwordChanged ||
+            prevObs.enabled !== settings.obs.enabled ||
+            prevObs.url !== settings.obs.url ||
+            prevObs.autoConnect !== settings.obs.autoConnect;
+          if (connectionChanged) {
+            const wasConnected = obs?.isConnected === true;
+            yield* attempt(rebuildObs);
+            if (wasConnected || settings.obs.autoConnect) {
+              yield* Effect.sync(() => obs?.connect());
+            }
           }
           return settings;
         }),
       saveTtsSettings: (request) =>
         Effect.gen(function* () {
+          const wasTtsEnabled = settings.tts.enabled;
           settings = yield* updateSettings({ ...settings, tts: request });
-          // Re-pump: enabling the queue or unmuting can leave a pending item ready to speak.
-          if (request.enabled) ttsQueue.unmute();
+          // Re-pump: enabling the queue can leave a pending item ready to speak.
+          if (request.enabled && !wasTtsEnabled) ttsQueue.unmute();
           return settings;
         }),
       saveAlertSettings: (request) =>

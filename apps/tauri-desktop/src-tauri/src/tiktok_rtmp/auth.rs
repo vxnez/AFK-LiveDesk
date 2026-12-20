@@ -251,7 +251,7 @@ fn auth_error_kind(error: &AuthError) -> String {
 pub fn inspect_file(path: impl AsRef<Path>) -> SessionInspection {
     let path = path.as_ref();
     let mut report = SessionInspection {
-        path: path.display().to_string(),
+        path: "cookies.json".to_string(),
         exists: path.is_file(),
         cookie_count: 0,
         session_marker: None,
@@ -287,7 +287,8 @@ pub fn inspect_file(path: impl AsRef<Path>) -> SessionInspection {
     match TikTokSession::from_json(&text) {
         Ok(session) => {
             report.session_marker = Some(session.session_marker());
-            report.cookie_count = session.cookie_count();
+            // Diagnostics never export a cookie count or a resolved absolute path.
+            report.cookie_count = 0;
         }
         Err(error) => report.failure = Some(auth_error_kind(&error)),
     }

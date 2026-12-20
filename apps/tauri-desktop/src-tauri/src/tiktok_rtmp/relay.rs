@@ -149,21 +149,35 @@ fn ffmpeg_candidates() -> Vec<PathBuf> {
         }
     }
     candidates.push(PathBuf::from(FFMPEG_PATH_NAME));
-    if let Some(program_files) = std::env::var_os("ProgramFiles") {
-        candidates.push(
-            PathBuf::from(program_files)
-                .join("Kdenlive")
-                .join("bin")
-                .join("ffmpeg.exe"),
-        );
-    }
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let local = PathBuf::from(local);
+        candidates.push(local.join(r"Microsoft\WinGet\Links\ffmpeg.exe"));
+        candidates.push(local.join(r"scoop\shims\ffmpeg.exe"));
+        candidates.push(local.join(r"scoop\apps\ffmpeg\current\bin\ffmpeg.exe"));
         candidates.push(
-            PathBuf::from(local)
+            local
                 .join("Programs")
                 .join("LNV")
                 .join("Stremio-4")
                 .join("ffmpeg.exe"),
+        );
+    }
+    if let Some(program_data) = std::env::var_os("ProgramData") {
+        candidates.push(
+            PathBuf::from(program_data)
+                .join(r"chocolatey\bin\ffmpeg.exe"),
+        );
+    }
+    if let Some(program_files) = std::env::var_os("ProgramFiles") {
+        let program_files = PathBuf::from(program_files);
+        candidates.push(program_files.join(r"Kdenlive\bin\ffmpeg.exe"));
+        candidates.push(program_files.join(r"ffmpeg\bin\ffmpeg.exe"));
+        candidates.push(program_files.join(r"Gyan\FFmpeg\bin\ffmpeg.exe"));
+    }
+    if let Some(program_files_x86) = std::env::var_os("ProgramFiles(x86)") {
+        candidates.push(
+            PathBuf::from(program_files_x86)
+                .join(r"ffmpeg\bin\ffmpeg.exe"),
         );
     }
     candidates
@@ -185,7 +199,12 @@ fn hide_child_window(_command: &mut Command) {}
 
 /// PATH probe: a bare name is only usable if it actually runs.
 fn ffmpeg_runs_on_path() -> bool {
-    let mut command = Command::new(FFMPEG_PATH_NAME);
+    ffmpeg_runs_at(std::path::Path::new(FFMPEG_PATH_NAME))
+}
+
+/// Executability probe for an explicit path: a file that cannot run `-version` is skipped.
+fn ffmpeg_runs_at(program: &std::path::Path) -> bool {
+    let mut command = Command::new(program);
     command
         .arg("-version")
         .stdin(Stdio::null())
@@ -208,7 +227,7 @@ fn resolve_ffmpeg_program() -> Result<PathBuf, RelayError> {
             }
             continue;
         }
-        if candidate.is_file() {
+        if candidate.is_file() && ffmpeg_runs_at(&candidate) {
             return Ok(candidate);
         }
     }
