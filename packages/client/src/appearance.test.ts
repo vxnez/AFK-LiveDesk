@@ -281,4 +281,30 @@ describe("OverlayAppearance end-to-end wiring", () => {
     expect(settings).not.toContain("ov_theme");
     expect(settings).not.toContain("baseTheme");
   });
+
+  it("never broadcasts unsaved appearance values when persistence fails", async () => {
+    const js = await readRepoFile("examples/overlays/app/multichat.js");
+    expect(js).toContain("const ok = await saveOverlayAppearance(appearancePatch);");
+    expect(js).toContain("const ok = await saveOverlayAppearance({ accentTone: value });");
+    expect(js).toContain("const ok = await saveOverlayAppearance({ transparentBackground: next });");
+    // Slider, accent and transparent failures share the single deduplicated error toast.
+    const errorToasts = js.split('toast("Error al guardar en servidor.", "error");').length - 1;
+    expect(errorToasts).toBeGreaterThanOrEqual(8);
+    const sliderFail = js.slice(js.indexOf("const ok = await saveOverlayAppearance(appearancePatch);"));
+    expect(sliderFail.slice(0, sliderFail.indexOf("}, 150);"))).toContain(
+      "renderOverlayAppearanceControls();",
+    );
+
+    const settings = await readRepoFile("examples/overlays/settings.html");
+    expect(settings).toContain("const ok = await saveObsSettings({ appearance: appearancePatch });");
+    expect(settings).toContain(
+      "const ok = await saveObsSettings({ appearance: { transparentBackground: next } });",
+    );
+    expect(settings).toContain("const ok = await saveObsSettings({ appearance: { accentTone: value } });");
+    expect(settings).toContain("const ok = await saveObsSettings({ autoConnect: next });");
+    expect(settings).toContain('toast("Failed to save appearance settings.", { error: true });');
+    // Failed toggles roll back instead of leaving an unsaved switch flipped.
+    expect(settings).toContain('obsAutoconnect.setAttribute("aria-checked", String(!next));');
+    expect(settings).toContain('ovTransparent.setAttribute("aria-checked", String(!next));');
+  });
 });

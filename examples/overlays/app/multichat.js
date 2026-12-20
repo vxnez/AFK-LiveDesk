@@ -5425,7 +5425,14 @@
 
       const saveAndApply = debounce(async () => {
         const appearancePatch = { [key]: Number(input.value) / config.divisor };
-        await saveOverlayAppearance(appearancePatch);
+        const ok = await saveOverlayAppearance(appearancePatch);
+        if (!ok) {
+          // Failed/partial persistence: keep the last saved state on screen and let the
+          // deduplicated error toast report it once instead of broadcasting a phantom value.
+          toast("Error al guardar en servidor.", "error");
+          renderOverlayAppearanceControls();
+          return;
+        }
         broadcastAppearanceUpdate(appearancePatch);
         refreshAppearanceSliders();
       }, 150);
@@ -5463,7 +5470,12 @@
     const saveAccent = debounce(async () => {
       const value = ovAccent.value;
       ovAccentText.value = value;
-      await saveOverlayAppearance({ accentTone: value });
+      const ok = await saveOverlayAppearance({ accentTone: value });
+      if (!ok) {
+        toast("Error al guardar en servidor.", "error");
+        renderOverlayAppearanceControls();
+        return;
+      }
       broadcastAppearanceUpdate({ accentTone: value });
     }, 150);
 
@@ -5475,7 +5487,12 @@
       ovTransparent.addEventListener("click", async () => {
         const next = ovTransparent.getAttribute("aria-checked") !== "true";
         ovTransparent.setAttribute("aria-checked", String(next));
-        await saveOverlayAppearance({ transparentBackground: next });
+        const ok = await saveOverlayAppearance({ transparentBackground: next });
+        if (!ok) {
+          toast("Error al guardar en servidor.", "error");
+          renderOverlayAppearanceControls();
+          return;
+        }
         broadcastAppearanceUpdate({ transparentBackground: next });
       });
 

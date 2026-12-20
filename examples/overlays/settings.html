@@ -635,7 +635,11 @@
       obsAutoconnect.addEventListener("click", async () => {
         const next = obsAutoconnect.getAttribute("aria-checked") !== "true";
         obsAutoconnect.setAttribute("aria-checked", String(next));
-        await saveObsSettings({ autoConnect: next });
+        const ok = await saveObsSettings({ autoConnect: next });
+        if (!ok) {
+          obsAutoconnect.setAttribute("aria-checked", String(!next));
+          toast("Failed to save OBS settings.", { error: true });
+        }
       });
 
       // ---- Overlay Appearance Controls ----
@@ -662,7 +666,12 @@
 
         const saveAndApply = debounce(async () => {
           const appearancePatch = { [config.key]: Number(input.value) / config.divisor };
-          await saveObsSettings({ appearance: appearancePatch });
+          const ok = await saveObsSettings({ appearance: appearancePatch });
+          if (!ok) {
+            // Shared shell toast is a single node, so repeated failures never stack.
+            toast("Failed to save appearance settings.", { error: true });
+            return;
+          }
           // Broadcast to all open overlay previews via postMessage.
           broadcastAppearanceUpdate(appearancePatch);
         }, 150);
@@ -681,7 +690,12 @@
       ovTransparent.addEventListener("click", async () => {
         const next = ovTransparent.getAttribute("aria-checked") !== "true";
         ovTransparent.setAttribute("aria-checked", String(next));
-        await saveObsSettings({ appearance: { transparentBackground: next } });
+        const ok = await saveObsSettings({ appearance: { transparentBackground: next } });
+        if (!ok) {
+          ovTransparent.setAttribute("aria-checked", String(!next));
+          toast("Failed to save appearance settings.", { error: true });
+          return;
+        }
         broadcastAppearanceUpdate({ transparentBackground: next });
       });
 
@@ -694,7 +708,11 @@
       const saveAccent = debounce(async () => {
         const value = ovAccent.value;
         ovAccentText.value = value;
-        await saveObsSettings({ appearance: { accentTone: value } });
+        const ok = await saveObsSettings({ appearance: { accentTone: value } });
+        if (!ok) {
+          toast("Failed to save appearance settings.", { error: true });
+          return;
+        }
         broadcastAppearanceUpdate({ accentTone: value });
       }, 150);
 
