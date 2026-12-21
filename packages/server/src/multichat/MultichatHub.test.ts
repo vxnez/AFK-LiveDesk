@@ -134,6 +134,13 @@ describe("MultichatHub", () => {
     }
   });
 
+  it("dispose releases buffered events and deduplication state", () => {
+    const hub = new MultichatHub({ now: () => 1_000 });
+    hub.add(chat("twitch:1", 900));
+    hub.dispose();
+    expect(hub.history).toHaveLength(0);
+  });
+
   it("delivers overlay control to listeners until they unsubscribe", () => {
     const hub = new MultichatHub({ now: () => 1_000 });
     const received: Array<string> = [];

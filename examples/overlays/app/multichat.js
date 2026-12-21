@@ -6194,9 +6194,27 @@
     frame.dataset.url = "";
     frame.dataset.loaded = "";
     frame.dataset.readyUrl = "";
+    if (previewScaleObserver) {
+      previewScaleObserver.disconnect();
+      previewScaleObserver = undefined;
+      previewScaleWatched = false;
+    }
     frame.setAttribute("src", "about:blank");
   }
 
+  window.addEventListener("pagehide", unloadOverlayPreview);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      unloadOverlayPreview();
+    } else if (state.view === "obs") {
+      mountOverlayPreview();
+    }
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && state.view === "obs") mountOverlayPreview();
+  });
+
+  let previewScaleObserver;
   let previewScaleWatched = false;
 
   function ensurePreviewScale() {
@@ -6210,9 +6228,10 @@
     };
     apply(box.clientWidth);
     if (typeof ResizeObserver === "undefined") return;
-    new ResizeObserver((entries) => {
+    previewScaleObserver = new ResizeObserver((entries) => {
       for (const entry of entries) apply(entry.contentRect.width);
-    }).observe(box);
+    });
+    previewScaleObserver.observe(box);
   }
 
   function mountOverlayPreview() {
@@ -8641,6 +8660,11 @@
     safetyAt: 0,
     topicsLoaded: false,
     topicsSource: "",
+    topicsLoadSeq: 0,
+    categoryItems: [],
+    categoryResults: [],
+    selectedCategory: null,
+    categoryActiveIndex: -1,
     gameResults: [],
     gameActiveIndex: -1,
     gameSearchTimer: null,
@@ -8648,6 +8672,41 @@
     gameId: null,
     gameName: "",
   };
+
+  const GOLIVE_LOCAL_CATEGORIES = [
+    { categoryId: 100, name: "Anime y cómics" },
+    { categoryId: 101, name: "Programas" },
+    { categoryId: 102, name: "Belleza y cuidado" },
+    { categoryId: 103, name: "Juegos" },
+    { categoryId: 104, name: "Comedia" },
+    { categoryId: 105, name: "Vida diaria" },
+    { categoryId: 106, name: "Familia" },
+    { categoryId: 107, name: "Relaciones" },
+    { categoryId: 108, name: "Drama" },
+    { categoryId: 109, name: "Moda" },
+    { categoryId: 110, name: "Lipsync" },
+    { categoryId: 111, name: "Comida" },
+    { categoryId: 112, name: "Deportes" },
+    { categoryId: 113, name: "Animales" },
+    { categoryId: 114, name: "Sociedad" },
+    { categoryId: 115, name: "Automóviles" },
+    { categoryId: 116, name: "Educación" },
+    { categoryId: 117, name: "Fitness y salud" },
+    { categoryId: 118, name: "Tecnología" },
+    { categoryId: 119, name: "Canto y baile" },
+  ];
+  const GOLIVE_LOCAL_TOPICS = [
+    { hashtagId: "5", name: "Juegos" },
+    { hashtagId: "6", name: "Música" },
+    { hashtagId: "42", name: "Charla y entrevistas" },
+    { hashtagId: "9", name: "Belleza y moda" },
+    { hashtagId: "3", name: "Baile" },
+    { hashtagId: "13", name: "Fitness y deportes" },
+    { hashtagId: "4", name: "Comida" },
+    { hashtagId: "43", name: "Noticias y eventos" },
+    { hashtagId: "45", name: "Educación" },
+  ];
+  const GOLIVE_TOPIC_CATEGORY_IDS = { "3": 119, "4": 111, "5": 103, "6": 119, "45": 116 };
 
   // Shared sanitizer: strips control characters, collapses whitespace, truncates.
   function clipText(value, max) {
@@ -8666,7 +8725,7 @@
   }
 
   const GOLIVE_SOURCE_MESSAGES = {
-    file_read: (s) => `No se pudo leer ${clipText(s.path || "el archivo", 80)}.`,
+    file_read: () => "No se pudo leer el archivo de cookies.",
     bad_json: (s) =>
       s.line
         ? `El archivo de cookies no es JSON válido (línea ${s.line}${s.column ? `, columna ${s.column}` : ""}).`
@@ -8675,7 +8734,7 @@
     missing_session_cookie: () => "Falta la cookie de sesión (sessionid). Vuelve a exportar las cookies.",
     expired: (s) => `La cookie ${clipText(s.name || "de sesión", 40)} ha caducado. Vuelve a exportarlas.`,
     client_config: () => "No se pudo obtener la configuración del cliente de TikTok.",
-    sign: (s) => `El firmado de la petición falló${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
+    sign: () => "El firmado de la petición falló. Revisa el SDK de TikTok e inténtalo de nuevo.",
     network: (s) => `Fallo de red${s.stage ? ` (${clipText(s.stage, 40)})` : ""}. Revisa tu conexión.`,
     api: (s) =>
       `La API de TikTok devolvió el código ${s.code || "?"}${s.stage ? ` (${clipText(s.stage, 40)})` : ""}${
@@ -8698,19 +8757,17 @@
     multi_stream_not_allowed: () => "Esta cuenta no permite la transmisión doble.",
     missing_field: (s) => `Falta el campo obligatorio: ${clipText(s.field || "?", 40)}.`,
     bad_push_url: () => "La URL de emisión no tiene un formato RTMP con clave.",
-    sdk_not_found: (s) =>
-      `Falta el SDK de firmado (webmssdk.js): sin él no se puede firmar alguna petición de TikTok. Copialo a la carpeta vendor de la aplicación o define AFKLIVEDESK_WEBMSSDK_PATH.${
-        s.checked ? ` Buscado en: ${clipText(s.checked, 120)}.` : ""
-      }`,
-    sdk_read: (s) => `No se pudo leer el SDK de firmado: ${clipText(s.path || "?", 80)}.`,
+    sdk_not_found: () =>
+      "Falta el SDK de firmado (webmssdk.js). Colócalo en la carpeta vendor de la aplicación o define AFKLIVEDESK_WEBMSSDK_PATH.",
+    sdk_read: () => "No se pudo leer el SDK de firmado.",
     sdk_ready: (s) => `El SDK de firmado está cargado (${Number(s.bytes || 0)} bytes).`,
-    sdk_unreadable: (s) => `El SDK de firmado existe pero no se puede leer: ${clipText(s.path || "?", 80)}.`,
-    js: (s) => `El SDK de TikTok falló${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
+    sdk_unreadable: () => "El SDK de firmado existe, pero no se puede leer.",
+    js: () => "El SDK de TikTok falló. Actualízalo e inténtalo de nuevo.",
     bad_result: () => "El SDK devolvió un resultado ilegible.",
     no_tokens: () => "TikTok no devolvió tokens de emisión.",
     ffmpeg_not_found: () =>
       "Hace falta ffmpeg.exe para el relé RTMP local y no se encontró junto a la aplicación ni en PATH. Define AFKLIVEDESK_FFMPEG_PATH con su ruta absoluta.",
-    spawn_failed: (s) => `No se pudo iniciar el relé RTMP${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
+    spawn_failed: () => "No se pudo iniciar el relé RTMP local.",
     already_running: () => "Ya hay una sesión de RTMP TikTok en curso.",
     invalid_target: () => "El destino del relé no está permitido.",
     // Sesion de login.rs (QR, LIVE Studio, ventana nativa)
@@ -8729,7 +8786,7 @@
     browser_window: () => "No se pudo abrir la ventana de inicio de sesión de TikTok.",
     browser_closed: () => "La ventana de inicio de sesión se cerró sin completar la sesión.",
     browser_timeout: () => "La ventana de inicio de sesión expiró sin una sesión activa.",
-    file_write: (s) => `No se pudo guardar la sesión${s.path ? ` en ${clipText(s.path, 80)}` : ""}.`,
+    file_write: () => "No se pudo guardar la sesión en el almacenamiento local.",
     no_app_data_dir: () => "No se pudo resolver la carpeta de datos de la aplicación.",
   };
 
@@ -8769,7 +8826,7 @@
     if (sourceKind && GOLIVE_SOURCE_MESSAGES[sourceKind]) return GOLIVE_SOURCE_MESSAGES[sourceKind](source);
     if (kind && GOLIVE_TOP_MESSAGES[kind]) return GOLIVE_TOP_MESSAGES[kind];
     if (kind) return `La operación falló (${clipText(kind, 40)}).`;
-    return errorMessage(err);
+    return "Ocurrió un error inesperado en la operación de TikTok.";
   }
 
   function goliveInvoke(command, args) {
@@ -9029,87 +9086,291 @@
     }
   }
 
-  async function goliveLoadTopics() {
-    const select = $("golive-topic");
-    if (!select) return;
-    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri) return;
+  function goliveBuildCategoryItems(topics) {
+    const items = GOLIVE_LOCAL_CATEGORIES.map((category) => ({
+      ...category,
+      hashtagId: "",
+      source: "local",
+    }));
+    for (const topic of GOLIVE_LOCAL_TOPICS) {
+      const categoryId = GOLIVE_TOPIC_CATEGORY_IDS[topic.hashtagId] || null;
+      const existing = categoryId ? items.find((item) => item.categoryId === categoryId) : null;
+      if (existing && !existing.hashtagId) {
+        existing.hashtagId = topic.hashtagId;
+      } else {
+        items.push({ ...topic, categoryId, source: "local" });
+      }
+    }
+    for (const topic of topics) {
+      if (!topic || typeof topic !== "object") continue;
+      const hashtagId = String(topic.hashtagId || topic.hashtag_id || "").trim();
+      const name = clipText(String(topic.name || ""), 120);
+      if (!/^[1-9]\d{0,11}$/.test(hashtagId) || !name) continue;
+      const existing = items.find((item) => item.hashtagId === hashtagId);
+      if (existing) {
+        existing.name = name;
+        existing.source = "tiktok";
+      } else {
+        items.push({
+          name,
+          hashtagId,
+          categoryId: GOLIVE_TOPIC_CATEGORY_IDS[hashtagId] || null,
+          source: "tiktok",
+        });
+      }
+    }
+    return items.sort((a, b) => a.name.localeCompare(b.name, "es"));
+  }
+
+  function goliveSetCategoryCatalog(topics) {
+    const previous = goliveState.selectedCategory;
+    goliveState.categoryItems = goliveBuildCategoryItems(topics);
+    goliveState.selectedCategory =
+      previous &&
+      goliveState.categoryItems.find(
+        (item) => item.categoryId === previous.categoryId && item.hashtagId === previous.hashtagId,
+      );
+    const search = $("golive-category-search");
+    const categoryId = $("golive-category");
+    const topicId = $("golive-topic");
+    if (goliveState.selectedCategory && search) search.value = goliveState.selectedCategory.name;
+    if (categoryId)
+      categoryId.value = goliveState.selectedCategory?.categoryId
+        ? String(goliveState.selectedCategory.categoryId)
+        : "";
+    if (topicId) topicId.value = goliveState.selectedCategory?.hashtagId || "";
+  }
+
+  function goliveSetCategorySource(source) {
+    const badge = $("golive-topic-source");
+    if (!badge) return;
+    const fromTikTok = source === "live" || source === "cache" || source === "stale";
+    badge.textContent = fromTikTok ? "Catálogo de TikTok" : "Catálogo local";
+    badge.dataset.source = fromTikTok ? "tiktok" : "local";
+    badge.title =
+      source === "stale"
+        ? "Se muestra la última copia de TikTok disponible."
+        : fromTikTok
+          ? "Temas de TikTok y categorías locales."
+          : "Categorías y temas locales de respaldo.";
+  }
+
+  function goliveCloseCategoryMenu() {
+    const menu = $("golive-category-menu");
+    const search = $("golive-category-search");
+    if (menu) {
+      menu.hidden = true;
+      menu.replaceChildren();
+    }
+    if (search) {
+      search.setAttribute("aria-expanded", "false");
+      search.removeAttribute("aria-activedescendant");
+    }
+    goliveState.categoryActiveIndex = -1;
+    goliveState.categoryResults = [];
+  }
+
+  function goliveRenderCategoryMenu(query) {
+    const menu = $("golive-category-menu");
+    const search = $("golive-category-search");
+    if (!menu || !search) return;
+    const terms = String(query || "")
+      .trim()
+      .toLocaleLowerCase("es")
+      .split(/\s+/)
+      .filter(Boolean);
+    const matches = goliveState.categoryItems
+      .filter((item) => {
+        const searchable = `${item.name} ${item.categoryId || ""} ${item.hashtagId || ""}`.toLocaleLowerCase(
+          "es",
+        );
+        return terms.every((term) => searchable.includes(term));
+      })
+      .slice(0, 40);
+    goliveState.categoryResults = matches;
+    goliveState.categoryActiveIndex = -1;
+    menu.replaceChildren();
+    if (!matches.length) {
+      const empty = document.createElement("div");
+      empty.className = "form-note";
+      empty.textContent = "No hay categorías que coincidan.";
+      menu.appendChild(empty);
+    } else {
+      matches.forEach((item, index) => {
+        const option = document.createElement("button");
+        option.id = `golive-category-option-${index}`;
+        option.className = "golive-combobox-option";
+        option.type = "button";
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", String(Boolean(
+          goliveState.selectedCategory &&
+            goliveState.selectedCategory.categoryId === item.categoryId &&
+            goliveState.selectedCategory.hashtagId === item.hashtagId,
+        )));
+        option.dataset.index = String(index);
+        const label = document.createElement("span");
+        label.textContent = item.name;
+        const ids = document.createElement("span");
+        ids.className = "golive-combobox-option-id";
+        ids.textContent = [
+          item.categoryId ? `cat. ${item.categoryId}` : "",
+          item.hashtagId ? `tema ${item.hashtagId}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        option.append(label, ids);
+        menu.appendChild(option);
+      });
+    }
+    menu.hidden = false;
+    search.setAttribute("aria-expanded", "true");
+    search.removeAttribute("aria-activedescendant");
+  }
+
+  function goliveChooseCategory(item) {
+    if (!item) return;
+    goliveState.selectedCategory = item;
+    const search = $("golive-category-search");
+    const categoryId = $("golive-category");
+    const topicId = $("golive-topic");
+    if (search) search.value = item.name;
+    if (categoryId) categoryId.value = item.categoryId ? String(item.categoryId) : "";
+    if (topicId) topicId.value = item.hashtagId || "";
+    goliveCloseCategoryMenu();
+  }
+
+  function goliveHandleCategoryInput(event) {
+    goliveState.selectedCategory = null;
+    const categoryId = $("golive-category");
+    const topicId = $("golive-topic");
+    if (categoryId) categoryId.value = "";
+    if (topicId) topicId.value = "";
+    goliveRenderCategoryMenu(event.currentTarget.value);
+  }
+
+  function goliveSetActiveCategory(index) {
+    const menu = $("golive-category-menu");
+    const search = $("golive-category-search");
+    if (!menu || !search) return;
+    goliveState.categoryActiveIndex = index;
+    search.setAttribute("aria-activedescendant", `golive-category-option-${index}`);
+    menu.querySelectorAll("[data-index]").forEach((option, optionIndex) => {
+      option.classList.toggle("is-active", optionIndex === index);
+    });
+    const activeOption = menu.querySelector(`[data-index="${index}"]`);
+    if (activeOption) activeOption.scrollIntoView({ block: "nearest" });
+  }
+
+  function goliveHandleCategoryKeydown(event) {
+    const menu = $("golive-category-menu");
+    const open = menu && !menu.hidden;
+    const count = goliveState.categoryResults.length;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!open || !count) {
+        event.preventDefault();
+        goliveRenderCategoryMenu($("golive-category-search").value);
+        if (goliveState.categoryResults.length) {
+          goliveSetActiveCategory(event.key === "ArrowDown" ? 0 : goliveState.categoryResults.length - 1);
+        }
+        return;
+      }
+      event.preventDefault();
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      const current = goliveState.categoryActiveIndex;
+      const next = current < 0 ? (delta > 0 ? 0 : count - 1) : (current + delta + count) % count;
+      goliveSetActiveCategory(next);
+      return;
+    }
+    if (event.key === "Enter" && open && goliveState.categoryActiveIndex >= 0) {
+      event.preventDefault();
+      goliveChooseCategory(goliveState.categoryResults[goliveState.categoryActiveIndex]);
+      return;
+    }
+    if (event.key === "Escape" && open) {
+      event.preventDefault();
+      goliveCloseCategoryMenu();
+    }
+  }
+
+  async function goliveLoadTopics(forceRefresh) {
+    if (!$("golive-category-search")) return;
+    const sequence = ++goliveState.topicsLoadSeq;
+    if (!goliveState.categoryItems.length) {
+      goliveSetCategoryCatalog(GOLIVE_LOCAL_TOPICS);
+      goliveSetCategorySource("fallback");
+    }
     const path = goliveCurrentCookiesPath();
-    if (!path) {
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri || !path) {
+      if (sequence !== goliveState.topicsLoadSeq) return;
+      goliveSetCategoryCatalog(GOLIVE_LOCAL_TOPICS);
+      goliveState.topicsSource = "fallback";
+      goliveSetCategorySource("fallback");
       goliveFieldNote(
         "golive-topic-status",
-        "Catálogo local. Indica la ruta de cookies.json para cargar las categorías reales de TikTok.",
+        path
+          ? "Catálogo local. La consulta de TikTok solo está disponible en la aplicación de escritorio."
+          : "Catálogo local. Inicia sesión en TikTok para consultar sus temas.",
         false,
       );
       return;
     }
-    const previous = select.value;
-    goliveFieldNote("golive-topic-status", "Cargando categorías reales de TikTok...", false);
+    const refreshButton = $("golive-topic-refresh");
+    if (refreshButton) {
+      refreshButton.disabled = true;
+      refreshButton.textContent = "Consultando…";
+    }
+    goliveFieldNote(
+      "golive-topic-status",
+      forceRefresh ? "Actualizando el catálogo de TikTok…" : "Consultando el catálogo de TikTok…",
+      false,
+    );
     try {
       const region = goliveCurrentRegion();
       const response = await goliveInvoke("tiktok_room_topics", {
         cookiesPath: path,
         ...(region ? { region: region } : {}),
+        ...(forceRefresh ? { refresh: true } : {}),
       });
+      if (sequence !== goliveState.topicsLoadSeq) return;
       const topics = Array.isArray(response && response.topics) ? response.topics : [];
-      if (!topics.length) {
-        const message = response && response.message ? clipText(String(response.message), 180) : "";
+      const source = String((response && response.source) || "fallback");
+      const fromTikTok = source === "live" || source === "cache" || source === "stale";
+      goliveSetCategoryCatalog(fromTikTok && topics.length ? topics : GOLIVE_LOCAL_TOPICS);
+      goliveState.topicsLoaded = fromTikTok && topics.length > 0;
+      goliveState.topicsSource = fromTikTok && topics.length ? source : "fallback";
+      goliveSetCategorySource(goliveState.topicsSource);
+      const message = response && response.message ? clipText(String(response.message), 180) : "";
+      if (message) {
+        goliveFieldNote("golive-topic-status", message, false);
+      } else if (fromTikTok && topics.length) {
         goliveFieldNote(
           "golive-topic-status",
-          message || "Se mantiene el catálogo local de categorías.",
-          false,
-        );
-        return;
-      }
-      const options = [];
-      const auto = document.createElement("option");
-      auto.value = "";
-      auto.textContent = "Automático";
-      options.push(auto);
-      let foundPrevious = !previous;
-      for (const topic of topics) {
-        const id = String(topic.hashtagId || topic.hashtag_id || "").trim();
-        const name = clipText(String(topic.name || ""), 120);
-        if (!/^[1-9]\d{0,11}$/.test(id) || !name) continue;
-        const option = document.createElement("option");
-        option.value = id;
-        option.textContent = `${name} · ID ${id}`;
-        options.push(option);
-        if (id === previous) foundPrevious = true;
-      }
-      if (previous && !foundPrevious) {
-        const existing = [...select.options].find((option) => option.value === previous);
-        const custom = document.createElement("option");
-        custom.value = previous;
-        custom.textContent = existing ? existing.textContent : `ID ${previous}`;
-        options.push(custom);
-      }
-      select.replaceChildren(...options);
-      select.value = [...select.options].some((option) => option.value === previous) ? previous : "";
-      goliveState.topicsLoaded = true;
-      goliveState.topicsSource = String((response && response.source) || "live");
-      const source = goliveState.topicsSource;
-      const count = options.length - 1;
-      if (response && response.message) {
-        goliveFieldNote(
-          "golive-topic-status",
-          clipText(String(response.message), 180),
-          source === "fallback",
-        );
-      } else if (source === "live" || source === "cache") {
-        goliveFieldNote(
-          "golive-topic-status",
-          `${count} categorías de TikTok cargadas (hashtag_id exacto por opción).`,
+          `${topics.length} temas de TikTok y categorías locales. Selecciona una opción para enviar sus IDs exactos.`,
           false,
         );
       } else {
-        goliveFieldNote("golive-topic-status", `Catálogo local (${count} categorías).`, false);
+        goliveFieldNote(
+          "golive-topic-status",
+          "TikTok no entregó temas; se muestran las categorías y temas locales.",
+          false,
+        );
       }
-    } catch (err) {
+    } catch {
+      if (sequence !== goliveState.topicsLoadSeq) return;
+      goliveSetCategoryCatalog(GOLIVE_LOCAL_TOPICS);
+      goliveState.topicsLoaded = false;
+      goliveState.topicsSource = "fallback";
+      goliveSetCategorySource("fallback");
       goliveFieldNote(
         "golive-topic-status",
-        `No se pudieron cargar las categorías reales; se mantiene el catálogo local. ${describeGoLiveError(err)}`,
+        "No se pudo consultar TikTok. Se mantienen las categorías y temas locales; puedes volver a intentar.",
         true,
       );
+    } finally {
+      if (sequence === goliveState.topicsLoadSeq && refreshButton) {
+        refreshButton.disabled = false;
+        refreshButton.textContent = "Actualizar catálogo";
+      }
     }
   }
 
@@ -9202,7 +9463,7 @@
           )} KB).`
         : `SDK de firmado: ${signerLabels[String(signer.state)] || clipText(signer.state || "desconocido", 30)}.`,
     );
-    facts.push(`ffmpeg para el relé: ${d.ffmpeg || "no encontrado"}.`);
+    facts.push(`ffmpeg para el relé: ${d.ffmpeg ? "encontrado" : "no encontrado"}.`);
     facts.push(`WebView2: ${d.webview2 ? "instalado" : "faltante"}.`);
     facts.push(`Visual C++ Redistributable x64: ${d.vcRedistX64 ? "instalado" : "faltante"}.`);
     if (Array.isArray(d.dualPorts) && d.dualPorts.length)
@@ -9327,9 +9588,8 @@
       const kind = err && typeof err === "object" ? String(err.kind || "network") : "network";
       // no_url now carries a concrete `detail` from Rust (window state, probe counts,
       // page scan), so the panel says why instead of repeating a generic sentence.
-      const detail = err && typeof err === "object" && err.detail ? clipText(String(err.detail), 160) : "";
       const base = GOLIVE_SDK_SYNC_ERRORS[kind] || `No se pudo actualizar el SDK (${clipText(kind, 40)}).`;
-      goliveState.sdkNote = detail ? `${base} Detalle: ${detail}.` : base;
+      goliveState.sdkNote = base;
     } finally {
       goliveState.sdkBusy = false;
       if (btn) btn.disabled = false;
@@ -9701,20 +9961,16 @@
       goliveSetError("El título de la transmisión es obligatorio.");
       return;
     }
-    const catSelect = $("golive-category");
-    const rawCat = ((catSelect && catSelect.value) || "").trim();
-    const categoryId = Number(rawCat);
-    if (!rawCat || !Number.isInteger(categoryId) || categoryId < 1) {
+    const category = goliveState.selectedCategory;
+    if (!category || (!category.categoryId && !category.hashtagId)) {
       goliveSetError("Selecciona una categoría para iniciar la transmisión.");
       return;
     }
     goliveSavePath(path);
-    const config = { title: title, dualLayout: goliveState.dual, categoryId: categoryId };
-    // Tema (hashtag_id) y región (priority_region) viajan como en Live Studio para que la
-    // sala sea descubrible fuera del perfil; el game_tag_id solo tiene sentido con tema Juegos.
-    const topicSel = $("golive-topic");
-    const topic = ((topicSel && topicSel.value) || "").trim();
-    if (topic) config.topicId = topic;
+    const config = { title: title, dualLayout: goliveState.dual };
+    if (category.categoryId) config.categoryId = category.categoryId;
+    if (category.hashtagId) config.topicId = category.hashtagId;
+    // TikTok receives only the existing room fields; category and topic ids come from this one selection.
     const gameTagId = goliveSelectedGameId();
     const gameSearchText = (($("golive-game-search") && $("golive-game-search").value) || "").trim();
     if (gameTagId === null && gameSearchText) {
@@ -9760,17 +10016,16 @@
       goliveSetError("El título de la transmisión es obligatorio.");
       return;
     }
-    const catSelect = $("golive-category");
-    const rawCat = ((catSelect && catSelect.value) || "").trim();
-    const categoryId = Number(rawCat);
-    if (!rawCat || !Number.isInteger(categoryId) || categoryId < 1) {
+    const category = goliveState.selectedCategory;
+    if (!category || (!category.categoryId && !category.hashtagId)) {
       goliveSetError("Selecciona una categoría para actualizar la transmisión.");
       return;
     }
     goliveState.busy = true;
     goliveSetError("");
     goliveRefresh();
-    const payload = { title: title, categoryId: categoryId };
+    const payload = { title: title };
+    if (category.categoryId) payload.categoryId = category.categoryId;
     // El ID de juego también se puede mover en vivo (room/update acepta game_tag_id).
     const gameTagId = goliveSelectedGameId();
     const gameSearchText = (($("golive-game-search") && $("golive-game-search").value) || "").trim();
@@ -9783,15 +10038,13 @@
     if (gameTagId !== null) payload.gameTagId = gameTagId;
     try {
       await goliveInvoke("tiktok_update_stream", payload);
-      toast(
-        gameTagId !== null
-          ? "Título, categoría y juego actualizados en vivo."
-          : "Título y categoría actualizados en vivo.",
-        "ok",
-      );
+      const updated = ["el título"];
+      if (category.categoryId) updated.push("la categoría");
+      if (gameTagId !== null) updated.push("el juego");
+      toast(`${updated.join(", ")} ${updated.length === 1 ? "actualizado" : "actualizados"} en vivo.`, "ok");
     } catch (err) {
       goliveSetError(
-        `No se pudo actualizar el título y la categoría en vivo: ${describeGoLiveError(err)} La transmisión y los relés siguen activos.`,
+        `No se pudieron actualizar los datos en vivo: ${describeGoLiveError(err)} La transmisión y los relés siguen activos.`,
       );
       toast("No se pudo actualizar en vivo; el directo sigue activo.", "warn");
     } finally {
@@ -10069,6 +10322,30 @@
     if (pathInput) {
       pathInput.addEventListener("change", () => void goliveLoadTopics());
     }
+    const categorySearch = $("golive-category-search");
+    if (categorySearch) {
+      categorySearch.addEventListener("focus", () => {
+        const selected = goliveState.selectedCategory;
+        const query = selected && categorySearch.value === selected.name ? "" : categorySearch.value;
+        goliveRenderCategoryMenu(query);
+      });
+      categorySearch.addEventListener("input", goliveHandleCategoryInput);
+      categorySearch.addEventListener("keydown", goliveHandleCategoryKeydown);
+    }
+    const categoryMenu = $("golive-category-menu");
+    if (categoryMenu) {
+      categoryMenu.addEventListener("click", (event) => {
+        const option =
+          event.target && event.target.closest ? event.target.closest("[data-index]") : null;
+        if (!option) return;
+        const index = Number(option.dataset.index);
+        if (Number.isInteger(index)) goliveChooseCategory(goliveState.categoryResults[index]);
+      });
+    }
+    const categoryRefresh = $("golive-topic-refresh");
+    if (categoryRefresh) categoryRefresh.addEventListener("click", () => void goliveLoadTopics(true));
+    const regionSelect = $("golive-region");
+    if (regionSelect) regionSelect.addEventListener("change", () => void goliveLoadTopics(false));
     const gameSearch = $("golive-game-search");
     if (gameSearch) {
       gameSearch.addEventListener("input", goliveHandleGameInput);
@@ -10086,6 +10363,8 @@
     document.addEventListener("click", (event) => {
       const box = $("golive-game-box");
       if (box && event.target && !box.contains(event.target)) goliveCloseGameMenu();
+      const categoryBox = $("golive-category-box");
+      if (categoryBox && event.target && !categoryBox.contains(event.target)) goliveCloseCategoryMenu();
     });
     document.querySelectorAll("[data-golive-mode]").forEach((tab) => {
       tab.addEventListener("click", () => goliveSetMode(tab.dataset.goliveMode || "cookies"));

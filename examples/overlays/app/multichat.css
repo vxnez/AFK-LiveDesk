@@ -47,8 +47,8 @@
   --sidebar: 256px;
   --motion-theme-switch: 240ms;
   --opacity-disabled: 0.5;
-  --blur-sm: 8px;
-  --blur-md: 16px;
+  --blur-sm: 6px;
+  --blur-md: 12px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -3446,7 +3446,7 @@ input[type="range"] {
   min-width: 0;
 }
 
-/* ---------- Sistema de iconos del fork: badges de modulo (acento solido, sin degradados) ---------- */
+/* ---------- Sistema de iconos: badges de modulo (acento solido, sin degradados) ---------- */
 .module-badge,
 .platform-badge,
 .nav-badge {
@@ -3563,7 +3563,7 @@ input[type="range"] {
   margin-right: 7px;
   vertical-align: -2px;
 }
-/* Marca del fork: tile neutro con glifo de acento (estilo Stitch). */
+/* Marca: tile neutro con glifo de acento. */
 .brand-mark {
   background: var(--panel-3);
   border-color: var(--border-strong);
@@ -3854,6 +3854,17 @@ input[type="range"] {
 }
 .golive-field-note.is-error {
   color: var(--warning);
+}
+.golive-catalog-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+.golive-catalog-controls .btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 .golive-combobox {
   position: relative;

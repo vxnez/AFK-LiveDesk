@@ -10,6 +10,7 @@
 // response struct can never accidentally echo a cookie back to the frontend.
 
 use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -104,6 +105,7 @@ pub struct TikTokSession {
     session_marker: &'static str,
     /// Number of tiktok.com-scoped cookies installed into the jar.
     cookie_count: usize,
+    catalog_identity: u64,
 }
 
 // Manual Debug: the jar could expose cookie values through its headers.
@@ -177,6 +179,9 @@ impl TikTokSession {
 
         let jar = Arc::new(Jar::default());
         install_in_jar(&jar, &tiktok);
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        marker.name.hash(&mut hasher);
+        marker.value.hash(&mut hasher);
         Ok(Self {
             jar,
             session_marker: if marker.name.eq_ignore_ascii_case("sid_tt") {
@@ -185,6 +190,7 @@ impl TikTokSession {
                 "sessionid"
             },
             cookie_count: tiktok.len(),
+            catalog_identity: hasher.finish(),
         })
     }
 
@@ -201,6 +207,11 @@ impl TikTokSession {
     /// How many tiktok.com cookies were installed. Non-secret.
     pub fn cookie_count(&self) -> usize {
         self.cookie_count
+    }
+
+    /// Opaque in-process key for session-scoped catalog caches; never serialized or logged.
+    pub(crate) fn catalog_identity(&self) -> u64 {
+        self.catalog_identity
     }
 
     /// Builds a reqwest client that sends this session's cookies to webcast.tiktok.com.
@@ -396,6 +407,17 @@ mod tests {
         assert_eq!(session.session_marker(), "sessionid");
         // 4 tiktok.com cookies pass the filter; the .google.com one is dropped.
         assert_eq!(session.cookie_count(), 4);
+    }
+
+    #[test]
+    fn catalog_identity_is_session_specific_and_not_debuggable() {
+        let first = fixture(now_fixture());
+        let second = first.replace("sess-abc123", "different-session");
+        let first = TikTokSession::from_json_at(&first, now_fixture()).unwrap();
+        let second = TikTokSession::from_json_at(&second, now_fixture()).unwrap();
+        assert_ne!(first.catalog_identity(), second.catalog_identity());
+        assert!(!format!("{first:?}").contains("sess-abc123"));
+        assert!(!format!("{second:?}").contains("different-session"));
     }
 
     #[test]

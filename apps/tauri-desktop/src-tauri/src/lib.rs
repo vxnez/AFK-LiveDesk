@@ -414,11 +414,7 @@ pub fn run() {
 fn configure_webview2_audio() {
     #[cfg(target_os = "windows")]
     {
-        const FLAGS: [&str; 3] = [
-            "--autoplay-policy=no-user-gesture-required",
-            "--disable-background-timer-throttling",
-            "--disable-renderer-backgrounding",
-        ];
+        const FLAGS: [&str; 1] = ["--autoplay-policy=no-user-gesture-required"];
         let current = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
         let mut args: Vec<&str> = current.split_whitespace().collect();
         for flag in FLAGS {

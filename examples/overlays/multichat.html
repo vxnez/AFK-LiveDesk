@@ -2126,54 +2126,55 @@
                     id="golive-title"
                     type="text"
                     maxlength="160"
-                    placeholder="De que estamos hablando hoy"
+                    placeholder="De qué estamos hablando hoy"
                     autocomplete="off"
+                    list="golive-title-suggestions"
                   />
-                  <label class="field-label" for="golive-category">CATEGORÍA</label>
-                  <select class="input" id="golive-category" required>
-                    <option value="" disabled selected>Selecciona una categoría</option>
-                    <option value="100">Anime y cómics</option>
-                    <option value="101">Programas</option>
-                    <option value="102">Belleza y cuidado</option>
-                    <option value="103">Juegos</option>
-                    <option value="104">Comedia</option>
-                    <option value="105">Vida diaria</option>
-                    <option value="106">Familia</option>
-                    <option value="107">Relaciones</option>
-                    <option value="108">Drama</option>
-                    <option value="109">Moda</option>
-                    <option value="110">Lipsync</option>
-                    <option value="111">Comida</option>
-                    <option value="112">Deportes</option>
-                    <option value="113">Animales</option>
-                    <option value="114">Sociedad</option>
-                    <option value="115">Automóviles</option>
-                    <option value="116">Educación</option>
-                    <option value="117">Fitness y salud</option>
-                    <option value="118">Tecnología</option>
-                    <option value="119">Canto y baile</option>
-                  </select>
+                  <datalist id="golive-title-suggestions">
+                    <option value="Partidas y preguntas en vivo sobre [juego]"></option>
+                    <option value="Probando [tema]: consejos y charla en directo"></option>
+                    <option value="Aprendiendo [tema] juntos, en vivo"></option>
+                  </datalist>
+                  <p class="form-note">
+                    Un gancho claro y una palabra clave ayudan a ubicar el tema; evita el clickbait y las etiquetas
+                    vacías.
+                  </p>
+                  <label class="field-label" for="golive-category-search">CATEGORÍA</label>
+                  <div class="golive-combobox" id="golive-category-box">
+                    <input
+                      class="input"
+                      id="golive-category-search"
+                      type="text"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded="false"
+                      aria-controls="golive-category-menu"
+                      aria-describedby="golive-topic-status"
+                      placeholder="Busca o selecciona una categoría"
+                      autocomplete="off"
+                    />
+                    <input id="golive-category" type="hidden" value="" />
+                    <input id="golive-topic" type="hidden" value="" />
+                    <div
+                      class="golive-combobox-menu"
+                      id="golive-category-menu"
+                      role="listbox"
+                      aria-label="Categorías y temas de TikTok"
+                      hidden
+                    ></div>
+                  </div>
+                  <div class="golive-catalog-controls">
+                    <span class="badge" id="golive-topic-source">Catálogo local</span>
+                    <button class="btn btn-small" id="golive-topic-refresh" type="button">
+                      Actualizar catálogo
+                    </button>
+                  </div>
+                  <p class="form-note golive-field-note" id="golive-topic-status" aria-live="polite">
+                    Catálogo local. Al indicar cookies.json se consultan los temas de TikTok.
+                  </p>
                   <div class="golive-grid-2">
                     <div>
-                      <label class="field-label" for="golive-topic">Categoría / Tema (hashtag_id)</label>
-                      <select class="input" id="golive-topic">
-                        <option value="">Automático</option>
-                        <option value="5">Juegos</option>
-                        <option value="6">Música</option>
-                        <option value="42">Charla y entrevistas</option>
-                        <option value="9">Belleza y moda</option>
-                        <option value="3">Baile</option>
-                        <option value="13">Fitness y deportes</option>
-                        <option value="4">Comida</option>
-                        <option value="43">Noticias y eventos</option>
-                        <option value="45">Educación</option>
-                      </select>
-                      <p class="form-note golive-field-note" id="golive-topic-status" aria-live="polite">
-                        Catálogo local. Al indicar cookies.json se cargan las categorías reales de TikTok.
-                      </p>
-                    </div>
-                    <div>
-                      <label class="field-label" for="golive-game-search">Juego (game_tag_id)</label>
+                      <label class="field-label" for="golive-game-search">Juego (GAME_TAG_ID)</label>
                       <div class="golive-combobox" id="golive-game-box">
                         <input
                           class="input"
@@ -2198,11 +2199,14 @@
                       <p class="form-note golive-field-note" id="golive-game-status" aria-live="polite">
                         Escribe al menos 2 letras para buscar tu juego o escribe el ID numérico manualmente.
                       </p>
+                      <p class="form-note">
+                        Para los feeds de gaming, elige el título exacto y verifica que GAME_TAG_ID corresponda.
+                      </p>
                     </div>
                   </div>
                   <div class="golive-grid-2">
                     <div>
-                      <label class="field-label" for="golive-region">Región (priority_region)</label>
+                      <label class="field-label" for="golive-region">Región (PRIORITY_REGION)</label>
                       <select class="input" id="golive-region">
                         <option value="">Automática</option>
                         <option value="MX">México</option>
@@ -2226,6 +2230,9 @@
                         <option value="BR">Brasil</option>
                         <option value="ES">España</option>
                       </select>
+                      <p class="form-note">
+                        Elige una región alineada con tu audiencia e idioma; Automática deja la decisión a TikTok.
+                      </p>
                     </div>
                     <div>
                       <label class="field-label" for="golive-client-mode">Modo de cliente</label>
@@ -2234,13 +2241,12 @@
                         <option value="mobile" disabled>Móvil (no disponible)</option>
                         <option value="tv" disabled>TV (no disponible)</option>
                       </select>
+                      <p class="form-note">
+                        Web usa el firmado propio X-Bogus. Móvil y TV requieren firmantes de terceros y siguen
+                        desactivados.
+                      </p>
                     </div>
                   </div>
-                  <p class="form-note">
-                    Tema, juego y región se envían al crear la sala tal como lo hace Live Studio para mejorar
-                    la descubribilidad externa. Los modos Móvil y TV exigen firmantes XArgus/Ladon de
-                    terceros, prohibidos por la regla del proyecto, y quedan desactivados a propósito.
-                  </p>
                   <div class="golive-dual-row">
                     <span class="golive-dual-label"
                       ><span id="golive-dual-label">Doble formato (horizontal + vertical)</span></span

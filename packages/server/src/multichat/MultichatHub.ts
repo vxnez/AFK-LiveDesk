@@ -47,6 +47,7 @@ const initialPlatform = (platform: Platform): PlatformStatus => ({
 });
 
 export class MultichatHub {
+  static readonly #MAX_PENDING_EVENTS = 500;
   #events: Array<UnifiedEvent> = [];
   #eventIds = new Set<string>();
   #idQueue: Array<string> = [];
@@ -124,6 +125,9 @@ export class MultichatHub {
     if (this.#events.length > this.#maxHistory)
       this.#events.splice(0, this.#events.length - this.#maxHistory);
     this.#pending.push(event);
+    if (this.#pending.length > MultichatHub.#MAX_PENDING_EVENTS) {
+      this.#pending.splice(0, this.#pending.length - MultichatHub.#MAX_PENDING_EVENTS);
+    }
     this.#scheduleFlush();
     return true;
   }
@@ -247,6 +251,11 @@ export class MultichatHub {
   dispose(): void {
     if (this.#flushTimer) clearTimeout(this.#flushTimer);
     this.#flushTimer = undefined;
+    this.#pending.length = 0;
+    this.#events.length = 0;
+    this.#eventIds.clear();
+    this.#idQueue.length = 0;
+    this.#tts = undefined;
     this.#eventListeners.clear();
     this.#statusListeners.clear();
     this.#actionListeners.clear();

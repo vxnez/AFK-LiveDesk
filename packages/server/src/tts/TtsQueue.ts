@@ -81,6 +81,7 @@ const defaultSetTimer = (fn: () => void, ms: number): (() => void) => {
 };
 
 export class TtsQueue {
+  static readonly #MAX_PENDING_ITEMS = 500;
   #options: TtsQueueOptions;
   #now: () => number;
   #setTimer: (fn: () => void, ms: number) => () => void;
@@ -153,6 +154,9 @@ export class TtsQueue {
       context: request.context,
       durationMs: estimateDuration(text, rate),
     });
+    if (this.#pending.length > TtsQueue.#MAX_PENDING_ITEMS) {
+      this.#pending.splice(0, this.#pending.length - TtsQueue.#MAX_PENDING_ITEMS);
+    }
     this.#pump();
     return "queued";
   }
@@ -202,6 +206,8 @@ export class TtsQueue {
     this.#clearTimer();
     this.#current = undefined;
     this.#pending.length = 0;
+    this.#recentTexts.clear();
+    this.#lastByUser.clear();
   }
 
   #interruptCurrent(control: TtsControlKind): void {

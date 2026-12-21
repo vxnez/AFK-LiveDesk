@@ -166,6 +166,9 @@ const make = (fetchFn: Fetch) => {
       const key = `${kind}:${pageNumber}:${query.toLowerCase()}`;
 
       const now = yield* Clock.currentTimeMillis;
+      for (const [cacheKey, entry] of cache) {
+        if (now - entry.at >= CACHE_TTL_MS) cache.delete(cacheKey);
+      }
       const hit = cache.get(key);
       if (hit && now - hit.at < CACHE_TTL_MS) return hit.response;
       cache.delete(key);

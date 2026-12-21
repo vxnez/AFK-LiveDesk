@@ -101,8 +101,8 @@
   --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --motion-theme-switch: 240ms;
   --opacity-disabled: 0.5;
-  --blur-sm: 8px;
-  --blur-md: 16px;
+  --blur-sm: 6px;
+  --blur-md: 12px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;

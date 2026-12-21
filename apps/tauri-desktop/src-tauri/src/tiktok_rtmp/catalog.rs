@@ -5,6 +5,7 @@
 // only (never cookies, signed URLs or raw request data), and caches the parsed lists
 // for a short window so debounced game searches do not hammer TikTok.
 
+use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -60,6 +61,30 @@ struct CatalogCache {
     games: Vec<GameTag>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct CatalogCacheKey {
+    session: u64,
+    region: String,
+}
+
+impl CatalogCacheKey {
+    fn new(session: u64, region: Option<&str>) -> Self {
+        let region = region.map(str::trim).unwrap_or_default();
+        let mut chars = region.chars();
+        let valid_region = chars.next().is_some_and(|ch| ch.is_ascii_alphabetic())
+            && chars.next().is_some_and(|ch| ch.is_ascii_alphabetic())
+            && chars.next().is_none();
+        Self {
+            session,
+            region: if valid_region {
+                region.to_ascii_uppercase()
+            } else {
+                String::new()
+            },
+        }
+    }
+}
+
 /// Short in-process cache shared by the topics and games commands.
 pub struct CatalogSnapshot {
     pub topics: Vec<RoomTopic>,
@@ -67,20 +92,23 @@ pub struct CatalogSnapshot {
     pub source: &'static str,
 }
 
-fn cache_slot() -> &'static Mutex<Option<CatalogCache>> {
-    static CACHE: OnceLock<Mutex<Option<CatalogCache>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(None))
+fn cache_slot() -> &'static Mutex<HashMap<CatalogCacheKey, CatalogCache>> {
+    static CACHE: OnceLock<Mutex<HashMap<CatalogCacheKey, CatalogCache>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn cache_lock() -> std::sync::MutexGuard<'static, Option<CatalogCache>> {
+fn cache_lock() -> std::sync::MutexGuard<'static, HashMap<CatalogCacheKey, CatalogCache>> {
     cache_slot()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn read_cache(max_age: Option<Duration>) -> Option<(Vec<RoomTopic>, Vec<GameTag>)> {
+fn read_cache(
+    key: &CatalogCacheKey,
+    max_age: Option<Duration>,
+) -> Option<(Vec<RoomTopic>, Vec<GameTag>)> {
     let guard = cache_lock();
-    let entry = guard.as_ref()?;
+    let entry = guard.get(key)?;
     if let Some(ttl) = max_age {
         if entry.at.elapsed() > ttl {
             return None;
@@ -89,18 +117,26 @@ fn read_cache(max_age: Option<Duration>) -> Option<(Vec<RoomTopic>, Vec<GameTag>
     Some((entry.topics.clone(), entry.games.clone()))
 }
 
-fn write_cache(topics: &[RoomTopic], games: &[GameTag]) {
+fn write_cache(key: CatalogCacheKey, topics: &[RoomTopic], games: &[GameTag]) {
     let mut guard = cache_lock();
-    *guard = Some(CatalogCache {
-        at: Instant::now(),
-        topics: topics.to_vec(),
-        games: games.to_vec(),
-    });
-}
-
-#[cfg(test)]
-fn clear_cache() {
-    *cache_lock() = None;
+    guard.retain(|_, entry| entry.at.elapsed() <= Duration::from_secs(86_400));
+    guard.insert(
+        key,
+        CatalogCache {
+            at: Instant::now(),
+            topics: topics.to_vec(),
+            games: games.to_vec(),
+        },
+    );
+    if guard.len() > 32 {
+        if let Some(oldest) = guard
+            .iter()
+            .min_by_key(|(_, entry)| entry.at)
+            .map(|(key, _)| key.clone())
+        {
+            guard.remove(&oldest);
+        }
+    }
 }
 
 /// Local catalog used when TikTok does not answer or omits the topic list. Mirrors the
@@ -317,31 +353,70 @@ async fn fetch_catalog(
     Ok((parse_topics(&body), parse_games(&body)))
 }
 
-/// Returns the catalog from the five-minute cache, or performs one signed GET and caches
-/// it. If the network call fails and an expired cache exists, the stale copy is used and
-/// the source reports `stale` instead of dropping the panel to an error.
+fn resolve_fetched_catalog(
+    topics: Vec<RoomTopic>,
+    games: Vec<GameTag>,
+    previous: Option<(Vec<RoomTopic>, Vec<GameTag>)>,
+) -> CatalogSnapshot {
+    if !topics.is_empty() {
+        return CatalogSnapshot {
+            topics,
+            games: if games.is_empty() {
+                previous
+                    .map(|(_, cached_games)| cached_games)
+                    .unwrap_or_default()
+            } else {
+                games
+            },
+            source: "live",
+        };
+    }
+    if let Some((cached_topics, cached_games)) = previous.filter(|(cached, _)| !cached.is_empty()) {
+        CatalogSnapshot {
+            topics: cached_topics,
+            games: if games.is_empty() { cached_games } else { games },
+            source: "stale",
+        }
+    } else {
+        CatalogSnapshot {
+            topics,
+            games,
+            source: "live",
+        }
+    }
+}
+
+/// Returns the session/region catalog from the five-minute cache, or performs one signed
+/// GET when explicitly refreshed or expired. Empty topic responses never replace a
+/// successful catalog; failures use its stale copy when available.
 pub async fn load_catalog(
     client: &reqwest::Client,
     user_agent: &str,
+    session_identity: u64,
+    region: Option<&str>,
+    refresh: bool,
 ) -> Result<CatalogSnapshot, RoomError> {
-    if let Some((topics, games)) = read_cache(Some(CATALOG_TTL)) {
-        return Ok(CatalogSnapshot {
-            topics,
-            games,
-            source: "cache",
-        });
-    }
-    match fetch_catalog(client, user_agent).await {
-        Ok((topics, games)) => {
-            write_cache(&topics, &games);
-            Ok(CatalogSnapshot {
+    let key = CatalogCacheKey::new(session_identity, region);
+    if !refresh {
+        if let Some((topics, games)) = read_cache(&key, Some(CATALOG_TTL)) {
+            return Ok(CatalogSnapshot {
                 topics,
                 games,
-                source: "live",
-            })
+                source: "cache",
+            });
+        }
+    }
+    let previous = read_cache(&key, None);
+    match fetch_catalog(client, user_agent).await {
+        Ok((topics, games)) => {
+            let snapshot = resolve_fetched_catalog(topics, games, previous);
+            if snapshot.source == "live" && !snapshot.topics.is_empty() {
+                write_cache(key, &snapshot.topics, &snapshot.games);
+            }
+            Ok(snapshot)
         }
         Err(error) => {
-            if let Some((topics, games)) = read_cache(None) {
+            if let Some((topics, games)) = previous {
                 Ok(CatalogSnapshot {
                     topics,
                     games,
@@ -439,16 +514,50 @@ mod tests {
     }
 
     #[test]
-    fn cache_roundtrip_respects_ttl_and_clears() {
-        clear_cache();
-        assert!(read_cache(None).is_none());
+    fn cache_roundtrip_respects_ttl() {
+        let key = CatalogCacheKey::new(u64::MAX - 1, Some("mx"));
+        assert!(read_cache(&key, None).is_none());
         let topics = fallback_topics();
         let games = vec![GameTag { id: 42, name: "Test Game".into() }];
-        write_cache(&topics, &games);
-        assert_eq!(read_cache(Some(CATALOG_TTL)), Some((topics.clone(), games.clone())));
-        assert_eq!(read_cache(None), Some((topics, games)));
-        clear_cache();
-        assert!(read_cache(None).is_none());
+        write_cache(key.clone(), &topics, &games);
+        assert_eq!(
+            read_cache(&key, Some(CATALOG_TTL)),
+            Some((topics.clone(), games.clone()))
+        );
+        assert_eq!(read_cache(&key, None), Some((topics, games)));
+    }
+
+    #[test]
+    fn cache_is_isolated_by_session_and_region() {
+        let session_mx = CatalogCacheKey::new(u64::MAX - 2, Some("mx"));
+        let session_us = CatalogCacheKey::new(u64::MAX - 2, Some("US"));
+        let other_session_mx = CatalogCacheKey::new(u64::MAX - 3, Some("MX"));
+        let topics = fallback_topics();
+        let games = vec![GameTag { id: 7, name: "Test".into() }];
+        write_cache(session_mx.clone(), &topics, &games);
+
+        assert_eq!(session_mx.region, "MX");
+        assert_eq!(
+            CatalogCacheKey::new(u64::MAX - 2, Some(" MX ")),
+            session_mx
+        );
+        assert!(read_cache(&session_us, None).is_none());
+        assert!(read_cache(&other_session_mx, None).is_none());
+        assert_eq!(read_cache(&session_mx, None), Some((topics, games)));
+    }
+
+    #[test]
+    fn empty_live_topic_response_keeps_last_successful_topics() {
+        let previous_topics = fallback_topics();
+        let previous_games = vec![GameTag { id: 27, name: "Juego anterior".into() }];
+        let snapshot = resolve_fetched_catalog(Vec::new(), Vec::new(), Some((
+            previous_topics.clone(),
+            previous_games.clone(),
+        )));
+
+        assert_eq!(snapshot.source, "stale");
+        assert_eq!(snapshot.topics, previous_topics);
+        assert_eq!(snapshot.games, previous_games);
     }
 
     #[test]

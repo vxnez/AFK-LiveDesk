@@ -1164,6 +1164,7 @@ pub async fn tiktok_room_topics(
     cookies_path: String,
     user_agent: Option<String>,
     region: Option<String>,
+    refresh: Option<bool>,
 ) -> Result<catalog::RoomTopicsResponse, TikTokLiveError> {
     let fallback = |source: &'static str, message: Option<String>| catalog::RoomTopicsResponse {
         topics: catalog::fallback_topics(),
@@ -1181,29 +1182,31 @@ pub async fn tiktok_room_topics(
     room::set_priority_region(region.as_deref());
     let session = match auth::TikTokSession::load_file(path) {
         Ok(session) => session,
-        Err(error) => {
-            let detail = room::sanitize_hint(&error.to_string());
+        Err(_) => {
             return Ok(fallback(
                 "fallback",
-                Some(format!(
-                    "No se pudo leer la sesión para consultar TikTok; se usa el catálogo local. {detail}"
-                )),
+                Some("No se pudo leer la sesión de TikTok; se usa el catálogo local.".to_string()),
             ));
         }
     };
     let client = match session.build_client(&user_agent) {
         Ok(client) => client,
-        Err(error) => {
-            let detail = room::sanitize_hint(&error.to_string());
+        Err(_) => {
             return Ok(fallback(
                 "fallback",
-                Some(format!(
-                    "No se pudo preparar la sesión para consultar TikTok; se usa el catálogo local. {detail}"
-                )),
+                Some("No se pudo preparar la sesión; se usa el catálogo local.".to_string()),
             ));
         }
     };
-    match catalog::load_catalog(&client, &user_agent).await {
+    match catalog::load_catalog(
+        &client,
+        &user_agent,
+        session.catalog_identity(),
+        region.as_deref(),
+        refresh.unwrap_or(false),
+    )
+    .await
+    {
         Ok(snapshot) if !snapshot.topics.is_empty() => Ok(catalog::RoomTopicsResponse {
             topics: snapshot.topics,
             source: snapshot.source.to_string(),
@@ -1217,13 +1220,10 @@ pub async fn tiktok_room_topics(
             "fallback",
             Some("TikTok no devolvió la lista de temas; se usa el catálogo local.".to_string()),
         )),
-        Err(error) => {
-            let detail = room::sanitize_hint(&error.to_string());
+        Err(_) => {
             Ok(fallback(
                 "fallback",
-                Some(format!(
-                    "No se pudo consultar el catálogo de TikTok; se usa el catálogo local. {detail}"
-                )),
+                Some("No se pudo consultar el catálogo de TikTok; se usa el catálogo local.".to_string()),
             ))
         }
     }
@@ -1262,7 +1262,14 @@ pub async fn tiktok_search_games(
     room::set_priority_region(region.as_deref());
     let session = auth::TikTokSession::load_file(path)?;
     let client = session.build_client(&user_agent)?;
-    let snapshot = catalog::load_catalog(&client, &user_agent).await?;
+    let snapshot = catalog::load_catalog(
+        &client,
+        &user_agent,
+        session.catalog_identity(),
+        region.as_deref(),
+        false,
+    )
+    .await?;
     Ok(catalog::GameSearchResponse {
         games: catalog::filter_games(&snapshot.games, trimmed, 30),
         source: snapshot.source.to_string(),

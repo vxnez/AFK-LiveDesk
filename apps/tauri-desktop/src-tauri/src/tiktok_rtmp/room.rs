@@ -2117,13 +2117,18 @@ mod tests {
 
     #[test]
     fn room_config_wire_shape_is_camel_case() {
-        let config: RoomConfig =
-            serde_json::from_str(r#"{"title":"hola","categoryId":3,"dualLayout":true}"#).unwrap();
-        assert_eq!(config.category_id, Some(3));
-        assert_eq!(config.game_tag_id, None, "gameTagId is optional");
+        let config: RoomConfig = serde_json::from_str(
+            r#"{"title":"hola","categoryId":103,"topicId":"5","gameTagId":1234,"region":"MX","dualLayout":true}"#,
+        )
+        .unwrap();
+        assert_eq!(config.category_id, Some(103));
+        assert_eq!(config.topic_id.as_deref(), Some("5"));
+        assert_eq!(config.game_tag_id, Some(1234));
+        assert_eq!(config.region.as_deref(), Some("MX"));
         assert!(config.dual_layout);
         // Unknown keys are rejected so frontend typos fail fast in phase 3.
         assert!(serde_json::from_str::<RoomConfig>(r#"{"title":"h","foo":1}"#).is_err());
+        assert!(serde_json::from_str::<RoomConfig>(r#"{"title":"h","hashtagId":"5"}"#).is_err());
     }
 
     #[test]
