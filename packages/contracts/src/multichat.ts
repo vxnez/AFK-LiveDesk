@@ -390,10 +390,14 @@ export const OverlayAppearance = Schema.Struct({
   borderColor: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
   /** Background transparency (0-1), independent from the transparent-canvas switch. */
   backgroundTransparency: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
-  /** Optional overlay-specific canvas width in pixels. */
-  maxWidth: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 200, maximum: 2000 }))),
-  /** Optional overlay-specific canvas height in pixels. */
-  maxHeight: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 160, maximum: 2000 }))),
+  /** Optional overlay-specific canvas width in pixels; null restores the default size. */
+  maxWidth: Schema.optionalKey(
+    Schema.NullOr(Schema.Finite.check(Schema.isBetween({ minimum: 200, maximum: 2000 }))),
+  ),
+  /** Optional overlay-specific canvas height in pixels; null restores the default size. */
+  maxHeight: Schema.optionalKey(
+    Schema.NullOr(Schema.Finite.check(Schema.isBetween({ minimum: 160, maximum: 2000 }))),
+  ),
 });
 export type OverlayAppearance = typeof OverlayAppearance.Type;
 

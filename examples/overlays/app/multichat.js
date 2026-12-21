@@ -219,24 +219,24 @@
     const value = DEFAULT_OVERLAY_APPEARANCE[key];
     if (value === undefined) return;
     const patch = { [key]: value };
-    applyAppearancePatch(patch);
     const ok = await saveOverlayAppearance(patch);
     if (!ok) {
-      toast("Error al guardar en servidor.", "error");
+      renderOverlayAppearanceControls();
       return;
     }
+    applyAppearancePatch(patch);
     broadcastAppearanceUpdate(patch);
     toast("Propiedad de apariencia restablecida.", "ok");
   }
 
   async function resetOverlayAppearanceAll() {
     const patch = { ...DEFAULT_OVERLAY_APPEARANCE };
-    applyAppearancePatch(patch);
     const ok = await saveOverlayAppearance(patch);
     if (!ok) {
-      toast("Error al guardar en servidor.", "error");
+      renderOverlayAppearanceControls();
       return;
     }
+    applyAppearancePatch(patch);
     broadcastAppearanceUpdate(patch);
     toast("Apariencia restablecida a los valores predeterminados.", "ok");
   }
@@ -331,10 +331,10 @@
 
   // Deduplicates repeated notifications (same kind + message) while a toast is visible,
   // refreshing its lifetime instead of stacking identical toasts.
-  function toast(message, kind = "") {
+  function toast(message, kind = "", dedupeKey = message) {
     const container = $("toasts");
     if (!container) return;
-    const key = `${kind}\u0000${message}`;
+    const key = `${kind}\u0000${dedupeKey}`;
     const existing = activeToasts.get(key);
     if (existing) {
       clearTimeout(existing.timer);
@@ -5634,9 +5634,10 @@
       const valueEl = $(config.valueId);
       if (!input || !valueEl) return;
       const key = config.key;
-      const val = (appearance[key] ?? config.min / config.divisor) * config.divisor;
+      const unset = (key === "maxWidth" || key === "maxHeight") && appearance[key] == null;
+      const val = (appearance[key] ?? (unset ? config.max : config.min / config.divisor)) * config.divisor;
       input.value = String(Math.round(val));
-      valueEl.textContent = formatAppearanceRangeValue(config, input.value);
+      valueEl.textContent = unset ? "Sin límite" : formatAppearanceRangeValue(config, input.value);
       updateAppearanceRangeProgress(input);
 
       if (appearanceListenersBound) return;
@@ -5645,12 +5646,10 @@
         const appearancePatch = { [key]: Number(input.value) / config.divisor };
         const ok = await saveOverlayAppearance(appearancePatch);
         if (!ok) {
-          // Failed/partial persistence: keep the last saved state on screen and let the
-          // deduplicated error toast report it once instead of broadcasting a phantom value.
-          toast("Error al guardar en servidor.", "error");
           renderOverlayAppearanceControls();
           return;
         }
+        applyAppearancePatch(appearancePatch);
         broadcastAppearanceUpdate(appearancePatch);
         refreshAppearanceSliders();
       }, 150);
@@ -5658,8 +5657,6 @@
       input.addEventListener("input", () => {
         valueEl.textContent = formatAppearanceRangeValue(config, input.value);
         updateAppearanceRangeProgress(input);
-        const appearancePatch = { [key]: Number(input.value) / config.divisor };
-        applyAppearancePatch(appearancePatch);
         saveAndApply();
       });
     }
@@ -5675,13 +5672,12 @@
     const saveAccent = debounce(async () => {
       const value = ovAccent.value;
       ovAccentText.value = value;
-      applyAppearancePatch({ accentTone: value });
       const ok = await saveOverlayAppearance({ accentTone: value });
       if (!ok) {
-        toast("Error al guardar en servidor.", "error");
         renderOverlayAppearanceControls();
         return;
       }
+      applyAppearancePatch({ accentTone: value });
       broadcastAppearanceUpdate({ accentTone: value });
     }, 150);
 
@@ -5700,13 +5696,12 @@
           const value = picker.value;
           text.value = value;
           const patch = { [config.key]: value };
-          applyAppearancePatch(patch);
           const ok = await saveOverlayAppearance(patch);
           if (!ok) {
-            toast("Error al guardar en servidor.", "error");
             renderOverlayAppearanceControls();
             return;
           }
+          applyAppearancePatch(patch);
           broadcastAppearanceUpdate(patch);
         }, 150);
         picker.addEventListener("input", saveColor);
@@ -5724,13 +5719,12 @@
       ovTransparent.addEventListener("click", async () => {
         const next = ovTransparent.getAttribute("aria-checked") !== "true";
         ovTransparent.setAttribute("aria-checked", String(next));
-        applyAppearancePatch({ transparentBackground: next });
         const ok = await saveOverlayAppearance({ transparentBackground: next });
         if (!ok) {
-          toast("Error al guardar en servidor.", "error");
           renderOverlayAppearanceControls();
           return;
         }
+        applyAppearancePatch({ transparentBackground: next });
         broadcastAppearanceUpdate({ transparentBackground: next });
       });
 
@@ -5790,8 +5784,9 @@
         const input = $(config.id);
         const valueEl = $(config.valueId);
         if (input && valueEl) {
-          input.value = String(Math.round(cleanPatch[key] * config.divisor));
-          valueEl.textContent = formatAppearanceRangeValue(config, input.value);
+          const unset = cleanPatch[key] == null && (key === "maxWidth" || key === "maxHeight");
+          input.value = String(Math.round((unset ? config.max : cleanPatch[key]) * config.divisor));
+          valueEl.textContent = unset ? "Sin límite" : formatAppearanceRangeValue(config, input.value);
           updateAppearanceRangeProgress(input);
         }
       }
@@ -5832,61 +5827,71 @@
     scheduleOverlaySync();
   }
 
+  async function responseErrorMessage(response, fallback) {
+    try {
+      const body = await response.clone().json();
+      const message = body && typeof body.error === "string" ? body.error.trim() : "";
+      if (message) return message;
+    } catch {
+      const text = await response.text().catch(() => "");
+      if (text.trim()) return text.trim();
+    }
+    return `${fallback} (HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""})`;
+  }
+
+  let lastAppearanceSaveError = "";
+
+  function reportAppearanceSaveError(error) {
+    const message = errorMessage(error);
+    if (message !== lastAppearanceSaveError) {
+      console.error("AfkLiveDesk: overlay appearance save failed:", message);
+      lastAppearanceSaveError = message;
+    }
+    toast(`Error al guardar en servidor: ${message}`, "error", "overlay-appearance-save");
+  }
+
   async function saveOverlayAppearance(patch) {
     const cleanPatch = sanitizeOverlayAppearancePatch(patch);
     if (!Object.keys(cleanPatch).length) return true;
     const selected = state.overlaySelectedAppearance;
-    state.overlayProfiles[selected] = { ...state.overlayProfiles[selected], ...cleanPatch };
-    state.overlayAppearance = { ...state.overlayProfiles[selected] };
+    const nextProfile = { ...state.overlayProfiles[selected], ...cleanPatch };
     try {
       const res = await fetch(withToken("/api/multichat/settings/obs"), {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           appearance: cleanPatch,
-          overlayProfiles: { [selected]: state.overlayProfiles[selected] },
+          overlayProfiles: { [selected]: nextProfile },
         }),
       });
-      if (res.ok) {
-        const settings = await res.json();
-        state.settings = settings;
-        const appearance = settings.obs?.appearance || {};
-        state.overlayAppearance = {
-          opacity: appearance.opacity ?? 1,
-          translucentSurface: appearance.translucentSurface ?? 0.86,
-          transparentBackground: appearance.transparentBackground !== false,
-          backgroundTransparency: appearance.backgroundTransparency ?? 0,
-          glassBlur: appearance.glassBlur ?? 20,
-          borderRadius: appearance.borderRadius ?? 16,
-          borderOpacity: appearance.borderOpacity ?? 0.14,
-          shadowIntensity: appearance.shadowIntensity ?? 0.12,
-          density: appearance.density ?? 1,
-          fontScale: appearance.fontScale ?? 1,
-          accentTone: appearance.accentTone || "#334155",
-          backgroundColor: appearance.backgroundColor || "#121216",
-          surfaceColor: appearance.surfaceColor || "#121216",
-          textColor: appearance.textColor || "#f2f4f7",
-          mutedTextColor: appearance.mutedTextColor || "#abb2bd",
-          borderColor: appearance.borderColor || "#ffffff",
-        };
+      if (!res.ok) throw new Error(await responseErrorMessage(res, "Error al guardar la apariencia"));
+      const settings = await res.json();
+      if (!settings || typeof settings !== "object" || !settings.obs) {
+        throw new Error("El servidor respondió sin los ajustes de OBS guardados.");
       }
-
-      async function saveOverlayProfiles(profiles) {
-        try {
-          const res = await fetch(withToken("/api/multichat/settings/obs"), {
-            method: "PUT",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ overlayProfiles: profiles }),
-          });
-          return res.ok;
-        } catch {
-          return false;
-        }
-      }
-      return res.ok;
-    } catch {
+      state.settings = settings;
+      state.overlayProfiles = hydrateOverlayProfiles(settings.obs.appearance, settings.obs.overlayProfiles);
+      state.overlayAppearance = { ...state.overlayProfiles[selected] };
+      lastAppearanceSaveError = "";
+      return true;
+    } catch (error) {
+      reportAppearanceSaveError(error);
       return false;
     }
+  }
+
+  async function saveOverlayProfiles(profiles) {
+    const res = await fetch(withToken("/api/multichat/settings/obs"), {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ overlayProfiles: profiles }),
+    });
+    if (!res.ok) throw new Error(await responseErrorMessage(res, "Error al guardar los perfiles"));
+    const settings = await res.json();
+    if (!settings || typeof settings !== "object" || !settings.obs) {
+      throw new Error("El servidor respondió sin los ajustes de OBS guardados.");
+    }
+    state.settings = settings;
   }
 
   function broadcastAppearanceUpdate(patch) {
@@ -5973,16 +5978,12 @@
   }
 
   async function saveOverlayPresetsToServer() {
-    try {
-      const res = await fetch(withToken("/api/multichat/settings/obs"), {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ appearancePresets: state.overlayPresets }),
-      });
-      return res.ok;
-    } catch {
-      return false;
-    }
+    const res = await fetch(withToken("/api/multichat/settings/obs"), {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ appearancePresets: state.overlayPresets }),
+    });
+    if (!res.ok) throw new Error(await responseErrorMessage(res, "Error al guardar los presets"));
   }
 
   function renderOverlayPresetsDropdown() {
@@ -6020,23 +6021,16 @@
       toast(`Preset "${name}" inválido o vacío.`, "error");
       return;
     }
-    const previous = { ...state.overlayProfiles };
     state.presetApplyInFlight = true;
-    state.overlayProfiles = hydrated.overlays;
-    state.overlayAppearance = { ...state.overlayProfiles[state.overlaySelectedAppearance] };
-    applyAppearancePatch(state.overlayAppearance);
-    renderOverlayAppearanceControls();
     try {
-      const ok = await saveOverlayProfiles(hydrated.overlays);
-      if (ok) {
-        broadcastAppearanceUpdate({ overlayProfiles: hydrated.overlays });
-        toast(`Preset "${name}" aplicado.`, "ok");
-      } else {
-        state.overlayProfiles = previous;
-        state.overlayAppearance = { ...previous[state.overlaySelectedAppearance] };
-        applyAppearancePatch(state.overlayAppearance);
-        toast("Error al guardar en servidor.", "error");
-      }
+      await saveOverlayProfiles(hydrated.overlays);
+      state.overlayProfiles = hydrated.overlays;
+      state.overlayAppearance = { ...state.overlayProfiles[state.overlaySelectedAppearance] };
+      applyAppearancePatch(state.overlayAppearance);
+      broadcastAppearanceUpdate({ overlayProfiles: hydrated.overlays });
+      toast(`Preset "${name}" aplicado.`, "ok");
+    } catch (error) {
+      reportAppearanceSaveError(error);
     } finally {
       state.presetApplyInFlight = false;
       renderOverlayAppearanceControls();
@@ -6061,7 +6055,9 @@
       ),
     };
     saveOverlayPresetsToStorage();
-    saveOverlayPresetsToServer();
+    void saveOverlayPresetsToServer().catch((error) =>
+      toast(`No se pudieron guardar los presets: ${errorMessage(error)}`, "error", "overlay-presets-save"),
+    );
     renderOverlayPresetsDropdown();
     toast(`Preset "${trimmedName}" guardado.`, "ok");
   }
@@ -6074,7 +6070,9 @@
 
     delete state.overlayPresets[name];
     saveOverlayPresetsToStorage();
-    saveOverlayPresetsToServer();
+    void saveOverlayPresetsToServer().catch((error) =>
+      toast(`No se pudieron guardar los presets: ${errorMessage(error)}`, "error", "overlay-presets-save"),
+    );
     renderOverlayPresetsDropdown();
     toast(`Preset "${name}" eliminado.`, "ok");
   }
@@ -6117,13 +6115,9 @@
           }
         }
         saveOverlayPresetsToStorage();
-        const saved = await saveOverlayPresetsToServer();
+        await saveOverlayPresetsToServer();
         renderOverlayPresetsDropdown();
-        if (!saved) {
-          toast("Error al guardar en servidor.", "error");
-        } else {
-          toast(`Importados: ${imported}${skipped ? ` · Omitidos: ${skipped}` : ""}`, "ok");
-        }
+        toast(`Importados: ${imported}${skipped ? ` · Omitidos: ${skipped}` : ""}`, "ok");
       } catch (error) {
         toast(`Error al importar: ${error.message}`, "error");
       }
@@ -6162,8 +6156,7 @@
         const clean = sanitizeOverlayAppearancePatch(appearance);
         if (data.overlayProfiles && typeof data.overlayProfiles === "object") {
           const profiles = hydrateOverlayProfiles(clean, data.overlayProfiles);
-          const ok = await saveOverlayProfiles(profiles);
-          if (!ok) throw new Error("No se pudo guardar la apariencia");
+          await saveOverlayProfiles(profiles);
           state.overlayProfiles = profiles;
           state.overlayAppearance = { ...profiles[state.overlaySelectedAppearance] };
           applyAppearancePatch(state.overlayAppearance);
@@ -6175,17 +6168,11 @@
         if (!Object.keys(clean).length) {
           throw new Error("Apariencia incompleta: no contiene parámetros válidos");
         }
-        const previous = { ...state.overlayAppearance };
-        // Apply appearance patch
-        applyAppearancePatch(clean);
-        // Save to server
         const ok = await saveOverlayAppearance(clean);
         if (!ok) {
-          state.overlayAppearance = previous;
-          applyAppearancePatch(previous);
-          toast("Error al guardar en servidor.", "error");
           return;
         }
+        applyAppearancePatch(clean);
         broadcastAppearanceUpdate(clean);
         toast("Apariencia importada y aplicada.", "ok");
       } catch (error) {
@@ -7535,6 +7522,28 @@
     node.textContent = text || "";
   }
 
+  const BACKUP_HISTORY_KEY = "afklivedesk.lastBackup";
+  function updateBackupLocationHint(filename, timestamp = Date.now()) {
+    const node = $("backup-location-hint");
+    const safeName = String(filename ?? "").split(/[\\/]/).pop().slice(0, 200);
+    if (!node || !safeName) return;
+    node.textContent = `Último archivo de respaldo: ${safeName} · ${new Date(timestamp).toLocaleString("es-MX")}. La ruta absoluta se oculta por privacidad.`;
+    try {
+      localStorage.setItem(BACKUP_HISTORY_KEY, JSON.stringify({ filename: safeName, timestamp }));
+    } catch {
+      // The current page still shows this backup even if browser storage is unavailable.
+    }
+  }
+
+  try {
+    const previousBackup = JSON.parse(localStorage.getItem(BACKUP_HISTORY_KEY) || "null");
+    if (previousBackup && typeof previousBackup.filename === "string" && Number.isFinite(previousBackup.timestamp)) {
+      updateBackupLocationHint(previousBackup.filename, previousBackup.timestamp);
+    }
+  } catch {
+    // Keep the privacy-safe empty hint when local storage is unavailable or malformed.
+  }
+
   $("backup-export").addEventListener("click", async () => {
     const button = $("backup-export");
     button.disabled = true;
@@ -7560,6 +7569,7 @@
       anchor.click();
       URL.revokeObjectURL(url);
       setBackupNote("saved", `Respaldo descargado como ${anchor.download}.`);
+      updateBackupLocationHint(anchor.download);
       toast("Respaldo exportado.", "ok");
     } catch (error) {
       setBackupNote("error", errorMessage(error));
@@ -7609,6 +7619,7 @@
           ? `${restored} archivos restaurados. ${data.reloadError}`
           : `${restored} archivos restaurados y recargados en caliente.`,
       );
+      updateBackupLocationHint(file.name);
       toast(`Respaldo restaurado (${restored} archivos).`, "ok");
     } catch (error) {
       setBackupNote("error", errorMessage(error));
@@ -7625,6 +7636,13 @@
     return Number.isNaN(date.getTime())
       ? ""
       : date.toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" });
+  };
+  const updateDateTime = (timestamp) => {
+    if (!timestamp) return "Sin consultas en esta sesión";
+    return new Date(timestamp).toLocaleString("es-MX", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
   };
 
   function stopUpdatesPoll() {
@@ -7657,9 +7675,11 @@
       channel.appendChild(option);
     }
     channel.value = state.settings && state.settings.updateChannel === "canary" ? "canary" : "stable";
+    const channelBadge = el("span", "badge update-channel-badge", channel.value === "canary" ? "Canary" : "Estable");
+    const checkMeta = el("p", "update-meta", `Última consulta: ${updateDateTime(state.lastUpdateCheckAt)}`);
     const checkButton = el("button", "btn btn-small", "Buscar actualizaciones");
     checkButton.type = "button";
-    controls.append(channelLabel, channel, checkButton);
+    controls.append(channelLabel, channel, channelBadge, checkButton);
 
     // ---- zona de progreso + resultado ----
     const progress = el("div", "update-progress");
@@ -7668,12 +7688,13 @@
     const progressText = el("span", "update-progress-text", "");
     progress.append(progressFill, progressText);
     const result = el("div", "update-result");
-    panel.append(controls, progress, result);
+    panel.append(controls, checkMeta, progress, result);
 
     channel.addEventListener("change", async () => {
       try {
         const data = await api("/api/updates/channel", { method: "PUT", body: { channel: channel.value } });
         if (state.settings) state.settings.updateChannel = data.updateChannel ?? channel.value;
+        channelBadge.textContent = channel.value === "canary" ? "Canary" : "Estable";
         result.replaceChildren(
           el(
             "p",
@@ -7715,6 +7736,12 @@
       progress.hidden = !active;
       progressFill.style.width = `${Math.max(0, Math.min(100, Math.round(percent)))}%`;
       progressText.textContent = text;
+    }
+
+    function checksumSummary(download) {
+      return download.checksumVerified
+        ? `SHA-256 verificado: ${download.sha256}`
+        : `SHA-256 calculado: ${download.sha256}. GitHub no publicó un checksum para comparar.`;
     }
 
     /** Abre la carpeta temporal con el instalador ya descargado, resaltando el archivo. */
@@ -7826,10 +7853,16 @@
         if (s.status === "downloaded") {
           lastDownload = s;
           stopUpdatesPoll();
-          setProgress(true, 100, `Instalador listo: ${s.assetName} (${updateMb(s.size)})`);
+          setProgress(
+            true,
+            100,
+            `Instalador listo: ${s.assetName} (${updateMb(s.size)}) · ${s.checksumVerified ? "checksum verificado" : "checksum no publicado"}`,
+          );
           const card = el("div", "update-card update-available");
           const host = el("div", "card-actions wrap");
-          card.append(el("strong", "", `Descarga completa (${s.tag})`), host);
+          const checksum = el("p", "update-checksum", checksumSummary(s));
+          checksum.title = s.sha256;
+          card.append(el("strong", "", `Descarga completa (${s.tag})`), checksum, host);
           showCard(card);
           offerInstall(host);
           return;
@@ -7871,7 +7904,7 @@
     function renderCheck(r) {
       lastDownload = null;
       setProgress(false);
-      if (r.error && !r.latestTag) {
+      if (r.error && (!r.latestTag || !r.available)) {
         const card = el("div", "update-card update-error");
         card.append(el("strong", "", "No se pudo comprobar el canal"), el("p", "", r.error));
         showCard(card);
@@ -7928,7 +7961,18 @@
             `Instalador: ${r.assetName}${r.assetSize ? ` (${updateMb(r.assetSize)})` : ""} · desde tu versión ${r.currentVersion}`,
           ),
         );
+        card.append(
+          el(
+            "p",
+            "update-checksum",
+            r.expectedSha256
+              ? "SHA-256 publicado por GitHub; se verificará antes de habilitar la instalación."
+              : "GitHub no publicó un SHA-256; se calculará la huella, pero no se podrá comparar.",
+          ),
+        );
       }
+      if (r.source)
+        card.append(el("p", "update-meta", `Origen de la publicación: ${r.source === "gh" ? "GitHub CLI" : "GitHub API"}.`));
       const actions = el("div", "card-actions wrap");
       const start = el("button", "btn btn-small btn-primary", "Descargar e instalar actualización");
       start.type = "button";
@@ -7958,15 +8002,18 @@
         const result = await withRetry(() =>
           api(`/api/updates/check?channel=${encodeURIComponent(channel.value)}`),
         );
+        state.lastUpdateCheckAt = Date.now();
         renderCheck(result);
         if (result && !result.available && !result.error) {
           toast(`Ya tienes la última versión disponible (${labelVersion(result.currentVersion)}).`, "ok");
         }
       } catch (error) {
+        state.lastUpdateCheckAt = Date.now();
         showCard(
           el("div", "update-card update-error", `No se pudo contactar el servidor: ${errorMessage(error)}`),
         );
       } finally {
+        checkMeta.textContent = `Última consulta: ${updateDateTime(state.lastUpdateCheckAt)}`;
         checkButton.disabled = false;
       }
     });
@@ -7982,10 +8029,16 @@
       const current = await api("/api/updates/status");
       if (current.status === "downloaded") {
         lastDownload = current;
-        setProgress(true, 100, `Instalador listo: ${current.assetName} (${updateMb(current.size)})`);
+        setProgress(
+          true,
+          100,
+          `Instalador listo: ${current.assetName} (${updateMb(current.size)}) · ${current.checksumVerified ? "checksum verificado" : "checksum no publicado"}`,
+        );
         const card = el("div", "update-card update-available");
         const host = el("div", "card-actions wrap");
-        card.append(el("strong", "", `Descarga completa (${current.tag})`), host);
+        const checksum = el("p", "update-checksum", checksumSummary(current));
+        checksum.title = current.sha256;
+        card.append(el("strong", "", `Descarga completa (${current.tag})`), checksum, host);
         showCard(card);
         offerInstall(host);
         return;

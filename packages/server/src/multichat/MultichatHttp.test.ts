@@ -150,6 +150,39 @@ afterAll(() => {
 });
 
 describe("multichat status and settings", () => {
+  it.live("hydrates persisted overlay profiles in the status and initial WebSocket snapshot", () => {
+    const dir = dataDir();
+    mkdirSync(join(dir, "multichat"), { recursive: true });
+    writeFileSync(
+      join(dir, "multichat", "settings.json"),
+      JSON.stringify({
+        version: 1,
+        obs: {
+          overlayProfiles: {
+            chat: { opacity: 0.72, maxWidth: null, maxHeight: null },
+          },
+        },
+      }),
+    );
+    return serve({ dataDir: dir }, async (base) => {
+      const status = await json(await fetch(`${base.http}/api/multichat/status`));
+      expect(status.obs.overlayProfiles.chat).toMatchObject({
+        opacity: 0.72,
+        maxWidth: null,
+        maxHeight: null,
+      });
+
+      const open: Array<Client> = [];
+      try {
+        const client = await connect(`${base.ws}/ws/multichat?subscribe=1`, open);
+        const snapshot = await client.waitFor((m) => m.type === "snapshot", "snapshot");
+        expect(snapshot.status.obs.overlayProfiles.chat.opacity).toBe(0.72);
+      } finally {
+        closeAll(open);
+      }
+    });
+  });
+
   it.live("serves the combined status and persists chat settings with validation", () =>
     serve({ dataDir: dataDir() }, async (base) => {
       const status = await json(await fetch(`${base.http}/api/multichat/status`));
@@ -234,7 +267,7 @@ describe("multichat status and settings", () => {
           autoConnect: false,
           appearance,
           overlayProfiles: {
-            chat: { opacity: 0.72, accentTone: "#fe2c55" },
+            chat: { opacity: 0.72, accentTone: "#fe2c55", maxWidth: null, maxHeight: null },
             goal: { opacity: 0.88, accentTone: "#25f4ee" },
           },
           appearancePresets: presets,
@@ -243,6 +276,8 @@ describe("multichat status and settings", () => {
         const savedBody = await json(saved);
         expect(savedBody.obs.appearance).toEqual(appearance);
         expect(savedBody.obs.overlayProfiles.chat.opacity).toBe(0.72);
+        expect(savedBody.obs.overlayProfiles.chat.maxWidth).toBeNull();
+        expect(savedBody.obs.overlayProfiles.chat.maxHeight).toBeNull();
         expect(savedBody.obs.overlayProfiles.goal.accentTone).toBe("#25f4ee");
         expect(savedBody.obs.appearancePresets.Streamer.overlays.chat.opacity).toBe(0.9);
         expect(savedBody.obs.appearancePresets.Minimal.overlays.chat.baseTheme).toBe("light");
@@ -251,6 +286,11 @@ describe("multichat status and settings", () => {
         const update = await plain.waitFor((m) => m.type === "settings.update", "settings.update");
         expect(update.appearance).toEqual(appearance);
         expect(update.appearancePresets.Streamer.overlays.chat.opacity).toBe(0.9);
+        const statusUpdate = await subscribed.waitFor(
+          (m) => m.type === "status" && m.status.obs.overlayProfiles?.chat?.opacity === 0.72,
+          "status with updated overlay profile",
+        );
+        expect(statusUpdate.status.obs.overlayProfiles.chat.maxWidth).toBeNull();
 
         const reloaded = await json(await fetch(`${base.http}/api/multichat/settings`));
         expect(reloaded.obs.appearance).toEqual(appearance);
@@ -258,6 +298,7 @@ describe("multichat status and settings", () => {
 
         const statusAfterSave = await json(await fetch(`${base.http}/api/multichat/status`));
         expect(statusAfterSave.obs.appearance).toEqual(appearance);
+        expect(statusAfterSave.obs.overlayProfiles.chat.opacity).toBe(0.72);
 
         // Partial updates merge rather than replace.
         const partial = await put(base, "/api/multichat/settings/obs", {

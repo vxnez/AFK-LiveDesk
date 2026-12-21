@@ -269,6 +269,9 @@ describe("OverlayAppearance end-to-end wiring", () => {
     expect(js).toContain("MAX_VISIBLE_TOASTS");
     expect(js).toContain("function dismissToast");
     expect(js).toContain("function sanitizeOverlayAppearancePatch");
+    expect(js).toContain("function responseErrorMessage");
+    expect(js).toContain("function reportAppearanceSaveError");
+    expect(js).toContain('"overlay-appearance-save"');
     expect(js).toContain("presetApplyInFlight");
     const toastStart = js.indexOf("function toast(message, kind");
     const toastBody = js.slice(toastStart, js.indexOf("function overlayQuery"));
@@ -287,13 +290,21 @@ describe("OverlayAppearance end-to-end wiring", () => {
     expect(js).toContain("const ok = await saveOverlayAppearance(appearancePatch);");
     expect(js).toContain("const ok = await saveOverlayAppearance({ accentTone: value });");
     expect(js).toContain("const ok = await saveOverlayAppearance({ transparentBackground: next });");
-    // Slider, accent and transparent failures share the single deduplicated error toast.
-    const errorToasts = js.split('toast("Error al guardar en servidor.", "error");').length - 1;
-    expect(errorToasts).toBeGreaterThanOrEqual(8);
-    const sliderFail = js.slice(js.indexOf("const ok = await saveOverlayAppearance(appearancePatch);"));
-    expect(sliderFail.slice(0, sliderFail.indexOf("}, 150);"))).toContain(
-      "renderOverlayAppearanceControls();",
+    expect(js).not.toContain('toast("Error al guardar en servidor.", "error");');
+    const saveStart = js.indexOf("async function saveOverlayAppearance");
+    const saveEnd = js.indexOf("async function saveOverlayProfiles", saveStart);
+    const saveFunction = js.slice(saveStart, saveEnd);
+    expect(saveFunction.indexOf("if (!res.ok)")).toBeLessThan(
+      saveFunction.indexOf("state.overlayProfiles = hydrateOverlayProfiles"),
     );
+    const sliderStart = js.indexOf("const saveAndApply = debounce");
+    const sliderEnd = js.indexOf("for (const config of APPEARANCE_RANGE_CONFIG) initRange", sliderStart);
+    const sliderSave = js.slice(sliderStart, sliderEnd);
+    expect(sliderSave.indexOf("const ok = await saveOverlayAppearance(appearancePatch);")).toBeLessThan(
+      sliderSave.indexOf("applyAppearancePatch(appearancePatch);"),
+    );
+    expect(js).toContain('toast(`Error al guardar en servidor: ${message}`, "error", "overlay-appearance-save");');
+    expect(js).toContain('el("code", "", url)');
 
     const settings = await readRepoFile("examples/overlays/settings.html");
     expect(settings).toContain("const ok = await saveObsSettings({ appearance: appearancePatch });");

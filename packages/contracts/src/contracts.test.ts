@@ -630,6 +630,11 @@ describe("overlay appearance", () => {
   it("accepts partial SaveObsSettingsRequest patches for appearance and OBS fields", () => {
     expect(Schema.is(SaveObsSettingsRequest)({})).toBe(true);
     expect(Schema.is(SaveObsSettingsRequest)({ appearance: { opacity: 0.5 } })).toBe(true);
+    expect(
+      Schema.is(SaveObsSettingsRequest)({
+        overlayProfiles: { chat: { maxWidth: null, maxHeight: null } },
+      }),
+    ).toBe(true);
     expect(Schema.is(SaveObsSettingsRequest)({ autoConnect: true })).toBe(true);
     expect(Schema.is(SaveObsSettingsRequest)({ enabled: false })).toBe(true);
     expect(Schema.is(SaveObsSettingsRequest)({ url: "wss://127.0.0.1:4455" })).toBe(true);

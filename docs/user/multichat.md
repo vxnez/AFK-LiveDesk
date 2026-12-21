@@ -62,7 +62,9 @@ credenciales de Twitch no se migran y hay que volver a autorizar la cuenta.
 3. Con una actualización disponible, pulsa **Descargar e instalar actualización**:
    el servidor sidecar descarga el instalador de Windows (NSIS `*-setup.exe`, o MSI
    si no hay exe) a la carpeta temporal del sistema, con barra de progreso en
-   porcentaje y MB.
+   porcentaje y MB. Si GitHub publica SHA-256, el servidor lo verifica antes de
+   habilitar la instalación; si no hay digest, muestra la huella calculada y avisa
+   que no se pudo comparar.
 4. Al terminar aparece **Instalar y reiniciar**: la app lanza el instalador en modo
    silencioso, se cierra, y el instalador reemplaza los archivos y vuelve a arrancar.
 

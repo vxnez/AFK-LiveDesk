@@ -3526,7 +3526,7 @@
                   <h2>Encuesta en vivo</h2>
                   <span class="badge" id="poll-state-badge">Sin encuesta</span>
                 </div>
-                <details class="guide-card" open>
+                <details class="guide-card">
                   <summary class="guide-summary">
                     <svg class="guide-icon" viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#mod-help"></use></svg
@@ -3645,7 +3645,7 @@
                     <h2>Ruleta</h2>
                     <span class="badge" id="wheel-count-badge">0 segmentos</span>
                   </div>
-                  <details class="guide-card" open>
+                  <details class="guide-card">
                     <summary class="guide-summary">
                       <svg class="guide-icon" viewBox="0 0 24 24" aria-hidden="true">
                         <use href="#mod-help"></use></svg
@@ -3713,7 +3713,7 @@
                   <h2>Tienda de canjes</h2>
                   <span class="badge" id="reward-count-badge">0 recompensas</span>
                 </div>
-                <details class="guide-card" open>
+                <details class="guide-card">
                   <summary class="guide-summary">
                     <svg class="guide-icon" viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#mod-help"></use></svg
@@ -4243,6 +4243,10 @@
                     <button class="btn" id="backup-import" type="button">Importar respaldo (.zip)</button>
                     <input id="backup-file" type="file" accept=".zip,application/zip" hidden />
                   </div>
+                  <p class="form-note" id="backup-location-hint">
+                    Último respaldo: ninguno. La ruta absoluta se oculta por privacidad; revisa la carpeta
+                    Descargas del navegador.
+                  </p>
                   <p class="save-state" id="backup-note" role="status" aria-live="polite" hidden></p>
                 </article>
               </div>

@@ -24,13 +24,15 @@ The **OBS Studio** page of the dashboard has an **Overlay appearance** panel tha
 Overlay URLs stay fixed and canonical: copying or displaying an OBS URL never appends or rewrites `ov_*` appearance
 parameters when you edit a control, so Browser Sources already added to OBS do not need a new URL. On load, every overlay
 hydrates the persisted `obs.appearance` from `GET /api/multichat/status` (the same appearance is included in
-`/ws/multichat` `snapshot` / `status` messages), then receives live updates through `/ws/multichat` (`settings.update`),
+`/ws/multichat` `snapshot` / `status` messages, including its `obs.overlayProfiles` profile), then receives live updates through `/ws/multichat` (`settings.update`),
 iframe `postMessage`, and the `afklivedesk:appearance` `BroadcastChannel`. The dashboard sends each change to the server
 (`PUT /api/multichat/settings/obs`), broadcasts it over `/ws/multichat` (`settings.update`) and to open previews
 (iframe `postMessage` and `BroadcastChannel`), so all devices stay in sync. The live preview iframe is **never
 reloaded** by an appearance change — tokens are pushed into the running document, so test events and continuous
 tests keep flowing while you tweak the look. Use the **Copy full URL** button in the preview toolbar to copy the fixed
 URL of the overlay currently shown in the preview (per-overlay options only, without appearance parameters).
+Each overlay keeps its own profile inside the shared appearance preset. Resetting **Ancho máximo** or **Alto máximo**
+stores `null` to mean “sin límite”; server saves accept that value and status snapshots hydrate it for OBS Browser Sources.
 
 Every overlay still accepts the same 10 parameters in its URL if you intentionally want to override fields for one
 Browser Source; explicit `ov_*` parameters stay pinned for that page while the other fields keep following live server

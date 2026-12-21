@@ -10,6 +10,7 @@
  */
 import type { UpdateChannel } from "@afklivedesk/contracts";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { rm } from "node:fs/promises";
 import os from "node:os";
@@ -36,6 +37,7 @@ export interface GithubReleaseAsset {
   readonly name: string;
   readonly size: number;
   readonly browser_download_url: string;
+  readonly digest?: string | null;
 }
 
 export interface GithubRelease {
@@ -58,6 +60,7 @@ export interface UpdateCheckResult {
   readonly assetName?: string;
   readonly assetSize?: number;
   readonly downloadUrl?: string;
+  readonly expectedSha256?: string;
   /** Where the release list came from: the public API or the local `gh` CLI. */
   readonly source?: "github" | "gh";
   /** Present when the check could not complete (network down, private repo without gh...). */
@@ -82,6 +85,8 @@ export type UpdateInstallState =
       readonly assetName: string;
       readonly filePath: string;
       readonly size: number;
+      readonly sha256: string;
+      readonly checksumVerified: boolean;
     }
   | { readonly status: "error"; readonly phase: "check" | "download"; readonly message: string };
 
@@ -327,7 +332,10 @@ export class UpdateService {
         };
       }
       const asset = pickInstaller(release);
-      const available = isNewerTag(release.tag_name, currentVersion, channel) && asset !== undefined;
+      const digest = asset?.digest;
+      const sha256 = typeof digest === "string" ? /^sha256:([a-f0-9]{64})$/i.exec(digest)?.[1] : undefined;
+      const invalidDigest = Boolean(digest && !sha256);
+      const available = isNewerTag(release.tag_name, currentVersion, channel) && asset !== undefined && !invalidDigest;
       const result: UpdateCheckResult = {
         available,
         channel,
@@ -338,8 +346,14 @@ export class UpdateService {
         ...(release.published_at ? { publishedAt: release.published_at } : {}),
         ...(release.body ? { notes: release.body } : {}),
         ...(asset
-          ? { assetName: asset.name, assetSize: asset.size, downloadUrl: asset.browser_download_url }
+          ? {
+              assetName: asset.name,
+              assetSize: asset.size,
+              downloadUrl: asset.browser_download_url,
+              ...(sha256 ? { expectedSha256: sha256.toLowerCase() } : {}),
+            }
           : { error: "El release no incluye un instalador de Windows." }),
+        ...(invalidDigest ? { error: "GitHub publicó un checksum SHA-256 inválido para el instalador." } : {}),
       };
       // Cache an actionable result so a download started right after this check does not
       // query GitHub a second time (see #resolveCheck).
@@ -421,17 +435,20 @@ export class UpdateService {
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        const size = await this.#download(fetchFn, downloadUrl, target, {
+        const downloaded = await this.#download(fetchFn, downloadUrl, target, {
           tag,
           assetName,
           ...(check.assetSize !== undefined ? { totalBytesHint: check.assetSize } : {}),
+          ...(check.expectedSha256 ? { expectedSha256: check.expectedSha256 } : {}),
         });
         this.#setState({
           status: "downloaded",
           tag,
           assetName,
           filePath: target,
-          size,
+          size: downloaded.size,
+          sha256: downloaded.sha256,
+          checksumVerified: check.expectedSha256 !== undefined,
         });
         return this.#state;
       } catch (cause) {
@@ -463,15 +480,21 @@ export class UpdateService {
     fetchFn: typeof defaultFetch,
     downloadUrl: string,
     target: string,
-    info: { readonly tag: string; readonly assetName: string; readonly totalBytesHint?: number },
-  ): Promise<number> {
-    const { tag, assetName } = info;
+    info: {
+      readonly tag: string;
+      readonly assetName: string;
+      readonly totalBytesHint?: number;
+      readonly expectedSha256?: string;
+    },
+  ): Promise<{ readonly size: number; readonly sha256: string }> {
+    const { tag, assetName, expectedSha256 } = info;
     const response = await fetchFn(downloadUrl, { cache: "no-store" });
     if (response.status !== 200) throw new Error(`GitHub respondió ${response.status} al descargar el instalador`);
     if (!response.body) throw new Error("La descarga llegó vacía");
     const headerTotal = Number(response.headers.get("content-length") ?? info.totalBytesHint ?? 0);
     const totalBytes = Number.isFinite(headerTotal) && headerTotal > 0 ? headerTotal : 0;
     let receivedBytes = 0;
+    const hash = createHash("sha256");
     this.#setState({
       status: "downloading",
       tag,
@@ -485,6 +508,7 @@ export class UpdateService {
       for await (const chunk of source) {
         const buffer = chunk as Buffer;
         receivedBytes += buffer.byteLength;
+        hash.update(buffer);
         yield buffer;
       }
     };
@@ -499,7 +523,11 @@ export class UpdateService {
     }
     if (receivedBytes <= 0) throw new Error("El instalador descargado está vacío");
     if (totalBytes > 0 && receivedBytes < totalBytes) throw new Error("La descarga se interrumpió antes de terminar");
-    return receivedBytes;
+    const sha256 = hash.digest("hex");
+    if (expectedSha256 && sha256 !== expectedSha256) {
+      throw new Error("El SHA-256 del instalador no coincide con GitHub; se descartó la descarga.");
+    }
+    return { size: receivedBytes, sha256 };
   }
 }
 

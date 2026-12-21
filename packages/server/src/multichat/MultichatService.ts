@@ -463,7 +463,10 @@ export const make = (options: MultichatOptions = {}) =>
     const rulesStore = yield* attempt(() => UnifiedRulesStore.load(options.dataDir));
     const maxHistory = settings.chat.historyLimit;
     const hub = new MultichatHub({ maxHistory, ...(options.now ? { now: options.now } : {}) });
-    hub.patchObs({ appearance: settings.obs.appearance });
+    hub.patchObs({
+      appearance: settings.obs.appearance,
+      overlayProfiles: settings.obs.overlayProfiles,
+    });
     const soundboardStore = yield* attempt(() => SoundboardStore.load(options.dataDir));
     // Speak steps run through this queue instead of emitting straight to the overlays.
     const ttsQueue = new TtsQueue({
@@ -1123,7 +1126,12 @@ export const make = (options: MultichatOptions = {}) =>
         const appearanceChanged = JSON.stringify(prevSettings.obs?.appearance) !== JSON.stringify(saved.obs?.appearance);
         const presetsChanged = JSON.stringify(prevSettings.obs?.appearancePresets) !== JSON.stringify(saved.obs?.appearancePresets);
         const profilesChanged = JSON.stringify(prevSettings.obs?.overlayProfiles) !== JSON.stringify(saved.obs?.overlayProfiles);
-        if (appearanceChanged) hub.patchObs({ appearance: saved.obs.appearance });
+        if (appearanceChanged || profilesChanged) {
+          hub.patchObs({
+            ...(appearanceChanged ? { appearance: saved.obs.appearance } : {}),
+            ...(profilesChanged ? { overlayProfiles: saved.obs.overlayProfiles } : {}),
+          });
+        }
 
         if (appearanceChanged || presetsChanged || profilesChanged) {
           hub.emitSettingsChange(
@@ -1688,7 +1696,10 @@ export const make = (options: MultichatOptions = {}) =>
       reloadFromDisk: attempt(async () => {
         settings = await settingsStore.reload();
         hub.setMaxHistory(settings.chat.historyLimit);
-        hub.patchObs({ appearance: settings.obs.appearance });
+        hub.patchObs({
+          appearance: settings.obs.appearance,
+          overlayProfiles: settings.obs.overlayProfiles,
+        });
         await rulesStore.reload();
         await counters.reload();
         await soundboardStore.reload();

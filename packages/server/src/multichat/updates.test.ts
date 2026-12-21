@@ -20,10 +20,11 @@ import {
   type UpdateInstallState,
 } from "./updates.ts";
 
-const asset = (name: string, size = 1024, base = "https://example.invalid/") => ({
+const asset = (name: string, size = 1024, base = "https://example.invalid/", digest?: string) => ({
   name,
   size,
   browser_download_url: `${base}${name}`,
+  ...(digest ? { digest } : {}),
 });
 
 const release = (
@@ -134,6 +135,33 @@ describe("UpdateService.check", () => {
     expect(result.assetSize).toBe(5555);
     expect(result.downloadUrl).toBe("https://example.invalid/afklivedesk-0.7.0-setup.exe");
     expect(result.error).toBeUndefined();
+  });
+
+  it("exposes a published SHA-256 digest for download verification", async () => {
+    const expectedSha256 = "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";
+    const service = new UpdateService({
+      currentVersion: "0.6.0",
+      listReleases: async () => [
+        release("v0.7.0", false, [
+          asset("afklivedesk-0.7.0-setup.exe", 3, "https://example.invalid/", `sha256:${expectedSha256}`),
+        ]),
+      ],
+    });
+    expect((await service.check("stable")).expectedSha256).toBe(expectedSha256);
+  });
+
+  it("does not offer an installer with a malformed published checksum", async () => {
+    const service = new UpdateService({
+      currentVersion: "0.6.0",
+      listReleases: async () => [
+        release("v0.7.0", false, [
+          asset("afklivedesk-0.7.0-setup.exe", 3, "https://example.invalid/", "sha256:invalid"),
+        ]),
+      ],
+    });
+    const result = await service.check("stable");
+    expect(result.available).toBe(false);
+    expect(result.error).toContain("checksum SHA-256 inválido");
   });
 
   it("up to date when versions match", async () => {
@@ -310,6 +338,65 @@ describe("UpdateService.install", () => {
       expect(content.byteLength).toBe(9);
       expect(states.some((s) => s.status === "downloading")).toBe(true);
       expect(service.state).toBe(final);
+    });
+  });
+
+  it("verifies the GitHub SHA-256 before marking the installer ready", async () => {
+    await inTemp(async (tmpDir) => {
+      const expectedSha256 = "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";
+      const service = new UpdateService({
+        currentVersion: "0.6.0",
+        listReleases: async () => [
+          release("v0.7.0", false, [
+            asset(
+              "afklivedesk-0.7.0-setup.exe",
+              3,
+              "https://download.invalid/",
+              `sha256:${expectedSha256}`,
+            ),
+          ]),
+        ],
+        tmpDir,
+        fetchFn: async () =>
+          new Response(streamBody([new Uint8Array([1, 2, 3])]), {
+            status: 200,
+            headers: { "content-length": "3" },
+          }),
+      });
+      const final = await service.install("stable");
+      expect(final.status).toBe("downloaded");
+      if (final.status !== "downloaded") throw new Error("unreachable");
+      expect(final.checksumVerified).toBe(true);
+      expect(final.sha256).toBe(expectedSha256);
+    });
+  });
+
+  it("rejects and removes an installer whose published SHA-256 does not match", async () => {
+    await inTemp(async (tmpDir) => {
+      const service = new UpdateService({
+        currentVersion: "0.6.0",
+        listReleases: async () => [
+          release("v0.7.0", false, [
+            asset(
+              "afklivedesk-0.7.0-setup.exe",
+              3,
+              "https://download.invalid/",
+              `sha256:${"0".repeat(64)}`,
+            ),
+          ]),
+        ],
+        tmpDir,
+        fetchFn: async () =>
+          new Response(streamBody([new Uint8Array([1, 2, 3])]), {
+            status: 200,
+            headers: { "content-length": "3" },
+          }),
+      });
+      const final = await service.install("stable");
+      expect(final.status).toBe("error");
+      if (final.status !== "error") throw new Error("unreachable");
+      expect(final.message).toContain("SHA-256");
+      expect(await readFile(path.join(tmpDir, "afklivedesk-0.7.0-setup.exe")).catch(() => undefined)).toBeUndefined();
     });
   });
 
