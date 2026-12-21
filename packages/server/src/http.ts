@@ -1463,6 +1463,18 @@ export const routes = (options: HttpOptions = {}) => {
     ),
   );
 
+  const multichatResetRoute = HttpRouter.add(
+    "POST",
+    "/api/multichat/ranking/reset",
+    guarded(() =>
+      Effect.gen(function* () {
+        const service = yield* MultichatService;
+        yield* service.resetRanking;
+        return json({ ok: true });
+      }),
+    ),
+  );
+
   // ---- Updates (Configuración → Actualizaciones) ----
   // GitHub release checks and installer downloads run in the Bun/Node server; running the
   // installer is the Tauri shell's job (command `install_update_package`). See docs/PROTOCOL.md.
@@ -1935,6 +1947,11 @@ export const routes = (options: HttpOptions = {}) => {
             );
             cleanups.push(hub.onStatus(pushStatus));
             cleanups.push(
+              hub.onRoomReset((reset) => {
+                sendAsync(reset);
+              }),
+            );
+            cleanups.push(
               hub.onAction((action) => {
                 if (platformSet && !platformSet.has(action.source)) return;
                 sendAsync({
@@ -2170,6 +2187,7 @@ export const routes = (options: HttpOptions = {}) => {
     multichatCountersRoute,
     multichatHistoryRoute,
     multichatSimulateRoute,
+    multichatResetRoute,
     updatesCheckRoute,
     updatesChannelRoute,
     updatesInstallRoute,

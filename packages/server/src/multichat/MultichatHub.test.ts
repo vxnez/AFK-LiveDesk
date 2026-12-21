@@ -43,6 +43,33 @@ const gift = (id: string, timestamp: number, streaking: boolean): UnifiedEvent =
 });
 
 describe("MultichatHub", () => {
+  it("broadcasts room resets and removes synthetic gift and like replay data", () => {
+    const hub = new MultichatHub({ now: () => 1_000 });
+    const resets: Array<{ platform: string; roomId: string; reason: string }> = [];
+    hub.onRoomReset((reset) => resets.push(reset));
+    hub.add({
+      ...chat("twitch:live", 900),
+      simulated: false,
+    });
+    hub.add({
+      id: "tiktok:simulation-like",
+      platform: "tiktok",
+      type: "like",
+      timestamp: 910,
+      user: { platform: "tiktok", id: "test", username: "test", displayName: "Test", badges: [] },
+      count: 25,
+      total: 25,
+      source: {},
+      metadata: { simulation: true },
+      simulated: true,
+    });
+    hub.resetRanking("tiktok", "7001", "room-opened");
+    expect(resets).toEqual([
+      { type: "room.reset", platform: "tiktok", roomId: "7001", reason: "room-opened" },
+    ]);
+    expect(hub.history.map((event) => event.id)).toEqual(["twitch:live"]);
+  });
+
   it("deduplicates by composite id", () => {
     const hub = new MultichatHub({ now: () => 1_000 });
     expect(hub.add(chat("twitch:1", 900))).toBe(true);

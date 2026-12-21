@@ -479,6 +479,16 @@ describe("multichat tts queue and soundboard", () => {
     expect(() => decode({ type: "overlay.control", target: "chat", action: "skip" })).toThrow();
   });
 
+  it("room reset messages identify the fresh live room", () => {
+    const reset = {
+      type: "room.reset",
+      platform: "tiktok",
+      roomId: "7000000000000000001",
+      reason: "room-opened",
+    };
+    expect(Schema.decodeUnknownSync(MultichatServerMessage)(reset)).toEqual(reset);
+  });
+
   it("soundboard.play decodes as a server message", () => {
     const play = {
       type: "soundboard.play",

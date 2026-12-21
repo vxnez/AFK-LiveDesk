@@ -326,6 +326,8 @@ export const PlatformStatus = Schema.Struct({
   state: ConnectionState,
   account: Schema.optionalKey(PlatformAccount),
   channel: Schema.optionalKey(Schema.String),
+  /** Live-room identity. Changes whenever the session opens a new TikTok room. */
+  roomId: Schema.optionalKey(Schema.String),
   /** Scopes Twitch granted; empty for TikTok. */
   scopes: Schema.Array(Schema.String),
   /** Active EventSub subscription types, when applicable. */
@@ -453,6 +455,13 @@ export const MultichatStatusMessage = Schema.Struct({
   type: Schema.tag("status"),
   status: MultichatStatus,
 });
+export const MultichatRoomReset = Schema.Struct({
+  type: Schema.tag("room.reset"),
+  platform: Platform,
+  roomId: Schema.String,
+  reason: Schema.Literals(["room-opened", "room-reconnected", "manual"]),
+});
+export type MultichatRoomReset = typeof MultichatRoomReset.Type;
 export const MultichatActionMessage = Schema.Struct({
   type: Schema.tag("action"),
   source: Platform,
@@ -805,6 +814,7 @@ export const MultichatServerMessage = Schema.Union([
   MultichatSnapshot,
   MultichatEvents,
   MultichatStatusMessage,
+  MultichatRoomReset,
   MultichatActionMessage,
   MultichatOverlayControl,
   MultichatSoundboardPlay,

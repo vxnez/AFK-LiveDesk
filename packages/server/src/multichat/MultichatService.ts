@@ -138,6 +138,8 @@ export interface MultichatServiceShape {
     input: string,
   ) => Effect.Effect<import("@afklivedesk/contracts").MultichatStatus, Error>;
   readonly disconnectTikTok: Effect.Effect<void>;
+  /** Clears live ranking buffers and broadcasts a room reset to overlays. */
+  readonly resetRanking: Effect.Effect<void>;
   readonly connectTwitch: Effect.Effect<unknown, Error>;
   readonly disconnectTwitch: Effect.Effect<void>;
   readonly saveKickSettings: (request: SaveKickSettingsRequest) => Effect.Effect<MultichatSettings, Error>;
@@ -1136,6 +1138,7 @@ export const make = (options: MultichatOptions = {}) =>
     const stopTikTok = Effect.gen(function* () {
       const fiber = tiktokFiber;
       tiktokFiber = undefined;
+      tiktokRoomId = undefined;
       tiktokBroadcasterId = undefined;
       if (fiber) yield* Fiber.interrupt(fiber);
       if (tiktokUsername) {
@@ -1146,6 +1149,7 @@ export const make = (options: MultichatOptions = {}) =>
         state: "disconnected",
         channel: undefined,
         account: undefined,
+        roomId: undefined,
         connectedSince: undefined,
         error: undefined,
         warnings: [],
@@ -1175,17 +1179,32 @@ export const make = (options: MultichatOptions = {}) =>
             },
           }
         : {}),
+      roomId: status.roomId,
       ...(status.liveSince ? { connectedSince: status.liveSince } : {}),
       ...(status.error ? { error: status.error } : {}),
       subscriptions: status.state === "live" ? ["tiktok-live"] : [],
     });
+
+    let tiktokRoomId: string | undefined;
+    const observeTikTokRoom = (status: import("@afklivedesk/contracts").SessionStatus): void => {
+      if (!status.roomId) return;
+      if (tiktokRoomId === status.roomId) return;
+      const reason = tiktokRoomId === undefined ? "room-opened" : "room-reconnected";
+      tiktokRoomId = status.roomId;
+      hub.resetRanking("tiktok", status.roomId, reason);
+    };
 
     const connectTikTok: MultichatServiceShape["connectTikTok"] = (input) =>
       Effect.gen(function* () {
         const username = normalizeUsername(input);
         if (!Schema.is(Username)(username)) throw new Error("Usuario de TikTok no válido");
         yield* stopTikTok;
-        hub.patchPlatform("tiktok", { state: "connecting", channel: username, error: undefined });
+        hub.patchPlatform("tiktok", {
+          state: "connecting",
+          channel: username,
+          roomId: undefined,
+          error: undefined,
+        });
         settings = yield* updateSettings({
           ...settings,
           tiktok: { ...settings.tiktok, enabled: true, username },
@@ -1194,12 +1213,14 @@ export const make = (options: MultichatOptions = {}) =>
           const session = yield* manager.watch(username);
           tiktokUsername = username;
           const status = yield* session.status;
+          observeTikTokRoom(status);
           if (status.owner) tiktokBroadcasterId = status.owner.userId;
           hub.patchPlatform("tiktok", stateFromSession(status));
           const messages = yield* session.subscribe;
           while (true) {
             const message = yield* PubSub.take(messages);
             if (message._tag === "Status") {
+              observeTikTokRoom(message.status);
               if (message.status.owner) tiktokBroadcasterId = message.status.owner.userId;
               hub.patchPlatform("tiktok", stateFromSession(message.status));
             } else if (message._tag === "Event") {
@@ -1540,6 +1561,9 @@ export const make = (options: MultichatOptions = {}) =>
         }),
       connectTikTok,
       disconnectTikTok: stopTikTok,
+      resetRanking: Effect.sync(() => {
+        hub.resetRanking("tiktok", tiktokRoomId ?? "manual", "manual");
+      }),
       connectTwitch: attempt(async () => {
         if (!twitch) throw new Error("Twitch está deshabilitado en Configuración");
         return twitch.connect();

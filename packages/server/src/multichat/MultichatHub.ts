@@ -35,6 +35,7 @@ type SoundboardListener = (play: MultichatSoundboardPlay) => void;
 type PollListener = (poll: PollState | null) => void;
 type WheelListener = (spin: WheelSpin) => void;
 type SettingsListener = (settings: MultichatSettings, appearance?: OverlayAppearance, appearancePresets?: Record<string, OverlayAppearance>) => void;
+type RoomResetListener = (reset: import("@afklivedesk/contracts").MultichatRoomReset) => void;
 
 const PLATFORM_ORDER: ReadonlyArray<Platform> = ["tiktok", "twitch", "kick", "youtube"];
 
@@ -63,6 +64,7 @@ export class MultichatHub {
   #pollListeners = new Set<PollListener>();
   #wheelListeners = new Set<WheelListener>();
   #settingsListeners = new Set<SettingsListener>();
+  #roomResetListeners = new Set<RoomResetListener>();
   #tts: TtsQueueState | undefined;
   #pending: Array<UnifiedEvent> = [];
   #flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -187,6 +189,41 @@ export class MultichatHub {
     }
   }
 
+  onRoomReset(listener: RoomResetListener): () => void {
+    this.#roomResetListeners.add(listener);
+    return () => this.#roomResetListeners.delete(listener);
+  }
+
+  resetRanking(
+    platform: import("@afklivedesk/contracts").Platform,
+    roomId: string,
+    reason: import("@afklivedesk/contracts").MultichatRoomReset["reason"],
+  ): void {
+    // The ranking overlay owns live accumulators. Remove only synthetic gift/like entries
+    // from replay history so test totals never become ranking snapshot data.
+    this.#events = this.#events.filter(
+      (event) => event.simulated !== true || (event.type !== "gift" && event.type !== "like"),
+    );
+    this.#pending = this.#pending.filter(
+      (event) => event.simulated !== true || (event.type !== "gift" && event.type !== "like"),
+    );
+    this.#eventIds = new Set(this.#events.map((event) => event.id));
+    this.#idQueue = [...this.#eventIds];
+    const reset: import("@afklivedesk/contracts").MultichatRoomReset = {
+      type: "room.reset",
+      platform,
+      roomId,
+      reason,
+    };
+    for (const listener of this.#roomResetListeners) {
+      try {
+        listener(reset);
+      } catch {
+        // A broken overlay must not stop the room-reset pipeline.
+      }
+    }
+  }
+
   onSoundboard(listener: SoundboardListener): () => void {
     this.#soundboardListeners.add(listener);
     return () => this.#soundboardListeners.delete(listener);
@@ -264,6 +301,7 @@ export class MultichatHub {
     this.#pollListeners.clear();
     this.#wheelListeners.clear();
     this.#settingsListeners.clear();
+    this.#roomResetListeners.clear();
   }
 
   #scheduleFlush(): void {

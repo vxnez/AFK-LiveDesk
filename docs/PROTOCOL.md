@@ -222,6 +222,12 @@ prueba** buttons and its **continuous test mode**, which rotates simulated event
 platforms and localizes gift names with `alertLanguage`. Simulated events are marked
 `simulated: true` and are never sent to the real platforms.
 
+Ranking state is reset when a TikTok live room changes or an explicit ranking reset is requested.
+The `/ws/multichat` server broadcasts `{ "type": "room.reset", "platform": "tiktok", "roomId":
+"<room>", "reason": "room-opened" | "room-reconnected" | "manual" }`. The ranking overlay clears
+its in-memory/live totals and room-scoped saved values, and ignores `simulated: true` gift/like
+events. Historical points and named counters remain separate and are not reset automatically.
+
 By default (`live: true`) a simulated event runs through the **real pipeline**, exactly like a
 connector event: it enters the hub history and is broadcast over `/ws/multichat` to every overlay
 (chat, alerts, goal, leaderboard, poll, wheel), it triggers unified rules with their real side

@@ -452,10 +452,10 @@
       }
 
       // A new stream starts from zero. Saved totals for other streams are dropped.
-      function switchStream(key) {
+      function switchStream(key, clean = false) {
         streamKey = key;
-        removeKeys(storageKeys().filter((k) => k !== prefix + key));
-        users = load(key);
+        removeKeys(clean ? storageKeys() : storageKeys().filter((k) => k !== prefix + key));
+        users = clean ? new Map() : load(key);
         nextSeq = Math.max(0, ...[...users.values()].map((u) => finiteNumber(u.seq, 0) + 1));
       }
 
@@ -712,9 +712,9 @@
 
       // `?multichat=1` tallies gifts and likes from the shared /ws/multichat feed, mapped to
       // this board's internal shapes. Totals persist across reloads (localStorage, key
-      // "multichat"); no snapshot replay is tallied, matching session-mode behaviour.
+      // per live room; no snapshot replay is tallied, matching session-mode behaviour.
       if (multichat && !pointsMode) {
-        switchStream("multichat");
+        switchStream("multichat:pending", true);
         render();
         const multichatUser = (user) => ({
           userId: user ? `${user.platform}:${user.id ?? String(user.username ?? "").toLowerCase()}` : "unknown",
@@ -729,6 +729,7 @@
         }`;
         const tallyUnified = (event) => {
           if (!event) return;
+          if (event.simulated === true) return;
           const user = multichatUser(event.user);
           if (!fresh(event.id)) return;
           if (event.type === "gift") {
@@ -760,6 +761,19 @@
             }
             if (!message) return;
             if (message.type === "events") (message.events ?? []).forEach(tallyUnified);
+            if (message.type === "room.reset") {
+              switchStream(`room:${String(message.roomId || "manual")}`, true);
+              render();
+            }
+            if (message.type === "snapshot" || message.type === "status") {
+              const status = message.status;
+              const roomId = status?.tiktok?.roomId;
+              if (roomId) {
+                const key = `room:${String(roomId)}`;
+                if (key !== streamKey) switchStream(key, true);
+                render();
+              }
+            }
           });
           socket.addEventListener("error", () => socket.close());
           socket.addEventListener("close", () => setTimeout(connect, 3000));
