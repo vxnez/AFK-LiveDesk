@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::room::{build_url, webcast_json, RoomError};
+use super::room::{RoomError, build_url, webcast_json};
 
 const STAGE_CATALOG: &str = "catalog";
 const CATALOG_TTL: Duration = Duration::from_secs(300);
@@ -374,7 +374,11 @@ fn resolve_fetched_catalog(
     if let Some((cached_topics, cached_games)) = previous.filter(|(cached, _)| !cached.is_empty()) {
         CatalogSnapshot {
             topics: cached_topics,
-            games: if games.is_empty() { cached_games } else { games },
+            games: if games.is_empty() {
+                cached_games
+            } else {
+                games
+            },
             source: "stale",
         }
     } else {
@@ -518,7 +522,10 @@ mod tests {
         let key = CatalogCacheKey::new(u64::MAX - 1, Some("mx"));
         assert!(read_cache(&key, None).is_none());
         let topics = fallback_topics();
-        let games = vec![GameTag { id: 42, name: "Test Game".into() }];
+        let games = vec![GameTag {
+            id: 42,
+            name: "Test Game".into(),
+        }];
         write_cache(key.clone(), &topics, &games);
         assert_eq!(
             read_cache(&key, Some(CATALOG_TTL)),
@@ -533,14 +540,14 @@ mod tests {
         let session_us = CatalogCacheKey::new(u64::MAX - 2, Some("US"));
         let other_session_mx = CatalogCacheKey::new(u64::MAX - 3, Some("MX"));
         let topics = fallback_topics();
-        let games = vec![GameTag { id: 7, name: "Test".into() }];
+        let games = vec![GameTag {
+            id: 7,
+            name: "Test".into(),
+        }];
         write_cache(session_mx.clone(), &topics, &games);
 
         assert_eq!(session_mx.region, "MX");
-        assert_eq!(
-            CatalogCacheKey::new(u64::MAX - 2, Some(" MX ")),
-            session_mx
-        );
+        assert_eq!(CatalogCacheKey::new(u64::MAX - 2, Some(" MX ")), session_mx);
         assert!(read_cache(&session_us, None).is_none());
         assert!(read_cache(&other_session_mx, None).is_none());
         assert_eq!(read_cache(&session_mx, None), Some((topics, games)));
@@ -549,11 +556,15 @@ mod tests {
     #[test]
     fn empty_live_topic_response_keeps_last_successful_topics() {
         let previous_topics = fallback_topics();
-        let previous_games = vec![GameTag { id: 27, name: "Juego anterior".into() }];
-        let snapshot = resolve_fetched_catalog(Vec::new(), Vec::new(), Some((
-            previous_topics.clone(),
-            previous_games.clone(),
-        )));
+        let previous_games = vec![GameTag {
+            id: 27,
+            name: "Juego anterior".into(),
+        }];
+        let snapshot = resolve_fetched_catalog(
+            Vec::new(),
+            Vec::new(),
+            Some((previous_topics.clone(), previous_games.clone())),
+        );
 
         assert_eq!(snapshot.source, "stale");
         assert_eq!(snapshot.topics, previous_topics);

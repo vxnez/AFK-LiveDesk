@@ -1175,7 +1175,10 @@ pub async fn tiktok_room_topics(
     if path.is_empty() {
         return Ok(fallback(
             "fallback",
-            Some("Indica la ruta de cookies.json para cargar las categorías reales de TikTok.".to_string()),
+            Some(
+                "Indica la ruta de cookies.json para cargar las categorías reales de TikTok."
+                    .to_string(),
+            ),
         ));
     }
     let user_agent = resolve_user_agent(user_agent);
@@ -1207,25 +1210,27 @@ pub async fn tiktok_room_topics(
     )
     .await
     {
-        Ok(snapshot) if !snapshot.topics.is_empty() => Ok(catalog::RoomTopicsResponse {
-            topics: snapshot.topics,
-            source: snapshot.source.to_string(),
-            message: if snapshot.source == "stale" {
-                Some("No se pudo actualizar el catálogo; se muestran los últimos temas guardados.".to_string())
-            } else {
-                None
-            },
-        }),
+        Ok(snapshot) if !snapshot.topics.is_empty() => {
+            Ok(catalog::RoomTopicsResponse {
+                topics: snapshot.topics,
+                source: snapshot.source.to_string(),
+                message: if snapshot.source == "stale" {
+                    Some("No se pudo actualizar el catálogo; se muestran los últimos temas guardados.".to_string())
+                } else {
+                    None
+                },
+            })
+        }
         Ok(_) => Ok(fallback(
             "fallback",
             Some("TikTok no devolvió la lista de temas; se usa el catálogo local.".to_string()),
         )),
-        Err(_) => {
-            Ok(fallback(
-                "fallback",
-                Some("No se pudo consultar el catálogo de TikTok; se usa el catálogo local.".to_string()),
-            ))
-        }
+        Err(_) => Ok(fallback(
+            "fallback",
+            Some(
+                "No se pudo consultar el catálogo de TikTok; se usa el catálogo local.".to_string(),
+            ),
+        )),
     }
 }
 

@@ -3848,6 +3848,9 @@ input[type="range"] {
   gap: 12px;
   margin-top: 12px;
 }
+.golive-game-row {
+  margin-top: 12px;
+}
 .golive-field-note {
   margin: 6px 0 0;
   min-height: 1.2em;

@@ -15,8 +15,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use reqwest::cookie::Jar;
 use reqwest::Url;
+use reqwest::cookie::Jar;
 use serde::Deserialize;
 use serde::Serialize;
 use thiserror::Error;
