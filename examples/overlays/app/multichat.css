@@ -2459,6 +2459,182 @@ html[data-compact="1"] .chat-line {
   font-size: 10.5px;
   color: var(--text-muted-fg);
 }
+
+.appearance-sections {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 2px 18px 14px;
+}
+.appearance-section {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+.appearance-section-head {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.appearance-section-head h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+.appearance-color-grid,
+.appearance-range-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+}
+.color-control,
+.appearance-range-card {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.color-control label,
+.appearance-range-head label {
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.color-control-row,
+.appearance-range-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 8px;
+}
+.color-control-row input[type="color"] {
+  width: 44px;
+  height: 34px;
+  flex: none;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+.color-control-row input[type="text"] {
+  min-width: 0;
+  width: 96px;
+  font-family: var(--font-mono);
+}
+.color-reset,
+.appearance-range-head button {
+  margin-left: auto;
+  flex: none;
+  min-height: 28px;
+  padding: 4px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted-fg);
+  font-size: 10px;
+  cursor: pointer;
+}
+.appearance-range-head {
+  margin-top: 0;
+  margin-bottom: 10px;
+}
+.appearance-range-head output,
+.appearance-switch-value {
+  margin-left: auto;
+  min-width: 52px;
+  color: var(--text-muted-fg);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+input[type="range"].appearance-range {
+  --range-progress: 50%;
+  width: 100%;
+  min-width: 0;
+  height: 18px;
+  margin: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  accent-color: var(--accent);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+input[type="range"].appearance-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--accent) 0 var(--range-progress),
+    var(--color-bg-elevated) var(--range-progress) 100%
+  );
+}
+input[type="range"].appearance-range::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  appearance: none;
+  -webkit-appearance: none;
+}
+input[type="range"].appearance-range::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-bg-elevated);
+}
+input[type="range"].appearance-range::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+input[type="range"].appearance-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+#ov-presets {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+#ov-presets select {
+  width: 100%;
+  min-width: 0 !important;
+  grid-column: 1 / -1;
+}
+#ov-presets .btn {
+  width: 100%;
+  min-width: 0;
+  white-space: normal;
+}
+.url-row {
+  min-width: 0;
+}
+.url-row code {
+  min-width: 160px;
+  max-width: 100%;
+}
+.url-row .btn {
+  max-width: 100%;
+  white-space: normal;
+}
 .obs-preview {
   position: relative;
   width: 100%;

@@ -386,6 +386,12 @@ export const DEFAULT_OVERLAY_APPEARANCE = Object.freeze({
   density: 1,
   fontScale: 1,
   accentTone: "#334155",
+  backgroundColor: "#121216",
+  surfaceColor: "#121216",
+  textColor: "#f2f4f7",
+  mutedTextColor: "#abb2bd",
+  borderColor: "#ffffff",
+  backgroundTransparency: 0,
 });
 
 /**
@@ -426,6 +432,12 @@ export function normalizeOverlayAppearance(raw) {
   }
   if (typeof raw.accentTone === "string" && /^#[0-9a-fA-F]{6}$/.test(raw.accentTone)) {
     out.accentTone = raw.accentTone;
+  }
+  for (const key of ["backgroundColor", "surfaceColor", "textColor", "mutedTextColor", "borderColor"]) {
+    if (typeof raw[key] === "string" && /^#[0-9a-fA-F]{6}$/.test(raw[key])) out[key] = raw[key];
+  }
+  if (typeof raw.backgroundTransparency === "number" && Number.isFinite(raw.backgroundTransparency)) {
+    out.backgroundTransparency = clamp(raw.backgroundTransparency, 0, 1);
   }
   return out;
 }
@@ -474,6 +486,9 @@ export function parseOverlayAppearanceFromUrl(searchParams) {
 export function applyOverlayAppearance(element, appearance) {
   const a = appearance;
   const style = element.style;
+  if (typeof element.setAttribute === "function") {
+    element.setAttribute("data-ov-transparent", a.transparentBackground ? "true" : "false");
+  }
 
   // CSS custom properties for parametric styling
   style.setProperty("--ov-opacity", String(a.opacity));
@@ -486,6 +501,17 @@ export function applyOverlayAppearance(element, appearance) {
   style.setProperty("--ov-density", String(a.density));
   style.setProperty("--ov-font-scale", String(a.fontScale));
   style.setProperty("--ov-accent-tone", a.accentTone);
+  style.setProperty("--ov-background-color", a.backgroundColor);
+  style.setProperty("--ov-surface-color", a.surfaceColor);
+  style.setProperty("--ov-text-color", a.textColor);
+  style.setProperty("--ov-muted-text-color", a.mutedTextColor);
+  style.setProperty("--ov-border-color", a.borderColor);
+  style.setProperty("--ov-background-transparency", String(a.backgroundTransparency));
+  const backgroundAlpha = Math.round((1 - a.backgroundTransparency) * 100);
+  style.setProperty(
+    "--ov-root-bg",
+    a.transparentBackground ? "transparent" : `color-mix(in srgb, ${a.backgroundColor} ${backgroundAlpha}%, transparent)`,
+  );
 
   // Accent tone mapping to status colors (restrained, non-gradient)
   const accent = a.accentTone;

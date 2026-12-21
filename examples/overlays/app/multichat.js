@@ -35,7 +35,7 @@
     renderOverlayAppearanceControls();
   }
 
-  // Canonical default for the 10 appearance parameters (mirrors packages/contracts defaults).
+  // Canonical defaults for all appearance parameters (mirrors packages/contracts defaults).
   // Used by the per-card "Restablecer" buttons and the global "Restablecer todo".
   const DEFAULT_OVERLAY_APPEARANCE = {
     opacity: 1,
@@ -48,42 +48,47 @@
     density: 1,
     fontScale: 1,
     accentTone: "#334155",
+    backgroundColor: "#121216",
+    surfaceColor: "#121216",
+    textColor: "#f2f4f7",
+    mutedTextColor: "#abb2bd",
+    borderColor: "#ffffff",
+    backgroundTransparency: 0,
   };
 
-  // numMin/numMax/numStep describe the paired numeric (stepper) input in real units, so the
-  // dashboard cards stay editable with clear bounds instead of oversized 0-100 sliders only.
   const APPEARANCE_RANGE_CONFIG = [
     {
       id: "ov-opacity",
-      numId: "ov-opacity-num",
       resetId: "ov-reset-opacity",
       key: "opacity",
       valueId: "ov-opacity-value",
       min: 0,
       max: 100,
       divisor: 100,
-      suffix: "",
-      numMin: 0,
-      numMax: 1,
-      numStep: 0.05,
+      suffix: "%",
     },
     {
       id: "ov-translucent",
-      numId: "ov-translucent-num",
       resetId: "ov-reset-translucent",
       key: "translucentSurface",
       valueId: "ov-translucent-value",
       min: 0,
       max: 100,
       divisor: 100,
-      suffix: "",
-      numMin: 0,
-      numMax: 1,
-      numStep: 0.05,
+      suffix: "%",
+    },
+    {
+      id: "ov-background-transparency",
+      resetId: "ov-reset-background-transparency",
+      key: "backgroundTransparency",
+      valueId: "ov-background-transparency-value",
+      min: 0,
+      max: 100,
+      divisor: 100,
+      suffix: "%",
     },
     {
       id: "ov-blur",
-      numId: "ov-blur-num",
       resetId: "ov-reset-blur",
       key: "glassBlur",
       valueId: "ov-blur-value",
@@ -91,13 +96,9 @@
       max: 100,
       divisor: 1,
       suffix: "px",
-      numMin: 0,
-      numMax: 100,
-      numStep: 1,
     },
     {
       id: "ov-radius",
-      numId: "ov-radius-num",
       resetId: "ov-reset-radius",
       key: "borderRadius",
       valueId: "ov-radius-value",
@@ -105,75 +106,68 @@
       max: 50,
       divisor: 1,
       suffix: "px",
-      numMin: 0,
-      numMax: 50,
-      numStep: 1,
     },
     {
       id: "ov-border-opacity",
-      numId: "ov-border-opacity-num",
       resetId: "ov-reset-border-opacity",
       key: "borderOpacity",
       valueId: "ov-border-opacity-value",
       min: 0,
       max: 100,
       divisor: 100,
-      suffix: "",
-      numMin: 0,
-      numMax: 1,
-      numStep: 0.05,
+      suffix: "%",
     },
     {
       id: "ov-shadow",
-      numId: "ov-shadow-num",
       resetId: "ov-reset-shadow",
       key: "shadowIntensity",
       valueId: "ov-shadow-value",
       min: 0,
       max: 100,
       divisor: 100,
-      suffix: "",
-      numMin: 0,
-      numMax: 1,
-      numStep: 0.05,
+      suffix: "%",
     },
     {
       id: "ov-density",
-      numId: "ov-density-num",
       resetId: "ov-reset-density",
       key: "density",
       valueId: "ov-density-value",
       min: 50,
       max: 200,
       divisor: 100,
-      suffix: "×",
-      numMin: 0.5,
-      numMax: 2,
-      numStep: 0.05,
+      suffix: "%",
     },
     {
       id: "ov-font-scale",
-      numId: "ov-font-scale-num",
       resetId: "ov-reset-font-scale",
       key: "fontScale",
       valueId: "ov-font-scale-value",
       min: 75,
       max: 150,
       divisor: 100,
-      suffix: "×",
-      numMin: 0.75,
-      numMax: 1.5,
-      numStep: 0.05,
+      suffix: "%",
     },
   ];
 
+  const APPEARANCE_COLOR_CONFIG = [
+    { key: "backgroundColor", pickerId: "ov-background-color", textId: "ov-background-color-text", resetId: "ov-reset-background-color" },
+    { key: "surfaceColor", pickerId: "ov-surface-color", textId: "ov-surface-color-text", resetId: "ov-reset-surface-color" },
+    { key: "textColor", pickerId: "ov-text-color", textId: "ov-text-color-text", resetId: "ov-reset-text-color" },
+    { key: "mutedTextColor", pickerId: "ov-muted-text-color", textId: "ov-muted-text-color-text", resetId: "ov-reset-muted-text-color" },
+    { key: "borderColor", pickerId: "ov-border-color", textId: "ov-border-color-text", resetId: "ov-reset-border-color" },
+  ];
+
   function formatAppearanceRangeValue(config, sliderValue) {
-    return `${(Number(sliderValue) / config.divisor).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+    const numeric = Number(sliderValue);
+    return config.suffix === "%" ? `${Math.round(numeric)}%` : `${numeric}${config.suffix}`;
   }
 
-  function syncAppearanceNumberMirror(config, sliderValue) {
-    const numEl = config.numId ? $(config.numId) : null;
-    if (numEl) numEl.value = String(Number(sliderValue) / config.divisor);
+  function updateAppearanceRangeProgress(input) {
+    const min = Number(input.min) || 0;
+    const max = Number(input.max) || 100;
+    const value = Number(input.value);
+    const progress = max === min ? 0 : ((value - min) / (max - min)) * 100;
+    input.style.setProperty("--range-progress", `${progress}%`);
   }
 
   // Keeps only supported appearance parameters. Legacy baseTheme is tolerated in saved
@@ -2072,6 +2066,7 @@
       opacity: appearance.opacity ?? 1,
       translucentSurface: appearance.translucentSurface ?? 0.86,
       transparentBackground: appearance.transparentBackground !== false,
+      backgroundTransparency: appearance.backgroundTransparency ?? 0,
       glassBlur: appearance.glassBlur ?? 20,
       borderRadius: appearance.borderRadius ?? 16,
       borderOpacity: appearance.borderOpacity ?? 0.14,
@@ -2079,6 +2074,11 @@
       density: appearance.density ?? 1,
       fontScale: appearance.fontScale ?? 1,
       accentTone: appearance.accentTone || "#334155",
+      backgroundColor: appearance.backgroundColor || "#121216",
+      surfaceColor: appearance.surfaceColor || "#121216",
+      textColor: appearance.textColor || "#f2f4f7",
+      mutedTextColor: appearance.mutedTextColor || "#abb2bd",
+      borderColor: appearance.borderColor || "#ffffff",
     };
     renderOverlayAppearanceControls();
     initOverlayPresetsUI();
@@ -5606,11 +5606,10 @@
       const valueEl = $(config.valueId);
       if (!input || !valueEl) return;
       const key = config.key;
-      const numEl = config.numId ? $(config.numId) : null;
       const val = (appearance[key] ?? config.min / config.divisor) * config.divisor;
       input.value = String(Math.round(val));
       valueEl.textContent = formatAppearanceRangeValue(config, input.value);
-      syncAppearanceNumberMirror(config, input.value);
+      updateAppearanceRangeProgress(input);
 
       if (appearanceListenersBound) return;
 
@@ -5630,24 +5629,11 @@
 
       input.addEventListener("input", () => {
         valueEl.textContent = formatAppearanceRangeValue(config, input.value);
-        syncAppearanceNumberMirror(config, input.value);
+        updateAppearanceRangeProgress(input);
+        const appearancePatch = { [key]: Number(input.value) / config.divisor };
+        applyAppearancePatch(appearancePatch);
         saveAndApply();
       });
-
-      if (numEl) {
-        numEl.addEventListener("input", () => {
-          const raw = parseFloat(numEl.value);
-          if (Number.isNaN(raw)) return;
-          const clamped = Math.min(config.numMax, Math.max(config.numMin, raw));
-          input.value = String(
-            Math.min(config.max, Math.max(config.min, Math.round(clamped * config.divisor))),
-          );
-          valueEl.textContent = formatAppearanceRangeValue(config, input.value);
-          saveAndApply();
-        });
-        // Snap the stepper back to a valid bound after free-text edits.
-        numEl.addEventListener("blur", () => syncAppearanceNumberMirror(config, input.value));
-      }
     }
 
     for (const config of APPEARANCE_RANGE_CONFIG) initRange(config);
@@ -5661,6 +5647,7 @@
     const saveAccent = debounce(async () => {
       const value = ovAccent.value;
       ovAccentText.value = value;
+      applyAppearancePatch({ accentTone: value });
       const ok = await saveOverlayAppearance({ accentTone: value });
       if (!ok) {
         toast("Error al guardar en servidor.", "error");
@@ -5673,11 +5660,39 @@
     if (!appearanceListenersBound) {
       appearanceListenersBound = true;
 
+      for (const config of APPEARANCE_COLOR_CONFIG) {
+        const picker = $(config.pickerId);
+        const text = $(config.textId);
+        if (!picker || !text) continue;
+        const saveColor = debounce(async () => {
+          const value = picker.value;
+          text.value = value;
+          const patch = { [config.key]: value };
+          applyAppearancePatch(patch);
+          const ok = await saveOverlayAppearance(patch);
+          if (!ok) {
+            toast("Error al guardar en servidor.", "error");
+            renderOverlayAppearanceControls();
+            return;
+          }
+          broadcastAppearanceUpdate(patch);
+        }, 150);
+        picker.addEventListener("input", saveColor);
+        text.addEventListener("input", () => {
+          if (/^#[0-9a-fA-F]{6}$/.test(text.value)) {
+            picker.value = text.value;
+            saveColor();
+          }
+        });
+        $(config.resetId)?.addEventListener("click", () => resetOverlayAppearanceProperty(config.key));
+      }
+
       // Transparent background switch
       const ovTransparent = $("ov-transparent");
       ovTransparent.addEventListener("click", async () => {
         const next = ovTransparent.getAttribute("aria-checked") !== "true";
         ovTransparent.setAttribute("aria-checked", String(next));
+        applyAppearancePatch({ transparentBackground: next });
         const ok = await saveOverlayAppearance({ transparentBackground: next });
         if (!ok) {
           toast("Error al guardar en servidor.", "error");
@@ -5723,6 +5738,12 @@
 
     // Reflect current state in controls whose value lives outside the sliders
     $("ov-transparent").setAttribute("aria-checked", String(appearance.transparentBackground));
+    for (const config of APPEARANCE_COLOR_CONFIG) {
+      const picker = $(config.pickerId);
+      const text = $(config.textId);
+      if (picker) picker.value = appearance[config.key] || picker.value;
+      if (text) text.value = appearance[config.key] || text.value;
+    }
   }
 
   function applyAppearancePatch(patch) {
@@ -5738,8 +5759,8 @@
         const valueEl = $(config.valueId);
         if (input && valueEl) {
           input.value = String(Math.round(cleanPatch[key] * config.divisor));
-          valueEl.textContent = `${cleanPatch[key].toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
-          syncAppearanceNumberMirror(config, input.value);
+          valueEl.textContent = formatAppearanceRangeValue(config, input.value);
+          updateAppearanceRangeProgress(input);
         }
       }
     }
@@ -5754,6 +5775,14 @@
       const ovAccentText = $("ov-accent-text");
       ovAccent.value = cleanPatch.accentTone;
       ovAccentText.value = cleanPatch.accentTone;
+    }
+
+    for (const config of APPEARANCE_COLOR_CONFIG) {
+      if (cleanPatch[config.key] === undefined) continue;
+      const picker = $(config.pickerId);
+      const text = $(config.textId);
+      if (picker) picker.value = cleanPatch[config.key];
+      if (text) text.value = cleanPatch[config.key];
     }
 
     // Refresh the copyable overlay URLs. The main OBS preview receives the patch live via
@@ -5788,6 +5817,7 @@
           opacity: appearance.opacity ?? 1,
           translucentSurface: appearance.translucentSurface ?? 0.86,
           transparentBackground: appearance.transparentBackground !== false,
+          backgroundTransparency: appearance.backgroundTransparency ?? 0,
           glassBlur: appearance.glassBlur ?? 20,
           borderRadius: appearance.borderRadius ?? 16,
           borderOpacity: appearance.borderOpacity ?? 0.14,
@@ -5795,6 +5825,11 @@
           density: appearance.density ?? 1,
           fontScale: appearance.fontScale ?? 1,
           accentTone: appearance.accentTone || "#334155",
+          backgroundColor: appearance.backgroundColor || "#121216",
+          surfaceColor: appearance.surfaceColor || "#121216",
+          textColor: appearance.textColor || "#f2f4f7",
+          mutedTextColor: appearance.mutedTextColor || "#abb2bd",
+          borderColor: appearance.borderColor || "#ffffff",
         };
       }
       return res.ok;

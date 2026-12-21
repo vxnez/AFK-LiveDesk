@@ -354,7 +354,7 @@ describe("No decorative gradients or legacy bright accents", () => {
 
     const multichatCss = await readRepoFile("examples/overlays/app/multichat.css");
     const cssGradients = multichatCss.match(/(?:linear|radial|conic|repeating-conic)-gradient\(/g) ?? [];
-    expect(cssGradients).toEqual(["repeating-conic-gradient("]);
+    expect(cssGradients).toEqual(["linear-gradient(", "repeating-conic-gradient("]);
     expect(multichatCss).toContain("repeating-conic-gradient(var(--color-checker-1) 0% 25%");
 
     const overlaysHtml = await readRepoFile("examples/overlays/overlays.html");
@@ -447,18 +447,24 @@ describe("Shared overlay theme and standalone overlays", () => {
       "--ov-density: 1;",
       "--ov-font-scale: 1;",
       "--ov-accent-tone: #334155;",
+      "--ov-background-color: #121216;",
+      "--ov-surface-color: #121216;",
+      "--ov-text-color: #f2f4f7;",
+      "--ov-muted-text-color: #abb2bd;",
+      "--ov-border-color: #ffffff;",
+      "--ov-background-transparency: 0;",
     ]) {
       expect(css).toContain(declaration);
     }
 
     // Studio tokens derived from parametric --ov-* tokens (fixed neutral glass, no Light/Dark flip)
     for (const declaration of [
-      "--studio-surface: rgba(18, 18, 22, var(--ov-translucent-surface));",
-      "--studio-surface-strong: rgba(18, 18, 22, calc(var(--ov-translucent-surface) + 0.08));",
-      "--studio-border: rgba(255, 255, 255, var(--ov-border-opacity));",
-      "--studio-text: #f2f4f7;",
-      "--studio-muted: rgba(242, 244, 247, 0.68);",
-      "--studio-faint: rgba(242, 244, 247, 0.44);",
+      "--studio-surface: color-mix(in srgb, var(--ov-surface-color) calc(var(--ov-translucent-surface) * 100%), transparent);",
+      "--studio-surface-strong: color-mix(in srgb, var(--ov-surface-color) calc((var(--ov-translucent-surface) + 0.08) * 100%), transparent);",
+      "--studio-border: color-mix(in srgb, var(--ov-border-color) calc(var(--ov-border-opacity) * 100%), transparent);",
+      "--studio-text: var(--ov-text-color);",
+      "--studio-muted: color-mix(in srgb, var(--ov-muted-text-color) 68%, transparent);",
+      "--studio-faint: color-mix(in srgb, var(--ov-muted-text-color) 44%, transparent);",
       "--studio-icon: #cbd5e1;",
       "--studio-on-accent: #0e0f13;",
       "--glass-bg: var(--studio-surface);",

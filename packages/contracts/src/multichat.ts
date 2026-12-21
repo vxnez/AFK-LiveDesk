@@ -374,6 +374,18 @@ export const OverlayAppearance = Schema.Struct({
   fontScale: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0.75, maximum: 1.5 }))),
   /** Restrained accent tone as a CSS color string (e.g. "#334155"). No gradients. */
   accentTone: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  /** Overlay canvas background color (hex). */
+  backgroundColor: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  /** Glass surface color (hex). */
+  surfaceColor: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  /** Primary text color (hex). */
+  textColor: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  /** Secondary/muted text color (hex). */
+  mutedTextColor: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  /** Glass border color (hex). */
+  borderColor: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  /** Background transparency (0-1), independent from the transparent-canvas switch. */
+  backgroundTransparency: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
 });
 export type OverlayAppearance = typeof OverlayAppearance.Type;
 
@@ -751,6 +763,12 @@ export const DEFAULT_MULTICHAT_SETTINGS: MultichatSettings = {
       density: 1,
       fontScale: 1,
       accentTone: "#334155",
+      backgroundColor: "#121216",
+      surfaceColor: "#121216",
+      textColor: "#f2f4f7",
+      mutedTextColor: "#abb2bd",
+      borderColor: "#ffffff",
+      backgroundTransparency: 0,
     },
     appearancePresets: {},
   },

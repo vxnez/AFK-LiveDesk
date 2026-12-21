@@ -211,6 +211,12 @@ describe("multichat status and settings", () => {
           density: 1.25,
           fontScale: 1.1,
           accentTone: "#22c55e",
+          backgroundColor: "#121216",
+          surfaceColor: "#121216",
+          textColor: "#f2f4f7",
+          mutedTextColor: "#abb2bd",
+          borderColor: "#ffffff",
+          backgroundTransparency: 0,
         };
         const presets = {
           Streamer: { baseTheme: "dark", opacity: 0.9, accentTone: "#22c55e" },

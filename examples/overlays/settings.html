@@ -678,14 +678,14 @@
       // Overlays use a fixed neutral glass surface; there is no overlay base-theme control.
       // Range inputs with value displays.
       const rangeConfig = [
-        { id: "ov-opacity", key: "opacity", valueId: "ov-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
-        { id: "ov-translucent", key: "translucentSurface", valueId: "ov-translucent-value", min: 0, max: 100, divisor: 100, suffix: "" },
+        { id: "ov-opacity", key: "opacity", valueId: "ov-opacity-value", min: 0, max: 100, divisor: 100, suffix: "%" },
+        { id: "ov-translucent", key: "translucentSurface", valueId: "ov-translucent-value", min: 0, max: 100, divisor: 100, suffix: "%" },
         { id: "ov-blur", key: "glassBlur", valueId: "ov-blur-value", min: 0, max: 100, divisor: 1, suffix: "px" },
         { id: "ov-radius", key: "borderRadius", valueId: "ov-radius-value", min: 0, max: 50, divisor: 1, suffix: "px" },
-        { id: "ov-border-opacity", key: "borderOpacity", valueId: "ov-border-opacity-value", min: 0, max: 100, divisor: 100, suffix: "" },
-        { id: "ov-shadow", key: "shadowIntensity", valueId: "ov-shadow-value", min: 0, max: 100, divisor: 100, suffix: "" },
-        { id: "ov-density", key: "density", valueId: "ov-density-value", min: 50, max: 200, divisor: 100, suffix: "×" },
-        { id: "ov-font-scale", key: "fontScale", valueId: "ov-font-scale-value", min: 75, max: 150, divisor: 100, suffix: "×" },
+        { id: "ov-border-opacity", key: "borderOpacity", valueId: "ov-border-opacity-value", min: 0, max: 100, divisor: 100, suffix: "%" },
+        { id: "ov-shadow", key: "shadowIntensity", valueId: "ov-shadow-value", min: 0, max: 100, divisor: 100, suffix: "%" },
+        { id: "ov-density", key: "density", valueId: "ov-density-value", min: 50, max: 200, divisor: 100, suffix: "%" },
+        { id: "ov-font-scale", key: "fontScale", valueId: "ov-font-scale-value", min: 75, max: 150, divisor: 100, suffix: "%" },
       ];
 
       function initRange(config) {
@@ -694,7 +694,9 @@
         if (!input || !valueEl) return;
         const val = (appearance[config.key] ?? (config.min / config.divisor)) * config.divisor;
         input.value = String(Math.round(val));
-        valueEl.textContent = `${(Number(input.value) / config.divisor).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+        valueEl.textContent = config.suffix === "%"
+          ? `${Math.round(Number(input.value))}%`
+          : `${Math.round(Number(input.value))}${config.suffix}`;
 
         const saveAndApply = debounce(async () => {
           const appearancePatch = { [config.key]: Number(input.value) / config.divisor };
@@ -709,7 +711,9 @@
         }, 150);
 
         input.addEventListener("input", () => {
-          valueEl.textContent = `${(Number(input.value) / config.divisor).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+          valueEl.textContent = config.suffix === "%"
+            ? `${Math.round(Number(input.value))}%`
+            : `${Math.round(Number(input.value))}${config.suffix}`;
           saveAndApply();
         });
       }
@@ -802,7 +806,9 @@
                 const valueEl = $(config.valueId);
                 if (input && valueEl) {
                   input.value = String(Math.round(patch[key] * config.divisor));
-                  valueEl.textContent = `${(patch[key]).toFixed(config.divisor > 1 ? 2 : 0)}${config.suffix}`;
+                  valueEl.textContent = config.suffix === "%"
+                    ? `${Math.round(patch[key] * config.divisor)}%`
+                    : `${Math.round(patch[key] * config.divisor)}${config.suffix}`;
                 }
               }
             }
