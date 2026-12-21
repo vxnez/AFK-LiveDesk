@@ -54,7 +54,21 @@
     mutedTextColor: "#abb2bd",
     borderColor: "#ffffff",
     backgroundTransparency: 0,
+    maxWidth: null,
+    maxHeight: null,
   };
+
+  const OVERLAY_APPEARANCE_KEYS = ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"];
+
+  function hydrateOverlayProfiles(legacyAppearance, savedProfiles) {
+    const legacy = { ...DEFAULT_OVERLAY_APPEARANCE, ...sanitizeOverlayAppearancePatch(legacyAppearance) };
+    const profiles = {};
+    for (const key of OVERLAY_APPEARANCE_KEYS) {
+      const saved = savedProfiles && typeof savedProfiles[key] === "object" ? savedProfiles[key] : {};
+      profiles[key] = { ...legacy, ...sanitizeOverlayAppearancePatch(saved) };
+    }
+    return profiles;
+  }
 
   const APPEARANCE_RANGE_CONFIG = [
     {
@@ -146,6 +160,26 @@
       max: 150,
       divisor: 100,
       suffix: "%",
+    },
+    {
+      id: "ov-max-width",
+      resetId: "ov-reset-max-width",
+      key: "maxWidth",
+      valueId: "ov-max-width-value",
+      min: 200,
+      max: 2000,
+      divisor: 1,
+      suffix: "px",
+    },
+    {
+      id: "ov-max-height",
+      resetId: "ov-reset-max-height",
+      key: "maxHeight",
+      valueId: "ov-max-height-value",
+      min: 160,
+      max: 2000,
+      divisor: 1,
+      suffix: "px",
     },
   ];
 
@@ -263,6 +297,8 @@
     obsPreviewOverlay: "chat",
     overlayCustomized: {},
     overlayAppearance: { ...DEFAULT_OVERLAY_APPEARANCE },
+    overlaySelectedAppearance: "chat",
+    overlayProfiles: {},
     overlayPresets: {},
     overlayPresetsUIInitialized: false,
     appearanceBroadcastDebounce: null,
@@ -2000,6 +2036,14 @@
         if (payload.appearance) {
           applyAppearancePatch(payload.appearance);
         }
+        if (payload.overlayProfiles) {
+          state.overlayProfiles = hydrateOverlayProfiles(
+            payload.appearance ?? state.overlayAppearance,
+            payload.overlayProfiles,
+          );
+          state.overlayAppearance = { ...state.overlayProfiles[state.overlaySelectedAppearance] };
+          applyAppearancePatch(state.overlayAppearance);
+        }
         if (payload.appearancePresets) {
           state.overlayPresets = { ...state.overlayPresets, ...payload.appearancePresets };
           if (state.overlayPresetsUIInitialized) renderOverlayPresetsDropdown();
@@ -2062,24 +2106,8 @@
     if (!state.pointsUsername) state.pointsUsername = settings.tiktok.username || "";
     // Load overlay appearance from server settings
     const appearance = settings.obs?.appearance || {};
-    state.overlayAppearance = {
-      opacity: appearance.opacity ?? 1,
-      translucentSurface: appearance.translucentSurface ?? 0.86,
-      transparentBackground: appearance.transparentBackground !== false,
-      backgroundTransparency: appearance.backgroundTransparency ?? 0,
-      glassBlur: appearance.glassBlur ?? 20,
-      borderRadius: appearance.borderRadius ?? 16,
-      borderOpacity: appearance.borderOpacity ?? 0.14,
-      shadowIntensity: appearance.shadowIntensity ?? 0.12,
-      density: appearance.density ?? 1,
-      fontScale: appearance.fontScale ?? 1,
-      accentTone: appearance.accentTone || "#334155",
-      backgroundColor: appearance.backgroundColor || "#121216",
-      surfaceColor: appearance.surfaceColor || "#121216",
-      textColor: appearance.textColor || "#f2f4f7",
-      mutedTextColor: appearance.mutedTextColor || "#abb2bd",
-      borderColor: appearance.borderColor || "#ffffff",
-    };
+    state.overlayProfiles = hydrateOverlayProfiles(appearance, settings.obs?.overlayProfiles);
+    state.overlayAppearance = { ...state.overlayProfiles[state.overlaySelectedAppearance] };
     renderOverlayAppearanceControls();
     initOverlayPresetsUI();
     renderOverlayLinks();
@@ -5660,6 +5688,10 @@
     if (!appearanceListenersBound) {
       appearanceListenersBound = true;
 
+      document.querySelectorAll("#ov-overlay-select [data-overlay-key]").forEach((button) => {
+        button.addEventListener("click", () => setOverlayPreview(button.dataset.overlayKey));
+      });
+
       for (const config of APPEARANCE_COLOR_CONFIG) {
         const picker = $(config.pickerId);
         const text = $(config.textId);
@@ -5803,11 +5835,17 @@
   async function saveOverlayAppearance(patch) {
     const cleanPatch = sanitizeOverlayAppearancePatch(patch);
     if (!Object.keys(cleanPatch).length) return true;
+    const selected = state.overlaySelectedAppearance;
+    state.overlayProfiles[selected] = { ...state.overlayProfiles[selected], ...cleanPatch };
+    state.overlayAppearance = { ...state.overlayProfiles[selected] };
     try {
       const res = await fetch(withToken("/api/multichat/settings/obs"), {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ appearance: cleanPatch }),
+        body: JSON.stringify({
+          appearance: cleanPatch,
+          overlayProfiles: { [selected]: state.overlayProfiles[selected] },
+        }),
       });
       if (res.ok) {
         const settings = await res.json();
@@ -5832,6 +5870,19 @@
           borderColor: appearance.borderColor || "#ffffff",
         };
       }
+
+      async function saveOverlayProfiles(profiles) {
+        try {
+          const res = await fetch(withToken("/api/multichat/settings/obs"), {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ overlayProfiles: profiles }),
+          });
+          return res.ok;
+        } catch {
+          return false;
+        }
+      }
       return res.ok;
     } catch {
       return false;
@@ -5842,7 +5893,12 @@
     // Debounce: avoid spamming postMessage/BroadcastChannel when user drags sliders rapidly
     if (state.appearanceBroadcastDebounce) clearTimeout(state.appearanceBroadcastDebounce);
     state.appearanceBroadcastDebounce = setTimeout(() => {
-      const message = { source: "afklivedesk:appearance", appearance: patch };
+      const message = {
+        source: "afklivedesk:appearance",
+        ...(!patch.overlayProfiles ? { overlay: state.overlaySelectedAppearance } : {}),
+        appearance: patch.overlayProfiles ? patch.overlayProfiles[state.overlaySelectedAppearance] : patch,
+        ...(patch.overlayProfiles ? { overlayProfiles: patch.overlayProfiles } : {}),
+      };
       // Send to all iframes in the page (previews embedded in dashboard)
       document.querySelectorAll("iframe").forEach((iframe) => {
         try {
@@ -5864,13 +5920,32 @@
   const PRESETS_STORAGE_KEY = "multichat.overlayPresets";
   const PRESETS_VERSION = 1;
 
+  function hydrateOverlayPreset(preset) {
+    if (!preset || typeof preset !== "object") return null;
+    if (preset.overlays && typeof preset.overlays === "object") {
+      const profiles = {};
+      for (const key of OVERLAY_APPEARANCE_KEYS) {
+        profiles[key] = { ...DEFAULT_OVERLAY_APPEARANCE, ...sanitizeOverlayAppearancePatch(preset.overlays[key]) };
+      }
+      return { overlays: profiles };
+    }
+    const legacy = { ...DEFAULT_OVERLAY_APPEARANCE, ...sanitizeOverlayAppearancePatch(preset) };
+    return {
+      overlays: Object.fromEntries(OVERLAY_APPEARANCE_KEYS.map((key) => [key, { ...legacy }])),
+    };
+  }
+
   function loadOverlayPresets() {
     try {
       const stored = localStorage.getItem(PRESETS_STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
         if (parsed.version === PRESETS_VERSION && parsed.presets) {
-          state.overlayPresets = parsed.presets;
+          state.overlayPresets = Object.fromEntries(
+            Object.entries(parsed.presets)
+              .map(([name, preset]) => [name, hydrateOverlayPreset(preset)])
+              .filter(([, preset]) => preset),
+          );
         }
       }
     } catch {
@@ -5940,25 +6015,26 @@
       return;
     }
     if (state.presetApplyInFlight) return; // avoid duplicated requests/notifications on double click
-    // Apply all supported appearance parameters from the preset (legacy baseTheme is ignored).
-    const patch = sanitizeOverlayAppearancePatch(preset);
-    if (!Object.keys(patch).length) {
+    const hydrated = hydrateOverlayPreset(preset);
+    if (!hydrated) {
       toast(`Preset "${name}" inválido o vacío.`, "error");
       return;
     }
-    const previous = { ...state.overlayAppearance };
+    const previous = { ...state.overlayProfiles };
     state.presetApplyInFlight = true;
-    applyAppearancePatch(patch);
+    state.overlayProfiles = hydrated.overlays;
+    state.overlayAppearance = { ...state.overlayProfiles[state.overlaySelectedAppearance] };
+    applyAppearancePatch(state.overlayAppearance);
     renderOverlayAppearanceControls();
     try {
-      const ok = await saveOverlayAppearance(patch);
+      const ok = await saveOverlayProfiles(hydrated.overlays);
       if (ok) {
-        broadcastAppearanceUpdate(patch);
-        applyAppearancePatch(patch);
+        broadcastAppearanceUpdate({ overlayProfiles: hydrated.overlays });
         toast(`Preset "${name}" aplicado.`, "ok");
       } else {
-        state.overlayAppearance = previous;
-        applyAppearancePatch(previous);
+        state.overlayProfiles = previous;
+        state.overlayAppearance = { ...previous[state.overlaySelectedAppearance] };
+        applyAppearancePatch(state.overlayAppearance);
         toast("Error al guardar en servidor.", "error");
       }
     } finally {
@@ -5979,7 +6055,11 @@
       return;
     }
 
-    state.overlayPresets[trimmedName] = { ...state.overlayAppearance };
+    state.overlayPresets[trimmedName] = {
+      overlays: Object.fromEntries(
+        OVERLAY_APPEARANCE_KEYS.map((key) => [key, { ...state.overlayProfiles[key] }]),
+      ),
+    };
     saveOverlayPresetsToStorage();
     saveOverlayPresetsToServer();
     renderOverlayPresetsDropdown();
@@ -6026,8 +6106,8 @@
         let imported = 0;
         let skipped = 0;
         for (const [name, preset] of Object.entries(data.presets)) {
-          const clean = sanitizeOverlayAppearancePatch(preset);
-          if (preset && typeof preset === "object" && Object.keys(clean).length > 0) {
+          const clean = hydrateOverlayPreset(preset);
+          if (clean) {
             if (state.overlayPresets[name] && !confirm(`El preset "${name}" ya existe. ¿Sobrescribir?`)) {
               skipped++;
               continue;
@@ -6058,6 +6138,7 @@
       type: "appearance",
       exportedAt: new Date().toISOString(),
       appearance: state.overlayAppearance,
+      overlayProfiles: state.overlayProfiles,
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -6079,6 +6160,17 @@
         }
         const appearance = data.appearance;
         const clean = sanitizeOverlayAppearancePatch(appearance);
+        if (data.overlayProfiles && typeof data.overlayProfiles === "object") {
+          const profiles = hydrateOverlayProfiles(clean, data.overlayProfiles);
+          const ok = await saveOverlayProfiles(profiles);
+          if (!ok) throw new Error("No se pudo guardar la apariencia");
+          state.overlayProfiles = profiles;
+          state.overlayAppearance = { ...profiles[state.overlaySelectedAppearance] };
+          applyAppearancePatch(state.overlayAppearance);
+          broadcastAppearanceUpdate({ overlayProfiles: profiles });
+          toast("Apariencia importada y aplicada.", "ok");
+          return;
+        }
         // Validate supported fields (legacy baseTheme-only exports have nothing to apply)
         if (!Object.keys(clean).length) {
           throw new Error("Apariencia incompleta: no contiene parámetros válidos");
@@ -6281,6 +6373,19 @@
   function setOverlayPreview(id) {
     if (!overlayDefinition(id)) return;
     state.obsPreviewOverlay = id;
+    if (OVERLAY_APPEARANCE_KEYS.includes(id)) {
+      state.overlaySelectedAppearance = id;
+      if (!state.overlayProfiles[id]) {
+        state.overlayProfiles[id] = { ...state.overlayAppearance };
+      }
+      state.overlayAppearance = { ...state.overlayProfiles[id] };
+      document.querySelectorAll("#ov-overlay-select [data-overlay-key]").forEach((button) => {
+        const active = button.dataset.overlayKey === id;
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-selected", String(active));
+      });
+      renderOverlayAppearanceControls();
+    }
     // The queue indicator only tracks the alerts overlay; reset it when leaving that tab.
     if (id !== "alerts") setAlertQueueCount(0);
     document.querySelectorAll("#obs-preview-tabs [data-overlay]").forEach((button) => {
@@ -6366,7 +6471,7 @@
       customize.type = "button";
       customize.addEventListener("click", () => {
         setOverlayPreview(def.id);
-        void openOverlayEditor(def.id);
+        $("appearance-colors")?.scrollIntoView({ behavior: "smooth", block: "start" });
       });
       row.append(code, copy, open, customize);
       list.appendChild(row);

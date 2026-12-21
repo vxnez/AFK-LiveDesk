@@ -222,6 +222,18 @@ export const FX_ICONS = Object.freeze({
   dot: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5" fill="currentColor"/><circle cx="12" cy="12" r="10.5" fill="currentColor" opacity=".25"/></svg>`,
 });
 
+export const PLATFORM_EFFECT_COLORS = Object.freeze({
+  tiktok: Object.freeze(["#fe2c55", "#25f4ee"]),
+  youtube: Object.freeze(["#ff0033"]),
+  twitch: Object.freeze(["#9146ff"]),
+  kick: Object.freeze(["#53fc18"]),
+});
+
+export function platformEffectColors(platform) {
+  const key = String(platform ?? "").trim().toLowerCase();
+  return PLATFORM_EFFECT_COLORS[key] ?? null;
+}
+
 const FX_RULES = Object.freeze({
   likes: {
     min: 4, max: 16, rise: false, duration: [3.2, 5], size: [18, 32], drift: [70, 180], alpha: [0.78, 0.95],
@@ -283,7 +295,7 @@ export class ParticleField {
   }
 
   /** @param {"likes"|"coins"|"follows"|"shares"|"viewers"} kind */
-  burst(kind, { amount = 1 } = {}) {
+  burst(kind, { amount = 1, platform = "" } = {}) {
     if (this.reducedMotion) return 0;
     const rule = FX_RULES[kind] ?? FX_RULES.likes;
     const layer = this.mount();
@@ -303,7 +315,7 @@ export class ParticleField {
     }
 
     for (let i = 0; i < count - spawned; i++) {
-      this._spawnParticle(layer, kind, rule, i, Math.max(1, count - spawned));
+      this._spawnParticle(layer, kind, rule, i, Math.max(1, count - spawned), platform);
     }
     return count;
   }
@@ -316,7 +328,7 @@ export class ParticleField {
     node._tlCleanup = { timer, remove };
   }
 
-  _spawnParticle(layer, kind, rule, index, total) {
+  _spawnParticle(layer, kind, rule, index, total, platform = "") {
     const node = document.createElement("span");
     node.className = `tl-particle tl-fx-${kind}`;
     const icon = rule.pick();
@@ -330,7 +342,9 @@ export class ParticleField {
     const delay = Math.random() * 0.55;
     const drift = randBetween(rule.drift[0], rule.drift[1]) * (Math.random() < 0.5 ? -1 : 1);
     const rotation = randBetween(140, 420);
-    const tint = rule.tints[Math.floor(Math.random() * rule.tints.length)];
+    const platformTints = kind === "likes" ? platformEffectColors(platform) : null;
+    const tints = platformTints ?? rule.tints;
+    const tint = tints[Math.floor(Math.random() * tints.length)];
 
     node.style.setProperty("--x", x.toFixed(2));
     node.style.setProperty("--size", `${size.toFixed(1)}px`);
@@ -392,6 +406,8 @@ export const DEFAULT_OVERLAY_APPEARANCE = Object.freeze({
   mutedTextColor: "#abb2bd",
   borderColor: "#ffffff",
   backgroundTransparency: 0,
+  maxWidth: null,
+  maxHeight: null,
 });
 
 /**
@@ -438,6 +454,12 @@ export function normalizeOverlayAppearance(raw) {
   }
   if (typeof raw.backgroundTransparency === "number" && Number.isFinite(raw.backgroundTransparency)) {
     out.backgroundTransparency = clamp(raw.backgroundTransparency, 0, 1);
+  }
+  if (typeof raw.maxWidth === "number" && Number.isFinite(raw.maxWidth)) {
+    out.maxWidth = clamp(raw.maxWidth, 200, 2000);
+  }
+  if (typeof raw.maxHeight === "number" && Number.isFinite(raw.maxHeight)) {
+    out.maxHeight = clamp(raw.maxHeight, 160, 2000);
   }
   return out;
 }
@@ -507,6 +529,8 @@ export function applyOverlayAppearance(element, appearance) {
   style.setProperty("--ov-muted-text-color", a.mutedTextColor);
   style.setProperty("--ov-border-color", a.borderColor);
   style.setProperty("--ov-background-transparency", String(a.backgroundTransparency));
+  style.setProperty("--ov-max-width", a.maxWidth ? `${a.maxWidth}px` : "9999px");
+  style.setProperty("--ov-max-height", a.maxHeight ? `${a.maxHeight}px` : "9999px");
   const backgroundAlpha = Math.round((1 - a.backgroundTransparency) * 100);
   style.setProperty(
     "--ov-root-bg",
@@ -568,6 +592,22 @@ function mergeOverlayAppearance(base, patch) {
   return normalizeOverlayAppearance(merged);
 }
 
+export function currentOverlayKey() {
+  try {
+    const name = location.pathname.match(/\/overlays\/(chat|alerts|goal|leaderboard|poll|wheel)\.html$/i)?.[1];
+    return name ? name.toLowerCase() : "";
+  } catch {
+    return "";
+  }
+}
+
+export function appearanceForOverlay(appearance) {
+  if (!appearance || typeof appearance !== "object") return appearance;
+  const key = currentOverlayKey();
+  const profile = key && appearance.overlayProfiles?.[key];
+  return profile ? { ...appearance, ...profile } : appearance;
+}
+
 /** Merges one live appearance update while keeping explicit URL ov_* overrides pinned. */
 function applyOverlayAppearanceUpdate(onAppearanceChange, incoming) {
   const state = getOverlayAppearanceSyncState();
@@ -608,7 +648,7 @@ export function syncOverlayAppearanceFromServer(onAppearanceChange) {
 
   const receive = (appearance) => {
     if (disposed || !appearance || typeof appearance !== "object") return;
-    applyOverlayAppearanceUpdate(onAppearanceChange, appearance);
+    applyOverlayAppearanceUpdate(onAppearanceChange, appearanceForOverlay(appearance));
   };
 
   // Initial persisted state over plain HTTP; the WS snapshot also carries it.
@@ -618,7 +658,10 @@ export function syncOverlayAppearanceFromServer(onAppearanceChange) {
     fetch(statusUrl.toString(), { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : undefined))
       .then((data) => {
-        const appearance = data?.obs?.appearance ?? data?.status?.obs?.appearance;
+        const obs = data?.obs ?? data?.status?.obs;
+        const appearance = obs
+          ? { ...(obs.appearance ?? {}), ...(obs.overlayProfiles ? { overlayProfiles: obs.overlayProfiles } : {}) }
+          : undefined;
         if (appearance) receive(appearance);
       })
       .catch(() => {});
@@ -659,7 +702,11 @@ export function syncOverlayAppearanceFromServer(onAppearanceChange) {
         msg && msg.type === "settings.update"
           ? msg.appearance ?? msg.settings?.obs?.appearance
           : undefined;
-      const appearance = statusAppearance ?? settingsAppearance;
+      const profilesAppearance =
+        msg && msg.type === "settings.update" && msg.overlayProfiles
+          ? { ...settingsAppearance, overlayProfiles: msg.overlayProfiles }
+          : undefined;
+      const appearance = statusAppearance ?? profilesAppearance ?? settingsAppearance;
       if (appearance) receive(appearance);
     });
     const activeSocket = socket;
@@ -689,14 +736,19 @@ export function syncOverlayAppearanceFromServer(onAppearanceChange) {
 export function listenForAppearancePostMessage(onAppearanceChange) {
   const receive = (appearance) => {
     if (!appearance || typeof appearance !== "object") return;
-    applyOverlayAppearanceUpdate(onAppearanceChange, appearance);
+    applyOverlayAppearanceUpdate(onAppearanceChange, appearanceForOverlay(appearance));
   };
 
   function handleMessage(event) {
     // Only accept messages from the same origin for security
     if (event.origin !== location.origin) return;
     const msg = event.data;
-    if (msg && msg.source === "afklivedesk:appearance" && msg.appearance) {
+    if (
+      msg &&
+      msg.source === "afklivedesk:appearance" &&
+      msg.appearance &&
+      (!msg.overlay || msg.overlay === currentOverlayKey())
+    ) {
       receive(msg.appearance);
     }
   }
@@ -709,7 +761,12 @@ export function listenForAppearancePostMessage(onAppearanceChange) {
       channel = new BroadcastChannel("afklivedesk:appearance");
       channel.addEventListener("message", (event) => {
         const data = event.data;
-        if (data && data.source === "afklivedesk:appearance" && data.appearance) {
+        if (
+          data &&
+          data.source === "afklivedesk:appearance" &&
+          data.appearance &&
+          (!data.overlay || data.overlay === currentOverlayKey())
+        ) {
           receive(data.appearance);
         }
       });

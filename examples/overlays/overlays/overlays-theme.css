@@ -37,6 +37,8 @@
   --ov-muted-text-color: #abb2bd;
   --ov-border-color: #ffffff;
   --ov-background-transparency: 0;
+  --ov-max-width: 9999px;
+  --ov-max-height: 9999px;
 
   /* Studio tokens — fixed, screen-agnostic neutral dark glass.
      Overlays never follow the desktop app Light/Dark theme; these tokens keep

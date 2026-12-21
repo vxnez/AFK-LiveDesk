@@ -72,7 +72,7 @@ const openSocket = (url: string) =>
     ws.onmessage = (event) => {
       const message = JSON.parse(String(event.data)) as Msg;
       messages.push(message);
-      for (const waiter of [...waiters]) {
+      for (const waiter of waiters) {
         if (waiter.predicate(message)) {
           waiters.splice(waiters.indexOf(waiter), 1);
           waiter.resolve(message);
@@ -219,8 +219,13 @@ describe("multichat status and settings", () => {
           backgroundTransparency: 0,
         };
         const presets = {
-          Streamer: { baseTheme: "dark", opacity: 0.9, accentTone: "#22c55e" },
-          Minimal: { baseTheme: "light", transparentBackground: true },
+          Streamer: {
+            overlays: {
+              chat: { opacity: 0.9, accentTone: "#22c55e" },
+              alerts: { opacity: 0.85, accentTone: "#22c55e" },
+            },
+          },
+          Minimal: { overlays: { chat: { baseTheme: "light", transparentBackground: true } } },
         };
 
         const saved = await put(base, "/api/multichat/settings/obs", {
@@ -228,21 +233,28 @@ describe("multichat status and settings", () => {
           url: "ws://127.0.0.1:4455",
           autoConnect: false,
           appearance,
+          overlayProfiles: {
+            chat: { opacity: 0.72, accentTone: "#fe2c55" },
+            goal: { opacity: 0.88, accentTone: "#25f4ee" },
+          },
           appearancePresets: presets,
         });
         expect(saved.status).toBe(200);
         const savedBody = await json(saved);
         expect(savedBody.obs.appearance).toEqual(appearance);
-        expect(savedBody.obs.appearancePresets).toEqual(presets);
+        expect(savedBody.obs.overlayProfiles.chat.opacity).toBe(0.72);
+        expect(savedBody.obs.overlayProfiles.goal.accentTone).toBe("#25f4ee");
+        expect(savedBody.obs.appearancePresets.Streamer.overlays.chat.opacity).toBe(0.9);
+        expect(savedBody.obs.appearancePresets.Minimal.overlays.chat.baseTheme).toBe("light");
 
         // Every connected socket (subscribed or not) receives the live update.
         const update = await plain.waitFor((m) => m.type === "settings.update", "settings.update");
         expect(update.appearance).toEqual(appearance);
-        expect(update.appearancePresets).toEqual(presets);
+        expect(update.appearancePresets.Streamer.overlays.chat.opacity).toBe(0.9);
 
         const reloaded = await json(await fetch(`${base.http}/api/multichat/settings`));
         expect(reloaded.obs.appearance).toEqual(appearance);
-        expect(reloaded.obs.appearancePresets).toEqual(presets);
+        expect(reloaded.obs.appearancePresets.Streamer.overlays.alerts.opacity).toBe(0.85);
 
         const statusAfterSave = await json(await fetch(`${base.http}/api/multichat/status`));
         expect(statusAfterSave.obs.appearance).toEqual(appearance);
@@ -253,14 +265,14 @@ describe("multichat status and settings", () => {
           url: "ws://127.0.0.1:4455",
           autoConnect: false,
           appearance: { accentTone: "#0ea5e9" },
-          appearancePresets: { Extra: { baseTheme: "auto" } },
+          appearancePresets: { Extra: { overlays: { wheel: { baseTheme: "auto" } } } },
         });
         expect(partial.status).toBe(200);
         const merged = await json(partial);
         expect(merged.obs.appearance.accentTone).toBe("#0ea5e9");
         expect(merged.obs.appearance.opacity).toBe(0.9);
-        expect(merged.obs.appearancePresets.Streamer).toEqual(presets.Streamer);
-        expect(merged.obs.appearancePresets.Extra).toEqual({ baseTheme: "auto" });
+        expect(merged.obs.appearancePresets.Streamer.overlays.chat.opacity).toBe(0.9);
+        expect(merged.obs.appearancePresets.Extra.overlays.wheel.baseTheme).toBe("auto");
         const mergedStatus = await json(await fetch(`${base.http}/api/multichat/status`));
         expect(mergedStatus.obs.appearance.accentTone).toBe("#0ea5e9");
         expect(mergedStatus.obs.appearance.opacity).toBe(0.9);

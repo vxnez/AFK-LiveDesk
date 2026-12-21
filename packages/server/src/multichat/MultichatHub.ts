@@ -34,7 +34,12 @@ type OverlayControlListener = (control: MultichatOverlayControl) => void;
 type SoundboardListener = (play: MultichatSoundboardPlay) => void;
 type PollListener = (poll: PollState | null) => void;
 type WheelListener = (spin: WheelSpin) => void;
-type SettingsListener = (settings: MultichatSettings, appearance?: OverlayAppearance, appearancePresets?: Record<string, OverlayAppearance>) => void;
+type SettingsListener = (
+  settings: MultichatSettings,
+  appearance?: OverlayAppearance,
+  appearancePresets?: Record<string, import("@afklivedesk/contracts").OverlayAppearancePreset>,
+  overlayProfiles?: import("@afklivedesk/contracts").OverlayAppearanceProfiles,
+) => void;
 type RoomResetListener = (reset: import("@afklivedesk/contracts").MultichatRoomReset) => void;
 
 const PLATFORM_ORDER: ReadonlyArray<Platform> = ["tiktok", "twitch", "kick", "youtube"];
@@ -342,11 +347,12 @@ export class MultichatHub {
   emitSettingsChange(
     settings: MultichatSettings,
     appearance?: OverlayAppearance,
-    appearancePresets?: Record<string, OverlayAppearance>
+    appearancePresets?: Record<string, import("@afklivedesk/contracts").OverlayAppearancePreset>,
+    overlayProfiles?: import("@afklivedesk/contracts").OverlayAppearanceProfiles,
   ): void {
     for (const listener of this.#settingsListeners) {
       try {
-        listener(settings, appearance, appearancePresets);
+        listener(settings, appearance, appearancePresets, overlayProfiles);
       } catch {
         // A broken overlay must not stop the settings pipeline.
       }

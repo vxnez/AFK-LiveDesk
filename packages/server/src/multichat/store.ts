@@ -55,10 +55,42 @@ function mergeObs(raw: unknown): unknown {
   const defaults = DEFAULT_MULTICHAT_SETTINGS.obs;
   if (!isObject(raw)) return defaults;
   const appearanceRaw = isObject(raw.appearance) ? raw.appearance : {};
+  const profilesRaw = isObject(raw.overlayProfiles) ? raw.overlayProfiles : {};
+  const legacy = { ...defaults.appearance, ...appearanceRaw };
+  const overlayProfiles: Record<string, unknown> = {};
+  for (const key of ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"]) {
+    overlayProfiles[key] = {
+      ...legacy,
+      ...(isObject(profilesRaw[key]) ? profilesRaw[key] : {}),
+    };
+  }
+  const presetsRaw = isObject(raw.appearancePresets) ? raw.appearancePresets : {};
+  const appearancePresets: Record<string, unknown> = {};
+  for (const [name, preset] of Object.entries(presetsRaw)) {
+    if (!isObject(preset)) continue;
+    if (isObject(preset.overlays)) {
+      const overlays: Record<string, unknown> = {};
+      for (const key of ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"]) {
+        overlays[key] = isObject(preset.overlays[key])
+          ? { ...legacy, ...preset.overlays[key] }
+          : { ...legacy };
+      }
+      appearancePresets[name] = { overlays };
+    } else {
+      const flat = { ...legacy, ...preset };
+      appearancePresets[name] = {
+        overlays: Object.fromEntries(
+          ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"].map((key) => [key, { ...flat }]),
+        ),
+      };
+    }
+  }
   return {
     ...defaults,
     ...raw,
-    appearance: { ...defaults.appearance, ...appearanceRaw },
+    appearance: legacy,
+    overlayProfiles,
+    appearancePresets,
   };
 }
 

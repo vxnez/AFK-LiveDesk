@@ -46,12 +46,12 @@
         position: relative;
         display: flex;
         align-items: center;
-        width: var(--layout-alerts-width);
+        width: min(var(--layout-alerts-width), var(--ov-max-width));
         max-width: 100%;
-        height: var(--layout-alerts-height);
+        height: min(var(--layout-alerts-height), var(--ov-max-height));
         max-height: 88px;
-        padding: 9px 14px 9px 11px;
-        border-radius: 18px;
+        padding: calc(8px * var(--ov-density)) calc(12px * var(--ov-density));
+        border-radius: var(--ov-border-radius);
         /* The gift/event art leans out of the frame (see .alert-art); the card
            itself must not clip it. */
         overflow: visible;
@@ -138,7 +138,7 @@
         align-items: center;
         column-gap: 12px;
         row-gap: 2px;
-        width: 100%;
+        width: calc(100% - 4px);
         min-width: 0;
       }
       .alert-art {
@@ -667,7 +667,9 @@
         const svg = el.querySelector(".timer-ring");
         if (!svg || !w || !h) return;
         const inset = 2.5;
-        const rx = Math.max(0, Math.min(15.5, Math.min(w, h) / 2 - inset));
+        const radiusToken = getComputedStyle(el).borderRadius;
+        const configuredRadius = Number.parseFloat(radiusToken) || 0;
+        const rx = Math.max(0, Math.min(configuredRadius, Math.min(w, h) / 2 - inset));
         svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
         for (const rect of svg.querySelectorAll("rect")) {
           rect.setAttribute("x", String(inset));

@@ -2612,6 +2612,15 @@
                     aplican en vivo a la vista previa y a las Browser Sources de OBS.
                   </p>
 
+                  <div class="ov-overlay-selector" id="ov-overlay-select" role="tablist" aria-label="Overlay seleccionado">
+                    <button type="button" role="tab" data-overlay-key="chat">Chat</button>
+                    <button type="button" role="tab" data-overlay-key="alerts">Alertas</button>
+                    <button type="button" role="tab" data-overlay-key="goal">Objetivo</button>
+                    <button type="button" role="tab" data-overlay-key="leaderboard">Ranking</button>
+                    <button type="button" role="tab" data-overlay-key="poll">Encuesta</button>
+                    <button type="button" role="tab" data-overlay-key="wheel">Ruleta</button>
+                  </div>
+
                   <div class="appearance-sections">
                     <section class="appearance-section" aria-labelledby="appearance-colors">
                       <div class="appearance-section-head">
@@ -2717,6 +2726,14 @@
                         <div class="appearance-range-card" data-ov-prop="borderOpacity">
                           <div class="appearance-range-head"><label for="ov-border-opacity">Opacidad de borde</label><output id="ov-border-opacity-value"></output><button id="ov-reset-border-opacity" type="button">Restablecer</button></div>
                           <input class="range appearance-range" id="ov-border-opacity" type="range" min="0" max="100" step="1" aria-label="Opacidad de borde" />
+                        </div>
+                        <div class="appearance-range-card" data-ov-prop="maxWidth">
+                          <div class="appearance-range-head"><label for="ov-max-width">Ancho máximo</label><output id="ov-max-width-value"></output><button id="ov-reset-max-width" type="button">Restablecer</button></div>
+                          <input class="range appearance-range" id="ov-max-width" type="range" min="200" max="2000" step="10" aria-label="Ancho máximo" />
+                        </div>
+                        <div class="appearance-range-card" data-ov-prop="maxHeight">
+                          <div class="appearance-range-head"><label for="ov-max-height">Alto máximo</label><output id="ov-max-height-value"></output><button id="ov-reset-max-height" type="button">Restablecer</button></div>
+                          <input class="range appearance-range" id="ov-max-height" type="range" min="160" max="2000" step="10" aria-label="Alto máximo" />
                         </div>
                       </div>
                     </section>

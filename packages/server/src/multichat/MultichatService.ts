@@ -1122,13 +1122,15 @@ export const make = (options: MultichatOptions = {}) =>
         // Emit settings change for multi-device sync
         const appearanceChanged = JSON.stringify(prevSettings.obs?.appearance) !== JSON.stringify(saved.obs?.appearance);
         const presetsChanged = JSON.stringify(prevSettings.obs?.appearancePresets) !== JSON.stringify(saved.obs?.appearancePresets);
+        const profilesChanged = JSON.stringify(prevSettings.obs?.overlayProfiles) !== JSON.stringify(saved.obs?.overlayProfiles);
         if (appearanceChanged) hub.patchObs({ appearance: saved.obs.appearance });
 
-        if (appearanceChanged || presetsChanged) {
+        if (appearanceChanged || presetsChanged || profilesChanged) {
           hub.emitSettingsChange(
             saved,
             appearanceChanged ? saved.obs.appearance : undefined,
-            presetsChanged ? saved.obs.appearancePresets : undefined
+            presetsChanged ? saved.obs.appearancePresets : undefined,
+            profilesChanged ? saved.obs.overlayProfiles : undefined,
           );
         }
 
@@ -1464,6 +1466,7 @@ export const make = (options: MultichatOptions = {}) =>
             yield* attempt(() => secrets.set(OBS_PASSWORD_KEY, request.password ?? ""));
           }
           const appearance = request.appearance ?? {};
+          const overlayProfiles = request.overlayProfiles ?? {};
           const appearancePresets = request.appearancePresets ?? {};
           const prevObs = settings.obs;
           const passwordChanged = request.clearPassword === true || request.password !== undefined;
@@ -1477,6 +1480,18 @@ export const make = (options: MultichatOptions = {}) =>
               appearance: {
                 ...settings.obs.appearance,
                 ...appearance,
+              },
+              overlayProfiles: {
+                ...settings.obs.overlayProfiles,
+                ...Object.fromEntries(
+                  Object.entries(overlayProfiles).map(([key, profile]) => [
+                    key,
+                    {
+                      ...(settings.obs.overlayProfiles as Record<string, typeof profile> | undefined)?.[key],
+                      ...profile,
+                    },
+                  ]),
+                ),
               },
               appearancePresets: {
                 ...settings.obs.appearancePresets,

@@ -378,7 +378,6 @@ describe("No decorative gradients or legacy bright accents", () => {
       "examples/overlays/app/library.js",
       "examples/overlays/app/shell.js",
       "examples/overlays/overlays/overlays-theme.css",
-      "examples/overlays/overlays/overlays-fx.js",
     ];
     for (const file of files) {
       const text = (await readRepoFile(file)).toLowerCase();

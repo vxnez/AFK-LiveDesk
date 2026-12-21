@@ -347,6 +347,10 @@ export type PlatformStatus = typeof PlatformStatus.Type;
 export const OverlayBaseTheme = Schema.Literals(["light", "dark", "auto"]);
 export type OverlayBaseTheme = typeof OverlayBaseTheme.Type;
 
+export const OverlayKey = Schema.Literals(["chat", "alerts", "goal", "leaderboard", "poll", "wheel"]);
+export type OverlayKey = typeof OverlayKey.Type;
+
+
 /**
  * Parametric overlay appearance configuration.
  * All numeric fields are clamped to their valid ranges by the normalization helper.
@@ -386,8 +390,28 @@ export const OverlayAppearance = Schema.Struct({
   borderColor: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
   /** Background transparency (0-1), independent from the transparent-canvas switch. */
   backgroundTransparency: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  /** Optional overlay-specific canvas width in pixels. */
+  maxWidth: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 200, maximum: 2000 }))),
+  /** Optional overlay-specific canvas height in pixels. */
+  maxHeight: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 160, maximum: 2000 }))),
 });
 export type OverlayAppearance = typeof OverlayAppearance.Type;
+
+export const OverlayAppearanceProfiles = Schema.Struct({
+  chat: Schema.optionalKey(OverlayAppearance),
+  alerts: Schema.optionalKey(OverlayAppearance),
+  goal: Schema.optionalKey(OverlayAppearance),
+  leaderboard: Schema.optionalKey(OverlayAppearance),
+  poll: Schema.optionalKey(OverlayAppearance),
+  wheel: Schema.optionalKey(OverlayAppearance),
+});
+export type OverlayAppearanceProfiles = typeof OverlayAppearanceProfiles.Type;
+
+/** One preset contains the complete set of per-overlay appearance profiles. */
+export const OverlayAppearancePreset = Schema.Struct({
+  overlays: Schema.optionalKey(OverlayAppearanceProfiles),
+});
+export type OverlayAppearancePreset = typeof OverlayAppearancePreset.Type;
 
 export const ObsStatus = Schema.Struct({
   state: Schema.Literals(["disconnected", "connecting", "connected", "error"]),
@@ -398,6 +422,8 @@ export const ObsStatus = Schema.Struct({
   connectedSince: Schema.optionalKey(Count),
   /** Persisted overlay appearance, included so overlays can hydrate their initial state. */
   appearance: Schema.optionalKey(OverlayAppearance),
+  /** Persisted per-overlay profiles, included for live overlay hydration. */
+  overlayProfiles: Schema.optionalKey(OverlayAppearanceProfiles),
 });
 export type ObsStatus = typeof ObsStatus.Type;
 
@@ -646,9 +672,11 @@ export const ObsSettings = Schema.Struct({
   autoConnect: Schema.Boolean,
   /** Parametric overlay appearance settings. All fields optional; absent = defaults. */
   appearance: Schema.optionalKey(OverlayAppearance),
+  /** Per-overlay appearance profiles; omitted legacy values hydrate as defaults for every key. */
+  overlayProfiles: Schema.optionalKey(OverlayAppearanceProfiles),
   /** Saved overlay appearance presets. Key = preset name, value = OverlayAppearance object. */
   appearancePresets: Schema.optionalKey(
-    Schema.Record(Schema.String, OverlayAppearance),
+    Schema.Record(Schema.String, OverlayAppearancePreset),
   ),
 });
 export type ObsSettings = typeof ObsSettings.Type;
@@ -770,6 +798,7 @@ export const DEFAULT_MULTICHAT_SETTINGS: MultichatSettings = {
       borderColor: "#ffffff",
       backgroundTransparency: 0,
     },
+    overlayProfiles: {},
     appearancePresets: {},
   },
   tts: {
@@ -822,8 +851,10 @@ export const MultichatSettingsUpdate = Schema.Struct({
   settings: Schema.optionalKey(MultichatSettings),
   /** Specific appearance settings if only appearance changed. */
   appearance: Schema.optionalKey(OverlayAppearance),
+  /** Per-overlay profile update. */
+  overlayProfiles: Schema.optionalKey(OverlayAppearanceProfiles),
   /** Specific appearance presets if only presets changed. */
-  appearancePresets: Schema.optionalKey(Schema.Record(Schema.String, OverlayAppearance)),
+  appearancePresets: Schema.optionalKey(Schema.Record(Schema.String, OverlayAppearancePreset)),
 });
 export type MultichatSettingsUpdate = typeof MultichatSettingsUpdate.Type;
 
@@ -862,8 +893,10 @@ export const SaveObsSettingsRequest = Schema.Struct({
   autoConnect: Schema.optionalKey(Schema.Boolean),
   /** Parametric overlay appearance settings. All fields optional; absent = keep current. */
   appearance: Schema.optionalKey(OverlayAppearance),
+  /** Replace or partially update per-overlay appearance profiles. */
+  overlayProfiles: Schema.optionalKey(OverlayAppearanceProfiles),
   /** Presets of full overlay appearance configurations. Key = preset name, value = OverlayAppearance object. */
-  appearancePresets: Schema.optionalKey(Schema.Record(Schema.String, OverlayAppearance)),
+  appearancePresets: Schema.optionalKey(Schema.Record(Schema.String, OverlayAppearancePreset)),
 });
 export type SaveObsSettingsRequest = typeof SaveObsSettingsRequest.Type;
 

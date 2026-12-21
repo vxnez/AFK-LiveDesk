@@ -19,6 +19,7 @@
     <meta charset="utf-8" />
     <title>AFK LiveDesk · wheel</title>
     <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
       html,
       body {
@@ -47,7 +48,8 @@
       .wheel {
         position: fixed;
         inset: 16px auto auto 16px;
-        width: var(--w, 360px);
+        width: min(var(--w, 360px), var(--ov-max-width));
+        max-height: var(--ov-max-height);
         text-align: center;
         transition: opacity 0.35s ease;
       }
@@ -60,7 +62,7 @@
       }
       .caption {
         font-weight: 800;
-        font-size: 20px;
+        font-size: calc(20px * var(--ov-font-scale));
         letter-spacing: 0.04em;
         text-transform: uppercase;
         margin: 0 0 10px;
@@ -71,8 +73,8 @@
       }
       .stage {
         position: relative;
-        width: var(--w, 360px);
-        height: var(--w, 360px);
+        width: 100%;
+        aspect-ratio: 1;
         margin: 0 auto;
       }
       canvas {

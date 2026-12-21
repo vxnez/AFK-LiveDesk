@@ -17,6 +17,7 @@
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
     <title>AFK LiveDesk · poll</title>
+    <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
       :root {
         color-scheme: dark;
@@ -43,12 +44,17 @@
       .poll {
         position: fixed;
         inset: auto 16px 16px 16px;
-        max-width: var(--w, 420px);
+        width: min(var(--w, 420px), var(--ov-max-width));
+        max-width: calc(100vw - 32px);
+        max-height: var(--ov-max-height);
         margin: 0 auto;
-        padding: 14px 16px 12px;
-        border-radius: 16px;
-        background: var(--card);
-        box-shadow: var(--shadow);
+        padding: calc(14px * var(--ov-density)) calc(16px * var(--ov-density)) calc(12px * var(--ov-density));
+        border-radius: var(--ov-border-radius);
+        background: var(--studio-surface);
+        border: 1px solid var(--studio-border);
+        box-shadow: var(--glass-shadow);
+        backdrop-filter: blur(var(--glass-blur));
+        box-sizing: border-box;
         transition:
           opacity 0.35s ease,
           transform 0.35s ease;
@@ -71,7 +77,7 @@
       }
       .title {
         font-weight: 700;
-        font-size: 18px;
+        font-size: calc(18px * var(--ov-font-scale));
         line-height: 1.25;
       }
       .timer {

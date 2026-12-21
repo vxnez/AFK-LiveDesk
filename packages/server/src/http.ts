@@ -1987,11 +1987,12 @@ export const routes = (options: HttpOptions = {}) => {
           const soundboardCleanup = hub.onSoundboard(sendAsync);
           const pollCleanup = hub.onPoll((poll) => sendAsync({ type: "poll.update", poll }));
           const wheelCleanup = hub.onWheel((spin) => sendAsync({ type: "wheel.spin", spin }));
-          const settingsCleanup = hub.onSettingsChange((settings, appearance, appearancePresets) => {
+          const settingsCleanup = hub.onSettingsChange((settings, appearance, appearancePresets, overlayProfiles) => {
             const msg: Record<string, unknown> = { type: "settings.update" };
             if (settings) msg.settings = settings;
             if (appearance) msg.appearance = appearance;
             if (appearancePresets) msg.appearancePresets = appearancePresets;
+            if (overlayProfiles) msg.overlayProfiles = overlayProfiles;
             sendAsync(msg as MultichatServerMessage);
           });
 
