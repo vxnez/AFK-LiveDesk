@@ -9133,7 +9133,10 @@
     const search = $("golive-category-search");
     const categoryId = $("golive-category");
     const topicId = $("golive-topic");
-    if (goliveState.selectedCategory && search) search.value = goliveState.selectedCategory.name;
+    if (search) {
+      if (goliveState.selectedCategory) search.value = goliveState.selectedCategory.name;
+      else if (previous) search.value = "";
+    }
     if (categoryId)
       categoryId.value = goliveState.selectedCategory?.categoryId
         ? String(goliveState.selectedCategory.categoryId)
@@ -9295,6 +9298,7 @@
   async function goliveLoadTopics(forceRefresh) {
     if (!$("golive-category-search")) return;
     const sequence = ++goliveState.topicsLoadSeq;
+    const refreshButton = $("golive-topic-refresh");
     if (!goliveState.categoryItems.length) {
       goliveSetCategoryCatalog(GOLIVE_LOCAL_TOPICS);
       goliveSetCategorySource("fallback");
@@ -9302,6 +9306,10 @@
     const path = goliveCurrentCookiesPath();
     if (!IS_DESKTOP_APP || !window.__afklivedeskTauri || !path) {
       if (sequence !== goliveState.topicsLoadSeq) return;
+      if (refreshButton) {
+        refreshButton.disabled = false;
+        refreshButton.textContent = "Actualizar catálogo";
+      }
       goliveSetCategoryCatalog(GOLIVE_LOCAL_TOPICS);
       goliveState.topicsSource = "fallback";
       goliveSetCategorySource("fallback");
@@ -9314,7 +9322,6 @@
       );
       return;
     }
-    const refreshButton = $("golive-topic-refresh");
     if (refreshButton) {
       refreshButton.disabled = true;
       refreshButton.textContent = "Consultando…";

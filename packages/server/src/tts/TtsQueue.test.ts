@@ -114,6 +114,15 @@ describe("TtsQueue", () => {
     expect(submit(h.queue, "again", "alice")).toBe("queued");
   });
 
+  it("bounds tracked dedupe keys without affecting future reads", () => {
+    const h = harness({ policy: { maxChars: 180, dedupeWindowSec: 60 } });
+    expect(submit(h.queue, "first keyed text", "alice")).toBe("queued");
+    for (let index = 0; index < 512; index++) {
+      expect(submit(h.queue, `keyed text ${index}`, `user-${index}`)).toBe("queued");
+    }
+    expect(submit(h.queue, "first keyed text", "alice")).toBe("queued");
+  });
+
   it("rate-limits repeats from the same user but not from other users", () => {
     const h = harness({ policy: { maxChars: 180, dedupeWindowSec: 0, ratePerUserSec: 30 } });
     expect(submit(h.queue, "hello one", "alice")).toBe("queued");

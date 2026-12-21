@@ -943,6 +943,12 @@
       function syncPreviews() {
         const visible = [...(listEl.hidden ? [] : listFrames), ...(detailEl.hidden ? [] : detailFrames)];
         for (const { id, frame } of visible) setSrc(frame, previewUrl(id));
+        if (listEl.hidden) {
+          for (const { frame } of listFrames) unload(frame);
+        }
+        if (detailEl.hidden) {
+          for (const { frame } of detailFrames) unload(frame);
+        }
       }
       // Option edits reload the preview after a pause, so typing doesn't reload it on every key.
       const schedulePreviews = debounce(syncPreviews, 400);

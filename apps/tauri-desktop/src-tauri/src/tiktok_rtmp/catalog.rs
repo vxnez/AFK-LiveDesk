@@ -531,6 +531,7 @@ mod tests {
             read_cache(&key, Some(CATALOG_TTL)),
             Some((topics.clone(), games.clone()))
         );
+        assert!(read_cache(&key, Some(Duration::ZERO)).is_none());
         assert_eq!(read_cache(&key, None), Some((topics, games)));
     }
 

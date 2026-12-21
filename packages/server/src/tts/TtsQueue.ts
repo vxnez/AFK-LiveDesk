@@ -252,9 +252,20 @@ export class TtsQueue {
   }
 
   #prune(map: Map<string, number>, windowMs: number, now: number): void {
-    if (map.size <= MAX_TRACKED_KEYS) return;
     for (const [key, at] of map) {
       if (now - at >= windowMs) map.delete(key);
+    }
+    while (map.size > MAX_TRACKED_KEYS) {
+      let oldestKey: string | undefined;
+      let oldestAt = Number.POSITIVE_INFINITY;
+      for (const [key, at] of map) {
+        if (at < oldestAt) {
+          oldestKey = key;
+          oldestAt = at;
+        }
+      }
+      if (oldestKey === undefined) break;
+      map.delete(oldestKey);
     }
   }
 }
