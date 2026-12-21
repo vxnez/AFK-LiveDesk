@@ -366,6 +366,16 @@ OBS captura el proceso, así que la ventana del panel puede estar minimizada.
 - **Estadísticas** muestra solo datos reales recibidos durante la sesión actual
   (eventos, picos de espectadores de TikTok, bits de Twitch, monedas/diamantes
   de TikTok). Las métricas sin datos no se muestran.
+- La interfaz de escritorio abre con el tema **Nocturno**: fondo verde azulado,
+  paneles suaves y acentos turquesa/lima. El tema claro sigue disponible en
+  Configuración; esta preferencia no cambia la apariencia neutra de vidrio de
+  los overlays ni del HUD.
+- En Multichat y en el selector de regalos, los filtros activos se muestran
+  como chips que puedes quitar por separado o limpiar en un paso. Los puntos,
+  monedas, likes y conteos grandes usan separadores de miles según `es-MX`.
+- Si no se puede guardar la apariencia de OBS, el aviso incluye el motivo
+  devuelto por el servidor; el servidor registra el error de escritura con la
+  ruta de ajustes para facilitar el diagnóstico.
 
 ## 9. Persistencia y seguridad
 

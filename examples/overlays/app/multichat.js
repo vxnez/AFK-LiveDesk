@@ -317,6 +317,8 @@
     const value = Number(trimmed);
     return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
   };
+  const numberFormat = new Intl.NumberFormat("es-MX");
+  const formatNumber = (value) => numberFormat.format(Number.isFinite(Number(value)) ? Number(value) : 0);
 
   const activeToasts = new Map();
   const MAX_VISIBLE_TOASTS = 6;
@@ -367,8 +369,14 @@
   // Shared empty/loading/error placeholders so every module announces its state the same
   // way instead of mixing plain text with silent failures.
   function emptyState(message, kind = "") {
-    const node = el("p", `empty${kind ? ` is-${kind}` : ""}`, message);
-    if (kind === "loading") node.setAttribute("role", "status");
+    const node = el(kind === "loading" ? "div" : "p", `empty${kind ? ` is-${kind}` : ""}`);
+    if (kind === "loading") {
+      node.setAttribute("role", "status");
+      node.setAttribute("aria-label", message);
+      for (let index = 0; index < 3; index += 1) node.appendChild(el("span", "skeleton-line"));
+    } else {
+      node.textContent = message;
+    }
     if (kind === "error") node.setAttribute("role", "alert");
     return node;
   }
@@ -1023,22 +1031,22 @@
         return {
           icon: "◆",
           title: en
-            ? `${user} sent ${event.gift.count}× ${event.gift.name}`
-            : `${user} envió ${event.gift.count}× ${event.gift.name}`,
-          sub: en ? `${event.gift.totalCoins} coins` : `${event.gift.totalCoins} monedas`,
+            ? `${user} sent ${formatNumber(event.gift.count)}× ${event.gift.name}`
+            : `${user} envió ${formatNumber(event.gift.count)}× ${event.gift.name}`,
+          sub: en ? `${formatNumber(event.gift.totalCoins)} coins` : `${formatNumber(event.gift.totalCoins)} monedas`,
         };
       case "giftSubscribe":
         return {
           icon: "★",
           title: en
-            ? `${event.gifter?.displayName || user || "Anonymous"} gifted ${event.count} subscription(s)`
-            : `${event.gifter?.displayName || user || "Anónimo"} regaló ${event.count} suscripción(es)`,
+            ? `${event.gifter?.displayName || user || "Anonymous"} gifted ${formatNumber(event.count)} subscription(s)`
+            : `${event.gifter?.displayName || user || "Anónimo"} regaló ${formatNumber(event.count)} suscripción(es)`,
           sub: event.tier || "",
         };
       case "bits":
         return {
           icon: "✦",
-          title: en ? `${user} sent ${event.bits} bits` : `${user} envió ${event.bits} bits`,
+          title: en ? `${user} sent ${formatNumber(event.bits)} bits` : `${user} envió ${formatNumber(event.bits)} bits`,
           sub: event.message || "",
         };
       case "follow":
@@ -1071,20 +1079,20 @@
         return {
           icon: "⚑",
           title: en
-            ? `${user} raided with ${event.viewers} viewers`
-            : `${user} hizo raid con ${event.viewers} espectadores`,
+            ? `${user} raided with ${formatNumber(event.viewers)} viewers`
+            : `${user} hizo raid con ${formatNumber(event.viewers)} espectadores`,
           sub: "",
         };
       case "like":
         return {
           icon: "♥",
-          title: en ? `${user} sent ${event.count} likes` : `${user} envió ${event.count} likes`,
-          sub: `Total ${event.total}`,
+          title: en ? `${user} sent ${formatNumber(event.count)} likes` : `${user} envió ${formatNumber(event.count)} likes`,
+          sub: `Total ${formatNumber(event.total)}`,
         };
       case "viewers":
         return {
           icon: "◉",
-          title: en ? `${event.viewers} viewers` : `${event.viewers} espectadores`,
+          title: en ? `${formatNumber(event.viewers)} viewers` : `${formatNumber(event.viewers)} espectadores`,
           sub: "",
         };
       case "question":
@@ -1094,8 +1102,8 @@
           icon: "✕",
           title: en ? "Messages removed" : "Mensajes eliminados",
           sub: en
-            ? `${event.messageIds.length || event.userIds.length} reference(s)`
-            : `${event.messageIds.length || event.userIds.length} referencia(s)`,
+            ? `${formatNumber(event.messageIds.length || event.userIds.length)} reference(s)`
+            : `${formatNumber(event.messageIds.length || event.userIds.length)} referencia(s)`,
         };
       case "moderation":
         return {
@@ -1241,7 +1249,76 @@
     return specialRow(event);
   }
 
+  function renderChatFilterChips() {
+    const host = $("chat-active-filters");
+    if (!host) return;
+    host.replaceChildren();
+    const active = [];
+    const add = (label, clear) => {
+      const chip = el("button", "filter-chip");
+      chip.type = "button";
+      chip.setAttribute("aria-label", `Quitar filtro: ${label}`);
+      chip.append(el("span", "", label), el("span", "filter-chip-x", "×"));
+      chip.addEventListener("click", () => {
+        clear();
+        renderChat();
+      });
+      active.push(chip);
+    };
+    if (state.platform !== "all") {
+      const labels = { tiktok: "TikTok", twitch: "Twitch", kick: "Kick", youtube: "YouTube" };
+      add(`Plataforma: ${labels[state.platform] || state.platform}`, () => {
+        state.platform = "all";
+        document.querySelectorAll("#platform-filter button").forEach((button) => {
+          button.classList.toggle("is-active", button.dataset.platform === "all");
+        });
+      });
+    }
+    if (state.typeFilter !== "all") {
+      const labels = {
+        messages: "Mensajes",
+        gifts: "Regalos",
+        follows: "Follows",
+        subs: "Subs",
+        special: "Especiales",
+      };
+      add(`Tipo: ${labels[state.typeFilter] || state.typeFilter}`, () => {
+        state.typeFilter = "all";
+        document.querySelectorAll("#type-filter button").forEach((button) => {
+          button.classList.toggle("is-active", button.dataset.type === "all");
+        });
+      });
+    }
+    if (state.search) {
+      add(`Búsqueda: ${state.search}`, () => {
+        state.search = "";
+        $("chat-search").value = "";
+      });
+    }
+    host.hidden = active.length === 0;
+    host.append(...active);
+    if (active.length > 0) {
+      const clear = el("button", "filter-clear", "Limpiar filtros");
+      clear.type = "button";
+      clear.addEventListener("click", () => {
+        state.platform = "all";
+        state.typeFilter = "all";
+        state.search = "";
+        $("chat-search").value = "";
+        document.querySelectorAll("#platform-filter button").forEach((button) => {
+          button.classList.toggle("is-active", button.dataset.platform === "all");
+        });
+        document.querySelectorAll("#type-filter button").forEach((button) => {
+          button.classList.toggle("is-active", button.dataset.type === "all");
+        });
+        renderChat();
+      });
+      host.appendChild(clear);
+    }
+  }
+
   function renderChat() {
+    renderChatFilterChips();
     const list = $("chat-list");
     const visible = state.events.filter(passesFilter);
     list.replaceChildren();
@@ -1383,7 +1460,7 @@
     const counts = new Map();
     for (const event of real) counts.set(event.type, (counts.get(event.type) || 0) + 1);
     const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
-    $("home-activity-total").textContent = `${real.length} eventos`;
+    $("home-activity-total").textContent = `${formatNumber(real.length)} eventos`;
     if (top.length === 0) {
       container.appendChild(el("p", "empty", "Sin actividad todavía."));
       return;
@@ -1396,16 +1473,16 @@
       const fill = el("span");
       fill.style.width = `${Math.round((value / max) * 100)}%`;
       bar.appendChild(fill);
-      row.append(bar, el("span", "", String(value)));
+      row.append(bar, el("span", "", formatNumber(value)));
       container.appendChild(row);
     }
   }
 
   function renderStats() {
     const real = state.events.filter((event) => !event.simulated);
-    $("stats-total").textContent = String(real.length);
+    $("stats-total").textContent = formatNumber(real.length);
     const viewers = real.filter((event) => event.type === "viewers").map((event) => event.viewers);
-    $("stats-viewers").textContent = viewers.length ? String(Math.max(...viewers)) : "—";
+    $("stats-viewers").textContent = viewers.length ? formatNumber(Math.max(...viewers)) : "—";
     // Bits (Twitch) + Super Chats (YouTube) - using gift.totalCoins for YouTube Super Chats
     const bitsSum = real
       .filter((event) => event.type === "bits")
@@ -1413,12 +1490,12 @@
     const superChatSum = real
       .filter((event) => event.platform === "youtube" && event.type === "gift")
       .reduce((sum, event) => sum + (event.gift?.totalCoins ?? 0), 0);
-    $("stats-bits").textContent = String(bitsSum + superChatSum);
+    $("stats-bits").textContent = formatNumber(bitsSum + superChatSum);
     // Coins: TikTok gifts + Kick gifts (using totalCoins for both)
     const coinsSum = real
       .filter((event) => event.type === "gift" && (event.platform === "tiktok" || event.platform === "kick"))
       .reduce((sum, event) => sum + (event.gift?.totalCoins ?? 0), 0);
-    $("stats-coins").textContent = String(coinsSum);
+    $("stats-coins").textContent = formatNumber(coinsSum);
 
     const rows = [
       ["Mensajes", new Set(["chat"])],
@@ -1445,11 +1522,11 @@
       const tr = el("tr");
       tr.append(
         el("td", "", label),
-        el("td", "", String(tiktok)),
-        el("td", "", String(twitch)),
-        el("td", "", String(kick)),
-        el("td", "", String(youtube)),
-        el("td", "", String(total)),
+        el("td", "", formatNumber(tiktok)),
+        el("td", "", formatNumber(twitch)),
+        el("td", "", formatNumber(kick)),
+        el("td", "", formatNumber(youtube)),
+        el("td", "", formatNumber(total)),
       );
       tbody.appendChild(tr);
     }
@@ -2695,10 +2772,12 @@
     grid.setAttribute("aria-label", parameter.label);
     const status = el("span", "condition-help gift-picker-status");
     status.setAttribute("aria-live", "polite");
+    const activeFilters = el("div", "chat-active-filters gift-picker-active-filters");
+    activeFilters.hidden = true;
     const notice = el("p", "form-note rule-gift-overlap");
     notice.hidden = true;
     tools.append(search, selectedOnlyLabel, selectVisible, deselectVisible, clear, tierRow);
-    wrapper.append(label, help, tools, grid, status, notice);
+    wrapper.append(label, help, tools, activeFilters, grid, status, notice);
     giftPickerControllers.set(wrapper, {
       selectedIds: () => [...selected],
       selectedTier: () => selectedTier(),
@@ -2778,6 +2857,54 @@
       return matches ? candidate : undefined;
     };
 
+    const renderActiveFilters = () => {
+      activeFilters.replaceChildren();
+      const active = [];
+      const addChip = (labelText, clearFilter) => {
+        const chip = el("button", "filter-chip");
+        chip.type = "button";
+        chip.setAttribute("aria-label", `Quitar filtro: ${labelText}`);
+        chip.append(el("span", "", labelText), el("span", "filter-chip-x", "×"));
+        chip.addEventListener("click", () => {
+          clearFilter();
+          draw();
+          updateSummary();
+        });
+        active.push(chip);
+      };
+      if (search.value.trim()) {
+        addChip(`Búsqueda: ${search.value.trim()}`, () => {
+          search.value = "";
+        });
+      }
+      if (tierFilter.mode !== "all") {
+        addChip(`Tier: ${tierLabel()}`, () => {
+          tierMin.value = "";
+          tierMax.value = "";
+          tierFilter = { mode: "all" };
+        });
+      }
+      if (selectedOnly.checked) {
+        addChip("Solo seleccionados", () => {
+          selectedOnly.checked = false;
+        });
+      }
+      activeFilters.hidden = active.length === 0;
+      activeFilters.append(...active);
+      if (active.length > 1) {
+        const clearAll = el("button", "filter-clear", "Limpiar filtros");
+        clearAll.type = "button";
+        clearAll.addEventListener("click", () => {
+          search.value = "";
+          selectedOnly.checked = false;
+          tierMin.value = "";
+          tierMax.value = "";
+          setTier({ mode: "all" });
+        });
+        activeFilters.appendChild(clearAll);
+      }
+    };
+
     const visibleItems = () => {
       const items = searchMatches().filter(tierMatches);
       return selectedOnly.checked ? items.filter((item) => selected.has(item.id)) : items;
@@ -2845,6 +2972,7 @@
     };
 
     const draw = () => {
+      renderActiveFilters();
       syncActions();
       if (!catalog) {
         grid.replaceChildren(el("p", "condition-help", "Cargando catálogo de regalos…"));
@@ -4684,7 +4812,7 @@
   function renderPointsCount() {
     const { rows, total, query } = state.points;
     const count = $("points-count");
-    count.textContent = `Mostrando ${rows.length} de ${total} usuario${total === 1 ? "" : "s"}${query ? ` para «${query}»` : ""}`;
+    count.textContent = `Mostrando ${formatNumber(rows.length)} de ${formatNumber(total)} usuario${total === 1 ? "" : "s"}${query ? ` para «${query}»` : ""}`;
     $("points-controls").hidden = total === 0;
     $("points-more").disabled = rows.length >= total;
     $("points-all").disabled = rows.length >= total || rows.length >= POINTS_ALL_CAP;
@@ -4818,7 +4946,7 @@
     const summary = el(
       "p",
       "card-note",
-      `${viewers.length} de ${count} espectadores visibles · ordenados por puntos.`,
+      `${formatNumber(viewers.length)} de ${formatNumber(count)} espectadores visibles · ordenados por puntos.`,
     );
     const table = el("table", "table");
     const thead = el("thead");
@@ -4844,9 +4972,9 @@
       );
       name.appendChild(meta);
       tr.appendChild(name);
-      tr.appendChild(el("td", "", String(viewer.points)));
-      tr.appendChild(el("td", "", String(viewer.messages)));
-      tr.appendChild(el("td", "", String(viewer.coins)));
+      tr.appendChild(el("td", "", formatNumber(viewer.points)));
+      tr.appendChild(el("td", "", formatNumber(viewer.messages)));
+      tr.appendChild(el("td", "", formatNumber(viewer.coins)));
       tbody.appendChild(tr);
     });
     table.append(thead, tbody);
@@ -4975,7 +5103,7 @@
   function normalizeTheme(value) {
     if (typeof value === "string") {
       const trimmed = value.trim();
-      if (!trimmed) return "light";
+      if (!trimmed) return "dark";
       if (trimmed.startsWith("{") || trimmed.startsWith('"')) {
         try {
           return normalizeTheme(JSON.parse(trimmed));
@@ -4984,12 +5112,12 @@
         }
       }
       const lower = trimmed.toLowerCase();
-      return lower === "dark" || lower === "oscuro" || lower === "night" ? "dark" : "light";
+      return lower === "light" || lower === "claro" ? "light" : "dark";
     }
     if (value && typeof value === "object") {
       return normalizeTheme(value.theme ?? value.mode ?? value.name);
     }
-    return "light";
+    return "dark";
   }
 
   function getTheme() {

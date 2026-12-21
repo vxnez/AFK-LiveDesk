@@ -9,8 +9,10 @@
         var t = localStorage.getItem("afklivedesk.theme");
         if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
         if (t && typeof t === "object") t = t.theme || t.mode || t.name;
-        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
-      } catch {}
+        document.documentElement.dataset.theme = String(t || "dark").toLowerCase() === "light" ? "light" : "dark";
+      } catch {
+        document.documentElement.dataset.theme = "dark";
+      }
     </script>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/app/app.css" />

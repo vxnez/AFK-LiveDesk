@@ -6,7 +6,7 @@
  *
  * Put this in <head>, before the stylesheet, so the saved theme applies with no flash:
  *
- *   <script>try{var t=localStorage.getItem("afklivedesk.theme");if(t&&(t.charCodeAt(0)===123||t.charCodeAt(0)===34))t=JSON.parse(t);if(t&&typeof t==="object")t=t.theme||t.mode||t.name;document.documentElement.dataset.theme=String(t||"").toLowerCase()==="dark"?"dark":"light"}catch{}</script>
+ *   <script>try{var t=localStorage.getItem("afklivedesk.theme");if(t&&(t.charCodeAt(0)===123||t.charCodeAt(0)===34))t=JSON.parse(t);if(t&&typeof t==="object")t=t.theme||t.mode||t.name;document.documentElement.dataset.theme=String(t||"dark").toLowerCase()==="light"?"light":"dark"}catch{}</script>
  *   <link rel="stylesheet" href="/app/app.css" />
  *
  * (The same text is exported as THEME_SNIPPET.) Then, in <body>, this skeleton:
@@ -83,7 +83,7 @@
  *
  * Theme
  *   normalizeTheme(value)         Resolves saved, legacy ("system", JSON, {theme}) or unknown values to "light" | "dark".
- *   getTheme()                    "light" | "dark" (default "light"; legacy "system" migrates to "light").
+ *   getTheme()                    "light" | "dark" (default "dark"; legacy "system" migrates to "dark").
  *   setTheme(theme)               Saves and applies the theme at once. Accepts "light", "dark" or legacy "system". Throws on an unknown value.
  *
  * Desktop app only (these do nothing useful in a browser; the player runs in the desktop app)
@@ -137,7 +137,7 @@ const SEARCH_TARGETS = Object.freeze([
 ]);
 
 export const THEME_SNIPPET =
-  '<script>try{var t=localStorage.getItem("afklivedesk.theme");if(t&&(t.charCodeAt(0)===123||t.charCodeAt(0)===34))t=JSON.parse(t);if(t&&typeof t==="object")t=t.theme||t.mode||t.name;document.documentElement.dataset.theme=String(t||"").toLowerCase()==="dark"?"dark":"light"}catch{}</script>';
+  '<script>try{var t=localStorage.getItem("afklivedesk.theme");if(t&&(t.charCodeAt(0)===123||t.charCodeAt(0)===34))t=JSON.parse(t);if(t&&typeof t==="object")t=t.theme||t.mode||t.name;document.documentElement.dataset.theme=String(t||"dark").toLowerCase()==="light"?"light":"dark"}catch{document.documentElement.dataset.theme="dark"}</script>';
 
 const USERNAME_KEY = "afklivedesk.username";
 const THEME_KEY = "afklivedesk.theme";
@@ -860,11 +860,11 @@ export function onHello(cb) {
 
 // Single deterministic loader for the two base themes. Saved presets/exports from
 // older builds (System, JSON strings, { theme } objects, Spanish aliases) are
-// accepted and resolved to light/dark; unset or unknown values default to light.
+// accepted and resolved to light/dark; unset or unknown values default to dark.
 export function normalizeTheme(value) {
   if (typeof value === "string") {
     const trimmed = value.trim();
-    if (!trimmed) return "light";
+    if (!trimmed) return "dark";
     if (trimmed.startsWith("{") || trimmed.startsWith('"')) {
       try {
         return normalizeTheme(JSON.parse(trimmed));
@@ -873,12 +873,12 @@ export function normalizeTheme(value) {
       }
     }
     const lower = trimmed.toLowerCase();
-    return lower === "dark" || lower === "oscuro" || lower === "night" ? "dark" : "light";
+    return lower === "light" || lower === "claro" ? "light" : "dark";
   }
   if (value && typeof value === "object") {
     return normalizeTheme(value.theme ?? value.mode ?? value.name);
   }
-  return "light";
+  return "dark";
 }
 
 export function getTheme() {

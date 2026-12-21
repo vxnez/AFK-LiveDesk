@@ -223,6 +223,23 @@ describe("multichat status and settings", () => {
     }),
   );
 
+  it.live("reports OBS settings storage failures with the underlying server error", () => {
+    const dir = dataDir();
+    return serve({ dataDir: dir }, async (base) => {
+      const multichatDir = join(dir, "multichat");
+      mkdirSync(multichatDir, { recursive: true });
+      mkdirSync(join(multichatDir, "settings.json"));
+
+      const failed = await put(base, "/api/multichat/settings/obs", {
+        appearance: { opacity: 0.7 },
+      });
+      expect(failed.status).toBe(500);
+      const body = await json(failed);
+      expect(body.error).toContain("settings.json");
+      expect(body.error).not.toBe("Invalid OBS settings");
+    });
+  });
+
   it.live("persists overlay appearance and presets and broadcasts settings.update", () =>
     serve({ dataDir: dataDir() }, async (base) => {
       const open: Array<Client> = [];

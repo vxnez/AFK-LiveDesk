@@ -188,7 +188,15 @@ export class MultichatSettingsStore {
       this.#value = normalized;
     });
     this.#write = write;
-    await write;
+    try {
+      await write;
+    } catch (cause) {
+      console.error("AfkLiveDesk Multichat: could not persist settings.", {
+        path: this.#path,
+        cause,
+      });
+      throw cause;
+    }
     for (const listener of this.#listeners) listener(normalized);
     return normalized;
   }

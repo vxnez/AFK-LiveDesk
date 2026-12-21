@@ -9,8 +9,10 @@
         var t = localStorage.getItem("afklivedesk.theme");
         if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
         if (t && typeof t === "object") t = t.theme || t.mode || t.name;
-        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
-      } catch {}
+        document.documentElement.dataset.theme = String(t || "dark").toLowerCase() === "light" ? "light" : "dark";
+      } catch {
+        document.documentElement.dataset.theme = "dark";
+      }
     </script>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/app/app.css" />
@@ -328,7 +330,7 @@
               <div class="row">
                 <div class="row-text">
                   <div class="row-title">Theme</div>
-                  <div class="row-desc">Light is the default. Your choice is saved on this device.</div>
+                  <div class="row-desc">Nocturno is the default. Your choice is saved on this device.</div>
                 </div>
                 <div class="row-control">
                   <div class="segmented" role="radiogroup" aria-label="Theme">
@@ -420,11 +422,13 @@
         playerCommand,
         onAppAudio,
         setAppAudio,
+        errorMessage,
         getTheme,
         setTheme,
         toast,
         el,
         debounce,
+        withToken,
       } from "/app/shell.js";
 
       const $ = (id) => document.getElementById(id);
@@ -554,7 +558,7 @@
       // Fetch current OBS settings and overlay appearance from the server.
       async function fetchObsSettings() {
         try {
-          const res = await fetch("/api/multichat/settings");
+          const res = await fetch(withToken("/api/multichat/settings"));
           if (res.ok) {
             const settings = await res.json();
             return settings.obs || {};
@@ -566,17 +570,31 @@
       }
 
       // Save OBS settings (including appearance) to the server.
+      let lastObsSaveError = "";
+
       async function saveObsSettings(patch) {
         try {
-          const res = await fetch("/api/multichat/settings/obs", {
+          const res = await fetch(withToken("/api/multichat/settings/obs"), {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(patch),
           });
-          return res.ok;
-        } catch {
+          if (!res.ok) {
+            lastObsSaveError = await errorMessage(res);
+            console.error("AfkLiveDesk: OBS settings save failed:", lastObsSaveError);
+            return false;
+          }
+          lastObsSaveError = "";
+          return true;
+        } catch (error) {
+          lastObsSaveError = error instanceof Error ? error.message : String(error);
+          console.error("AfkLiveDesk: OBS settings request failed:", lastObsSaveError);
           return false;
         }
+      }
+
+      function obsSaveFailure(action) {
+        return `No se pudo ${action}: ${lastObsSaveError || "el servidor no devolvió el motivo."}`;
       }
 
       // Load and render OBS settings.
@@ -596,7 +614,7 @@
 
       async function fetchObsStatus() {
         try {
-          const res = await fetch("/api/multichat/status");
+          const res = await fetch(withToken("/api/multichat/status"));
           if (res.ok) {
             const status = await res.json();
             return status.obs || {};
@@ -638,7 +656,7 @@
           toast("OBS connection settings saved. Connecting…");
           setTimeout(() => location.reload(), 500);
         } else {
-          toast("Failed to save OBS settings.", { error: true });
+          toast(obsSaveFailure("guardar los ajustes de OBS"), { error: true });
         }
       });
 
@@ -648,7 +666,7 @@
           toast("Disconnected from OBS.");
           setTimeout(() => location.reload(), 500);
         } else {
-          toast("Failed to disconnect.", { error: true });
+          toast(obsSaveFailure("desconectar OBS"), { error: true });
         }
       });
 
@@ -656,7 +674,7 @@
       obsPasswordClear.addEventListener("click", async () => {
         const ok = await saveObsSettings({ clearPassword: true });
         if (!ok) {
-          toast("Failed to clear the OBS password.", { error: true });
+          toast(obsSaveFailure("borrar la contraseña de OBS"), { error: true });
           return;
         }
         obsPassword.value = "";
@@ -670,7 +688,7 @@
         const ok = await saveObsSettings({ autoConnect: next });
         if (!ok) {
           obsAutoconnect.setAttribute("aria-checked", String(!next));
-          toast("Failed to save OBS settings.", { error: true });
+          toast(obsSaveFailure("guardar los ajustes de OBS"), { error: true });
         }
       });
 
@@ -703,7 +721,7 @@
           const ok = await saveObsSettings({ appearance: appearancePatch });
           if (!ok) {
             // Shared shell toast is a single node, so repeated failures never stack.
-            toast("Failed to save appearance settings.", { error: true });
+            toast(obsSaveFailure("guardar la apariencia de overlays"), { error: true });
             return;
           }
           // Broadcast to all open overlay previews via postMessage.
@@ -729,7 +747,7 @@
         const ok = await saveObsSettings({ appearance: { transparentBackground: next } });
         if (!ok) {
           ovTransparent.setAttribute("aria-checked", String(!next));
-          toast("Failed to save appearance settings.", { error: true });
+          toast(obsSaveFailure("guardar la apariencia de overlays"), { error: true });
           return;
         }
         broadcastAppearanceUpdate({ transparentBackground: next });
@@ -746,7 +764,7 @@
         ovAccentText.value = value;
         const ok = await saveObsSettings({ appearance: { accentTone: value } });
         if (!ok) {
-          toast("Failed to save appearance settings.", { error: true });
+          toast(obsSaveFailure("guardar la apariencia de overlays"), { error: true });
           return;
         }
         broadcastAppearanceUpdate({ accentTone: value });

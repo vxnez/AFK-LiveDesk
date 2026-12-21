@@ -35,7 +35,7 @@ const SNIPPET_MARKERS = [
   'localStorage.getItem("afklivedesk.theme")',
   "t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34",
   "t.theme || t.mode || t.name",
-  'String(t || "").toLowerCase() === "dark" ? "dark" : "light"',
+  'String(t || "dark").toLowerCase() === "light" ? "light" : "dark"',
 ];
 
 const LEGACY_BRIGHT_COLORS = [
@@ -100,28 +100,28 @@ const contrast = (foreground: string, background: string): number => {
 };
 
 describe("Theme resolution", () => {
-  it("resolves only light/dark with legacy migration and Light as fallback", async () => {
+  it("resolves only light/dark with legacy migration and Nocturno as fallback", async () => {
     const normalize = await loadNormalizeTheme();
-    expect(normalize(undefined)).toBe("light");
-    expect(normalize(null)).toBe("light");
-    expect(normalize("")).toBe("light");
+    expect(normalize(undefined)).toBe("dark");
+    expect(normalize(null)).toBe("dark");
+    expect(normalize("")).toBe("dark");
     expect(normalize("light")).toBe("light");
     expect(normalize("dark")).toBe("dark");
     expect(normalize("  DARK  ")).toBe("dark");
-    expect(normalize("system")).toBe("light");
-    expect(normalize("unknown")).toBe("light");
+    expect(normalize("system")).toBe("dark");
+    expect(normalize("unknown")).toBe("dark");
     expect(normalize("oscuro")).toBe("dark");
     expect(normalize("night")).toBe("dark");
     expect(normalize('"dark"')).toBe("dark");
     expect(normalize('{"theme":"dark"}')).toBe("dark");
     expect(normalize('{"mode":"oscuro"}')).toBe("dark");
-    expect(normalize('{"name":"system"}')).toBe("light");
-    expect(normalize('{"theme":')).toBe("light");
+    expect(normalize('{"name":"system"}')).toBe("dark");
+    expect(normalize('{"theme":')).toBe("dark");
     expect(normalize({ theme: "dark" })).toBe("dark");
     expect(normalize({ mode: "night" })).toBe("dark");
     expect(normalize({ name: "light" })).toBe("light");
-    expect(normalize({ theme: "system" })).toBe("light");
-    expect(normalize(42)).toBe("light");
+    expect(normalize({ theme: "system" })).toBe("dark");
+    expect(normalize(42)).toBe("dark");
   });
 
   it("keeps the two-theme API, deterministic events and no OS preference branch", async () => {
@@ -159,7 +159,7 @@ describe("Deterministic page bootstraps and poll options", () => {
 
   it("offers Light/Dark only in the app and keeps poll overlays on a fixed neutral surface", async () => {
     const settings = await readRepoFile("examples/overlays/settings.html");
-    expect(settings).toContain("Light is the default. Your choice is saved on this device.");
+    expect(settings).toContain("Nocturno is the default. Your choice is saved on this device.");
     expect(settings).toContain('name="theme" value="light"');
     expect(settings).toContain('name="theme" value="dark"');
     expect(settings).not.toContain('value="system"');
@@ -199,7 +199,7 @@ describe("Deterministic page bootstraps and poll options", () => {
 });
 
 describe("App token system", () => {
-  it("keeps Light default, Dark override, legacy aliases and restrained slate accents", async () => {
+  it("keeps Nocturno default, optional Light overrides, legacy aliases and accessible accents", async () => {
     const css = await readRepoFile("examples/overlays/app/app.css");
     expect(css).toContain(':root,\n:root[data-theme="light"]');
     expect(css).toContain(':root[data-theme="dark"]');
@@ -223,23 +223,23 @@ describe("App token system", () => {
       "--color-status-success: #166534;",
       "--color-status-danger: #991b1b;",
       "--color-status-live: #991b1b;",
-      "--color-action: #cbd5e1;",
-      "--color-on-action: #0f172a;",
-      "--color-bg: #0f1115;",
-      "--color-surface: #161a21;",
-      "--color-surface-raised: #1e2530;",
-      "--color-border: #2a313d;",
-      "--color-text: #e5e9f0;",
-      "--color-text-muted: #c3cad6;",
-      "--color-text-faint: #94a3b8;",
-      "--color-icon: #cbd5e1;",
-      "--color-icon-muted: #94a3b8;",
-      "--color-focus-ring: #cbd5e1;",
-      "--color-accent: #cbd5e1;",
-      "--color-status-warning: #e0b252;",
-      "--color-status-success: #86c9a4;",
-      "--color-status-danger: #e69a9a;",
-      "--color-status-live: #e08c8c;",
+      "--color-action: #c8f169;",
+      "--color-on-action: #1a2510;",
+      "--color-bg: #0e1a1c;",
+      "--color-surface: #1c3033;",
+      "--color-surface-raised: #264145;",
+      "--color-border: #36565a;",
+      "--color-text: #f1f8f6;",
+      "--color-text-muted: #c4d8d6;",
+      "--color-text-faint: #9ab6b7;",
+      "--color-icon: #b8d5d5;",
+      "--color-icon-muted: #91b1b2;",
+      "--color-focus-ring: #85ced1;",
+      "--color-accent: #85ced1;",
+      "--color-status-warning: #f2c879;",
+      "--color-status-success: #c8f169;",
+      "--color-status-danger: #ffaaa8;",
+      "--color-status-live: #ffaaa8;",
     ]) {
       expect(css).toContain(declaration);
     }
@@ -276,14 +276,14 @@ describe("App token system", () => {
       "--color-status-warning: #92400e;",
       "--color-status-success: #166534;",
       "--color-status-danger: #991b1b;",
-      "--color-action: #cbd5e1;",
-      "--color-bg: #0f1115;",
-      "--color-text: #e5e9f0;",
-      "--color-icon: #cbd5e1;",
-      "--color-accent: #cbd5e1;",
-      "--color-status-warning: #e0b252;",
-      "--color-status-success: #86c9a4;",
-      "--color-status-danger: #e69a9a;",
+      "--color-action: #c8f169;",
+      "--color-bg: #0e1a1c;",
+      "--color-text: #f1f8f6;",
+      "--color-icon: #b8d5d5;",
+      "--color-accent: #85ced1;",
+      "--color-status-warning: #f2c879;",
+      "--color-status-success: #c8f169;",
+      "--color-status-danger: #ffaaa8;",
       "--color-platform-tiktok: #334155;",
       "--color-platform-tiktok: #cbd5e1;",
       "--color-swatch-slate: #334155;",
@@ -313,15 +313,16 @@ describe("App token system", () => {
       ["light warning", "#92400e", "#fffbeb"],
       ["light success", "#166534", "#f0fdf4"],
       ["light danger", "#991b1b", "#fef2f2"],
-      ["dark text", "#e5e9f0", "#0f1115"],
-      ["dark muted", "#c3cad6", "#0f1115"],
-      ["dark faint", "#94a3b8", "#0f1115"],
-      ["dark icon", "#cbd5e1", "#0f1115"],
-      ["dark action", "#cbd5e1", "#0f172a"],
-      ["dark warning", "#e0b252", "#2a2316"],
-      ["dark success", "#86c9a4", "#14251d"],
-      ["dark danger", "#e69a9a", "#2a1a1c"],
-      ["dark live", "#e08c8c", "#161a21"],
+      ["dark text", "#f1f8f6", "#0e1a1c"],
+      ["dark muted", "#c4d8d6", "#0e1a1c"],
+      ["dark faint", "#9ab6b7", "#1c3033"],
+      ["dark icon", "#b8d5d5", "#0e1a1c"],
+      ["dark info", "#85ced1", "#0e1a1c"],
+      ["dark action label", "#1a2510", "#c8f169"],
+      ["dark warning", "#f2c879", "#352d1d"],
+      ["dark success", "#c8f169", "#24351b"],
+      ["dark danger", "#ffaaa8", "#352123"],
+      ["dark live", "#ffaaa8", "#1c3033"],
       ["overlay light success", "#166534", "#ffffff"],
       ["overlay dark success", "#86c9a4", "#0f1115"],
       ["overlay dark danger", "#e69a9a", "#0f1115"],
@@ -333,10 +334,9 @@ describe("App token system", () => {
   });
 });
 
-describe("No decorative gradients or legacy bright accents", () => {
-  it("keeps only the functional checkerboards and HUD fade mask", async () => {
+describe("Soft-focus desktop styling and neutral overlays", () => {
+  it("keeps ambient glows in the app and only functional gradients in overlays", async () => {
     const plainFiles = [
-      "examples/overlays/app/app.css",
       "examples/overlays/overlays/overlays-theme.css",
       "examples/overlays/overlays/alerts.html",
       "examples/overlays/overlays/chat.html",
@@ -352,9 +352,13 @@ describe("No decorative gradients or legacy bright accents", () => {
       expect(text, file).not.toMatch(/(?:linear|radial|conic|repeating-conic)-gradient\(/);
     }
 
+    const appCss = await readRepoFile("examples/overlays/app/app.css");
+    expect(appCss).toContain("radial-gradient(ellipse at 14% 6%");
+    expect(appCss).toContain("backdrop-filter: blur(var(--blur-sm))");
+
     const multichatCss = await readRepoFile("examples/overlays/app/multichat.css");
-    const cssGradients = multichatCss.match(/(?:linear|radial|conic|repeating-conic)-gradient\(/g) ?? [];
-    expect(cssGradients).toEqual(["linear-gradient(", "repeating-conic-gradient("]);
+    expect(multichatCss).toContain("radial-gradient(ellipse at 16% 8%");
+    expect(multichatCss).toContain("linear-gradient(90deg, var(--color-surface-raised)");
     expect(multichatCss).toContain("repeating-conic-gradient(var(--color-checker-1) 0% 25%");
 
     const overlaysHtml = await readRepoFile("examples/overlays/overlays.html");
@@ -393,9 +397,9 @@ describe("Theme-aware icon polarity and media fallbacks", () => {
     const appCss = await readRepoFile("examples/overlays/app/app.css");
     expect(appCss).toContain("--icon: var(--color-icon);");
     expect(appCss).toContain("--color-icon: #334155;");
-    expect(appCss).toContain("--color-icon: #cbd5e1;");
+    expect(appCss).toContain("--color-icon: #b8d5d5;");
     expect(appCss).toContain("%23475569");
-    expect(appCss).toContain("%23cbd5e1");
+    expect(appCss).toContain("%23b8d5d5");
 
     const shell = await readRepoFile("examples/overlays/app/shell.js");
     expect(shell).toContain('stroke: "currentColor"');

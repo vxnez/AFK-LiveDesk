@@ -1,5 +1,5 @@
-/* Tokens visuales AFK LiveDesk: tema claro por defecto, tema oscuro opcional;
-   neutros pizarra, bordes 1px y acentos apagados. Sin gradientes decorativos ni neon. */
+/* Tokens visuales AFK LiveDesk: Nocturno por defecto, Light opcional;
+   superficies teal, acentos accesibles y brillo ambiental contenido. */
 
 /* Fonts: vendored locally (OFL, see vendor/fonts/) */
 @font-face {
@@ -25,7 +25,7 @@
 }
 
 /* ---------- Design tokens ----------
-   Two minimalist base themes: Light (default) and Dark (secondary, data-theme="dark").
+   Two base themes: Nocturno (default) and Light (optional, data-theme="light").
    L1 primitives: --color-* semantic roles, overridden per theme.
    L2 component tokens: --element-priority-state, derived from L1.
    L3 legacy aliases: old flat names kept as var() maps (zero-breakage).
@@ -61,7 +61,7 @@
   font-family: "Instrument Sans", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
-/* L1 Light primitives (default theme; unset/legacy theme resolves here) */
+/* L1 Light primitives (optional explicit theme) */
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
@@ -128,54 +128,54 @@
   --color-swatch-green: #64748b;
 }
 
-/* L1 Dark primitives (secondary theme, explicit data-theme="dark" only) */
+/* L1 Nocturno primitives (default theme, data-theme="dark") */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-action: #cbd5e1;
-  --color-action-hover: #e2e8f0;
-  --color-action-active: #f1f5f9;
-  --color-on-action: #0f172a;
-  --color-bg: #0f1115;
-  --color-bg-elevated: #0b0d11;
-  --color-surface: #161a21;
-  --color-surface-raised: #1e2530;
-  --color-surface-overlay: #242c39;
-  --color-surface-field: #0d1015;
-  --color-border: #2a313d;
-  --color-border-strong: #64748b;
-  --color-text: #e5e9f0;
-  --color-text-muted: #c3cad6;
-  --color-text-faint: #94a3b8;
-  --color-text-disabled: #64748b;
-  --color-icon: #cbd5e1;
-  --color-icon-muted: #94a3b8;
-  --color-hover: rgba(226, 232, 240, 0.06);
-  --color-press: #1e2530;
-  --color-focus-ring: #cbd5e1;
-  --color-accent: #cbd5e1;
-  --color-accent-strong: #e2e8f0;
-  --color-accent-soft: rgba(203, 213, 225, 0.12);
-  --color-accent-contrast: #0f172a;
-  --color-swatch-ring: #0f172a;
-  --color-scrollbar-thumb: #334155;
-  --color-checker-1: #1f2630;
-  --color-checker-2: #161a21;
-  --color-shadow: 0 1px 0 rgba(255, 255, 255, 0.03);
-  --surface-glass: rgba(22, 26, 33, 0.72);
-  --surface-glass-strong: rgba(22, 26, 33, 0.88);
-  --border-glass: rgba(226, 232, 240, 0.1);
-  --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --color-status-danger: #e69a9a;
-  --color-status-danger-ink: #f3c1c1;
-  --color-status-danger-container: #2a1a1c;
-  --color-status-success: #86c9a4;
-  --color-status-success-ink: #b7e3c9;
-  --color-status-success-container: #14251d;
-  --color-status-warning: #e0b252;
-  --color-status-warning-ink: #e0b252;
-  --color-status-warning-container: #2a2316;
-  --color-status-live: #e08c8c;
-  --color-switch-off: #475569;
+  --color-action: #c8f169;
+  --color-action-hover: #d7f58c;
+  --color-action-active: #b7df50;
+  --color-on-action: #1a2510;
+  --color-bg: #0e1a1c;
+  --color-bg-elevated: #122326;
+  --color-surface: #1c3033;
+  --color-surface-raised: #264145;
+  --color-surface-overlay: #294448;
+  --color-surface-field: #132629;
+  --color-border: #36565a;
+  --color-border-strong: #52777a;
+  --color-text: #f1f8f6;
+  --color-text-muted: #c4d8d6;
+  --color-text-faint: #9ab6b7;
+  --color-text-disabled: #718e90;
+  --color-icon: #b8d5d5;
+  --color-icon-muted: #91b1b2;
+  --color-hover: rgba(133, 206, 209, 0.08);
+  --color-press: #294448;
+  --color-focus-ring: #85ced1;
+  --color-accent: #85ced1;
+  --color-accent-strong: #a7e4e5;
+  --color-accent-soft: rgba(133, 206, 209, 0.13);
+  --color-accent-contrast: #102124;
+  --color-swatch-ring: #0e1a1c;
+  --color-scrollbar-thumb: #52777a;
+  --color-checker-1: #294448;
+  --color-checker-2: #1c3033;
+  --color-shadow: 0 8px 26px rgba(3, 13, 15, 0.2), 0 1px 0 rgba(210, 246, 244, 0.025);
+  --surface-glass: rgba(28, 48, 51, 0.82);
+  --surface-glass-strong: rgba(32, 57, 60, 0.96);
+  --border-glass: rgba(133, 206, 209, 0.17);
+  --glass-shadow: 0 8px 26px rgba(3, 13, 15, 0.2), inset 0 1px 0 rgba(210, 246, 244, 0.045);
+  --color-status-danger: #ffaaa8;
+  --color-status-danger-ink: #ffc0be;
+  --color-status-danger-container: #352123;
+  --color-status-success: #c8f169;
+  --color-status-success-ink: #d7f58c;
+  --color-status-success-container: #24351b;
+  --color-status-warning: #f2c879;
+  --color-status-warning-ink: #f2c879;
+  --color-status-warning-container: #352d1d;
+  --color-status-live: #ffaaa8;
+  --color-switch-off: #52777a;
   --color-platform-tiktok: #cbd5e1;
   --color-platform-tiktok-2: #94a3b8;
   --color-platform-twitch: #cbd5e1;
@@ -295,6 +295,17 @@ body {
   line-height: 1.45;
   overflow: hidden;
 }
+:root[data-theme="dark"] body::before {
+  position: fixed;
+  z-index: 0;
+  inset: -12%;
+  content: "";
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 16% 8%, rgba(133, 206, 209, 0.14), transparent 34%),
+    radial-gradient(ellipse at 82% 86%, rgba(200, 241, 105, 0.07), transparent 31%);
+  filter: blur(72px);
+}
 button,
 input,
 select,
@@ -332,6 +343,9 @@ small {
 }
 
 .app {
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
   display: flex;
   height: 100vh;
 }
@@ -616,7 +630,8 @@ small {
 .main {
   flex: 1;
   overflow-y: auto;
-  padding: 22px 26px 40px;
+  padding: 22px 26px max(40px, env(safe-area-inset-bottom));
+  scroll-padding-block: 24px;
 }
 .view {
   display: none;
@@ -672,6 +687,7 @@ small {
   padding: 16px;
   min-width: 0;
   box-shadow: var(--glass-shadow);
+  border-color: var(--border-glass);
   -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(125%);
   backdrop-filter: blur(var(--blur-sm)) saturate(125%);
 }
@@ -694,6 +710,9 @@ small {
 }
 .card-actions.wrap {
   flex-wrap: wrap;
+}
+.card-actions .btn-danger {
+  margin-left: auto;
 }
 .platform-card {
   position: relative;
@@ -913,7 +932,17 @@ small {
 .form-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 10px;
+  text-align: left;
+}
+.form-row > label,
+.form-row > .switch-label {
+  justify-self: start;
+  text-align: left;
+}
+.form-row input[type="checkbox"] {
+  justify-self: start;
 }
 label {
   display: flex;
@@ -1289,6 +1318,52 @@ hr {
   gap: 8px;
   padding: 12px;
   border-bottom: 1px solid var(--border);
+}
+.chat-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 10px;
+}
+.gift-picker-active-filters {
+  margin: 4px 0 8px;
+  padding: 0;
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border));
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.2;
+}
+.filter-chip:hover {
+  border-color: var(--accent);
+  background: var(--color-press);
+}
+.filter-chip-x {
+  color: var(--accent);
+  font-size: 15px;
+  line-height: 1;
+}
+.filter-clear {
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.filter-clear:hover {
+  color: var(--text);
 }
 .segmented {
   display: flex;
@@ -1840,31 +1915,37 @@ html[data-compact="1"] .chat-line {
   text-align: center;
 }
 .empty.is-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
+  display: grid;
+  justify-items: stretch;
+  gap: 10px;
+  min-height: 84px;
+  padding: 18px;
 }
-.empty.is-loading::before {
-  content: "";
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--color-border-strong);
-  border-top-color: var(--color-action);
+.skeleton-line {
+  display: block;
+  width: 100%;
+  height: 11px;
   border-radius: 999px;
-  animation: empty-spin 0.8s linear infinite;
+  background: linear-gradient(90deg, var(--color-surface-raised), var(--color-hover), var(--color-surface-raised));
+  background-size: 220% 100%;
+  animation: skeleton-shimmer 1.8s ease-in-out infinite;
+}
+.skeleton-line:nth-child(2) {
+  width: 78%;
+}
+.skeleton-line:nth-child(3) {
+  width: 56%;
+}
+@keyframes skeleton-shimmer {
+  to {
+    background-position-x: -220%;
+  }
 }
 .empty.is-error {
   color: var(--color-status-danger);
 }
-@keyframes empty-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .empty.is-loading::before {
+  .skeleton-line {
     animation: none;
   }
 }

@@ -31,8 +31,8 @@
  *   Semantic design tokens in three layers (see the token section below): base colors (--color-*),
  *   component tokens (<elemento-ui>-<prioridad>-<estado>, e.g. --button-primary-hover,
  *   --input-secondary-focus, --text-muted-disabled) and legacy aliases (--bg, --surface, --line...)
- *   kept for backwards compatibility. Two minimalist base themes: Light (default on first
- *   load and whenever unset/legacy) and Dark (secondary, html[data-theme="dark"]). The inline
+ *   kept for backwards compatibility. Two base themes: Nocturno (default on first load) and
+ *   Light (optional, html[data-theme="light"]). The inline
  *   script in the page head sets data-theme before this file loads, so there is no flash, and
  *   shell.js crossfades color/background-color/border-color on theme change without reloading.
  *
@@ -74,7 +74,7 @@
  *   L3  Legacy aliases (--bg, --surface, --line…). Keep existing rules and any
  *       user-injected overlay CSS working; new code must use L1/L2.
  *
- *   data-theme="light" | "dark"; unset (and legacy "system") resolves to light.
+ *   data-theme="light" | "dark"; unset (and legacy "system") resolves to dark.
  *   See Theme in the header comment.
  * ================================================================ */
 
@@ -112,7 +112,7 @@
   --space-8: 32px;
 }
 
-/* ---------- L1 base semantic tokens: light (default) ---------- */
+/* ---------- L1 base semantic tokens: light ---------- */
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
@@ -164,41 +164,41 @@
 /* ---------- L1 base semantic tokens: dark (secondary, explicit only) ---------- */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-action: #cbd5e1;
-  --color-action-hover: #e2e8f0;
-  --color-action-active: #f1f5f9;
-  --color-on-action: #0f172a;
-  --color-bg: #0f1115;
-  --color-bg-elevated: #0b0d11;
-  --color-surface: #161a21;
-  --color-surface-raised: #1e2530;
-  --color-surface-sunken: #12161c;
-  --color-surface-field: #0d1015;
-  --color-border: #2a313d;
-  --color-border-strong: #64748b;
-  --color-text: #e5e9f0;
-  --color-text-muted: #c3cad6;
-  --color-text-faint: #94a3b8;
-  --color-text-disabled: #64748b;
+  --color-action: #c8f169;
+  --color-action-hover: #d7f58c;
+  --color-action-active: #b7df50;
+  --color-on-action: #1a2510;
+  --color-bg: #0e1a1c;
+  --color-bg-elevated: #122326;
+  --color-surface: #1c3033;
+  --color-surface-raised: #264145;
+  --color-surface-sunken: #14282b;
+  --color-surface-field: #132629;
+  --color-border: #36565a;
+  --color-border-strong: #52777a;
+  --color-text: #f1f8f6;
+  --color-text-muted: #c4d8d6;
+  --color-text-faint: #9ab6b7;
+  --color-text-disabled: #718e90;
   /* Icons — light polarity on dark surfaces */
-  --color-icon: #cbd5e1;
-  --color-icon-muted: #94a3b8;
-  --color-hover: rgba(226, 232, 240, 0.06);
-  --color-press: #1e2530;
-  --color-focus-ring: #cbd5e1;
-  --color-accent: #cbd5e1;
-  --color-accent-soft: rgba(203, 213, 225, 0.12);
-  --color-status-warning: #e0b252;
-  --color-status-info: #cbd5e1;
-  --color-status-success: #86c9a4;
-  --color-status-danger: #e69a9a;
-  --color-switch-off: #475569;
-  --color-status-live: #e08c8c;
-  --color-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
-  --surface-glass: rgba(22, 26, 33, 0.72);
-  --surface-glass-strong: rgba(22, 26, 33, 0.88);
-  --border-glass: rgba(226, 232, 240, 0.1);
-  --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --color-icon: #b8d5d5;
+  --color-icon-muted: #91b1b2;
+  --color-hover: rgba(133, 206, 209, 0.08);
+  --color-press: #294448;
+  --color-focus-ring: #85ced1;
+  --color-accent: #85ced1;
+  --color-accent-soft: rgba(133, 206, 209, 0.13);
+  --color-status-warning: #f2c879;
+  --color-status-info: #85ced1;
+  --color-status-success: #c8f169;
+  --color-status-danger: #ffaaa8;
+  --color-switch-off: #52777a;
+  --color-status-live: #ffaaa8;
+  --color-shadow: 0 2px 6px rgba(0, 0, 0, 0.18), 0 16px 38px rgba(2, 12, 14, 0.36);
+  --surface-glass: rgba(28, 48, 51, 0.82);
+  --surface-glass-strong: rgba(32, 57, 60, 0.96);
+  --border-glass: rgba(133, 206, 209, 0.17);
+  --glass-shadow: 0 8px 26px rgba(3, 13, 15, 0.2), inset 0 1px 0 rgba(210, 246, 244, 0.045);
 }
 
 /* Solid fallback where backdrop blur is unsupported or transparency is reduced. */
@@ -368,6 +368,11 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
+:root[data-theme="dark"] body {
+  background-image:
+    radial-gradient(ellipse at 14% 6%, rgba(133, 206, 209, 0.1), transparent 34%),
+    radial-gradient(ellipse at 88% 84%, rgba(200, 241, 105, 0.055), transparent 30%);
+}
 p {
   margin: 0;
 }
@@ -452,7 +457,9 @@ button {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  background: var(--color-bg);
+  background: transparent;
+  scroll-padding-block: 24px;
+  padding-bottom: max(28px, env(safe-area-inset-bottom));
 }
 .page-header {
   position: sticky;
@@ -1225,7 +1232,7 @@ a.profile-link:hover {
   cursor: pointer;
 }
 :root[data-theme="dark"] .select {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23b8d5d5' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 .affix {
   position: relative;
@@ -1473,26 +1480,37 @@ a.profile-link:hover {
   text-align: center;
 }
 .empty.is-loading {
-  grid-auto-flow: column;
-  gap: 8px;
+  display: block;
+  min-height: 88px;
+  font-size: 0;
+  border-style: solid;
 }
 .empty.is-loading::before {
   content: "";
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--color-border-strong);
-  border-top-color: var(--color-action);
-  border-radius: 999px;
-  animation: empty-spin 0.8s linear infinite;
+  display: block;
+  height: 54px;
+  border-radius: var(--radius-xs);
+  background:
+    linear-gradient(90deg, var(--color-surface-raised), var(--color-hover), var(--color-surface-raised)) 0 0 /
+      100% 10px,
+    linear-gradient(90deg, var(--color-surface-raised), var(--color-hover), var(--color-surface-raised)) 0 22px /
+      78% 10px,
+    linear-gradient(90deg, var(--color-surface-raised), var(--color-hover), var(--color-surface-raised)) 0 44px /
+      56% 10px;
+  background-repeat: no-repeat;
+  background-size: 220% 10px, 220% 10px, 220% 10px;
+  animation: skeleton-shimmer 1.8s ease-in-out infinite;
 }
 .empty.is-error {
   color: var(--color-status-danger);
   border-color: var(--color-status-danger);
 }
-@keyframes empty-spin {
+@keyframes skeleton-shimmer {
   to {
-    transform: rotate(360deg);
+    background-position:
+      -220% 0,
+      -220% 22px,
+      -220% 44px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

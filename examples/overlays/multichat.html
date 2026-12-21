@@ -18,8 +18,10 @@
         const t = localStorage.getItem("afklivedesk.theme");
         if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
         if (t && typeof t === "object") t = t.theme || t.mode || t.name;
-        document.documentElement.dataset.theme = String(t || "").toLowerCase() === "dark" ? "dark" : "light";
-      } catch {}
+        document.documentElement.dataset.theme = String(t || "dark").toLowerCase() === "light" ? "light" : "dark";
+      } catch {
+        document.documentElement.dataset.theme = "dark";
+      }
     </script>
   </head>
   <body>
@@ -1173,6 +1175,7 @@
                   <button class="btn btn-small" id="chat-clear" type="button">Limpiar</button>
                 </div>
               </div>
+              <div class="chat-active-filters" id="chat-active-filters" aria-live="polite" hidden></div>
               <div class="test-banner" id="test-banner" hidden>
                 <strong>MODO DE PRUEBA</strong>
                 <span id="test-banner-count">0 eventos locales</span>

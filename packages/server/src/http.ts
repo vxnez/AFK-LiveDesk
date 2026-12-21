@@ -1056,10 +1056,10 @@ export const routes = (options: HttpOptions = {}) => {
   // These routes are additive. The original per-streamer routes above still serve
   // the classic dashboard and overlays.
 
-  const serviceResult = <A>(effect: Effect.Effect<A, Error>) =>
+  const serviceResult = <A>(effect: Effect.Effect<A, Error>, errorStatus = 400) =>
     effect.pipe(
       Effect.map((value) => json(value)),
-      Effect.catch((error) => Effect.succeed(jsonError(400, error.message))),
+      Effect.catch((error) => Effect.succeed(jsonError(errorStatus, error.message))),
     );
 
   const multichatStatusRoute = HttpRouter.add(
@@ -1138,7 +1138,7 @@ export const routes = (options: HttpOptions = {}) => {
         const body = Schema.decodeUnknownExit(SaveObsSettingsRequest)(parsed.value);
         if (body._tag === "Failure") return jsonError(400, "Invalid OBS settings");
         const service = yield* MultichatService;
-        return yield* serviceResult(service.saveObsSettings(body.value));
+        return yield* serviceResult(service.saveObsSettings(body.value), 500);
       }),
     ),
   );

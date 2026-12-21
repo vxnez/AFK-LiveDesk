@@ -87,6 +87,14 @@ describe("OverlayAppearance end-to-end wiring", () => {
     );
   });
 
+  it("uses the page token for OBS settings hydration, saves and live status", async () => {
+    const html = await readRepoFile("examples/overlays/settings.html");
+    expect(html).toContain("withToken,");
+    expect(html).toContain('fetch(withToken("/api/multichat/settings"))');
+    expect(html).toContain('fetch(withToken("/api/multichat/settings/obs"), {');
+    expect(html).toContain('fetch(withToken("/api/multichat/status"))');
+  });
+
   it("keeps OBS overlay URLs fixed and canonical without appearance query params", async () => {
     const js = await readRepoFile("examples/overlays/app/multichat.js");
     const queryStart = js.indexOf("function overlayQuery(id)");
@@ -313,9 +321,20 @@ describe("OverlayAppearance end-to-end wiring", () => {
     );
     expect(settings).toContain("const ok = await saveObsSettings({ appearance: { accentTone: value } });");
     expect(settings).toContain("const ok = await saveObsSettings({ autoConnect: next });");
-    expect(settings).toContain('toast("Failed to save appearance settings.", { error: true });');
+    expect(settings).toContain("lastObsSaveError = await errorMessage(res);");
+    expect(settings).toContain('toast(obsSaveFailure("guardar la apariencia de overlays"), { error: true });');
     // Failed toggles roll back instead of leaving an unsaved switch flipped.
     expect(settings).toContain('obsAutoconnect.setAttribute("aria-checked", String(!next));');
     expect(settings).toContain('ovTransparent.setAttribute("aria-checked", String(!next));');
+  });
+
+  it("shows clearable chat and gift filters and locale-formatted counts", async () => {
+    const js = await readRepoFile("examples/overlays/app/multichat.js");
+    const html = await readRepoFile("examples/overlays/multichat.html");
+    expect(js).toContain("function renderChatFilterChips()");
+    expect(js).toContain("Búsqueda: ${state.search}");
+    expect(js).toContain("Tier: ${tierLabel()}");
+    expect(js).toContain('new Intl.NumberFormat("es-MX")');
+    expect(html).toContain('id="chat-active-filters"');
   });
 });

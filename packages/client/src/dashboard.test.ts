@@ -58,10 +58,12 @@ describe("Dashboard navigation, accessible settings tabs and shared states", () 
     expect(html).toContain('class="empty is-loading" role="status">Cargando biblioteca...');
     for (const file of ["examples/overlays/app/multichat.css", "examples/overlays/app/app.css"]) {
       const css = await readRepoFile(file);
-      expect(css).toContain(".empty.is-loading::before");
+      expect(css).toContain(".empty.is-loading");
       expect(css).toContain(".empty.is-error");
-      expect(css).toContain("animation: empty-spin 0.8s linear infinite;");
+      expect(css).toContain("skeleton-shimmer");
       expect(css).toContain("@media (prefers-reduced-motion: reduce)");
+      expect(css).toContain(file.endsWith("multichat.css") ? ".skeleton-line" : ".empty.is-loading::before");
+      expect(css).not.toContain("empty-spin");
     }
   });
 });
