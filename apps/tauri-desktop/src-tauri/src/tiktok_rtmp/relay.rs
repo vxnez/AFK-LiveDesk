@@ -128,6 +128,27 @@ fn is_valid_rtmp_target(url: &str) -> bool {
 /// Kdenlive and Stremio ship one) the relays could never start. The scan now continues
 /// through all candidates: variable, binary next to the app, PATH, known third-party
 /// installs.
+fn collect_ffmpeg_package_candidates(root: &std::path::Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth == 0 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_ffmpeg_package_candidates(&path, depth - 1, out);
+        } else if path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case("ffmpeg.exe"))
+        {
+            out.push(path);
+        }
+    }
+}
+
 fn ffmpeg_candidates() -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(from_env) = std::env::var_os(FFMPEG_ENV_VAR) {
@@ -155,6 +176,9 @@ fn ffmpeg_candidates() -> Vec<PathBuf> {
         candidates.push(local.join(r"Microsoft\WinGet\Links\ffmpeg.exe"));
         candidates.push(local.join(r"scoop\shims\ffmpeg.exe"));
         candidates.push(local.join(r"scoop\apps\ffmpeg\current\bin\ffmpeg.exe"));
+        candidates.push(local.join(r"scoop\persist\ffmpeg\bin\ffmpeg.exe"));
+        let winget_packages = local.join(r"Microsoft\WinGet\Packages");
+        collect_ffmpeg_package_candidates(&winget_packages, 3, &mut candidates);
         candidates.push(
             local
                 .join("Programs")

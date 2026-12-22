@@ -126,7 +126,7 @@ const HIDDEN_PROBE_TICK: Duration = Duration::from_millis(400);
 /// Label of the hidden probe window (created only when the login window is absent).
 pub(crate) const SDK_PROBE_LABEL: &str = "tiktok-sdk-probe";
 /// The page the hidden probe window loads: public marketing page, no login action.
-const SDK_PROBE_URL: &str = "https://www.tiktok.com/";
+const SDK_PROBE_URL: &str = "https://www.tiktok.com/login";
 /// Network timeouts for detection and download.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 /// Overall worker ceiling enforced by the command.
@@ -162,6 +162,48 @@ const SDK_CDN_MARKERS: &[&str] = &[
 /// what the page exposed. The URL flows back through window.title(), which is the same
 /// eval channel the login watcher uses.
 const SDK_PROBE_JS: &str = r##"(function(){try{var m="__AFKLIVEDESK_SDK__";var t=document.title||"";if(t.indexOf(m)===0)return;function ab(u){if(!u)return"";u=String(u);if(u.indexOf("http")===0)return u;try{return new URL(u,location.href).href}catch(e){return""}}function rk(u){var x=u.toLowerCase();if(x.length>=2048)return-1;if(x.indexOf("webmssdk")>=0)return 0;if(x.indexOf("mssdk")>=0)return 1;var p=x.split("?")[0].split("#")[0];if(p.length>=3&&p.slice(-3)===".js"&&x.indexOf("sdk")>=0){var h=["tiktokcdn","bytedance","ttwstatic","bytecdn","sf16","sf19","sf26","lf16","lf19","lf1-cdn","p16","p26"];for(var i=0;i<h.length;i++){if(x.indexOf(h[i])>=0)return 2}}return-1}var seen={},rows=[],n=0,r=0;function add(u){var a=ab(u);if(!a||seen[a])return;var g=rk(a);if(g<0)return;seen[a]=1;rows.push({u:a,g:g})}var s=document.getElementsByTagName("script");for(var j=0;j<s.length;j++){n++;add(s[j].getAttribute("src")||"")}if(window.webmssdkUrl)add(String(window.webmssdkUrl));if(performance&&performance.getEntriesByType){var q=performance.getEntriesByType("resource")||[];r=q.length;for(var k=0;k<q.length;k++){add(q[k].name)}}rows.sort(function(a,b){return a.g-b.g});var out=[];for(var z=0;z<rows.length&&out.length<4;z++){out.push(rows[z].u)}document.title=m+encodeURIComponent(out.join("|")+"#s"+n+"r"+r)}catch(e){}})();"##;
+
+const SDK_MEDIA_MUTE_JS: &str = r##"
+(function () {
+  try {
+    HTMLMediaElement.prototype.play = function () {
+      this.muted = true;
+      this.volume = 0;
+      return Promise.resolve();
+    };
+  } catch (_) {}
+  function silence(root) {
+    if (!root || !root.querySelectorAll) return;
+    var nodes = root.querySelectorAll("video,audio");
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      node.muted = true;
+      node.defaultMuted = true;
+      node.volume = 0;
+      try { node.pause(); } catch (_) {}
+    }
+  }
+  function start() {
+    silence(document);
+    if (window.MutationObserver) {
+      new MutationObserver(function (records) {
+        for (var i = 0; i < records.length; i++) {
+          var added = records[i].addedNodes;
+          for (var j = 0; j < added.length; j++) silence(added[j]);
+        }
+      }).observe(document.documentElement || document, {
+        childList: true,
+        subtree: true
+      });
+    }
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start, { once: true });
+  } else {
+    start();
+  }
+})();
+"##;
 
 /// Minimal percent-decoder for the URL that travels through the window title
 /// (only %XX hex escapes; the title channel keeps everything else printable).
@@ -328,7 +370,7 @@ fn probe_window(
 /// Open (or reuse) a hidden WebView2 window on the public TikTok page so the page can
 /// reveal its own SDK asset URL. This is the same app's own browser runtime as the login
 /// window — not a third-party signing service and not an external headless browser — and
-/// it performs no interaction: it loads a public page, is polled, then closed.
+/// it performs no interaction: it loads a lightweight login page, is polled, then closed.
 /// Returns true when a window with the label is available for polling.
 pub(crate) fn ensure_hidden_tiktok_window(app: &tauri::AppHandle, label: &str) -> bool {
     if app.get_webview_window(label).is_some() {
@@ -350,8 +392,26 @@ pub(crate) fn ensure_hidden_tiktok_window(app: &tauri::AppHandle, label: &str) -
             .title("afklivedesk-probe")
             .inner_size(1280.0, 900.0)
             .visible(false)
+            .additional_browser_args("--mute-audio")
+            .initialization_script(SDK_MEDIA_MUTE_JS)
             .build();
-            let _ = tx.send(built.is_ok());
+            if let Ok(window) = built {
+                #[cfg(windows)]
+                {
+                    let _ = window.with_webview(|webview| unsafe {
+                        if let Ok(core) = webview.controller().CoreWebView2() {
+                            use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+                            use windows_core::Interface;
+                            if let Ok(core_8) = core.cast::<ICoreWebView2_8>() {
+                                let _ = core_8.SetIsMuted(true);
+                            }
+                        }
+                    });
+                }
+                let _ = tx.send(true);
+            } else {
+                let _ = tx.send(false);
+            }
         })
         .is_ok();
     if !spawned {
@@ -705,6 +765,21 @@ pub async fn tiktok_sdk_sync(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_probe_route_and_media_mute_are_silent_and_lightweight() {
+        assert_eq!(SDK_PROBE_URL, "https://www.tiktok.com/login");
+        for required in [
+            "HTMLMediaElement.prototype.play",
+            "muted = true",
+            "defaultMuted = true",
+            "volume = 0",
+            "MutationObserver",
+            "pause()",
+        ] {
+            assert!(SDK_MEDIA_MUTE_JS.contains(required), "missing mute guard: {required}");
+        }
+    }
 
     #[test]
     fn probe_script_touches_no_credentials() {
