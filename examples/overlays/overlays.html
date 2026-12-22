@@ -1188,13 +1188,19 @@
       function buildTestMenu() {
         const trigger = el(
           "button",
-          { type: "button", class: "btn btn-small", "aria-haspopup": "menu", "aria-expanded": "false" },
+          {
+            type: "button",
+            class: "btn btn-small",
+            "aria-haspopup": "menu",
+            "aria-expanded": "false",
+            "aria-controls": "test-menu",
+          },
           icon("actions", 14),
           "Send test event",
         );
         const menu = el(
           "div",
-          { class: "menu", role: "menu", "aria-label": "Test events", hidden: true },
+          { id: "test-menu", class: "menu", role: "menu", "aria-label": "Test events", hidden: true },
           ...TEST_EVENTS.map((event) => {
             const item = el("button", { type: "button", role: "menuitem" }, event.label);
             item.addEventListener("click", () => {

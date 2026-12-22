@@ -193,6 +193,14 @@ Ninguna dependencia de ejecución nueva para la aplicación. No se añadieron fr
 - El instalador no se regeneró después de estos cambios de UI; debe recompilarse antes de distribuir.
 - La aplicación continúa sin firma de código; SmartScreen puede advertir.
 
+## Actualización posterior (2026-12-22): Lotes 1-5
+
+- **Apariencia:** tema Nocturno por defecto y tema claro disponible, aplicados antes del primer pintado con respaldo oscuro; vidrio limitado a una capa `backdrop-filter` por nivel y animaciones compositor-only.
+- **Accesibilidad:** retorno de foco nativo en `#auth-dialog` y `#overlay-code-modal`, `aria-controls` en disparadores, `--color-focus-ring` en `focus-visible` y estilos inline extraídos a `app.css`/`multichat.css`.
+- **HUD y atajos:** eventos Tauri dirigidos a `hud-overlay`, guardado con debounce de 300 ms en un único hilo y flush al ocultar/cerrar/salir; shortcuts globales en un solo worker.
+- **Servidor y escritorio:** `ETag`/`Last-Modified`, `304` condicional y compresión `br`/`gzip` con `Vary: Accept-Encoding` para `.html`/`.css`/`.js` de 1 KiB o más; CSP y cabeceras de seguridad preservadas; `/media` sigue `immutable` sin recomprimir. `app.security.csp` permanece `null` para no romper el splash local ni `bridge_script`; `main`/`player`/`hud-overlay` y loopback siguen permitidos.
+- **Contrato OBS:** URLs canónicas fijas, actualización de apariencia en el documento sin recargar el iframe, superficie neutra de vidrio y `ov_theme` legacy ignorado.
+
 ## Trazabilidad
 
 - Auditoría: `docs/UX_UI_AUDIT.md`

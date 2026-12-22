@@ -1561,6 +1561,7 @@ export function mountShell({ page, crumbs = [], actions = [] } = {}) {
       class: "btn btn-ghost btn-small menu-button",
       "aria-label": "Open menu",
       "aria-expanded": "false",
+      "aria-controls": "sidebar",
     },
     icon("menu", 18),
   );

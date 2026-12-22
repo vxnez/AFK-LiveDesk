@@ -44,6 +44,11 @@ the version you want from [GitHub Releases](https://github.com/vxnez/AFK-LiveDes
 The dashboard is the view to keep open while you're live. It shows who's live and the room's numbers at the top,
 your chat in the middle, and gifts on the right. Likes, joins and other noise stay out of it.
 
+The desktop interface opens with the **Nocturno** theme by default; the light theme remains available in Settings.
+The saved preference is applied before first paint on the loading screen and dashboard, with a dark fallback if
+storage is unreadable, so there is no initial theme flash. Glass effects are kept to one `backdrop-filter` layer per
+level, and shimmer/pulse animations run as compositor-only transforms and opacity on pseudo-elements.
+
 - **Filters** (above the chat): show everyone, only followers, or only friends (people you follow back). The
   Filters button opens the rest: hide strangers with fewer than a set number of followers, hide messages with
   certain words, show gifts and follows in the chat, and the Silenced list. Moderators and your own messages always show. Gifts and new subscribers stand out in the chat, and
@@ -114,6 +119,10 @@ count per platform and the live feed, and it can appear automatically when you m
 it up in the dashboard, in the sidebar section **HUD Flotante**, and the section also has the buttons to refresh
 or restart the window. See [overlays.md](./overlays.md#floating-hud-overlayshudhtml) for the options.
 
+HUD events are sent directly to the `hud-overlay` window. Geometry saves are debounced by 300 ms through a single
+saver worker, with an immediate flush when the HUD closes, hides or exits. Global soundboard shortcuts are handled
+by a single worker and refreshed periodically.
+
 ## Using it with OBS
 
 The app serves the same dashboard and overlays as the command-line server, at http://127.0.0.1:8090/. Use the
@@ -136,6 +145,17 @@ shortcuts, registered by the Tauri shell and refreshed periodically.
   speech too, turn on **OBS plays sounds and speech too** in the Actions player's settings on **Overlays**, and turn off app
   sound in the sidebar.
 - **Links:** web links open in your default browser.
+
+## Static assets and desktop security
+
+Large static `.html`, `.css` and `.js` files (1 KiB or more) are served with `ETag` and `Last-Modified`, answer
+conditional requests with `304`, and negotiate `br`/`gzip` with `Vary: Accept-Encoding` while keeping the existing
+CSP and security headers. Uploaded `/media` files keep their immutable cache policy and are not recompressed.
+
+The Tauri configuration keeps `app.security.csp` as `null` so the local loading page's inline script/style and the
+injected `bridge_script` continue to work. The `main`, `player` and `hud-overlay` windows remain allowed for
+loopback `127.0.0.1`/`localhost` origins in `capabilities/default.json`. The server's static CSP still allows
+`'unsafe-inline'` because the overlay and dashboard HTML pages use inline scripts and styles.
 
 ## Build it yourself
 

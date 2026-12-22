@@ -1286,6 +1286,8 @@
 
       // The "..." menu of a row. Only one menu is open at a time; Escape and Tab close it.
       let openMenu = null; // { trigger, menu }
+      let ruleMenuSeq = 0;
+      let expandableSeq = 0;
 
       function closeMenu(restoreFocus = false) {
         if (!openMenu) return;
@@ -1322,6 +1324,7 @@
       }
 
       function moreMenu(rule) {
+        const menuId = `rule-menu-${++ruleMenuSeq}`;
         const more = el(
           "button",
           {
@@ -1330,12 +1333,19 @@
             "aria-label": `More for ${rule.name}`,
             "aria-haspopup": "menu",
             "aria-expanded": "false",
+            "aria-controls": menuId,
           },
           "⋯",
         );
         const menu = el(
           "div",
-          { class: "menu", role: "menu", "aria-label": `Actions for ${rule.name}`, hidden: true },
+          {
+            id: menuId,
+            class: "menu",
+            role: "menu",
+            "aria-label": `Actions for ${rule.name}`,
+            hidden: true,
+          },
           menuItem("Test", () => testRule(rule)),
           menuItem("Edit", () => openEditor(rule)),
           menuItem("Duplicate", () => duplicateRule(rule)),
@@ -2664,10 +2674,17 @@
       // The "Choose…" control for an image or video step. The grid opens inline.
       function mediaPicker(step, i, filter) {
         const key = `s${i}.url`;
-        const panel = el("div", { class: "media-panel", hidden: true });
+        const panelId = `media-panel-${++expandableSeq}`;
+        const panel = el("div", { id: panelId, class: "media-panel", hidden: true });
         const choose = el(
           "button",
-          { type: "button", class: "btn btn-small", "data-key": key, "aria-expanded": "false" },
+          {
+            type: "button",
+            class: "btn btn-small",
+            "data-key": key,
+            "aria-expanded": "false",
+            "aria-controls": panelId,
+          },
           "Choose…",
         );
         choose.onclick = () => {
@@ -2895,10 +2912,16 @@
           if (file) uploadFile(file, view);
         };
         const link = pasteRow(view, "Link to a sound file");
+        link.id = `sound-link-${++expandableSeq}`;
         link.hidden = true;
         const paste = el(
           "button",
-          { type: "button", class: "btn btn-ghost btn-small", "aria-expanded": "false" },
+          {
+            type: "button",
+            class: "btn btn-ghost btn-small",
+            "aria-expanded": "false",
+            "aria-controls": link.id,
+          },
           "Paste a link",
         );
         paste.onclick = () => {
@@ -2938,12 +2961,19 @@
           document.querySelector(`#steps-list [data-key="${key}"]`)?.focus();
         };
         const panel = soundPanel(step, key, onPick);
+        panel.id = `sound-panel-${++expandableSeq}`;
         panel.hidden = Boolean(step.url);
         const parts = [];
         if (step.url) {
           const change = el(
             "button",
-            { type: "button", class: "btn btn-small", "data-key": key, "aria-expanded": "false" },
+            {
+              type: "button",
+              class: "btn btn-small",
+              "data-key": key,
+              "aria-expanded": "false",
+              "aria-controls": panel.id,
+            },
             "Change",
           );
           change.onclick = () => {

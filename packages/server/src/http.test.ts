@@ -21,6 +21,7 @@ import {
 } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { TikTokRequestError, TikTokWeb } from "@afklivedesk/core";
 import { fakeTikTokWebLayer, fakeWebSocketLayer } from "@afklivedesk/core/testing";
 import type { LiveEvent, SoundSearchResponse } from "@afklivedesk/contracts";
@@ -205,6 +206,27 @@ const raw = (
     );
     req.on("error", reject);
     req.end(options.body);
+  });
+
+/** Raw HTTP request that keeps the response bytes, for compressed or conditional static responses. */
+const rawBytes = (
+  port: number,
+  path: string,
+  headers: Record<string, string> = {},
+) =>
+  new Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
+    const req = httpRequest(
+      { host: "127.0.0.1", port, path, method: "GET", headers },
+      (res) => {
+        const chunks: Array<Buffer> = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () =>
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end();
   });
 
 type Msg = Record<string, any>;
@@ -1111,6 +1133,9 @@ describe("static files and client bundle", () => {
       const res = await fetch(`${base.http}/afklivedesk.js`);
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toContain("javascript");
+      expect(res.headers.get("cache-control")).toBe("no-cache");
+      expect(res.headers.get("etag")).toBeTruthy();
+      expect(res.headers.get("last-modified")).toBeTruthy();
       expect(await res.text()).toBe("window.afklivedesk = {};");
     });
   });
@@ -1168,6 +1193,132 @@ describe("static files and client bundle", () => {
       expect(await res.text()).toBe("<h1>overlay</h1>");
       const chat = await fetch(`${base.http}/overlays/chat.html`);
       expect(chat.status).toBe(404);
+    });
+  });
+
+  it.live("compresses large html, css, and js static files with br or gzip and validators", () => {
+    const { site } = makeSite();
+    const html = `<!doctype html><h1>overlay</h1>${"<!-- payload -->".repeat(200)}`;
+    const css = ".panel { color: red; }\n".repeat(120);
+    const js = "window.overlay = true;\n".repeat(120);
+    writeFileSync(join(site, "large.html"), html);
+    writeFileSync(join(site, "large.css"), css);
+    writeFileSync(join(site, "large.js"), js);
+    return serve({ staticDir: site }, async (base) => {
+      for (const [path, expected] of [
+        ["/large.html", html],
+        ["/large.css", css],
+        ["/large.js", js],
+      ] as const) {
+        const brotli = await rawBytes(base.port, path, { "accept-encoding": "br, gzip" });
+        expect(brotli.status).toBe(200);
+        expect(brotli.headers["content-encoding"]).toBe("br");
+        expect(brotli.headers.vary).toBe("Accept-Encoding");
+        expect(brotli.headers.etag).toBeTruthy();
+        expect(brotli.headers["last-modified"]).toBeTruthy();
+        expect(brotli.headers["x-content-type-options"]).toBe("nosniff");
+        expect(brotli.headers["content-security-policy"]).toContain("default-src 'self'");
+        expect(brotliDecompressSync(brotli.body).toString("utf8")).toBe(expected);
+
+        const gzip = await rawBytes(base.port, path, { "accept-encoding": "gzip" });
+        expect(gzip.status).toBe(200);
+        expect(gzip.headers["content-encoding"]).toBe("gzip");
+        expect(gzip.headers.vary).toBe("Accept-Encoding");
+        expect(gunzipSync(gzip.body).toString("utf8")).toBe(expected);
+
+        const identity = await rawBytes(base.port, path, { "accept-encoding": "identity" });
+        expect(identity.status).toBe(200);
+        expect(identity.headers["content-encoding"]).toBeUndefined();
+        expect(identity.headers.vary).toBe("Accept-Encoding");
+        expect(identity.headers.etag).toBeTruthy();
+        expect(identity.headers["last-modified"]).toBeTruthy();
+        expect(identity.body.equals(Buffer.from(expected, "utf8"))).toBe(true);
+      }
+    });
+  });
+
+  it.live("does not compress small files or non-compressible static extensions", () => {
+    const { site } = makeSite();
+    const small = "<p>small</p>";
+    const json = `{"items":[${"\"item\",".repeat(300)}]}`;
+    writeFileSync(join(site, "small.html"), small);
+    writeFileSync(join(site, "data.json"), json);
+    return serve({ staticDir: site }, async (base) => {
+      for (const [path, expected] of [
+        ["/small.html", small],
+        ["/data.json", json],
+      ] as const) {
+        const res = await rawBytes(base.port, path, { "accept-encoding": "br, gzip" });
+        expect(res.status).toBe(200);
+        expect(res.headers["content-encoding"]).toBeUndefined();
+        expect(res.headers.vary).toBeUndefined();
+        expect(res.headers.etag).toBeTruthy();
+        expect(res.headers["last-modified"]).toBeTruthy();
+        expect(res.body.equals(Buffer.from(expected, "utf8"))).toBe(true);
+      }
+    });
+  });
+
+  it.live("answers conditional requests for static files with 304", () => {
+    const { site } = makeSite();
+    const html = `${"<p>conditional</p>".repeat(100)}`;
+    writeFileSync(join(site, "conditional.html"), html);
+    return serve({ staticDir: site }, async (base) => {
+      const first = await rawBytes(base.port, "/conditional.html", { "accept-encoding": "identity" });
+      expect(first.status).toBe(200);
+      const etag = String(first.headers.etag);
+      const lastModified = String(first.headers["last-modified"]);
+
+      const byEtag = await rawBytes(base.port, "/conditional.html", { "if-none-match": etag });
+      expect(byEtag.status).toBe(304);
+      expect(byEtag.body).toHaveLength(0);
+      // Compare the validator value regardless of the weak-tag prefix some runtimes normalize on 304.
+      const validatorValue = (tag: unknown) => String(tag).replace(/^W\//, "");
+      expect(validatorValue(byEtag.headers.etag)).toBe(validatorValue(etag));
+      expect(byEtag.headers["last-modified"]).toBe(lastModified);
+      expect(byEtag.headers["cache-control"]).toBe("no-cache");
+      expect(byEtag.headers["content-security-policy"]).toContain("default-src 'self'");
+
+      const byDate = await rawBytes(base.port, "/conditional.html", { "if-modified-since": lastModified });
+      expect(byDate.status).toBe(304);
+      expect(byDate.body).toHaveLength(0);
+
+      const mismatch = await rawBytes(base.port, "/conditional.html", {
+        "if-none-match": 'W/"not-the-etag"',
+        "if-modified-since": lastModified,
+      });
+      expect(mismatch.status).toBe(200);
+      expect(mismatch.body.equals(Buffer.from(html, "utf8"))).toBe(true);
+    });
+  });
+
+  it.live("adds validators and compression to large in-memory assets", () => {
+    const bigHtml = `<!doctype html><p>${"asset payload ".repeat(200)}</p>`;
+    const bigBundle = `window.afklivedesk = {};\n${"// bundle line\n".repeat(200)}`;
+    const assets = new Map<string, Uint8Array>([
+      ["/overlays/big.html", new TextEncoder().encode(bigHtml)],
+      ["/afklivedesk.js", new TextEncoder().encode(bigBundle)],
+    ]);
+    return serve({ assets }, async (base) => {
+      for (const [path, expected] of [
+        ["/overlays/big.html", bigHtml],
+        ["/afklivedesk.js", bigBundle],
+      ] as const) {
+        const res = await rawBytes(base.port, path, { "accept-encoding": "gzip" });
+        expect(res.status).toBe(200);
+        expect(res.headers["content-encoding"]).toBe("gzip");
+        expect(res.headers.vary).toBe("Accept-Encoding");
+        expect(res.headers.etag).toBeTruthy();
+        expect(res.headers["last-modified"]).toBeTruthy();
+        expect(res.headers["x-content-type-options"]).toBe("nosniff");
+        expect(gunzipSync(res.body).toString("utf8")).toBe(expected);
+
+        const cached = await rawBytes(base.port, path, {
+          "if-none-match": String(res.headers.etag),
+        });
+        expect(cached.status).toBe(304);
+        expect(cached.body).toHaveLength(0);
+      }
     });
   });
 });
@@ -1696,6 +1847,8 @@ describe("media library", () => {
       expect(served.status).toBe(200);
       expect(served.headers.get("content-type")).toBe("image/png");
       expect(served.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      expect(served.headers.get("content-encoding")).toBeNull();
+      expect(served.headers.get("vary")).toBeNull();
       expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG);
 
       const removed = await fetch(`${base.http}/api/media/${item.id}`, { method: "DELETE" });

@@ -13,7 +13,8 @@ mod updates;
 
 use crate::server::ServerBootState;
 use crate::tiktok_rtmp::TikTokLiveState;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Mutex;
 
 use tauri::{ 
@@ -24,6 +25,9 @@ use tauri_plugin_global_shortcut::{Shortcut, ShortcutState};
 /// Desktop default port. 8090 keeps the sidecar clear of the CLI server's 8080
 /// (set AFKLIVEDESK_DESKTOP_PORT to change).
 pub const DEFAULT_PORT: u16 = 8090;
+
+/// How long HUD geometry changes wait before being written to disk.
+pub const HUD_SAVE_DEBOUNCE_MS: u64 = 300;
 
 pub struct DesktopState {
     pub port: u16,
@@ -51,6 +55,12 @@ pub struct DesktopState {
     pub booting: AtomicBool,
     /// Windows Job Object that terminates the sidecar and its children if this shell dies.
     sidecar_job: Mutex<Option<process_job::JobHandle>>,
+    /// Generation of the latest HUD geometry change; the debounce worker skips stale saves.
+    hud_save_epoch: AtomicU64,
+    /// Sender to the single HUD settings saver thread (debounced disk writes).
+    hud_save_tx: Mutex<Option<mpsc::Sender<u64>>>,
+    /// Sender to the single soundboard shortcut worker thread.
+    shortcut_tx: Mutex<Option<mpsc::Sender<(u16, String)>>>,
 }
 
 /// Content filters for what event types appear in the HUD.
@@ -182,6 +192,9 @@ pub fn run() {
         exiting: AtomicBool::new(false),
         booting: AtomicBool::new(false),
         sidecar_job: Mutex::new(process_job::create_kill_on_close()),
+        hud_save_epoch: AtomicU64::new(0),
+        hud_save_tx: Mutex::new(None),
+        shortcut_tx: Mutex::new(None),
     };
 
     let built = tauri::Builder::default()
@@ -209,9 +222,18 @@ pub fn run() {
                     let Some(pad_id) = pad_id else { return };
                     // Use the actual port the server bound to (after fallback)
                     let port = app.state::<DesktopState>().actual_port.lock().ok().and_then(|p| *p).unwrap_or(app.state::<DesktopState>().port);
-                    std::thread::spawn(move || {
-                        let _ = localhttp::play_pad(port, &pad_id);
-                    });
+                    // Queue the request for the single worker thread: no thread or blocking
+                    // HTTP call is created per key press.
+                    let queued = app
+                        .state::<DesktopState>()
+                        .shortcut_tx
+                        .lock()
+                        .ok()
+                        .and_then(|slot| slot.as_ref().map(|tx| tx.send((port, pad_id)).is_ok()))
+                        .unwrap_or(false);
+                    if !queued {
+                        startup::log("aviso: no se pudo encolar el pad del atajo global");
+                    }
                 })
                 .build(),
         )
@@ -287,6 +309,23 @@ pub fn run() {
             let handle = app.handle().clone();
             build_tray(&handle);
 
+            // Single long-lived workers: HUD geometry saves are debounced here instead of
+            // writing the config file on every window Moved/Resized event, and global
+            // shortcuts are served over HTTP by one thread instead of spawning one per press.
+            let (hud_save_tx, hud_save_rx) = mpsc::channel::<u64>();
+            spawn_hud_save_worker(handle.clone(), hud_save_rx);
+            let (shortcut_tx, shortcut_rx) = mpsc::channel::<(u16, String)>();
+            spawn_shortcut_worker(shortcut_rx);
+            {
+                let state = app.state::<DesktopState>();
+                if let Ok(mut slot) = state.hud_save_tx.lock() {
+                    *slot = Some(hud_save_tx);
+                };
+                if let Ok(mut slot) = state.shortcut_tx.lock() {
+                    *slot = Some(shortcut_tx);
+                };
+            }
+
             // Reopen the output device remembered from the last run. The worker already
             // holds the system default, so this only swaps the stream when the user had
             // picked another device (a CABLE Input, for example).
@@ -311,24 +350,32 @@ pub fn run() {
             // pixels, but the settings (and every set_position/set_size call) are logical,
             // so they are converted here or the overlay would drift on scaled displays.
             if label == "hud-overlay" {
-                if let WindowEvent::Moved(position) = event {
-                    let app = window.app_handle();
-                    let scale = window.scale_factor().unwrap_or(1.0);
-                    let logical = position.to_logical(scale);
-                    let state = app.state::<DesktopState>();
-                    let mut hud = state.hud.lock().unwrap();
-                    hud.x = logical.x;
-                    hud.y = logical.y;
-                    save_hud_settings(&app, &hud);
-                } else if let WindowEvent::Resized(size) = event {
-                    let app = window.app_handle();
-                    let scale = window.scale_factor().unwrap_or(1.0);
-                    let logical = size.to_logical::<f64>(scale);
-                    let state = app.state::<DesktopState>();
-                    let mut hud = state.hud.lock().unwrap();
-                    hud.width = logical.width;
-                    hud.height = logical.height;
-                    save_hud_settings(&app, &hud);
+                let app = window.app_handle();
+                match event {
+                    WindowEvent::Moved(position) => {
+                        let scale = window.scale_factor().unwrap_or(1.0);
+                        let logical = position.to_logical(scale);
+                        {
+                            let state = app.state::<DesktopState>();
+                            let mut hud = state.hud.lock().unwrap();
+                            hud.x = logical.x;
+                            hud.y = logical.y;
+                        }
+                        schedule_hud_save(app);
+                    }
+                    WindowEvent::Resized(size) => {
+                        let scale = window.scale_factor().unwrap_or(1.0);
+                        let logical = size.to_logical::<f64>(scale);
+                        {
+                            let state = app.state::<DesktopState>();
+                            let mut hud = state.hud.lock().unwrap();
+                            hud.width = logical.width;
+                            hud.height = logical.height;
+                        }
+                        schedule_hud_save(app);
+                    }
+                    WindowEvent::CloseRequested { .. } => flush_hud_settings(app),
+                    _ => {}
                 }
                 return;
             }
@@ -359,6 +406,7 @@ pub fn run() {
                             // killing the sidecar and the global shortcuts.
                             api.prevent_close();
                             let _ = window.hide();
+                            flush_hud_settings(&app);
                         }
                     }
                     WindowEvent::Destroyed => {
@@ -790,6 +838,7 @@ pub(crate) fn request_app_exit(app: &tauri::AppHandle) {
 /// `bun` dev process) does not need a graceful handshake here: it flushes stores on
 /// SIGTERM-like shutdown and pre-import snapshots keep user data safe.
 fn stop_sidecar(app: &tauri::AppHandle) {
+    flush_hud_settings(app);
     // Release the game's keys first so nothing fires while the server goes down.
     shortcuts::unregister_all(app);
     app.state::<TikTokLiveState>().shutdown_relays();
@@ -808,6 +857,71 @@ fn stop_sidecar(app: &tauri::AppHandle) {
 /// Saves HUD settings to the app config directory.
 fn save_hud_settings(app: &tauri::AppHandle, settings: &HudSettings) {
     let _ = hud::save_settings(app, settings);
+}
+
+/// Queues a debounced save of the current HUD settings. Geometry events arrive in
+/// bursts while dragging or resizing, so only the last state after the quiet period
+/// (HUD_SAVE_DEBOUNCE_MS) reaches disk.
+fn schedule_hud_save(app: &tauri::AppHandle) {
+    let state = app.state::<DesktopState>();
+    let epoch = state.hud_save_epoch.fetch_add(1, Ordering::SeqCst) + 1;
+    let queued = state
+        .hud_save_tx
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|tx| tx.send(epoch).is_ok()))
+        .unwrap_or(false);
+    if !queued {
+        // Worker not available: never lose the change.
+        save_hud_snapshot(app, None);
+    }
+}
+
+/// Writes the latest HUD settings immediately and invalidates any pending debounce.
+pub(crate) fn flush_hud_settings(app: &tauri::AppHandle) {
+    let state = app.state::<DesktopState>();
+    state.hud_save_epoch.fetch_add(1, Ordering::SeqCst);
+    save_hud_snapshot(app, None);
+}
+
+fn save_hud_snapshot(app: &tauri::AppHandle, expected_epoch: Option<u64>) {
+    let state = app.state::<DesktopState>();
+    if let Some(expected) = expected_epoch {
+        if state.hud_save_epoch.load(Ordering::SeqCst) != expected {
+            return;
+        }
+    }
+    let settings = state.hud.lock().ok().map(|hud| hud.clone());
+    if let Some(settings) = settings {
+        save_hud_settings(app, &settings);
+    }
+}
+
+fn spawn_hud_save_worker(app: tauri::AppHandle, rx: mpsc::Receiver<u64>) {
+    std::thread::spawn(move || loop {
+        let Ok(mut epoch) = rx.recv() else { break };
+        loop {
+            match rx.recv_timeout(std::time::Duration::from_millis(HUD_SAVE_DEBOUNCE_MS)) {
+                Ok(next) => epoch = next,
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => {
+                    save_hud_snapshot(&app, Some(epoch));
+                    return;
+                }
+            }
+        }
+        save_hud_snapshot(&app, Some(epoch));
+    });
+}
+
+fn spawn_shortcut_worker(rx: mpsc::Receiver<(u16, String)>) {
+    std::thread::spawn(move || {
+        while let Ok((port, pad_id)) = rx.recv() {
+            if let Err(error) = localhttp::play_pad(port, &pad_id) {
+                eprintln!("afklivedesk: shortcut soundboard request failed: {error}");
+            }
+        }
+    });
 }
 
 /// Server boot status response for the frontend loading screen.

@@ -876,8 +876,6 @@ a.profile-link:hover {
   border: 1px solid var(--border-glass);
   border-radius: var(--radius);
   box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(125%);
-  backdrop-filter: blur(var(--blur-sm)) saturate(125%);
   font-size: 13px;
 }
 .player-row {
@@ -1051,8 +1049,6 @@ a.profile-link:hover {
   border: 1px solid var(--border-glass);
   border-radius: var(--radius);
   box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(125%);
-  backdrop-filter: blur(var(--blur-sm)) saturate(125%);
 }
 .row {
   display: flex;
@@ -1118,8 +1114,6 @@ a.profile-link:hover {
   border: 1px solid var(--border-glass);
   border-radius: var(--radius);
   box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(125%);
-  backdrop-filter: blur(var(--blur-sm)) saturate(125%);
 }
 
 /* ---------- Soft-Focus bento, KPI and filter primitives ---------- */
@@ -1550,7 +1544,9 @@ a.profile-link:hover {
   text-align: center;
 }
 .empty.is-loading {
+  position: relative;
   display: block;
+  overflow: hidden;
   min-height: 88px;
   font-size: 0;
   border-style: solid;
@@ -1568,8 +1564,15 @@ a.profile-link:hover {
     linear-gradient(90deg, var(--color-surface-raised), var(--color-hover), var(--color-surface-raised)) 0 44px /
       56% 10px;
   background-repeat: no-repeat;
-  background-size: 220% 10px, 220% 10px, 220% 10px;
+}
+.empty.is-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--color-hover), transparent);
+  transform: translateX(-100%);
   animation: skeleton-shimmer 1.8s ease-in-out infinite;
+  pointer-events: none;
 }
 .empty.is-error {
   color: var(--color-status-danger);
@@ -1577,15 +1580,13 @@ a.profile-link:hover {
 }
 @keyframes skeleton-shimmer {
   to {
-    background-position:
-      -220% 0,
-      -220% 22px,
-      -220% 44px;
+    transform: translateX(100%);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .empty.is-loading::before {
+  .empty.is-loading::after {
     animation: none;
+    opacity: 0;
   }
 }
 .toast {
@@ -1637,4 +1638,38 @@ a.profile-link:hover {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ---------- Settings page ---------- */
+.settings-username-input {
+  width: 200px;
+}
+.settings-username-edit {
+  align-items: flex-end;
+}
+.settings-range-value {
+  min-width: 3.2em;
+  text-align: right;
+}
+.settings-obs-url-input {
+  width: 280px;
+}
+.settings-obs-password-input {
+  width: 200px;
+}
+.settings-overlay-appearance-group {
+  margin-top: 16px;
+}
+.settings-accent-color {
+  width: 48px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+}
+.settings-accent-text {
+  width: 90px;
+  font-family: var(--font-mono);
+}
+.row-value {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }

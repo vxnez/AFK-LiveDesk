@@ -49,9 +49,10 @@ import {
   type LiveEventType as LiveEventTypeT,
   type ServerMessage,
 } from "@afklivedesk/contracts";
-import { timingSafeEqual } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -172,6 +173,173 @@ const MEDIA_HEADERS = {
   ...SECURITY_HEADERS,
   "cache-control": "public, max-age=31536000, immutable",
 };
+
+/** Static text types worth compressing when large. Media and already-compressed formats stay untouched. */
+const COMPRESSIBLE_STATIC_EXTENSIONS = new Set([".html", ".css", ".js"]);
+const STATIC_COMPRESS_MIN_BYTES = 1024;
+/** Stable Last-Modified for responses assembled in memory (embedded assets and edited overlays). */
+const STATIC_MEMORY_LAST_MODIFIED_MS = Date.now();
+const UTF8 = new TextEncoder();
+
+type StaticEncoding = "br" | "gzip";
+
+/** Picks br or gzip from Accept-Encoding, honoring q-values and preferring br on ties. */
+function preferredStaticEncoding(acceptEncoding: string | undefined): StaticEncoding | undefined {
+  if (!acceptEncoding) return undefined;
+  let br: number | undefined;
+  let gzip: number | undefined;
+  let wildcard: number | undefined;
+  for (const entry of acceptEncoding.split(",")) {
+    const [rawName, ...params] = entry.trim().toLowerCase().split(";");
+    const name = rawName?.trim();
+    if (!name) continue;
+    let q = 1;
+    for (const param of params) {
+      const [key, value] = param.trim().split("=");
+      if (key !== "q") continue;
+      const parsed = Number(value);
+      if (Number.isFinite(parsed)) q = Math.min(1, Math.max(0, parsed));
+    }
+    if (name === "br") br = q;
+    else if (name === "gzip" || name === "x-gzip") gzip = q;
+    else if (name === "*") wildcard = q;
+  }
+  const brQ = br ?? wildcard ?? 0;
+  const gzipQ = gzip ?? wildcard ?? 0;
+  if (brQ <= 0 && gzipQ <= 0) return undefined;
+  return brQ >= gzipQ ? "br" : "gzip";
+}
+
+function compressStaticBytes(bytes: Uint8Array, encoding: StaticEncoding): Uint8Array {
+  if (encoding === "br") {
+    return brotliCompressSync(bytes, {
+      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 },
+    });
+  }
+  return gzipSync(bytes, { level: 6 });
+}
+
+function bytesEtag(bytes: Uint8Array): string {
+  const digest = createHash("sha256").update(bytes).digest("base64url").slice(0, 22);
+  return `W/"${digest}"`;
+}
+
+function fileEtag(size: number, mtimeMs: number): string {
+  return `W/"${size.toString(16)}-${Math.trunc(mtimeMs).toString(16)}"`;
+}
+
+function matchesIfNoneMatch(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  const target = etag.startsWith("W/") ? etag.slice(2) : etag;
+  return header.split(",").some((part) => {
+    const tag = part.trim();
+    if (tag === "*") return true;
+    return (tag.startsWith("W/") ? tag.slice(2) : tag) === target;
+  });
+}
+
+function isStaticNotModified(
+  request: HttpServerRequest.HttpServerRequest,
+  etag: string,
+  lastModifiedMs: number,
+): boolean {
+  const ifNoneMatch = request.headers["if-none-match"];
+  if (ifNoneMatch !== undefined) return matchesIfNoneMatch(ifNoneMatch, etag);
+  const ifModifiedSince = request.headers["if-modified-since"];
+  if (ifModifiedSince === undefined) return false;
+  const since = Date.parse(ifModifiedSince);
+  return Number.isFinite(since) && Math.floor(lastModifiedMs / 1000) * 1000 <= since;
+}
+
+function staticRepresentationHeaders(etag: string, lastModifiedMs: number, vary: boolean) {
+  return {
+    ...STATIC_HEADERS,
+    etag,
+    "last-modified": new Date(lastModifiedMs).toUTCString(),
+    ...(vary ? { vary: "Accept-Encoding" } : {}),
+  };
+}
+
+function staticNotModifiedResponse(headers: Record<string, string>) {
+  return HttpServerResponse.empty({ status: 304, headers });
+}
+
+/** Builds a static response from bytes with cache validators and optional compression. */
+function staticBytesResponse(
+  bytes: Uint8Array,
+  extension: string,
+  contentType: string,
+  request: HttpServerRequest.HttpServerRequest,
+  lastModifiedMs = STATIC_MEMORY_LAST_MODIFIED_MS,
+): HttpServerResponse.HttpServerResponse {
+  const compressible = COMPRESSIBLE_STATIC_EXTENSIONS.has(extension.toLowerCase());
+  const vary = compressible && bytes.byteLength >= STATIC_COMPRESS_MIN_BYTES;
+  const etag = bytesEtag(bytes);
+  const headers = staticRepresentationHeaders(etag, lastModifiedMs, vary);
+  if (isStaticNotModified(request, etag, lastModifiedMs)) return staticNotModifiedResponse(headers);
+  if (vary) {
+    const encoding = preferredStaticEncoding(request.headers["accept-encoding"]);
+    if (encoding) {
+      try {
+        const encoded = compressStaticBytes(bytes, encoding);
+        if (encoded.byteLength < bytes.byteLength) {
+          return HttpServerResponse.uint8Array(encoded, {
+            contentType,
+            headers: { ...headers, "content-encoding": encoding },
+          });
+        }
+      } catch {
+        // Fall back to the identity representation if compression fails.
+      }
+    }
+  }
+  return HttpServerResponse.uint8Array(bytes, { contentType, headers });
+}
+
+/** Serves a disk file with cache validators and compression for large text assets. */
+function staticFileResponse(
+  path: string,
+  contentType: string,
+  request: HttpServerRequest.HttpServerRequest,
+  onError: () => HttpServerResponse.HttpServerResponse,
+) {
+  return Effect.suspend(() => {
+    let stat: ReturnType<typeof statSync>;
+    try {
+      stat = statSync(path);
+    } catch {
+      return Effect.succeed(onError());
+    }
+    if (!stat.isFile()) return Effect.succeed(onError());
+    const compressible = COMPRESSIBLE_STATIC_EXTENSIONS.has(extname(path).toLowerCase());
+    const vary = compressible && stat.size >= STATIC_COMPRESS_MIN_BYTES;
+    const etag = fileEtag(stat.size, stat.mtimeMs);
+    const headers = staticRepresentationHeaders(etag, stat.mtimeMs, vary);
+    if (isStaticNotModified(request, etag, stat.mtimeMs)) return Effect.succeed(staticNotModifiedResponse(headers));
+    if (vary) {
+      const encoding = preferredStaticEncoding(request.headers["accept-encoding"]);
+      if (encoding) {
+        try {
+          const bytes = readFileSync(path);
+          const encoded = compressStaticBytes(bytes, encoding);
+          if (encoded.byteLength < bytes.byteLength) {
+            return Effect.succeed(
+              HttpServerResponse.uint8Array(encoded, {
+                contentType,
+                headers: { ...headers, "content-encoding": encoding },
+              }),
+            );
+          }
+        } catch {
+          // Fall through to the streamed identity representation.
+        }
+      }
+    }
+    return HttpServerResponse.file(path, { contentType, headers }).pipe(
+      Effect.orElseSucceed(() => onError()),
+    );
+  });
+}
 
 /** Largest JSON body accepted by `PUT /api/rules`. */
 const MAX_RULES_BODY = 1024 * 1024;
@@ -2066,14 +2234,12 @@ export const routes = (options: HttpOptions = {}) => {
 
   // ---- Static files ----
 
-  const clientBundle = HttpRouter.add("GET", "/afklivedesk.js", () => {
+  const clientBundle = HttpRouter.add("GET", "/afklivedesk.js", (request) => {
     const path = options.clientBundle;
     if (!path || !existsSync(path)) {
       const bundled = assets?.get("/afklivedesk.js");
       if (bundled) {
-        return Effect.succeed(
-          HttpServerResponse.uint8Array(bundled, { contentType: MIME[".js"]!, headers: STATIC_HEADERS }),
-        );
+        return Effect.succeed(staticBytesResponse(bundled, ".js", MIME[".js"]!, request));
       }
       return Effect.succeed(
         HttpServerResponse.text(
@@ -2086,29 +2252,35 @@ export const routes = (options: HttpOptions = {}) => {
         ),
       );
     }
-    return HttpServerResponse.file(path, { contentType: MIME[".js"]!, headers: STATIC_HEADERS }).pipe(
-      Effect.orElseSucceed(() => jsonError(500, "Failed to read client bundle")),
+    return staticFileResponse(path, MIME[".js"]!, request, () =>
+      jsonError(500, "Failed to read client bundle"),
     );
   });
 
   /** Serves an in-memory asset. Only used when no `staticDir` is configured. */
-  const assetFile = (pathname: string): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
+  const assetFile = (
+    pathname: string,
+    request: HttpServerRequest.HttpServerRequest,
+  ): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
     if (!assets) return Effect.succeed(jsonError(404, "Not found"));
     const dirIndex = `${pathname.endsWith("/") ? pathname : pathname + "/"}index.html`;
     const key = [pathname, dirIndex].find((candidate) => assets.has(candidate));
     const bytes = key === undefined ? undefined : assets.get(key);
     if (key === undefined || !bytes) return Effect.succeed(jsonError(404, "Not found"));
+    const extension = extname(key);
     return Effect.succeed(
-      HttpServerResponse.uint8Array(bytes, {
-        contentType: MIME[extname(key)] ?? "application/octet-stream",
-        headers: STATIC_HEADERS,
-      }),
+      staticBytesResponse(
+        bytes,
+        extension,
+        MIME[extension] ?? "application/octet-stream",
+        request,
+      ),
     );
   };
 
   /** The factory static handling: in-memory assets, or the static directory. */
-  const serveStatic = (pathname: string) => {
-    if (!staticRoot) return assetFile(pathname);
+  const serveStatic = (pathname: string, request: HttpServerRequest.HttpServerRequest) => {
+    if (!staticRoot) return assetFile(pathname, request);
     let path: string;
     try {
       path = resolve(join(staticRoot, pathname));
@@ -2123,10 +2295,9 @@ export const routes = (options: HttpOptions = {}) => {
       return Effect.succeed(jsonError(404, "Not found"));
     }
     if (!existsSync(path)) return Effect.succeed(jsonError(404, "Not found"));
-    return HttpServerResponse.file(path, {
-      contentType: MIME[extname(path)] ?? "application/octet-stream",
-      headers: STATIC_HEADERS,
-    }).pipe(Effect.orElseSucceed(() => jsonError(404, "Not found")));
+    return staticFileResponse(path, MIME[extname(path)] ?? "application/octet-stream", request, () =>
+      jsonError(404, "Not found"),
+    );
   };
 
   const staticFiles = HttpRouter.add("GET", "/*", (request) => {
@@ -2139,16 +2310,18 @@ export const routes = (options: HttpOptions = {}) => {
     // A customized overlay wins over the factory file; an unreadable or missing override
     // falls back to the original transparently. Query params (?limit=, ?token=…) still work.
     const overlay = dataDir === undefined ? undefined : overlayNameForPath(pathname);
-    if (overlay === undefined || dataDir === undefined) return serveStatic(pathname);
+    if (overlay === undefined || dataDir === undefined) return serveStatic(pathname, request);
     return readOverride(dataDir, overlay).pipe(
       Effect.flatMap((override) =>
         override === undefined
-          ? serveStatic(pathname)
+          ? serveStatic(pathname, request)
           : Effect.succeed(
-              HttpServerResponse.text(assembleSource(override), {
-                contentType: MIME[".html"]!,
-                headers: STATIC_HEADERS,
-              }),
+              staticBytesResponse(
+                UTF8.encode(assembleSource(override)),
+                ".html",
+                MIME[".html"]!,
+                request,
+              ),
             ),
       ),
     );

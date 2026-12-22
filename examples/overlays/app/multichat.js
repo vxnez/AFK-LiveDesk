@@ -311,6 +311,25 @@
     if (text !== undefined) node.textContent = text;
     return node;
   };
+  const dialogReturnFocus = new WeakMap();
+
+  function activeDialogTrigger() {
+    const active = document.activeElement;
+    return active instanceof HTMLElement && active !== document.body ? active : null;
+  }
+
+  function showModalDialog(dialog, trigger = activeDialogTrigger()) {
+    if (!dialog || dialog.open) return;
+    if (trigger instanceof HTMLElement && trigger.isConnected) dialogReturnFocus.set(dialog, trigger);
+    dialog.showModal();
+  }
+
+  function restoreDialogFocus(dialog) {
+    if (!dialog) return;
+    const trigger = dialogReturnFocus.get(dialog);
+    dialogReturnFocus.delete(dialog);
+    if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+  }
   const boundedNumber = (raw, min, max, fallback) => {
     const trimmed = String(raw ?? "").trim();
     if (trimmed === "") return fallback;
@@ -2431,12 +2450,13 @@
   });
 
   $("twitch-authorize").addEventListener("click", async () => {
+    const trigger = $("twitch-authorize");
     try {
       const device = await api("/api/multichat/twitch/auth", { method: "POST" });
       state.authUri = device.verificationUri;
       $("device-code").textContent = device.userCode;
       $("auth-status").textContent = "Esperando autorización…";
-      $("auth-dialog").showModal();
+      showModalDialog($("auth-dialog"), trigger);
       openExternal(device.verificationUri);
       clearInterval(state.authTimer);
       state.authTimer = setInterval(pollAuth, 3000);
@@ -2453,6 +2473,7 @@
       clearInterval(state.authTimer);
       state.authTimer = null;
     }
+    restoreDialogFocus($("auth-dialog"));
   });
 
   async function pollAuth() {
@@ -6672,7 +6693,8 @@
     editor.disabled = true;
     editor.value = "Cargando el código del overlay…";
     renderOverlayEditorChrome();
-    modal.showModal();
+    const trigger = activeDialogTrigger();
+    showModalDialog(modal, trigger);
     try {
       const loaded = await loadOverlayEditorSource(id);
       overlayEditor.source = loaded.source;
@@ -6782,7 +6804,10 @@
     const modal = $("overlay-code-modal");
     if (modal) {
       // Esc cancels the native dialog; keep unsynced edits by storing them first.
-      modal.addEventListener("close", () => syncOverlayCodeFromEditor());
+      modal.addEventListener("close", () => {
+        syncOverlayCodeFromEditor();
+        restoreDialogFocus(modal);
+      });
       modal.addEventListener("cancel", () => syncOverlayCodeFromEditor());
     }
   })();
@@ -8855,31 +8880,96 @@
 
   // El overlay puede moverse, cerrarse o mostrarse solo (minimizar la app): la vista
   // refresca el estado real mientras está abierta para que el badge no mienta.
+  // Con Tauri se escucha el push del shell (`hud:config-updated` y `hud:opacity`);
+  // el polling de 3 s queda solo como respaldo si no hay API de eventos.
   let hudSyncTimer = null;
+  let hudSyncActive = false;
+  let hudSyncToken = 0;
+  const hudUnlisteners = [];
+
+  function applyHudState(config) {
+    if (!config || typeof config !== "object") return;
+    const visible = config.visible === true;
+    const badge = $("hud-state-badge");
+    if (badge) badge.textContent = visible ? "Activo" : "Inactivo";
+    const visibleBox = $("hud-visible");
+    if (visibleBox && visibleBox.checked !== visible) visibleBox.checked = visible;
+    hudConfig = { ...(hudConfig || {}), ...config };
+  }
+
+  function applyHudOpacity(value) {
+    const opacity = boundedNumber(value, 0.05, 1, 0.85);
+    const input = $("hud-opacity");
+    if (input && Number(input.value) !== opacity) input.value = String(opacity);
+    updateHudOpacityLabel(opacity);
+  }
 
   function stopHudSync() {
+    hudSyncActive = false;
+    hudSyncToken += 1;
     if (hudSyncTimer) {
       clearInterval(hudSyncTimer);
       hudSyncTimer = null;
     }
+    for (const pending of hudUnlisteners.splice(0)) {
+      Promise.resolve(pending)
+        .then((unlisten) => {
+          if (typeof unlisten === "function") unlisten();
+        })
+        .catch(() => {});
+    }
   }
 
-  function startHudSync() {
-    if (!IS_DESKTOP_APP || hudSyncTimer) return;
+  function startHudFallbackPolling() {
+    if (hudSyncTimer || !hudSyncActive) return;
     hudSyncTimer = setInterval(async () => {
       try {
         const config = await hudInvoke("hud_get_config");
-        const badge = $("hud-state-badge");
-        if (badge) badge.textContent = config.visible ? "Activo" : "Inactivo";
-        const visibleBox = $("hud-visible");
-        if (visibleBox && visibleBox.checked !== Boolean(config.visible)) {
-          visibleBox.checked = Boolean(config.visible);
-          hudConfig = config;
-        }
+        applyHudState(config);
+        applyHudOpacity(config.opacity);
       } catch {
         stopHudSync();
       }
     }, 3000);
+  }
+
+  function startHudSync() {
+    if (!IS_DESKTOP_APP || hudSyncActive) return;
+    hudSyncActive = true;
+    const token = hudSyncToken;
+    const listen = window.__TAURI__?.event?.listen;
+    if (typeof listen !== "function") {
+      startHudFallbackPolling();
+      return;
+    }
+    const subscribe = (name, handler) =>
+      Promise.resolve()
+        .then(() =>
+          listen(name, (event) => {
+            if (!hudSyncActive || hudSyncToken !== token) return;
+            handler(event?.payload);
+          }),
+        )
+        .then((unlisten) => {
+          if (typeof unlisten !== "function") return false;
+          if (!hudSyncActive || hudSyncToken !== token) {
+            try {
+              unlisten();
+            } catch {
+              /* la ventana ya se descargó */
+            }
+            return true;
+          }
+          hudUnlisteners.push(unlisten);
+          return true;
+        })
+        .catch(() => false);
+    Promise.all([
+      subscribe("hud:config-updated", applyHudState),
+      subscribe("hud:opacity", applyHudOpacity),
+    ]).then((results) => {
+      if (!results.some(Boolean) && hudSyncActive && hudSyncToken === token) startHudFallbackPolling();
+    });
   }
 
   async function applyHudPreset(preset) {

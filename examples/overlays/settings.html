@@ -16,18 +16,6 @@
     </script>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/app/app.css" />
-    <style>
-      #username-form .input {
-        width: 200px;
-      }
-      #username-edit {
-        align-items: flex-end;
-      }
-      .row-value {
-        font-weight: 500;
-        font-variant-numeric: tabular-nums;
-      }
-    </style>
   </head>
   <body>
     <div class="app">
@@ -51,12 +39,12 @@
                   <span class="row-value" id="username-value"></span>
                   <button class="btn btn-small" type="button" id="username-change">Change</button>
                 </div>
-                <div class="stack" id="username-edit" hidden>
+                <div class="stack settings-username-edit" id="username-edit" hidden>
                   <form class="row-control" id="username-form" novalidate>
                     <label class="affix">
                       <span aria-hidden="true">@</span>
                       <input
-                        class="input"
+                        class="input settings-username-input"
                         id="username-input"
                         type="text"
                         autocomplete="off"
@@ -127,11 +115,7 @@
                     step="1"
                     aria-labelledby="volume-label"
                   />
-                  <span
-                    class="tabular muted"
-                    id="audio-volume-value"
-                    style="min-width: 3.2em; text-align: right"
-                  ></span>
+                  <span class="tabular muted settings-range-value" id="audio-volume-value"></span>
                 </div>
               </div>
               <div class="row">
@@ -168,7 +152,7 @@
                   <div class="row-desc">ws:// or wss:// URL of the OBS WebSocket server.</div>
                 </div>
                 <div class="row-control">
-                  <input class="input" id="obs-url" type="url" placeholder="ws://127.0.0.1:4455" style="width: 280px;" aria-label="URL del WebSocket de OBS" />
+                  <input class="input settings-obs-url-input" id="obs-url" type="url" placeholder="ws://127.0.0.1:4455" aria-label="URL del WebSocket de OBS" />
                 </div>
               </div>
               <div class="row" id="obs-password-row">
@@ -177,7 +161,7 @@
                   <div class="row-desc">Leave empty to keep the current password.</div>
                 </div>
                 <div class="row-control">
-                  <input class="input" id="obs-password" type="password" placeholder="••••••••" style="width: 200px;" autocomplete="current-password" aria-label="Contraseña del WebSocket de OBS" />
+                  <input class="input settings-obs-password-input" id="obs-password" type="password" placeholder="••••••••" autocomplete="current-password" aria-label="Contraseña del WebSocket de OBS" />
                   <button class="btn" id="obs-password-clear" type="button" hidden>Clear</button>
                 </div>
               </div>
@@ -192,7 +176,7 @@
               </div>
             </div>
 
-            <div class="group" style="margin-top: 16px;">
+            <div class="group settings-overlay-appearance-group">
               <div class="row">
                 <div class="row-text">
                   <div class="row-title">Overlay Appearance</div>
@@ -207,7 +191,7 @@
                 </div>
                 <div class="row-control">
                   <input class="range" id="ov-opacity" type="range" min="0" max="100" step="1" aria-label="Overlay opacity" />
-                  <span class="tabular muted" id="ov-opacity-value" style="min-width: 3.2em; text-align: right"></span>
+                  <span class="tabular muted settings-range-value" id="ov-opacity-value"></span>
                 </div>
               </div>
 
@@ -218,7 +202,7 @@
                 </div>
                 <div class="row-control">
                   <input class="range" id="ov-translucent" type="range" min="0" max="100" step="1" aria-label="Surface translucency" />
-                  <span class="tabular muted" id="ov-translucent-value" style="min-width: 3.2em; text-align: right"></span>
+                  <span class="tabular muted settings-range-value" id="ov-translucent-value"></span>
                 </div>
               </div>
 
@@ -239,7 +223,7 @@
                 </div>
                 <div class="row-control">
                   <input class="range" id="ov-blur" type="range" min="0" max="100" step="1" aria-label="Glass blur" />
-                  <span class="tabular muted" id="ov-blur-value" style="min-width: 3.2em; text-align: right">px</span>
+                  <span class="tabular muted settings-range-value" id="ov-blur-value">px</span>
                 </div>
               </div>
 
@@ -250,7 +234,7 @@
                 </div>
                 <div class="row-control">
                   <input class="range" id="ov-radius" type="range" min="0" max="50" step="1" aria-label="Border radius" />
-                  <span class="tabular muted" id="ov-radius-value" style="min-width: 3.2em; text-align: right">px</span>
+                  <span class="tabular muted settings-range-value" id="ov-radius-value">px</span>
                 </div>
               </div>
 
@@ -261,7 +245,7 @@
                 </div>
                 <div class="row-control">
                   <input class="range" id="ov-border-opacity" type="range" min="0" max="100" step="1" aria-label="Border opacity" />
-                  <span class="tabular muted" id="ov-border-opacity-value" style="min-width: 3.2em; text-align: right"></span>
+                  <span class="tabular muted settings-range-value" id="ov-border-opacity-value"></span>
                 </div>
               </div>
 
@@ -272,7 +256,7 @@
                 </div>
                 <div class="row-control">
                   <input class="range" id="ov-shadow" type="range" min="0" max="100" step="1" aria-label="Shadow intensity" />
-                  <span class="tabular muted" id="ov-shadow-value" style="min-width: 3.2em; text-align: right"></span>
+                  <span class="tabular muted settings-range-value" id="ov-shadow-value"></span>
                 </div>
               </div>
 
@@ -283,7 +267,7 @@
                 </div>
                 <div class="row-control">
                   <input class="range" id="ov-density" type="range" min="50" max="200" step="5" aria-label="Density" />
-                  <span class="tabular muted" id="ov-density-value" style="min-width: 3.2em; text-align: right">×</span>
+                  <span class="tabular muted settings-range-value" id="ov-density-value">×</span>
                 </div>
               </div>
 
@@ -294,7 +278,7 @@
                 </div>
                 <div class="row-control">
                   <input class="range" id="ov-font-scale" type="range" min="75" max="150" step="5" aria-label="Font scale" />
-                  <span class="tabular muted" id="ov-font-scale-value" style="min-width: 3.2em; text-align: right">×</span>
+                  <span class="tabular muted settings-range-value" id="ov-font-scale-value">×</span>
                 </div>
               </div>
 
@@ -304,8 +288,8 @@
                   <div class="row-desc">Restrained accent color (hex, no gradients).</div>
                 </div>
                 <div class="row-control">
-                  <input class="input" id="ov-accent" type="color" value="#334155" aria-label="Accent tone" style="width: 48px; height: 32px; border-radius: var(--radius-sm);" />
-                  <input class="input" id="ov-accent-text" type="text" value="#334155" style="width: 90px; font-family: var(--font-mono);" aria-label="Accent tone hex" />
+                  <input class="input settings-accent-color" id="ov-accent" type="color" value="#334155" aria-label="Accent tone" />
+                  <input class="input settings-accent-text" id="ov-accent-text" type="text" value="#334155" aria-label="Accent tone hex" />
                 </div>
               </div>
 

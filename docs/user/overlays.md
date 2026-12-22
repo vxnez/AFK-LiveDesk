@@ -40,6 +40,12 @@ updates. Leave them out to use the saved appearance automatically. Overlays and 
 semi-transparent glass surface that never switches with the desktop app's Light/Dark theme, so they stay legible over
 any stream background. The legacy `ov_theme` parameter is accepted for old URLs but ignored.
 
+Glass is intentionally controlled: only level-1 surfaces use a single `backdrop-filter`, while nested controls avoid
+stacked filters so OBS and WebView2 stay fluid. Appearance edits continue to be pushed into the running document
+without reloading the iframe or changing its URL, and the canonical OBS URL contract stays fixed. Large static
+overlay assets (`.html`, `.css`, `.js` of 1 KiB or more) use `ETag`/`Last-Modified`, conditional `304` responses and
+`br`/`gzip` negotiation without changing their URLs.
+
 | Param              | Default   | Meaning                                                        |
 | ------------------ | --------- | -------------------------------------------------------------- |
 | `ov_opacity`       | `1`       | Global canvas opacity, `0` to `1`                               |

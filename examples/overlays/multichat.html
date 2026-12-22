@@ -1171,7 +1171,15 @@
                       placeholder="Buscar usuario o mensaje"
                       autocomplete="off"
                   /></label>
-                  <button class="btn btn-small" id="sim-open" type="button">Probar evento</button>
+                  <button
+                    class="btn btn-small"
+                    id="sim-open"
+                    type="button"
+                    aria-expanded="false"
+                    aria-controls="simulator"
+                  >
+                    Probar evento
+                  </button>
                   <button class="btn btn-small" id="chat-clear" type="button">Limpiar</button>
                 </div>
               </div>
@@ -2484,6 +2492,7 @@
                           type="button"
                           aria-haspopup="true"
                           aria-expanded="false"
+                          aria-controls="obs-test-menu"
                         >
                           Enviar evento de prueba
                         </button>
@@ -3100,19 +3109,17 @@
                       </div>
                       <div class="ov-prop-body ov-prop-body-row">
                         <input
-                          class="input"
+                          class="input ov-accent-color"
                           id="ov-accent"
                           type="color"
                           value="#334155"
                           aria-label="Tono de acento"
-                          style="width: 48px; height: 32px; border-radius: var(--radius-sm)"
                         />
                         <input
-                          class="input"
+                          class="input ov-accent-text"
                           id="ov-accent-text"
                           type="text"
                           value="#334155"
-                          style="width: 90px; font-family: var(--font-mono)"
                           aria-label="Tono de acento hex"
                         />
                       </div>
@@ -3136,9 +3143,9 @@
                     <div class="row-control">
                       <div class="segmented" role="group" aria-label="Presets de apariencia" id="ov-presets">
                         <select
+                          class="ov-preset-select"
                           id="ov-preset-select"
                           aria-label="Seleccionar preset guardado"
-                          style="min-width: 180px"
                         >
                           <option value="" selected disabled>— Seleccionar preset —</option>
                         </select>

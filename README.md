@@ -156,6 +156,22 @@ Todos aceptan `?demo=1` y `username=demo` para datos falsos sin estar en vivo; e
 **simulador de eventos** para pruebas continuas (regalos, follows, suscripciones de las 4 plataformas).
 Agrega `&token=…` si el servidor corre con `--token`.
 
+Las URLs de OBS son canónicas y fijas: la apariencia se actualiza en el documento sin recargar el iframe ni añadir
+parámetros `ov_*`; overlays y HUD usan una superficie neutra de vidrio y `ov_theme` legacy se ignora.
+
+### Apariencia, HUD y rendimiento
+
+- **Tema Nocturno por defecto:** el tema claro sigue disponible en Configuración; la preferencia se aplica antes
+  del primer pintado, con respaldo oscuro sin destello.
+- **Vidrio controlado:** un solo `backdrop-filter` por nivel en superficies nivel 1, sin filtros apilados;
+  shimmer y pulso usan animaciones `transform`/`opacity` en pseudo-elementos del compositor.
+- **HUD y atajos:** eventos Tauri directos a `hud-overlay`, debounce de 300 ms con un único hilo de guardado y
+  volcado al ocultar/cerrar/salir; atajos globales gestionados por un solo worker.
+- **Estáticos con caché y compresión:** `.html`, `.css` y `.js` de 1 KiB o más incluyen `ETag`/`Last-Modified`,
+  responden `304` y negocian `br`/`gzip` con `Vary: Accept-Encoding`; `/media` mantiene su caché `immutable` y no
+  se recomprime. La CSP estática conserva `'unsafe-inline'`; en Tauri `app.security.csp` sigue en `null` para no
+  romper el splash local ni `bridge_script`, con `main`/`player`/`hud-overlay` y loopback habilitados.
+
 ---
 
 ## Requisitos previos

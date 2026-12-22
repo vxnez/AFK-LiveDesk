@@ -6,7 +6,7 @@ Método: lectura del código real, contratos, rutas HTTP/WebSocket, ejecución d
 
 ## 1. Contexto técnico comprobado
 
-- Escritorio Electron con `contextIsolation`, preload limitado y almacenamiento cifrado de secretos.
+- Escritorio Tauri v2 (Rust + WebView2; el shell Electron fue retirado) con capacidades acotadas y almacenamiento cifrado de secretos cuando está disponible.
 - Frontend del dashboard en HTML, CSS y JavaScript sin framework.
 - Servidor en TypeScript con Effect; TikTok se conserva mediante el `SessionManager` original.
 - Twitch se integra con OAuth Device Code, EventSub WebSocket y envío por Helix.
@@ -152,3 +152,13 @@ Método: lectura del código real, contratos, rutas HTTP/WebSocket, ejecución d
 - La reconexión de TikTok depende del `SessionManager` existente; la interfaz refleja su estado, pero no se sustituyó ese motor.
 - Las reglas unificadas siguen evaluándose solo sobre Twitch para no duplicar el motor de reglas TikTok.
 - El almacén de puntos sigue siendo de TikTok; Twitch no acumula puntos en esta versión.
+
+## 10. Actualización 2026-12-22: hardening Lotes 1-5
+
+- **Tema y arranque visual:** Nocturno por defecto con tema claro conservado, aplicación antes del primer pintado y respaldo oscuro sin destello.
+- **Vidrio y animaciones:** un `backdrop-filter` por nivel en superficies de nivel 1; shimmer y pulso en pseudo-elementos con `transform`/`opacity` del compositor.
+- **Accesibilidad:** retorno de foco en diálogos nativos, `aria-controls` en disparadores, anillo `focus-visible` con token y estilos inline extraídos a CSS.
+- **HUD y atajos:** eventos Tauri al label `hud-overlay`, debounce de 300 ms con un solo hilo de guardado y volcado al ocultar/cerrar/salir; un solo worker para atajos globales.
+- **Estáticos y Tauri:** `ETag`/`Last-Modified`, `304`, `br`/`gzip` para `.html`/`.css`/`.js` de 1 KiB o más con `Vary`, CSP estática conservando `'unsafe-inline'`, `/media` inmutable sin recomprimir y `app.security.csp` en `null` con `bridge_script`, ventanas y loopback intactos.
+
+Verificación de cierre: typecheck, pruebas de cliente (100/100), tema (19/19), `cargo check` y `cargo test`, pruebas de servidor en Bun (916 aprobadas, 3 omitidas) y Node (918 aprobadas, 1 omitida), y `vp check` sin errores (1 advertencia preexistente).

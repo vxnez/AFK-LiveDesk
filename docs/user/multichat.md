@@ -369,7 +369,30 @@ OBS captura el proceso, así que la ventana del panel puede estar minimizada.
 - La interfaz de escritorio abre con el tema **Nocturno**: fondo verde azulado,
   paneles suaves y acentos turquesa/lima. El tema claro sigue disponible en
   Configuración; esta preferencia no cambia la apariencia neutra de vidrio de
-  los overlays ni del HUD.
+  los overlays ni del HUD. La preferencia se aplica antes del primer pintado,
+  con respaldo oscuro si el almacenamiento no se puede leer, para evitar el
+  destello de tema inicial.
+- El vidrio usa un solo `backdrop-filter` por nivel en superficies de nivel 1,
+  sin filtros apilados; las animaciones de shimmer y pulso usan solo
+  `transform`/`opacity` en pseudo-elementos del compositor.
+- El HUD recibe eventos Tauri dirigidos a su ventana, agrupa el guardado de
+  geometría con 300 ms de debounce en un único hilo y lo vuelca al ocultar,
+  cerrar o salir. Los atajos globales del soundboard se gestionan en un solo
+  worker.
+- Los estáticos grandes `.html`, `.css` y `.js` (1 KiB o más) incluyen `ETag`
+  y `Last-Modified`, responden `304` a peticiones condicionales y negocian
+  `br`/`gzip` con `Vary: Accept-Encoding` conservando la CSP y las cabeceras
+  de seguridad. Los archivos subidos de `/media` mantienen su caché
+  `immutable` y no se recomprimen.
+- Las URLs de OBS siguen siendo canónicas y fijas: los cambios de apariencia se
+  aplican en el documento sin recargar el iframe ni añadir parámetros `ov_*`.
+  Los overlays y el HUD usan la superficie neutra de vidrio; `ov_theme` legacy
+  se acepta pero se ignora.
+- En Tauri v2, `app.security.csp` se mantiene en `null` para no romper el script
+  y los estilos inline de la pantalla de carga local ni el `bridge_script`
+  inyectado. Las ventanas `main`, `player` y `hud-overlay` conservan el acceso
+  loopback `http://127.0.0.1:*/**` y `http://localhost:*/**`; la CSP estática
+  del servidor conserva `'unsafe-inline'` porque las páginas lo requieren.
 - En Multichat y en el selector de regalos, los filtros activos se muestran
   como chips que puedes quitar por separado o limpiar en un paso. Los puntos,
   monedas, likes y conteos grandes usan separadores de miles según `es-MX`.
