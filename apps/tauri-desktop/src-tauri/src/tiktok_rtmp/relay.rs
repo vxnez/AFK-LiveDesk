@@ -143,6 +143,7 @@ fn ffmpeg_candidates() -> Vec<PathBuf> {
                 "ffmpeg",
                 "vendor/ffmpeg.exe",
                 "resources/ffmpeg.exe",
+                "../ffmpeg.exe",
             ] {
                 candidates.push(dir.join(rel));
             }

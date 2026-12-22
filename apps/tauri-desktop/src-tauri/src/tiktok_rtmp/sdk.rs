@@ -33,7 +33,7 @@ use thiserror::Error;
 use tauri::Manager;
 
 use super::login::{app_data_dir, BROWSER_WINDOW_LABEL};
-use super::{room, signer};
+use super::{auth, room, signer};
 
 /// Errors of the sync flow. Display text is safe: paths and stages, never content.
 #[derive(Debug, Error, Serialize)]
@@ -71,6 +71,10 @@ pub enum SdkUrlSource {
 pub struct SyncReport {
     /// False when a fresh-enough cache already existed (non-forced sync).
     pub updated: bool,
+    /// Non-blocking warning shown when URL detection timed out or failed but the
+    /// local cached signer was valid and remains usable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
     /// Which detection channel produced the URL (absent when nothing was fetched).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url_source: Option<SdkUrlSource>,
@@ -504,6 +508,36 @@ fn cache_age(cache_path: &Option<PathBuf>) -> Option<u64> {
         .map(|a| a.as_secs())
 }
 
+fn cached_signer_fallback(app: &tauri::AppHandle) -> Option<SyncReport> {
+    let dir = app_data_dir(app).ok()?;
+    let cache_path = dir.join("vendor").join(signer::SDK_FILE_NAME);
+    let cookies = auth::inspect_file(dir.join("cookies.json"));
+    if cookies.session_marker.is_none() {
+        return None;
+    }
+    let is_cache_ready = cache_path.is_file()
+        && std::fs::metadata(&cache_path)
+            .is_ok_and(|meta| meta.len() >= MIN_SDK_BYTES as u64);
+    if !is_cache_ready {
+        return None;
+    }
+    match signer::status() {
+        signer::SdkStatus::Ready { .. } => Some(SyncReport {
+            updated: false,
+            warning: Some(
+                "La detección de la URL tardó demasiado; se conserva la firma local cacheada."
+                    .to_string(),
+            ),
+            url_source: None,
+            url_host: None,
+            bytes: None,
+            fingerprint: None,
+            signer: signer::status(),
+        }),
+        _ => None,
+    }
+}
+
 /// Download one candidate and publish it. Ok on success; validation failures
 /// (TooSmall/BadContent/Network) are returned for the caller to log and move on.
 fn fetch_candidate(cache_dir: &Path, url: &str) -> Result<(usize, String), SdkSyncError> {
@@ -535,6 +569,7 @@ fn sync_worker(app: &tauri::AppHandle, force: bool) -> Result<SyncReport, SdkSyn
             if age < STALE_AFTER_SECS {
                 return Ok(SyncReport {
                     updated: false,
+                    warning: None,
                     url_source: None,
                     url_host: None,
                     bytes: None,
@@ -568,6 +603,9 @@ fn sync_worker(app: &tauri::AppHandle, force: bool) -> Result<SyncReport, SdkSyn
     }
 
     if candidates.is_empty() {
+        if let Some(fallback) = cached_signer_fallback(app) {
+            return Ok(fallback);
+        }
         let detail = if notes.is_empty() {
             "sin canales de deteccion disponibles".to_string()
         } else {
@@ -588,6 +626,7 @@ fn sync_worker(app: &tauri::AppHandle, force: bool) -> Result<SyncReport, SdkSyn
                 signer::invalidate_cache();
                 return Ok(SyncReport {
                     updated: true,
+                    warning: None,
                     url_source: Some(source),
                     url_host: Some(host.to_string()),
                     bytes: Some(written),
@@ -642,17 +681,24 @@ pub async fn tiktok_sdk_sync(
 ) -> Result<SyncReport, SdkSyncError> {
     let force = force.unwrap_or(true);
     let (tx, rx) = mpsc::channel();
+    let worker_app = app.clone();
     // Dedicated thread: window.eval/title calls deadlock inside command handlers on
     // Windows (see the same pattern in the login watcher).
     std::thread::spawn(move || {
-        let _ = tx.send(sync_worker(&app, force));
+        let _ = tx.send(sync_worker(&worker_app, force));
     });
     let waiter = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(SYNC_DEADLINE));
     match waiter.await {
         Ok(Ok(Ok(report))) => Ok(report),
         Ok(Ok(Err(error))) => Err(error),
-        Ok(Err(_recv_timeout)) => Err(SdkSyncError::Timeout),
-        Err(_join) => Err(SdkSyncError::Timeout),
+        Ok(Err(_recv_timeout)) => match cached_signer_fallback(&app) {
+            Some(report) => Ok(report),
+            None => Err(SdkSyncError::Timeout),
+        },
+        Err(_join) => match cached_signer_fallback(&app) {
+            Some(report) => Ok(report),
+            None => Err(SdkSyncError::Timeout),
+        },
     }
 }
 

@@ -267,10 +267,14 @@ pub fn status() -> SdkStatus {
             origin: origin_of(&path),
             age_secs: age_secs(&path),
         },
-        Err(SignerError::SdkNotFound { checked }) => SdkStatus::Missing { checked },
-        Err(SignerError::SdkRead { path }) => SdkStatus::Unreadable { path },
-        Err(other) => SdkStatus::Unreadable {
-            path: other.to_string(),
+        Err(SignerError::SdkNotFound { .. }) => SdkStatus::Missing {
+            checked: "sin candidatos locales disponibles".to_string(),
+        },
+        Err(SignerError::SdkRead { .. }) => SdkStatus::Unreadable {
+            path: "archivo local ilegible".to_string(),
+        },
+        Err(_) => SdkStatus::Unreadable {
+            path: "archivo local ilegible".to_string(),
         },
     }
 }

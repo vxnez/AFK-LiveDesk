@@ -9909,6 +9909,12 @@
         const kb = Math.max(1, Math.round(Number(r.bytes || 0) / 1024));
         const fp = clipText(String(r.fingerprint || "").slice(0, 10), 12);
         goliveState.sdkNote = `SDK actualizado desde ${clipText(r.urlHost || "TikTok", 40)} (${kb} KB, huella ${fp}).`;
+        const loginBtn = $("golive-sdk-login");
+        if (loginBtn) loginBtn.hidden = true;
+      } else if (r && r.warning) {
+        goliveState.sdkNote = `Aviso: ${r.warning} Puedes abrir el inicio de sesión o reintentar.`;
+        const loginBtn = $("golive-sdk-login");
+        if (loginBtn) loginBtn.hidden = false;
       } else {
         goliveState.sdkNote = "SDK ya al día: la caché local es reciente.";
       }
@@ -9918,6 +9924,8 @@
       // page scan), so the panel says why instead of repeating a generic sentence.
       const base = GOLIVE_SDK_SYNC_ERRORS[kind] || `No se pudo actualizar el SDK (${clipText(kind, 40)}).`;
       goliveState.sdkNote = base;
+      const loginBtn = $("golive-sdk-login");
+      if (loginBtn && (kind === "no_url" || kind === "timeout")) loginBtn.hidden = false;
     } finally {
       goliveState.sdkBusy = false;
       if (btn) btn.disabled = false;
@@ -10727,6 +10735,13 @@
     if (updateLive) updateLive.addEventListener("click", () => void goliveUpdateLive());
     const sdkSyncBtn = $("golive-sdk-sync");
     if (sdkSyncBtn) sdkSyncBtn.addEventListener("click", () => void goliveSdkSync());
+    const sdkLoginBtn = $("golive-sdk-login");
+    if (sdkLoginBtn) {
+      sdkLoginBtn.addEventListener("click", () => {
+        void goliveRunCommand(goliveBrowserOpen);
+        void goliveSdkSync();
+      });
+    }
     const safetyBtn = $("golive-safety-refresh");
     if (safetyBtn) safetyBtn.addEventListener("click", () => void goliveSafetyRefresh());
     // Delegación de la guía: cada paso enlaza con la acción que ya existe arriba.

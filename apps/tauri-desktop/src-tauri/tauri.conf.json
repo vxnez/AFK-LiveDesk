@@ -31,7 +31,8 @@
     "targets": ["nsis", "msi"],
     "externalBin": ["binaries/afklivedesk-server", "binaries/afklivedesk-native"],
     "resources": {
-      "../../../packages/server/vendor": "vendor"
+      "../../../packages/server/vendor": "vendor",
+      "resources/ffmpeg.exe": "ffmpeg.exe"
     },
     "icon": [
       "icons/32x32.png",
