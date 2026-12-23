@@ -1,3 +1,5 @@
+use crate::acquisition::{action_line, AcquisitionState};
+use crate::backend::{BackendRuntime, BackendSnapshot, StreamAction};
 use crate::model::*;
 use crate::relay_diag::*;
 use crate::shell::NativeDesktop;
@@ -13,6 +15,7 @@ impl NativeDesktop {
         ui: &mut egui::Ui,
         p: &Palette,
         status: &BackendStatus,
+        snapshot: &BackendSnapshot,
     ) {
         let summary = summarize_hud_viewers(&self.hud.preview_platforms);
         let viewer_value = if !self.hud.show_viewers {
@@ -30,7 +33,6 @@ impl NativeDesktop {
         } else {
             "Sin plataformas conectadas"
         };
-        let enabled_rules = self.rules.iter().filter(|rule| rule.enabled).count();
         let service = service_url(status);
         let service_host = service
             .strip_prefix("http://")
@@ -84,10 +86,10 @@ impl NativeDesktop {
                 },
             },
             MetricCard {
-                label: "REGLAS ACTIVAS",
-                value: format!("{enabled_rules}/{}", self.rules.len()),
-                detail: "Escena y Eventos".to_string(),
-                tone: if enabled_rules > 0 {
+                label: "PLATAFORMAS",
+                value: snapshot.platforms.len().to_string(),
+                detail: "conectadas / sincronizadas con el servidor local".to_string(),
+                tone: if snapshot.connected {
                     Tone::Good
                 } else {
                     Tone::Neutral
@@ -101,11 +103,11 @@ impl NativeDesktop {
         let hud = &mut self.hud;
         if ui.available_width() >= 780.0 {
             ui.columns(2, |cols| {
-                multichat_pane(&mut cols[0], p, &mut *chat);
+                multichat_pane(&mut cols[0], p, &mut *chat, snapshot);
                 hud_pane(&mut cols[1], p, &mut *hud);
             });
         } else {
-            multichat_pane(ui, p, &mut *chat);
+            multichat_pane(ui, p, &mut *chat, snapshot);
             ui.add_space(8.0);
             hud_pane(ui, p, &mut *hud);
         }
@@ -236,16 +238,17 @@ impl NativeDesktop {
         });
         ui.add_space(8.0);
 
-        let room = &mut self.room;
+        let acquisition = &mut self.acquisition;
+        let notice = &mut self.notice;
         if ui.available_width() >= 760.0 {
             ui.columns(2, |cols| {
-                health_pane(&mut cols[0], p, status);
-                room_pane(&mut cols[1], p, room);
+                health_pane(&mut cols[0], p, status, acquisition, notice);
+                room_pane(&mut cols[1], p, &mut self.room, &self.runtime);
             });
         } else {
-            health_pane(ui, p, status);
+            health_pane(ui, p, status, acquisition, notice);
             ui.add_space(8.0);
-            room_pane(ui, p, room);
+            room_pane(ui, p, &mut self.room, &self.runtime);
         }
     }
 }
@@ -291,47 +294,236 @@ pub(crate) fn relay_row(
     });
 }
 
-pub(crate) fn health_pane(ui: &mut egui::Ui, p: &Palette, status: &BackendStatus) {
+pub(crate) fn health_pane(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    status: &BackendStatus,
+    acquisition: &mut AcquisitionState,
+    notice: &mut String,
+) {
     card(ui, p, |ui| {
         ui.label(
-            RichText::new("SALUD DE COMPONENTES")
+            RichText::new("SALUD Y ADQUISICIÓN DE COMPONENTES")
                 .size(10.0)
                 .strong()
                 .color(p.accent),
         );
         ui.label(
-            RichText::new("Sondas de solo lectura para ffmpeg, SDK local y sesión.")
+            RichText::new("Sondas automáticas cada 3 segundos y acciones explícitas para ffmpeg, SDK local y sesión. Los valores sensibles nunca se muestran.")
                 .size(11.0)
                 .color(p.muted),
         );
         ui.add_space(4.0);
         hairline(ui, p);
         ui.add_space(6.0);
+
         probe_block(ui, p, "ffmpeg.exe · PE/x64", &status.ffmpeg);
+        ui.label(
+            RichText::new("Ruta local de ffmpeg.exe para validar PE/x64 y ejecutar -version:")
+                .size(10.0)
+                .color(p.muted),
+        );
+        path_input(ui, p, &mut acquisition.ffmpeg_path, r"C:\ruta\a\ffmpeg.exe");
+        let ffmpeg_busy = acquisition.ffmpeg.is_running();
+        ui.horizontal_wrapped(|ui| {
+            if button(
+                ui,
+                p,
+                "Validar y usar",
+                true,
+                !ffmpeg_busy && !acquisition.ffmpeg_path.trim().is_empty(),
+            )
+            .clicked()
+            {
+                acquisition.start_ffmpeg_validate();
+                *notice = "Validación de ffmpeg.exe iniciada.".to_string();
+                ui.ctx().request_repaint();
+            }
+            if button(ui, p, "Re-sondear", false, !ffmpeg_busy).clicked() {
+                acquisition.start_ffmpeg_probe();
+                *notice = "Sonda de ffmpeg.exe en curso.".to_string();
+                ui.ctx().request_repaint();
+            }
+            if button(ui, p, "Detección automática", false, !ffmpeg_busy).clicked() {
+                acquisition.start_ffmpeg_auto();
+                *notice = "Detección automática de ffmpeg restablecida.".to_string();
+                ui.ctx().request_repaint();
+            }
+        });
+        action_line(ui, p, &acquisition.ffmpeg);
+
         ui.add_space(6.0);
         hairline(ui, p);
         ui.add_space(6.0);
         probe_block(ui, p, "SDK local · webmssdk.js", &status.sdk);
+        ui.label(
+            RichText::new("Ruta local de webmssdk.js para importar a la caché privada:")
+                .size(10.0)
+                .color(p.muted),
+        );
+        path_input(ui, p, &mut acquisition.sdk_path, r"C:\ruta\a\webmssdk.js");
+        let sdk_busy = acquisition.sdk.is_running();
+        ui.horizontal_wrapped(|ui| {
+            if button(
+                ui,
+                p,
+                "Importar SDK local",
+                true,
+                !sdk_busy && !acquisition.sdk_path.trim().is_empty(),
+            )
+            .clicked()
+            {
+                acquisition.start_sdk_import();
+                *notice = "Importación local de webmssdk.js en curso.".to_string();
+                ui.ctx().request_repaint();
+            }
+            if button(ui, p, "Sincronizar por HTTPS", false, !sdk_busy).clicked() {
+                acquisition.start_sdk_sync();
+                *notice = "Sincronización HTTPS de webmssdk.js en curso.".to_string();
+                ui.ctx().request_repaint();
+            }
+            if button(ui, p, "Re-sondear SDK", false, !sdk_busy).clicked() {
+                acquisition.start_sdk_probe();
+                *notice = "Sonda del SDK local en curso.".to_string();
+                ui.ctx().request_repaint();
+            }
+        });
+        action_line(ui, p, &acquisition.sdk);
+
         ui.add_space(6.0);
         hairline(ui, p);
         ui.add_space(6.0);
         probe_block(ui, p, "Sesión · cookies.json", &status.session);
+        session_controls(ui, p, acquisition, notice);
+
         ui.add_space(6.0);
         ui.label(
-            RichText::new("ffmpeg se valida por cabecera PE/x64 sin ejecutarlo ni mover binarios. El SDK se comprueba por tamaño y marcador; su contenido nunca se registra. Cookies: solo presencia y tamaño.")
+            RichText::new("ffmpeg se valida por cabecera PE/x64 y -version sin mostrar rutas de usuario. El SDK solo se acepta por tamaño, marcador y HTTPS oficial. Las cookies nunca se registran ni se muestran en diagnósticos.")
                 .size(9.5)
                 .color(p.dim),
         );
-        ui.add_space(4.0);
-        ui.add_enabled(
-            false,
-            egui::Button::new(
-                RichText::new("Sincronizar SDK (delegado en app estable)")
-                    .size(10.0)
-                    .color(p.dim),
-            ),
-        );
     });
+}
+
+fn path_input(ui: &mut egui::Ui, p: &Palette, value: &mut String, hint: &str) {
+    let width = ui.available_width();
+    ui.add(
+        egui::TextEdit::singleline(value)
+            .hint_text(hint)
+            .desired_width(width)
+            .font(egui::TextStyle::Monospace)
+            .text_color(p.text)
+            .background_color(p.input),
+    );
+}
+
+pub(crate) fn session_controls(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    acquisition: &mut AcquisitionState,
+    notice: &mut String,
+) {
+    ui.label(
+        RichText::new("Ruta local de cookies.json para importar y validar sin mostrar valores:")
+            .size(10.0)
+            .color(p.muted),
+    );
+    path_input(
+        ui,
+        p,
+        &mut acquisition.session_path,
+        r"C:\ruta\a\cookies.json",
+    );
+    let session_busy = acquisition.session.is_running();
+    let qr_active = acquisition.qr.job.is_some();
+    ui.horizontal_wrapped(|ui| {
+        if button(
+            ui,
+            p,
+            "Importar y validar",
+            true,
+            !session_busy && !acquisition.session_path.trim().is_empty(),
+        )
+        .clicked()
+        {
+            acquisition.start_session_import();
+            *notice = "Validación e importación de cookies.json en curso.".to_string();
+            ui.ctx().request_repaint();
+        }
+        if button(ui, p, "Buscar en LIVE Studio", false, !session_busy).clicked() {
+            acquisition.start_session_import_live_studio();
+            *notice = "Búsqueda de sesión JSON de TikTok LIVE Studio en curso.".to_string();
+            ui.ctx().request_repaint();
+        }
+        if button(ui, p, "Iniciar sesión QR", false, !qr_active).clicked() {
+            acquisition.start_qr_login();
+            *notice = "Flujo QR oficial de TikTok iniciado.".to_string();
+            ui.ctx().request_repaint();
+        }
+        if qr_active && button(ui, p, "Cancelar QR", false, true).clicked() {
+            acquisition.cancel_qr_login();
+            *notice = "Flujo QR cancelado.".to_string();
+            ui.ctx().request_repaint();
+        }
+    });
+    action_line(ui, p, &acquisition.session);
+    qr_panel(ui, p, acquisition);
+    ui.add_space(4.0);
+    ui.checkbox(
+        &mut acquisition.confirm_clear_session,
+        RichText::new("Confirmo eliminar el archivo local cookies.json")
+            .size(10.0)
+            .color(p.muted),
+    );
+    let can_clear =
+        !session_busy && AcquisitionState::can_clear_session(acquisition.confirm_clear_session);
+    if button(ui, p, "Limpiar sesión", false, can_clear).clicked() {
+        acquisition.start_session_clear();
+        *notice = "Sesión local eliminada.".to_string();
+        ui.ctx().request_repaint();
+    }
+}
+
+pub(crate) fn qr_panel(ui: &mut egui::Ui, p: &Palette, acquisition: &AcquisitionState) {
+    let qr = &acquisition.qr;
+    if qr.phase == crate::acquisition::QrPhase::Idle && qr.job.is_none() && qr.message.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    Frame::new()
+        .fill(p.panel_alt)
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(3)
+        .inner_margin(Margin::same(8))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new("ACCESO QR OFICIAL")
+                        .size(9.5)
+                        .strong()
+                        .color(p.muted),
+                );
+                status_badge(ui, p, qr.phase.label(), qr.phase.tone());
+            });
+            if !qr.message.is_empty() {
+                ui.label(
+                    RichText::new(redact_diagnostic_text(&qr.message))
+                        .size(10.0)
+                        .color(p.muted),
+                );
+            }
+            if let (Some(texture), Some([width, height])) = (&qr.texture, qr.image_size) {
+                let width_f = width.max(1) as f32;
+                let height_f = height.max(1) as f32;
+                let scale = (180.0 / width_f).min(1.0);
+                let size = Vec2::new(width_f * scale, height_f * scale);
+                ui.add_space(4.0);
+                ui.add(
+                    egui::Image::new(egui::load::SizedTexture::new(texture.id(), size))
+                        .fit_to_exact_size(size),
+                );
+            }
+        });
 }
 
 pub(crate) fn probe_block(ui: &mut egui::Ui, p: &Palette, title: &str, probe: &ProbeStatus) {
@@ -357,7 +549,13 @@ pub(crate) fn probe_block(ui: &mut egui::Ui, p: &Palette, title: &str, probe: &P
     }
 }
 
-pub(crate) fn room_pane(ui: &mut egui::Ui, p: &Palette, room: &mut RoomControls) {
+pub(crate) fn room_pane(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    room: &mut RoomControls,
+    runtime: &BackendRuntime,
+) {
+    let stream = runtime.stream_ui();
     card(ui, p, |ui| {
         ui.horizontal(|ui| {
             ui.label(
@@ -367,19 +565,35 @@ pub(crate) fn room_pane(ui: &mut egui::Ui, p: &Palette, room: &mut RoomControls)
                     .color(p.accent),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                status_badge(ui, p, room.phase.label(), room.phase.tone());
+                status_badge(ui, p, stream.phase.label(), stream.phase.tone());
             });
         });
-        ui.label(
-            RichText::new("Ensayo local de estados. No crea salas ni envía tráfico a TikTok; la emisión real sigue en la app estable.")
-                .size(11.0)
-                .color(p.muted),
-        );
+        if !stream.message.is_empty() {
+            ui.label(
+                RichText::new(redact_diagnostic_text(&stream.message))
+                    .size(11.0)
+                    .color(p.muted),
+            );
+        }
+        if !stream.blocked_reason.is_empty() {
+            ui.label(
+                RichText::new(format!("Bloqueada: {}", stream.blocked_reason))
+                    .size(10.0)
+                    .color(p.warn),
+            );
+        }
+        if !stream.error.is_empty() {
+            ui.label(
+                RichText::new(redact_diagnostic_text(&stream.error))
+                    .size(10.0)
+                    .color(p.bad),
+            );
+        }
         ui.add_space(4.0);
         hairline(ui, p);
         ui.add_space(6.0);
         let editable = matches!(
-            room.phase,
+            stream.phase,
             RoomPhase::Draft | RoomPhase::Ready | RoomPhase::Ended
         );
         ui.add_enabled_ui(editable, |ui| {
@@ -395,73 +609,88 @@ pub(crate) fn room_pane(ui: &mut egui::Ui, p: &Palette, room: &mut RoomControls)
             let width = ui.available_width();
             ui.add(
                 egui::TextEdit::singleline(&mut room.title)
-                    .hint_text("Título para la vista previa local")
+                    .hint_text("Título de la emisión en TikTok")
                     .desired_width(width),
+            );
+            ui.add_space(2.0);
+            ui.checkbox(
+                &mut room.dual_layout,
+                RichText::new("Diseño dual (landscape y portrait)").size(10.5),
             );
         });
         ui.add_space(6.0);
         let handle_ok = !room.handle.trim().is_empty();
+        let title_ok = !room.title.trim().is_empty();
+        let can_start = handle_ok && title_ok && !stream.busy;
         ui.horizontal_wrapped(|ui| {
-            if button(
-                ui,
-                p,
-                "Preparar",
-                false,
-                handle_ok && matches!(room.phase, RoomPhase::Draft | RoomPhase::Ended),
-            )
-            .clicked()
-            {
-                room.phase = RoomPhase::Ready;
+            if button(ui, p, "Consultar elegibilidad", false, !stream.busy).clicked() {
+                runtime.submit_stream(StreamAction::CheckEligibility);
+                ui.ctx().request_repaint();
             }
             if button(
                 ui,
                 p,
                 "Iniciar",
                 true,
-                matches!(room.phase, RoomPhase::Ready),
+                can_start && stream.eligibility_checked && stream.can_go_live,
             )
             .clicked()
             {
-                room.phase = RoomPhase::Live;
+                runtime.submit_stream(StreamAction::Start {
+                    title: room.title.clone(),
+                    dual_layout: room.dual_layout,
+                });
+                ui.ctx().request_repaint();
             }
             if button(
                 ui,
                 p,
                 "Pausar",
                 false,
-                matches!(room.phase, RoomPhase::Live),
+                !stream.busy && matches!(stream.phase, RoomPhase::Live),
             )
             .clicked()
             {
-                room.phase = RoomPhase::Paused;
+                runtime.submit_stream(StreamAction::Pause);
+                ui.ctx().request_repaint();
             }
             if button(
                 ui,
                 p,
                 "Reanudar",
                 false,
-                matches!(room.phase, RoomPhase::Paused),
+                !stream.busy && matches!(stream.phase, RoomPhase::Paused),
             )
             .clicked()
             {
-                room.phase = RoomPhase::Live;
+                runtime.submit_stream(StreamAction::Resume);
+                ui.ctx().request_repaint();
             }
             if button(
                 ui,
                 p,
                 "Finalizar",
                 false,
-                matches!(room.phase, RoomPhase::Live | RoomPhase::Paused),
+                !stream.busy && matches!(stream.phase, RoomPhase::Live | RoomPhase::Paused),
             )
             .clicked()
             {
-                room.phase = RoomPhase::Ended;
+                runtime.submit_stream(StreamAction::Stop);
+                ui.ctx().request_repaint();
             }
         });
+        if !stream.room_id.is_empty() {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(format!("Sala activa: {}", stream.room_id))
+                    .size(10.0)
+                    .color(p.text),
+            );
+        }
         ui.add_space(4.0);
         ui.label(
             RichText::new(
-                "El estado mostrado pertenece solo a esta shell nativa y se reinicia al cerrar.",
+                "Las operaciones de sala usan el backend compartido de la app estable: crear sala, arrancar/detener relés RTMP en 127.0.0.1:19350 y 127.0.0.1:19351, y cerrar la sala en TikTok.",
             )
             .size(9.5)
             .color(p.dim),
@@ -469,7 +698,12 @@ pub(crate) fn room_pane(ui: &mut egui::Ui, p: &Palette, room: &mut RoomControls)
     });
 }
 
-pub(crate) fn multichat_pane(ui: &mut egui::Ui, p: &Palette, chat: &mut ChatState) {
+pub(crate) fn multichat_pane(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    chat: &mut ChatState,
+    snapshot: &BackendSnapshot,
+) {
     card(ui, p, |ui| {
         ui.horizontal(|ui| {
             ui.label(
@@ -479,20 +713,28 @@ pub(crate) fn multichat_pane(ui: &mut egui::Ui, p: &Palette, chat: &mut ChatStat
                     .color(p.accent),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                badge(ui, p, "VISTA PREVIA LOCAL", Tone::Neutral);
+                let tone = if snapshot.connected {
+                    Tone::Good
+                } else {
+                    Tone::Bad
+                };
+                badge(ui, p, "SERVIDOR LOCAL", tone);
             });
         });
-        ui.label(
-            RichText::new("Recepción en tiempo real pendiente de conectar al servicio local. Los eventos mostrados son de ejemplo y los filtros solo afectan esta vista.")
-                .size(10.5)
-                .color(p.muted),
-        );
+        if !snapshot.error.is_empty() {
+            ui.label(
+                RichText::new(redact_diagnostic_text(&snapshot.error))
+                    .size(10.0)
+                    .color(p.muted),
+            );
+        }
         ui.add_space(4.0);
         hairline(ui, p);
         ui.add_space(6.0);
 
-        let total = DEMO_FEED.len();
-        let visible = DEMO_FEED
+        let feed = &snapshot.feed;
+        let total = feed.len();
+        let visible = feed
             .iter()
             .filter(|item| feed_item_visible(item, chat))
             .count();
@@ -535,11 +777,18 @@ pub(crate) fn multichat_pane(ui: &mut egui::Ui, p: &Palette, chat: &mut ChatStat
                 .inner_margin(Margin::symmetric(10, 10))
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
-                    ui.label(RichText::new("Vista en pausa").size(11.0).strong().color(p.warn));
                     ui.label(
-                        RichText::new("La lista de ejemplo queda congelada. Pulsa Reanudar para volver a mostrarla.")
-                            .size(10.5)
-                            .color(p.muted),
+                        RichText::new("Vista en pausa")
+                            .size(11.0)
+                            .strong()
+                            .color(p.warn),
+                    );
+                    ui.label(
+                        RichText::new(
+                            "El feed queda congelado. Pulsa Reanudar para volver a mostrarlo.",
+                        )
+                        .size(10.5)
+                        .color(p.muted),
                     );
                 });
         } else if visible == 0 {
@@ -552,7 +801,7 @@ pub(crate) fn multichat_pane(ui: &mut egui::Ui, p: &Palette, chat: &mut ChatStat
                     ui.set_min_width(ui.available_width());
                     ui.label(RichText::new("Sin eventos para estos filtros").size(11.0).color(p.muted));
                     ui.label(
-                        RichText::new("Cambia las pestañas o desactiva algún filtro para recuperar los ejemplos.")
+                        RichText::new("Cambia las pestañas o desactiva algún filtro para recuperar los eventos del servidor local.")
                             .size(10.5)
                             .color(p.dim),
                     );
@@ -563,10 +812,7 @@ pub(crate) fn multichat_pane(ui: &mut egui::Ui, p: &Palette, chat: &mut ChatStat
                 .max_height(324.0)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    for item in DEMO_FEED
-                        .iter()
-                        .filter(|item| feed_item_visible(item, chat))
-                    {
+                    for item in feed.iter().filter(|item| feed_item_visible(item, chat)) {
                         feed_row(ui, p, item);
                         ui.add_space(4.0);
                     }
@@ -574,14 +820,14 @@ pub(crate) fn multichat_pane(ui: &mut egui::Ui, p: &Palette, chat: &mut ChatStat
         }
         ui.add_space(4.0);
         ui.label(
-            RichText::new("Los filtros de servidor, el reinicio de ranking por sala y la captura real siguen en la app estable.")
+            RichText::new("Feed en tiempo real desde /api/multichat/history del servidor local; los filtros se aplican localmente sobre los eventos recibidos.")
                 .size(9.5)
                 .color(p.dim),
         );
     });
 }
 
-pub(crate) fn feed_row(ui: &mut egui::Ui, p: &Palette, item: &DemoMessage) {
+pub(crate) fn feed_row(ui: &mut egui::Ui, p: &Palette, item: &FeedMessage) {
     Frame::new()
         .fill(p.panel_alt)
         .stroke(Stroke::new(1.0, p.border))
@@ -590,14 +836,19 @@ pub(crate) fn feed_row(ui: &mut egui::Ui, p: &Palette, item: &DemoMessage) {
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(mono(item.time, 9.5, p.dim));
-                ui.label(RichText::new(item.user).size(11.0).strong().color(p.text));
+                ui.label(mono(item.time.clone(), 9.5, p.dim));
+                ui.label(
+                    RichText::new(item.user.clone())
+                        .size(11.0)
+                        .strong()
+                        .color(p.text),
+                );
                 badge(ui, p, item.kind.label(), item.kind.tone());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(RichText::new(item.audience.label()).size(9.5).color(p.dim));
                 });
             });
-            ui.label(RichText::new(item.body).size(10.5).color(p.muted));
+            ui.label(RichText::new(item.body.clone()).size(10.5).color(p.muted));
         });
 }
 
@@ -751,7 +1002,7 @@ pub(crate) fn hud_pane(ui: &mut egui::Ui, p: &Palette, hud: &mut HudState) {
             for platform in &mut hud.preview_platforms {
                 ui.checkbox(
                     &mut platform.connected,
-                    RichText::new(platform.name).size(10.5),
+                    RichText::new(platform.name.clone()).size(10.5),
                 );
                 ui.label(mono(format!("(muestra {})", platform.viewers), 9.5, p.dim));
             }
@@ -771,11 +1022,6 @@ pub(crate) fn hud_pane(ui: &mut egui::Ui, p: &Palette, hud: &mut HudState) {
         });
         ui.label(
             RichText::new(hud.last_action.as_str())
-                .size(9.5)
-                .color(p.dim),
-        );
-        ui.label(
-            RichText::new("Sin conexión al proceso HUD real: ventana, opacidad y geometría definitivas siguen en la app estable.")
                 .size(9.5)
                 .color(p.dim),
         );
@@ -856,7 +1102,7 @@ pub(crate) fn hud_preview(ui: &mut egui::Ui, p: &Palette, hud: &HudState) {
                     painter.text(
                         Pos2::new(left, row_y),
                         Align2::LEFT_TOP,
-                        *name,
+                        name.clone(),
                         FontId::proportional(10.0),
                         dim,
                     );

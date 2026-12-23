@@ -1,8 +1,12 @@
+use crate::acquisition::AcquisitionState;
+use crate::backend::{BackendCommand, BackendRuntime, BackendSnapshot};
 use crate::model::*;
 use crate::relay_diag::*;
 use crate::shell::NativeDesktop;
 use crate::ui::*;
-use eframe::egui::{self, Align, Frame, Layout, Margin, RichText, ScrollArea, Sense, Stroke};
+use eframe::egui::{
+    self, Align, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Vec2,
+};
 
 impl NativeDesktop {
     pub(crate) fn scene_workspace(
@@ -10,9 +14,10 @@ impl NativeDesktop {
         ui: &mut egui::Ui,
         p: &Palette,
         status: &BackendStatus,
+        snapshot: &BackendSnapshot,
     ) {
-        let enabled_rules = self.rules.iter().filter(|rule| rule.enabled).count();
-        let alert_rules = self
+        let enabled_rules = snapshot.rules.iter().filter(|rule| rule.enabled).count();
+        let alert_rules = snapshot
             .rules
             .iter()
             .filter(|rule| rule.enabled && rule.action.to_ascii_lowercase().contains("alerta"))
@@ -20,8 +25,8 @@ impl NativeDesktop {
         let metrics = [
             MetricCard {
                 label: "REGLAS ACTIVAS",
-                value: format!("{enabled_rules}/{}", self.rules.len()),
-                detail: "lista unificada local".to_string(),
+                value: format!("{enabled_rules}/{}", snapshot.rules.len()),
+                detail: "servidor local /api/multichat/rules".to_string(),
                 tone: if enabled_rules > 0 {
                     Tone::Good
                 } else {
@@ -39,9 +44,9 @@ impl NativeDesktop {
                 },
             },
             MetricCard {
-                label: "MEDIA DE EJEMPLO",
-                value: DEMO_MEDIA.len().to_string(),
-                detail: "referencias de inventario".to_string(),
+                label: "MEDIA",
+                value: snapshot.media.len().to_string(),
+                detail: "archivos del servidor local /api/media".to_string(),
                 tone: Tone::Neutral,
             },
             MetricCard {
@@ -54,28 +59,39 @@ impl NativeDesktop {
         metric_cards(ui, p, &metrics);
         ui.add_space(8.0);
 
-        let rules = &mut self.rules;
-        let ranking = &mut self.ranking;
-        let ranking_notice = &mut self.ranking_notice;
-        let notice = &mut self.notice;
+        let ranking_notice = &snapshot.ranking_notice;
         if ui.available_width() >= 780.0 {
             ui.columns(2, |cols| {
-                rules_pane(&mut cols[0], p, &mut *rules);
+                rules_pane(&mut cols[0], p, &self.runtime, &snapshot.rules);
                 cols[0].add_space(8.0);
                 actions_pane(&mut cols[0], p);
-                media_ranking_pane(&mut cols[1], p, &mut *ranking, &mut *ranking_notice);
+                media_ranking_pane(
+                    &mut cols[1],
+                    p,
+                    &self.runtime,
+                    &snapshot.media,
+                    &snapshot.ranking,
+                    ranking_notice,
+                );
             });
         } else {
-            rules_pane(ui, p, &mut *rules);
+            rules_pane(ui, p, &self.runtime, &snapshot.rules);
             ui.add_space(8.0);
             actions_pane(ui, p);
             ui.add_space(8.0);
-            media_ranking_pane(ui, p, &mut *ranking, &mut *ranking_notice);
+            media_ranking_pane(
+                ui,
+                p,
+                &self.runtime,
+                &snapshot.media,
+                &snapshot.ranking,
+                ranking_notice,
+            );
         }
         ui.add_space(8.0);
 
         let base = service_url(status);
-        overlays_pane(ui, p, &base, &mut *notice);
+        overlays_pane(ui, p, &base, &mut self.notice);
     }
 
     pub(crate) fn system_workspace(
@@ -83,6 +99,7 @@ impl NativeDesktop {
         ui: &mut egui::Ui,
         p: &Palette,
         status: &BackendStatus,
+        snapshot: &BackendSnapshot,
     ) {
         let metrics = [
             MetricCard {
@@ -121,35 +138,63 @@ impl NativeDesktop {
                 detail: "Rust + egui · eframe".to_string(),
                 tone: Tone::Neutral,
             },
+            MetricCard {
+                label: "ACTUALIZACIONES",
+                value: if snapshot.update_check.available {
+                    "Disponible"
+                } else {
+                    "Actualizada"
+                }
+                .to_string(),
+                detail: format!("canal {}", snapshot.update_channel),
+                tone: if snapshot.update_check.available {
+                    Tone::Accent
+                } else {
+                    Tone::Neutral
+                },
+            },
         ];
         metric_cards(ui, p, &metrics);
         ui.add_space(8.0);
 
         let dark = &mut self.dark;
         let notice = &mut self.notice;
+        let acquisition = &mut self.acquisition;
         if ui.available_width() >= 780.0 {
             ui.columns(2, |cols| {
                 appearance_pane(&mut cols[0], p, &mut *dark);
-                session_pane(&mut cols[1], p, status);
+                session_pane(&mut cols[1], p, status, acquisition, notice);
             });
             ui.add_space(8.0);
             ui.columns(2, |cols| {
-                diagnostics_pane(&mut cols[0], p, status, *dark, self.workspace, &mut *notice);
-                shortcuts_pane(&mut cols[1], p);
+                diagnostics_pane(&mut cols[0], p, status, *dark, self.workspace, notice);
+                updates_pane(&mut cols[1], p, &self.runtime, &snapshot, notice);
+            });
+            ui.add_space(8.0);
+            ui.columns(2, |cols| {
+                shortcuts_pane(&mut cols[0], p);
+                cols[1].add_space(8.0);
             });
         } else {
             appearance_pane(ui, p, &mut *dark);
             ui.add_space(8.0);
-            session_pane(ui, p, status);
+            session_pane(ui, p, status, acquisition, notice);
             ui.add_space(8.0);
-            diagnostics_pane(ui, p, status, *dark, self.workspace, &mut *notice);
+            diagnostics_pane(ui, p, status, *dark, self.workspace, notice);
+            ui.add_space(8.0);
+            updates_pane(ui, p, &self.runtime, &snapshot, notice);
             ui.add_space(8.0);
             shortcuts_pane(ui, p);
         }
     }
 }
 
-pub(crate) fn rules_pane(ui: &mut egui::Ui, p: &Palette, rules: &mut [AutomationRule]) {
+pub(crate) fn rules_pane(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    runtime: &BackendRuntime,
+    rules: &[AutomationRule],
+) {
     card(ui, p, |ui| {
         let active = rules.iter().filter(|rule| rule.enabled).count();
         ui.horizontal(|ui| {
@@ -169,15 +214,14 @@ pub(crate) fn rules_pane(ui: &mut egui::Ui, p: &Palette, rules: &mut [Automation
             });
         });
         ui.label(
-            RichText::new("Disparadores y acciones en una sola lista local. Los cambios solo viven en esta shell.")
+            RichText::new("Reglas del servidor local. Marca o desmarca para activar o desactivar cada regla; el cambio se guarda en /api/multichat/rules.")
                 .size(11.0)
                 .color(p.muted),
         );
         ui.add_space(4.0);
         hairline(ui, p);
         ui.add_space(6.0);
-        for rule in rules.iter_mut() {
-            let name = rule.name;
+        for rule in rules {
             let enabled_now = rule.enabled;
             let label_color = if enabled_now { p.text } else { p.muted };
             Frame::new()
@@ -188,21 +232,31 @@ pub(crate) fn rules_pane(ui: &mut egui::Ui, p: &Palette, rules: &mut [Automation
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.checkbox(
-                            &mut rule.enabled,
-                            RichText::new(name).size(11.5).strong().color(label_color),
+                        ui.label(
+                            RichText::new(&rule.name)
+                                .size(11.5)
+                                .strong()
+                                .color(label_color),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             badge(
                                 ui,
                                 p,
-                                rule.trigger,
+                                &rule.trigger,
                                 if enabled_now {
                                     Tone::Accent
                                 } else {
                                     Tone::Neutral
                                 },
                             );
+                            let enabled_text = if enabled_now { "Desactivar" } else { "Activar" };
+                            if mini_button(ui, p, enabled_text).clicked() {
+                                runtime.send(BackendCommand::ToggleRule {
+                                    id: rule.id.clone(),
+                                    enabled: !enabled_now,
+                                });
+                                ui.ctx().request_repaint();
+                            }
                         });
                     });
                     ui.label(
@@ -214,7 +268,7 @@ pub(crate) fn rules_pane(ui: &mut egui::Ui, p: &Palette, rules: &mut [Automation
             ui.add_space(4.0);
         }
         ui.label(
-            RichText::new("El motor real de reglas y acciones sigue en la app estable; aquí no se ejecutan automatizaciones.")
+            RichText::new("El motor de reglas del servidor local evalúa cada evento y dispara las acciones configuradas para los overlays de OBS.")
                 .size(9.5)
                 .color(p.dim),
         );
@@ -229,7 +283,7 @@ pub(crate) fn actions_pane(ui: &mut egui::Ui, p: &Palette) {
         ),
         (
             "Soundboard",
-            "Atajos globales y reproducción local en la app estable.",
+            "Atajos globales y reproducción en la app estable.",
         ),
         (
             "Puntos y ranking",
@@ -249,11 +303,11 @@ pub(crate) fn actions_pane(ui: &mut egui::Ui, p: &Palette) {
                     .color(p.accent),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                badge(ui, p, "CATÁLOGO DELEGADO", Tone::Neutral);
+                badge(ui, p, "CATÁLOGO DE REGLAS", Tone::Neutral);
             });
         });
         ui.label(
-            RichText::new("Acciones disponibles para reglas y soundboard. La ejecución real permanece en la app estable.")
+            RichText::new("Acciones disponibles para las reglas del servidor local y el soundboard de la app estable.")
                 .size(11.0)
                 .color(p.muted),
         );
@@ -268,19 +322,16 @@ pub(crate) fn actions_pane(ui: &mut egui::Ui, p: &Palette) {
             });
         }
         ui.add_space(2.0);
-        ui.label(
-            RichText::new("Esta shell no dispara acciones ni reproduce audio; declara las acciones para la transición.")
-                .size(9.5)
-                .color(p.dim),
-        );
     });
 }
 
 pub(crate) fn media_ranking_pane(
     ui: &mut egui::Ui,
     p: &Palette,
-    ranking: &mut [RankEntry],
-    ranking_notice: &mut String,
+    runtime: &BackendRuntime,
+    media: &[MediaItem],
+    ranking: &[RankEntry],
+    ranking_notice: &str,
 ) {
     card(ui, p, |ui| {
         ui.horizontal(|ui| {
@@ -291,34 +342,42 @@ pub(crate) fn media_ranking_pane(
                     .color(p.accent),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                badge(ui, p, "CATÁLOGO DE EJEMPLO", Tone::Neutral);
+                badge(ui, p, "SERVIDOR LOCAL", Tone::Neutral);
             });
         });
         ui.label(
-            RichText::new("Inventario de referencia para alertas y media. Los archivos reales los sirve el servidor local.")
+            RichText::new("Archivos de media y alertas servidos por el servidor local a través de /api/media y /media/:file.")
                 .size(11.0)
                 .color(p.muted),
         );
         ui.add_space(4.0);
         hairline(ui, p);
         ui.add_space(6.0);
-        for item in &DEMO_MEDIA {
-            Frame::new()
-                .fill(p.panel_alt)
-                .stroke(Stroke::new(1.0, p.border))
-                .corner_radius(3)
-                .inner_margin(Margin::symmetric(8, 5))
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        badge(ui, p, item.kind, Tone::Neutral);
-                        ui.label(RichText::new(item.name).size(10.5).color(p.text));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(mono(item.meta, 9.5, p.dim));
+        if media.is_empty() {
+            ui.label(
+                RichText::new("Sin media en la biblioteca del servidor local.")
+                    .size(10.5)
+                    .color(p.muted),
+            );
+        } else {
+            for item in media {
+                Frame::new()
+                    .fill(p.panel_alt)
+                    .stroke(Stroke::new(1.0, p.border))
+                    .corner_radius(3)
+                    .inner_margin(Margin::symmetric(8, 5))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            badge(ui, p, &item.kind, Tone::Neutral);
+                            ui.label(RichText::new(&item.name).size(10.5).color(p.text));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(mono(&item.meta, 9.5, p.dim));
+                            });
                         });
                     });
-                });
-            ui.add_space(4.0);
+                ui.add_space(4.0);
+            }
         }
 
         ui.add_space(2.0);
@@ -333,32 +392,37 @@ pub(crate) fn media_ranking_pane(
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if mini_button(ui, p, "Reiniciar ranking").clicked() {
-                    for entry in ranking.iter_mut() {
-                        entry.points = 0;
-                    }
-                    *ranking_notice =
-                        "Reinicio local por sala aplicado al ranking de ejemplo.".to_string();
+                    runtime.send(BackendCommand::ResetRanking);
+                    ui.ctx().request_repaint();
                 }
             });
         });
-        for (index, entry) in ranking.iter().enumerate() {
-            ui.horizontal(|ui| {
-                ui.label(mono(format!("{:02}", index + 1), 10.0, p.dim));
-                ui.label(RichText::new(entry.name).size(11.0).color(p.text));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(mono(entry.points.to_string(), 11.0, p.text));
+        if ranking.is_empty() {
+            ui.label(
+                RichText::new("Sin puntos de sala registrados en el servidor local.")
+                    .size(10.5)
+                    .color(p.muted),
+            );
+        } else {
+            for (index, entry) in ranking.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(mono(format!("{:02}", index + 1), 10.0, p.dim));
+                    ui.label(RichText::new(&entry.name).size(11.0).color(p.text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(mono(entry.points.to_string(), 11.0, p.text));
+                    });
                 });
-            });
+            }
+        }
+        if !ranking_notice.is_empty() {
+            ui.label(RichText::new(ranking_notice).size(9.5).color(p.muted));
         }
         ui.label(
-            RichText::new(ranking_notice.as_str())
-                .size(9.5)
-                .color(p.muted),
-        );
-        ui.label(
-            RichText::new("Contrato conservado: los rankings se reinician por sala; esta acción solo reinicia los puntos de ejemplo.")
-                .size(9.5)
-                .color(p.dim),
+            RichText::new(
+                "Contrato conservado: los rankings se reinician por sala en el servidor local.",
+            )
+            .size(9.5)
+            .color(p.dim),
         );
     });
 }
@@ -542,7 +606,13 @@ pub(crate) fn info_line(ui: &mut egui::Ui, p: &Palette, label: &str, value: &str
     });
 }
 
-pub(crate) fn session_pane(ui: &mut egui::Ui, p: &Palette, status: &BackendStatus) {
+pub(crate) fn session_pane(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    status: &BackendStatus,
+    acquisition: &mut AcquisitionState,
+    notice: &mut String,
+) {
     card(ui, p, |ui| {
         ui.horizontal(|ui| {
             ui.label(
@@ -561,7 +631,7 @@ pub(crate) fn session_pane(ui: &mut egui::Ui, p: &Palette, status: &BackendStatu
             });
         });
         ui.label(
-            RichText::new("Solo se comprueba la presencia del archivo de sesión; nunca se leen ni muestran valores de cookies.")
+            RichText::new("Importa y valida cookies.json, usa el flujo QR oficial o limpia la sesión con confirmación. Los valores nunca se leen ni se muestran.")
                 .size(11.0)
                 .color(p.muted),
         );
@@ -591,8 +661,12 @@ pub(crate) fn session_pane(ui: &mut egui::Ui, p: &Palette, status: &BackendStatu
             ui,
             p,
             "Login:",
-            "WebView2 efímero reservado para la app estable; esta shell no abre sesión.",
+            "flujo QR oficial en la shell o importación local validada.",
         );
+        ui.add_space(6.0);
+        hairline(ui, p);
+        ui.add_space(6.0);
+        crate::live_control::session_controls(ui, p, acquisition, notice);
         ui.add_space(4.0);
         ui.label(
             RichText::new(
@@ -704,6 +778,178 @@ pub(crate) fn shortcuts_pane(ui: &mut egui::Ui, p: &Palette) {
             RichText::new("Los atajos globales del soundboard y del HUD siguen registrados en la app estable. Esta shell no captura teclas fuera de su ventana.")
                 .size(10.0)
                 .color(p.muted),
+        );
+    });
+}
+
+pub(crate) fn updates_pane(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    runtime: &BackendRuntime,
+    snapshot: &BackendSnapshot,
+    notice: &mut String,
+) {
+    card(ui, p, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("ACTUALIZACIONES · GITHUB RELEASES")
+                    .size(10.0)
+                    .strong()
+                    .color(p.accent),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let tone = if snapshot.update_check.available {
+                    Tone::Accent
+                } else {
+                    Tone::Neutral
+                };
+                badge(ui, p, &snapshot.update_channel, tone);
+            });
+        });
+        ui.label(
+            RichText::new("Consulta https://github.com/vxnez/AFK-LiveDesk/releases y respeta el contrato de etiquetas canary-<YYYYMMDD>-<slug>-<HHMM>. El servidor local descarga el instalador y la shell lo ejecuta.")
+                .size(10.5)
+                .color(p.muted),
+        );
+        ui.add_space(4.0);
+        hairline(ui, p);
+        ui.add_space(6.0);
+
+        let check = &snapshot.update_check;
+        let install = &snapshot.update_install;
+
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Versión instalada:")
+                    .size(10.0)
+                    .color(p.muted),
+            );
+            ui.label(mono(&check.current_version, 10.0, p.text));
+        });
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Última etiqueta:").size(10.0).color(p.muted));
+            if check.latest_tag.is_empty() {
+                ui.label(mono("ninguna", 10.0, p.dim));
+            } else {
+                ui.label(mono(&check.latest_tag, 10.0, p.text));
+            }
+        });
+        ui.add_space(2.0);
+        if !check.notes.is_empty() {
+            ui.label(RichText::new(&check.notes).size(9.5).color(p.muted));
+            ui.add_space(2.0);
+        }
+        if !check.error.is_empty() {
+            ui.label(
+                RichText::new(redact_diagnostic_text(&check.error))
+                    .size(9.5)
+                    .color(p.warn),
+            );
+            ui.add_space(2.0);
+        }
+
+        let available = check.available && !check.latest_tag.is_empty();
+        let already_downloading = install.status == "downloading" || install.status == "downloaded";
+
+        ui.horizontal_wrapped(|ui| {
+            if mini_button(ui, p, "Comprobar actualizaciones").clicked() {
+                runtime.send(BackendCommand::CheckUpdates);
+                ui.ctx().request_repaint();
+            }
+            if available && !already_downloading {
+                if mini_button(ui, p, "Descargar instalador").clicked() {
+                    runtime.send(BackendCommand::DownloadUpdate);
+                    ui.ctx().request_repaint();
+                }
+            }
+            if mini_button(ui, p, "Abrir carpeta de descargas").clicked() {
+                if let Err(error) =
+                    afklivedesk_tauri_desktop::updates::reveal_package(&install.file_path)
+                {
+                    *notice = format!("No se pudo abrir la carpeta: {error}");
+                } else {
+                    *notice = "Carpeta de descargas abierta.".to_string();
+                }
+                ui.ctx().request_repaint();
+            }
+        });
+        ui.add_space(4.0);
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Canal:").size(10.0).color(p.muted));
+            let canary_selected = snapshot.update_channel == "canary";
+            let stable_selected = snapshot.update_channel == "stable";
+            if ui
+                .selectable_label(canary_selected, RichText::new("canary").size(10.0))
+                .clicked()
+                && !canary_selected
+            {
+                runtime.send(BackendCommand::SetUpdateChannel("canary".to_string()));
+                ui.ctx().request_repaint();
+            }
+            if ui
+                .selectable_label(stable_selected, RichText::new("estable").size(10.0))
+                .clicked()
+                && !stable_selected
+            {
+                runtime.send(BackendCommand::SetUpdateChannel("estable".to_string()));
+                ui.ctx().request_repaint();
+            }
+            ui.label(
+                RichText::new(
+                    "Las etiquéticas canary siguen el contrato <canary>-<YYYYMMDD>-<slug>-<HHMM>.",
+                )
+                .size(8.5)
+                .color(p.dim),
+            );
+        });
+
+        ui.add_space(4.0);
+        if !install.status.is_empty() && install.status != "idle" {
+            ui.label(
+                RichText::new(format!("Estado: {}", install.status))
+                    .size(10.0)
+                    .color(p.text),
+            );
+        }
+        if !install.message.is_empty() {
+            ui.label(RichText::new(&install.message).size(10.0).color(p.muted));
+        }
+        if install.percent > 0.0 && install.percent < 100.0 {
+            ui.add_space(2.0);
+            let progress = install.percent.clamp(0.0, 100.0) / 100.0;
+            let bar_rect = ui.available_rect_before_wrap();
+            let desired_width = bar_rect.width();
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(desired_width, 6.0), Sense::hover());
+            let painter = ui.painter_at(rect);
+            painter.rect_filled(rect, 2, p.border);
+            let fill_width = rect.width() * progress as f32;
+            if fill_width > 1.0 {
+                let fill =
+                    Rect::from_min_size(rect.left_top(), Vec2::new(fill_width, rect.height()));
+                painter.rect_filled(fill, 2, p.accent);
+            }
+        }
+        if !install.tag.is_empty() && install.checksum_verified {
+            ui.label(
+                RichText::new(format!("Descargado y verificado: {}", install.tag))
+                    .size(9.5)
+                    .color(p.good),
+            );
+        }
+        if !install.asset_name.is_empty() {
+            ui.label(
+                RichText::new(format!("Archivo: {}", install.asset_name))
+                    .monospace()
+                    .size(9.0)
+                    .color(p.muted),
+            );
+        }
+        ui.label(
+            RichText::new("Ejecutar el instalador cierra la shell y deja que el instalador reemplace los binarios (actualización in situ).")
+                .size(9.0)
+                .color(p.dim),
         );
     });
 }

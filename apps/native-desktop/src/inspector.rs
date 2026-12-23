@@ -1,3 +1,4 @@
+use crate::acquisition::AcquisitionState;
 use crate::model::*;
 use crate::relay_diag::*;
 use crate::ui::*;
@@ -7,6 +8,7 @@ pub(crate) fn inspector_panel(
     ui: &mut egui::Ui,
     p: &Palette,
     status: &BackendStatus,
+    acquisition: &AcquisitionState,
     dark: bool,
     workspace: Workspace,
     hud: &HudState,
@@ -146,6 +148,49 @@ pub(crate) fn inspector_panel(
                 Some(status.session.state.tone()),
             );
 
+            ui.add_space(8.0);
+            hairline(ui, p);
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("ACCIONES DE ADQUISICIÓN")
+                    .size(9.5)
+                    .strong()
+                    .color(p.muted),
+            );
+            detail_row(
+                ui,
+                p,
+                "ffmpeg",
+                acquisition.ffmpeg.phase.label(),
+                true,
+                Some(acquisition.ffmpeg.phase.tone()),
+            );
+            detail_row(
+                ui,
+                p,
+                "SDK local",
+                acquisition.sdk.phase.label(),
+                true,
+                Some(acquisition.sdk.phase.tone()),
+            );
+            detail_row(
+                ui,
+                p,
+                "Sesión",
+                acquisition.qr.phase.label(),
+                true,
+                Some(acquisition.qr.phase.tone()),
+            );
+            if !acquisition.qr.message.is_empty() {
+                ui.label(
+                    RichText::new(redact_diagnostic_text(&acquisition.qr.message))
+                        .size(9.5)
+                        .color(p.dim),
+                );
+            }
+            if let Some(size) = acquisition.qr.image_size {
+                ui.label(mono(format!("QR {} x {}", size[0], size[1]), 9.5, p.dim));
+            }
             ui.add_space(8.0);
             hairline(ui, p);
             ui.add_space(4.0);

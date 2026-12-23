@@ -9,7 +9,7 @@ mod server;
 mod shortcuts;
 mod startup;
 pub mod tiktok_rtmp;
-mod updates;
+pub mod updates;
 
 use crate::server::ServerBootState;
 use crate::tiktok_rtmp::TikTokLiveState;

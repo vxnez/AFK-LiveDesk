@@ -1,6 +1,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::acquisition::AcquisitionState;
+use crate::backend::{start_backend, BackendRuntime, Sidecar};
 use crate::inspector::inspector_panel;
 use crate::menu;
 use crate::model::*;
@@ -15,14 +17,14 @@ pub(crate) struct NativeDesktop {
     pub(crate) dark: bool,
     pub(crate) inspector_open: bool,
     pub(crate) backend: Arc<Mutex<BackendStatus>>,
+    pub(crate) runtime: BackendRuntime,
+    pub(crate) _sidecar: Option<Sidecar>,
     pub(crate) chat: ChatState,
     pub(crate) hud: HudState,
     pub(crate) room: RoomControls,
-    pub(crate) rules: Vec<AutomationRule>,
-    pub(crate) ranking: Vec<RankEntry>,
-    pub(crate) ranking_notice: String,
     pub(crate) notice: String,
     pub(crate) menu_submenu_open: bool,
+    pub(crate) acquisition: AcquisitionState,
 }
 
 // ---------------------------------------------------------------------------
@@ -34,19 +36,20 @@ impl NativeDesktop {
         apply_theme(&context.egui_ctx, true);
         let backend = Arc::new(Mutex::new(BackendStatus::default()));
         start_backend_monitor(Arc::clone(&backend));
+        let (runtime, sidecar) = start_backend(&backend);
         Self {
             workspace: Workspace::Live,
             dark: true,
             inspector_open: true,
             backend,
+            runtime,
+            _sidecar: sidecar,
             chat: ChatState::default(),
             hud: HudState::default(),
             room: RoomControls::default(),
-            rules: default_rules(),
-            ranking: default_ranking(),
-            ranking_notice: "Los rankings se reinician por sala.".to_string(),
             notice: String::new(),
             menu_submenu_open: false,
+            acquisition: AcquisitionState::new(),
         }
     }
 
@@ -309,12 +312,14 @@ impl NativeDesktop {
 impl eframe::App for NativeDesktop {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.handle_shortcuts(ui);
+        self.acquisition.poll(ui.ctx(), &self.backend);
         let palette = Palette::for_mode(self.dark);
         let status = self
             .backend
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .clone();
+        let snapshot = self.runtime.snapshot();
 
         egui::Panel::left("native-rail")
             .resizable(false)
@@ -365,7 +370,15 @@ impl eframe::App for NativeDesktop {
                     .inner_margin(Margin::same(12)),
             )
             .show_collapsible(ui, &mut inspector_open, |ui| {
-                inspector_panel(ui, &palette, &status, self.dark, self.workspace, &self.hud)
+                inspector_panel(
+                    ui,
+                    &palette,
+                    &status,
+                    &self.acquisition,
+                    self.dark,
+                    self.workspace,
+                    &self.hud,
+                )
             });
         self.inspector_open = inspector_open;
         if let Some(inner) = inspector_response {
@@ -384,10 +397,16 @@ impl eframe::App for NativeDesktop {
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         match workspace {
-                            Workspace::Live => self.live_workspace(ui, &palette, &status),
+                            Workspace::Live => {
+                                self.live_workspace(ui, &palette, &status, &snapshot)
+                            }
                             Workspace::Broadcast => self.broadcast_workspace(ui, &palette, &status),
-                            Workspace::Scene => self.scene_workspace(ui, &palette, &status),
-                            Workspace::System => self.system_workspace(ui, &palette, &status),
+                            Workspace::Scene => {
+                                self.scene_workspace(ui, &palette, &status, &snapshot)
+                            }
+                            Workspace::System => {
+                                self.system_workspace(ui, &palette, &status, &snapshot)
+                            }
                         }
                         ui.add_space(8.0);
                     });

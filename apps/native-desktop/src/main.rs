@@ -1,3 +1,7 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod acquisition;
+mod backend;
 mod inspector;
 mod live_control;
 mod menu;
@@ -139,7 +143,7 @@ mod tests {
     #[test]
     fn hud_summary_only_counts_connected_platforms_and_stays_neutral_without_sources() {
         let idle = [PreviewPlatform {
-            name: "TikTok",
+            name: "TikTok".to_string(),
             connected: false,
             viewers: 1240,
         }];
@@ -149,32 +153,35 @@ mod tests {
 
         let mixed = [
             PreviewPlatform {
-                name: "TikTok",
+                name: "TikTok".to_string(),
                 connected: false,
                 viewers: 1240,
             },
             PreviewPlatform {
-                name: "Twitch",
+                name: "Twitch".to_string(),
                 connected: true,
                 viewers: 40,
             },
             PreviewPlatform {
-                name: "Kick",
+                name: "Kick".to_string(),
                 connected: true,
                 viewers: 60,
             },
             PreviewPlatform {
-                name: "YouTube",
+                name: "YouTube".to_string(),
                 connected: true,
                 viewers: 0,
             },
         ];
         let summary = summarize_hud_viewers(&mixed);
         assert_eq!(summary.total, Some(100));
-        assert_eq!(summary.platforms, vec![("Twitch", 40), ("Kick", 60)]);
+        assert_eq!(
+            summary.platforms,
+            vec![("Twitch".to_string(), 40), ("Kick".to_string(), 60)]
+        );
 
         let zero_only = [PreviewPlatform {
-            name: "Twitch",
+            name: "Twitch".to_string(),
             connected: true,
             viewers: 0,
         }];
@@ -196,19 +203,68 @@ mod tests {
 
     #[test]
     fn feed_filters_hide_configured_message_kinds() {
+        let feed = [
+            FeedMessage {
+                id: "1".to_string(),
+                platform: "tiktok".to_string(),
+                user: "luna".to_string(),
+                body: "Hola".to_string(),
+                kind: FeedKind::Chat,
+                audience: Audience::Follower,
+                time: "12:04".to_string(),
+            },
+            FeedMessage {
+                id: "2".to_string(),
+                platform: "twitch".to_string(),
+                user: "mateo".to_string(),
+                body: "Envió Rosa x5".to_string(),
+                kind: FeedKind::Gift,
+                audience: Audience::Friend,
+                time: "12:05".to_string(),
+            },
+            FeedMessage {
+                id: "3".to_string(),
+                platform: "kick".to_string(),
+                user: "sofia".to_string(),
+                body: "Empezó a seguir".to_string(),
+                kind: FeedKind::Follow,
+                audience: Audience::Follower,
+                time: "12:06".to_string(),
+            },
+            FeedMessage {
+                id: "4".to_string(),
+                platform: "youtube".to_string(),
+                user: "visitante".to_string(),
+                body: "Hola".to_string(),
+                kind: FeedKind::Chat,
+                audience: Audience::Stranger,
+                time: "12:07".to_string(),
+            },
+        ];
         let mut chat = ChatState {
             hide_gifts: true,
             hide_follows: true,
             ..ChatState::default()
         };
-        assert!(!DEMO_FEED
+        assert!(!feed
             .iter()
             .any(|item| item.kind == FeedKind::Gift && feed_item_visible(item, &chat)));
-        assert!(!DEMO_FEED
+        assert!(!feed
             .iter()
             .any(|item| item.kind == FeedKind::Follow && feed_item_visible(item, &chat)));
+        chat.hide_gifts = false;
+        chat.hide_follows = false;
+        chat.hide_strangers = true;
+        assert!(!feed
+            .iter()
+            .any(|item| item.audience == Audience::Stranger && feed_item_visible(item, &chat)));
+        chat.hide_strangers = false;
+        chat.filter = FeedFilter::Followers;
+        assert!(!feed
+            .iter()
+            .any(|item| item.audience == Audience::Stranger && feed_item_visible(item, &chat)));
         chat.filter = FeedFilter::Friends;
-        assert!(DEMO_FEED
+        assert!(feed
             .iter()
             .filter(|item| feed_item_visible(item, &chat))
             .all(|item| item.audience == Audience::Friend));

@@ -126,7 +126,7 @@ impl Workspace {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ProbeState {
     Unknown,
     Ready,
@@ -191,6 +191,7 @@ pub(crate) struct BackendStatus {
     pub(crate) sdk: ProbeStatus,
     pub(crate) session: ProbeStatus,
     pub(crate) ticks: u32,
+    pub(crate) ffmpeg_manual_path: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -200,7 +201,7 @@ pub(crate) enum FeedFilter {
     Friends,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Audience {
     Stranger,
     Follower,
@@ -217,7 +218,7 @@ impl Audience {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum FeedKind {
     Chat,
     Gift,
@@ -248,58 +249,16 @@ impl FeedKind {
     }
 }
 
-pub(crate) struct DemoMessage {
-    pub(crate) user: &'static str,
-    pub(crate) body: &'static str,
+#[derive(Clone, Debug)]
+pub(crate) struct FeedMessage {
+    pub(crate) id: String,
+    pub(crate) platform: String,
+    pub(crate) user: String,
+    pub(crate) body: String,
     pub(crate) kind: FeedKind,
     pub(crate) audience: Audience,
-    pub(crate) time: &'static str,
+    pub(crate) time: String,
 }
-
-pub(crate) const DEMO_FEED: [DemoMessage; 6] = [
-    DemoMessage {
-        user: "luna_crea",
-        body: "Primer directo de la semana, saludos.",
-        kind: FeedKind::Chat,
-        audience: Audience::Friend,
-        time: "12:04",
-    },
-    DemoMessage {
-        user: "mateo_rt",
-        body: "Te envió un regalo: Rosa x5",
-        kind: FeedKind::Gift,
-        audience: Audience::Follower,
-        time: "12:05",
-    },
-    DemoMessage {
-        user: "visitante_07",
-        body: "¿De qué trata el stream de hoy?",
-        kind: FeedKind::Chat,
-        audience: Audience::Stranger,
-        time: "12:05",
-    },
-    DemoMessage {
-        user: "sofia_live",
-        body: "Empezó a seguir la cuenta",
-        kind: FeedKind::Follow,
-        audience: Audience::Follower,
-        time: "12:06",
-    },
-    DemoMessage {
-        user: "diego_play",
-        body: "Compartió el directo con 3 amigos",
-        kind: FeedKind::Share,
-        audience: Audience::Friend,
-        time: "12:06",
-    },
-    DemoMessage {
-        user: "sistema",
-        body: "Sala de ejemplo preparada para vista previa local.",
-        kind: FeedKind::System,
-        audience: Audience::Stranger,
-        time: "12:07",
-    },
-];
 
 pub(crate) struct ChatState {
     pub(crate) filter: FeedFilter,
@@ -321,7 +280,7 @@ impl Default for ChatState {
     }
 }
 
-pub(crate) fn feed_item_visible(item: &DemoMessage, chat: &ChatState) -> bool {
+pub(crate) fn feed_item_visible(item: &FeedMessage, chat: &ChatState) -> bool {
     let passes_tab = match chat.filter {
         FeedFilter::All => true,
         FeedFilter::Followers => matches!(item.audience, Audience::Follower | Audience::Friend),
@@ -342,8 +301,9 @@ pub(crate) fn feed_item_visible(item: &DemoMessage, chat: &ChatState) -> bool {
     true
 }
 
+#[derive(Clone)]
 pub(crate) struct PreviewPlatform {
-    pub(crate) name: &'static str,
+    pub(crate) name: String,
     pub(crate) connected: bool,
     pub(crate) viewers: u32,
 }
@@ -351,14 +311,14 @@ pub(crate) struct PreviewPlatform {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct HudViewerSummary {
     pub(crate) total: Option<u32>,
-    pub(crate) platforms: Vec<(&'static str, u32)>,
+    pub(crate) platforms: Vec<(String, u32)>,
 }
 
 pub(crate) fn summarize_hud_viewers(platforms: &[PreviewPlatform]) -> HudViewerSummary {
-    let connected: Vec<(&'static str, u32)> = platforms
+    let connected: Vec<(String, u32)> = platforms
         .iter()
         .filter(|platform| platform.connected && platform.viewers > 0)
-        .map(|platform| (platform.name, platform.viewers))
+        .map(|platform| (platform.name.clone(), platform.viewers))
         .collect();
     if connected.is_empty() {
         HudViewerSummary {
@@ -423,30 +383,27 @@ impl Default for HudState {
             show_subscriptions: true,
             show_shares: true,
             show_special: true,
-            preview_platforms: vec![
-                PreviewPlatform {
-                    name: "TikTok",
+            preview_platforms: ["tiktok", "twitch", "kick", "youtube"]
+                .iter()
+                .map(|name| PreviewPlatform {
+                    name: platform_display_name(name).to_string(),
                     connected: false,
-                    viewers: 1240,
-                },
-                PreviewPlatform {
-                    name: "Twitch",
-                    connected: false,
-                    viewers: 680,
-                },
-                PreviewPlatform {
-                    name: "Kick",
-                    connected: false,
-                    viewers: 215,
-                },
-                PreviewPlatform {
-                    name: "YouTube",
-                    connected: false,
-                    viewers: 490,
-                },
-            ],
-            last_action: "Vista previa local · sin ventana HUD conectada.".to_string(),
+                    viewers: 0,
+                })
+                .collect(),
+            last_action: "HUD configurado por el servidor local; sin fuentes conectadas."
+                .to_string(),
         }
+    }
+}
+
+pub(crate) fn platform_display_name(platform: &str) -> &'static str {
+    match platform {
+        "tiktok" => "TikTok",
+        "twitch" => "Twitch",
+        "kick" => "Kick",
+        "youtube" => "YouTube",
+        _ => "Plataforma",
     }
 }
 
@@ -491,9 +448,9 @@ impl RoomPhase {
         match self {
             Self::Draft => "Borrador",
             Self::Ready => "Preparada",
-            Self::Live => "En vivo (ensayo)",
-            Self::Paused => "Pausada (ensayo)",
-            Self::Ended => "Finalizada (ensayo)",
+            Self::Live => "En vivo",
+            Self::Paused => "Pausada",
+            Self::Ended => "Finalizada",
         }
     }
 
@@ -512,6 +469,7 @@ pub(crate) struct RoomControls {
     pub(crate) handle: String,
     pub(crate) title: String,
     pub(crate) phase: RoomPhase,
+    pub(crate) dual_layout: bool,
 }
 
 impl Default for RoomControls {
@@ -520,109 +478,29 @@ impl Default for RoomControls {
             handle: String::new(),
             title: String::new(),
             phase: RoomPhase::Draft,
+            dual_layout: true,
         }
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct AutomationRule {
-    pub(crate) name: &'static str,
-    pub(crate) trigger: &'static str,
-    pub(crate) action: &'static str,
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) trigger: String,
+    pub(crate) action: String,
     pub(crate) enabled: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct RankEntry {
-    pub(crate) name: &'static str,
+    pub(crate) name: String,
     pub(crate) points: u32,
 }
 
+#[derive(Clone)]
 pub(crate) struct MediaItem {
-    pub(crate) name: &'static str,
-    pub(crate) kind: &'static str,
-    pub(crate) meta: &'static str,
-}
-
-pub(crate) const DEMO_MEDIA: [MediaItem; 4] = [
-    MediaItem {
-        name: "alerta-seguidor.webm",
-        kind: "WebM",
-        meta: "4.2 s · con audio",
-    },
-    MediaItem {
-        name: "brillo-regalo.webm",
-        kind: "WebM",
-        meta: "2.8 s · sin audio",
-    },
-    MediaItem {
-        name: "fondo-meta.png",
-        kind: "Imagen",
-        meta: "1920x1080",
-    },
-    MediaItem {
-        name: "voz-bienvenida.mp3",
-        kind: "Audio",
-        meta: "6.0 s",
-    },
-];
-
-pub(crate) fn default_rules() -> Vec<AutomationRule> {
-    vec![
-        AutomationRule {
-            name: "Nuevo seguidor",
-            trigger: "follow",
-            action: "Lanzar alerta y sumar 10 puntos",
-            enabled: true,
-        },
-        AutomationRule {
-            name: "Regalo recibido",
-            trigger: "gift",
-            action: "Reproducir alerta y registrar regalo",
-            enabled: true,
-        },
-        AutomationRule {
-            name: "Suscripción",
-            trigger: "subscribe",
-            action: "Alerta especial y +50 puntos",
-            enabled: true,
-        },
-        AutomationRule {
-            name: "Meta de espectadores",
-            trigger: "viewers",
-            action: "Actualizar meta y resumen del HUD",
-            enabled: true,
-        },
-        AutomationRule {
-            name: "Palabra clave en chat",
-            trigger: "chat",
-            action: "Disparar acción del soundboard",
-            enabled: false,
-        },
-        AutomationRule {
-            name: "Compartido",
-            trigger: "share",
-            action: "Mostrar aviso breve en pantalla",
-            enabled: false,
-        },
-    ]
-}
-
-pub(crate) fn default_ranking() -> Vec<RankEntry> {
-    vec![
-        RankEntry {
-            name: "luna_crea",
-            points: 320,
-        },
-        RankEntry {
-            name: "mateo_rt",
-            points: 240,
-        },
-        RankEntry {
-            name: "diego_play",
-            points: 180,
-        },
-        RankEntry {
-            name: "sofia_live",
-            points: 90,
-        },
-    ]
+    pub(crate) name: String,
+    pub(crate) kind: String,
+    pub(crate) meta: String,
 }

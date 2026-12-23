@@ -1627,6 +1627,67 @@ pub async fn tiktok_golive_diagnostics(
     Ok(build_diagnostics(&state, auth::inspect_file(&path)))
 }
 
+/// Runs the shared blocking-style entrypoints from the native egui shell on Tauri's runtime.
+pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tauri::async_runtime::block_on(future)
+}
+
+/// Shared account eligibility check without a Tauri runtime.
+pub async fn check_eligibility_shared(
+    cookies_path: &str,
+    user_agent: Option<String>,
+    region: Option<String>,
+) -> Result<room::AccountCapabilities, TikTokLiveError> {
+    check_eligibility_impl(cookies_path, user_agent, region).await
+}
+
+/// Shared stream start without a Tauri runtime.
+pub async fn start_stream_shared(
+    state: &TikTokLiveState,
+    cookies_path: &str,
+    config: &room::RoomConfig,
+    user_agent: Option<String>,
+) -> Result<StartStreamResponse, TikTokLiveError> {
+    start_stream_impl(state, cookies_path, config, user_agent).await
+}
+
+/// Shared stream stop. The reqwest finish ladder runs without a hidden WebView2 fallback.
+pub async fn stop_stream_shared(
+    state: &TikTokLiveState,
+) -> Result<StopStreamResponse, TikTokLiveError> {
+    stop_stream_impl(state, None).await
+}
+
+/// Shared stream update without a Tauri runtime.
+pub async fn update_stream_shared(
+    state: &TikTokLiveState,
+    update: &room::RoomUpdate,
+) -> Result<UpdateStreamResponse, TikTokLiveError> {
+    update_stream_impl(state, update).await
+}
+
+/// Shared stream pause without a Tauri runtime.
+pub async fn pause_stream_shared(
+    state: &TikTokLiveState,
+) -> Result<PauseStreamResponse, TikTokLiveError> {
+    pause_stream_impl(state).await
+}
+
+/// Shared stream resume without a Tauri runtime.
+pub async fn resume_stream_shared(
+    state: &TikTokLiveState,
+) -> Result<ResumeStreamResponse, TikTokLiveError> {
+    resume_stream_impl(state).await
+}
+
+/// Shared Go Live diagnostics using the same cookie inspection and redaction rules.
+pub fn golive_diagnostics_shared(
+    state: &TikTokLiveState,
+    cookies_path: &str,
+) -> GoLiveDiagnostics {
+    build_diagnostics(state, auth::inspect_file(cookies_path))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -417,10 +417,15 @@ pub(crate) fn start_backend_monitor(status: Arc<Mutex<BackendStatus>>) {
         let port = configured_service_port();
         let address = SocketAddr::from(([127, 0, 0, 1], port));
         loop {
+            let manual_ffmpeg = status
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .ffmpeg_manual_path
+                .clone();
             let healthy = check_health(address);
             let relay_landscape = log_port_open(LANDSCAPE_PORT);
             let relay_portrait = log_port_open(PORTRAIT_PORT);
-            let ffmpeg = inspect_ffmpeg();
+            let ffmpeg = crate::acquisition::inspect_ffmpeg_with_override(manual_ffmpeg.as_deref());
             let sdk = inspect_sdk();
             let session = inspect_session();
             let mut current = status.lock().unwrap_or_else(|error| error.into_inner());

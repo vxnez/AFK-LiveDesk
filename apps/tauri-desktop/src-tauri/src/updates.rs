@@ -164,6 +164,28 @@ pub fn install_update_package(app: tauri::AppHandle, path: String) -> Result<Str
     Ok(format!("Instalador iniciado: {}", candidate.display()))
 }
 
+/// Non-Tauri entrypoint used by the native egui desktop shell. Applies the same temp-dir,
+/// filename and extension guards and launches the installer detached and interactive.
+pub fn install_package(path: &str) -> Result<String, String> {
+    let candidate = PathBuf::from(path);
+    let (program, args) = installer_command(&candidate)?;
+    spawn_detached(&program, &args, "el instalador")
+        .map_err(|error| format!("No se pudo iniciar el instalador: {error}"))?;
+    Ok(format!("Instalador iniciado: {}", candidate.display()))
+}
+
+/// Non-Tauri wrapper that reveals a verified installer in the system file manager.
+pub fn reveal_package(path: &str) -> Result<String, String> {
+    let candidate = PathBuf::from(path);
+    let (program, args) = reveal_command(&candidate)?;
+    spawn_detached(&program, &args, "el explorador de archivos")?;
+    let folder = candidate
+        .parent()
+        .map(|parent| parent.display().to_string())
+        .unwrap_or_else(|| std::env::temp_dir().display().to_string());
+    Ok(format!("Carpeta del instalador abierta: {folder}"))
+}
+
 /// Opens the system file manager with the downloaded installer selected. The app keeps
 /// running; nothing is executed.
 #[tauri::command]
