@@ -1,7 +1,8 @@
 # Overlays
 
 The example overlays are plain HTML pages with no build step. The server serves them at `/overlays/`. The easiest
-way to get one is the **Overlays** page (sidebar → Overlays, or `/overlays.html`). It shows every overlay with a
+way to get one is the **OBS Studio** page (sidebar → OBS Studio, or `/multichat.html#obs`). It shows every
+overlay with a
 live preview, and you can copy its URL, change its options, and send test events to see the previews react. The
 overlays are in [`examples/overlays`](../../examples/overlays) if you want to copy one.
 
@@ -11,7 +12,8 @@ Every overlay takes `username` (required, unless you use `demo`) and `token` (on
 ## Set up OBS
 
 1. Run afklivedesk, with the desktop app or `npx afklivedesk`.
-2. In OBS, add a **Browser Source** and paste an overlay URL. Copy it from the Overlays page, or write it by hand,
+2. In OBS, add a **Browser Source** and paste an overlay URL. Copy it from the OBS Studio page, or write it by
+   hand,
    for example `http://127.0.0.1:8080/overlays/chat.html?username=yourname`.
 3. Set the source size to something like 1920×1080. Tick **Shutdown source when not visible** if you don't
    want the connection to stay open while the source is hidden.
@@ -79,10 +81,10 @@ one streamer share a look with another is just that file.
 **Per-overlay parameters:** the **Overlays in OBS** card below keeps each overlay's own options (see the tables
 further down). Drag the `⋮⋮` handle to reorder the cards; the order is saved in this browser (`localStorage`).
 
-## Overlays page
+## OBS Studio page
 
-Open **Overlays** in the sidebar. Each overlay has a card with a live preview (the overlay at its real size, scaled
-down):
+Open **OBS Studio** in the sidebar (`/multichat.html#obs`). Each overlay has a card with a live preview (the
+overlay at its real size, scaled down):
 
 - **Copy URL** copies the OBS URL for that overlay.
 - **Customize** opens the overlay's options. Changing one updates the preview and the URL. The URL includes only the
@@ -227,7 +229,8 @@ Example: `/overlays/wheel.html?username=yourname&gift=Rose&minCoins=100&command=
 
 ## Actions player: `/overlays/actions.html`
 
-Plays the actions you set up on the Actions page: sounds, images, GIFs and videos, text-to-speech, and OBS scene
+Plays the actions you set up on the Alertas y eventos page (`/multichat.html#alertas`): sounds, images, GIFs and
+videos, text-to-speech, and OBS scene
 switches. Each action runs its steps together. Actions play one at a time, in the order they fired. See
 [actions.md](./actions.md) for setting up actions.
 
@@ -253,7 +256,7 @@ The player depends on how you run afklivedesk:
 
 Example: `/overlays/actions.html?username=yourname&speech=0&volume=0.8`
 
-In the desktop app, the Actions player's URL on the Overlays page is the same URL with `&sounds=0&speech=0`
+In the desktop app, the Actions player's URL on the OBS Studio page is the same URL with `&sounds=0&speech=0`
 added. Tick **OBS plays sounds and speech too** there if you want OBS to play them instead, and turn off app sound in
 the app's sidebar so they don't play twice.
 
@@ -309,19 +312,19 @@ The buttons at the bottom of the section keep the window healthy:
 
 The first time you open the dashboard, it asks for your TikTok username. afklivedesk saves it in this browser, so
 later visits go straight to the dashboard. You don't need to be live for this: afklivedesk waits and connects when
-you go live. To switch to another username, use **Settings** in the sidebar.
+you go live. To switch to another username, use **Configuración** in the sidebar.
 
 The dashboard is a live view of your room: your status and totals at the top, your chat with filters (followers,
 friends, minimum follower count, hidden words), highlighted gifts and subscriptions, a gifts column with your top
 gifters, and an optional video preview. Likes, joins and other events stay out of it. See
 [desktop.md](./desktop.md#dashboard) for the details. The overlay URLs and their options are on the
-[Overlays page](#overlays-page).
+[OBS Studio page](#obs-studio-page).
 
 **Send test event** sends a fake event to every overlay connected to your username. It's enabled once connected.
 
 Two cases don't save anything. `?username=` in the URL connects for that visit only. `demo` (typed in the form,
 or from "Try the demo") shows fake events and is never saved. If the server runs with `--token`, open the
-dashboard with `?token=`. The sidebar carries it to the Overlays page, and the overlay URLs include it.
+dashboard with `?token=`. The sidebar carries it to the OBS Studio page, and the overlay URLs include it.
 
 ## Write your own overlay
 

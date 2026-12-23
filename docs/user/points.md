@@ -4,13 +4,13 @@ Viewer points are a loyalty score. Viewers earn points for chatting, gifting, li
 subscribing and joining. The score is kept per streamer, so it carries over from one stream to the next.
 Use it to reward regulars, run a leaderboard on stream, or pick a winner.
 
-Points are on by default. You don't need to set anything up. Open the **Viewers** page (`/viewers.html`) to
-see the leaderboard and change how many points each action is worth. Click a viewer to open their TikTok profile
-in your browser.
+Points are on by default. You don't need to set anything up. Open the **Puntos y rankings** page
+(`/multichat.html#points`) to see the leaderboard and change how many points each action is worth. Click a viewer
+to open their TikTok profile in your browser.
 
 ## How viewers earn points
 
-Every number below is a setting you can change on the Viewers page. Defaults are in brackets.
+Every number below is a setting you can change on the Puntos y rankings page. Defaults are in brackets.
 
 | Action            | Points                                                                                        |
 | ----------------- | --------------------------------------------------------------------------------------------- |
@@ -34,7 +34,7 @@ Notes:
 
 Changing a setting applies to points earned from then on. It doesn't change points already earned.
 
-## The Viewers page
+## The Puntos y rankings page
 
 The page lists viewers from highest to lowest points. Each row shows the rank, name and @handle, points,
 coins, chat messages and when the viewer was last seen. The list refreshes every 10 seconds while the page is open.
@@ -61,7 +61,7 @@ Add `&token=…` if the server runs with `--token`. See [overlays](./overlays.md
 
 With `--data-dir`, each streamer's points are in `<data-dir>/points/<streamer>.json`. While a stream is busy,
 the server writes them about every 5 seconds, not after every event, and it writes them again when it stops.
-Changes you make on the Viewers page (settings, adjustments and resets) are written at once.
+Changes you make on the Puntos y rankings page (settings, adjustments and resets) are written at once.
 
 Without a data directory, points are kept in memory and are lost when the server stops.
 

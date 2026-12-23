@@ -88,11 +88,13 @@ describe("OverlayAppearance end-to-end wiring", () => {
   });
 
   it("uses the page token for OBS settings hydration, saves and live status", async () => {
-    const html = await readRepoFile("examples/overlays/settings.html");
-    expect(html).toContain("withToken,");
-    expect(html).toContain('fetch(withToken("/api/multichat/settings"))');
-    expect(html).toContain('fetch(withToken("/api/multichat/settings/obs"), {');
-    expect(html).toContain('fetch(withToken("/api/multichat/status"))');
+    const js = await readRepoFile("examples/overlays/app/multichat.js");
+    expect(js).toContain("function withToken(path) {");
+    expect(js).toContain('url.searchParams.set("token", TOKEN);');
+    expect(js).toContain("const response = await fetch(withToken(path), {");
+    expect(js).toContain('state.settings = await api("/api/multichat/settings");');
+    expect(js).toContain('fetch(withToken("/api/multichat/settings/obs"), {');
+    expect(js).toContain('state.status = await api("/api/multichat/status");');
   });
 
   it("keeps OBS overlay URLs fixed and canonical without appearance query params", async () => {
@@ -286,11 +288,13 @@ describe("OverlayAppearance end-to-end wiring", () => {
     expect(toastBody).toContain("activeToasts.get(key)");
     expect(toastBody).toContain("clearTimeout(existing.timer)");
 
-    // Settings page no longer exposes overlay theme radios or sends ov_theme in previews.
-    const settings = await readRepoFile("examples/overlays/settings.html");
-    expect(settings).not.toContain("ov-theme");
-    expect(settings).not.toContain("ov_theme");
-    expect(settings).not.toContain("baseTheme");
+    // Multichat no longer exposes overlay theme radios or sends ov_theme in previews.
+    const html = await readRepoFile("examples/overlays/multichat.html");
+    for (const surface of [html, js]) {
+      expect(surface).not.toContain("ov-theme");
+      expect(surface).not.toContain("ov_theme");
+      expect(surface).not.toContain("baseTheme");
+    }
   });
 
   it("never broadcasts unsaved appearance values when persistence fails", async () => {
@@ -314,18 +318,34 @@ describe("OverlayAppearance end-to-end wiring", () => {
     expect(js).toContain('toast(`Error al guardar en servidor: ${message}`, "error", "overlay-appearance-save");');
     expect(js).toContain('el("code", "", url)');
 
-    const settings = await readRepoFile("examples/overlays/settings.html");
-    expect(settings).toContain("const ok = await saveObsSettings({ appearance: appearancePatch });");
-    expect(settings).toContain(
-      "const ok = await saveObsSettings({ appearance: { transparentBackground: next } });",
+    // Accent, colors and the transparent switch only apply/broadcast after a successful save.
+    const accentStart = js.indexOf("const saveAccent = debounce");
+    const accentEnd = js.indexOf("if (!appearanceListenersBound)", accentStart);
+    const accentSave = js.slice(accentStart, accentEnd);
+    expect(accentSave.indexOf("const ok = await saveOverlayAppearance({ accentTone: value });")).toBeLessThan(
+      accentSave.indexOf("applyAppearancePatch({ accentTone: value });"),
     );
-    expect(settings).toContain("const ok = await saveObsSettings({ appearance: { accentTone: value } });");
-    expect(settings).toContain("const ok = await saveObsSettings({ autoConnect: next });");
-    expect(settings).toContain("lastObsSaveError = await errorMessage(res);");
-    expect(settings).toContain('toast(obsSaveFailure("guardar la apariencia de overlays"), { error: true });');
-    // Failed toggles roll back instead of leaving an unsaved switch flipped.
-    expect(settings).toContain('obsAutoconnect.setAttribute("aria-checked", String(!next));');
-    expect(settings).toContain('ovTransparent.setAttribute("aria-checked", String(!next));');
+    expect(accentSave).toContain('broadcastAppearanceUpdate({ accentTone: value });');
+    const transparentStart = js.indexOf("// Transparent background switch");
+    const transparentEnd = js.indexOf('ovAccent.addEventListener("input"', transparentStart);
+    const transparentSave = js.slice(transparentStart, transparentEnd);
+    expect(
+      transparentSave.indexOf("const ok = await saveOverlayAppearance({ transparentBackground: next });"),
+    ).toBeLessThan(transparentSave.indexOf("applyAppearancePatch({ transparentBackground: next });"));
+    expect(transparentSave).toContain('broadcastAppearanceUpdate({ transparentBackground: next });');
+    // Failed switches roll back instead of leaving an unsaved control flipped.
+    expect(transparentSave).toContain('ovTransparent.setAttribute("aria-checked", String(!next));');
+    expect(transparentSave).toContain("renderOverlayAppearanceControls();");
+    // The OBS form waits for the PUT before replacing settings and surfaces failures as form + toast errors.
+    const obsSubmitStart = js.indexOf('$("obs-form").addEventListener("submit"');
+    expect(obsSubmitStart).toBeGreaterThan(-1);
+    const obsSubmit = js.slice(obsSubmitStart, js.indexOf('$("twitch-authorize").addEventListener', obsSubmitStart));
+    expect(obsSubmit).toContain('state.settings = await api("/api/multichat/settings/obs", { method: "PUT", body });');
+    expect(obsSubmit.indexOf('state.settings = await api("/api/multichat/settings/obs"')).toBeGreaterThan(
+      obsSubmit.indexOf('const body = {'),
+    );
+    expect(obsSubmit).toContain('setFormState(form, "error", error.message);');
+    expect(obsSubmit).toContain('toast(error.message, "error");');
   });
 
   it("shows clearable chat and gift filters and locale-formatted counts", async () => {

@@ -87,9 +87,9 @@ TikTok deshabilitado y solo permite enviar cuando el destino es Twitch.
 
 Las reglas TikTok clásicas se gestionan desde la pestaña **Reglas clásicas** de
 la sección **Alertas y eventos** de Multichat (listar, activar, probar, eliminar
-y recargar sobre `/api/rules`). El editor completo sigue disponible en la página
-clásica `/actions.html`, enlazada desde esa misma pestaña. El motor original es
-el único que las ejecuta, de modo que no se duplican acciones.
+y recargar sobre `/api/rules`). Para crear reglas nuevas se usa la pestaña **Reglas
+unificadas**; el motor original solo ejecuta las clásicas, de modo que no se
+duplican acciones.
 
 ## 4. Twitch
 

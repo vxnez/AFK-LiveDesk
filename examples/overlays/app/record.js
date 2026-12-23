@@ -1,5 +1,5 @@
 /**
- * afklivedesk sound recorder: the audio side of "New sound" on the Media Library page (media.html).
+ * afklivedesk sound recorder: the audio side of "New sound" in the Media Library view (Multichat "media").
  * Plain ES module, no build step and no imports. Nothing touches the DOM or the audio APIs until a
  * function is called, so the pure functions can be tested under any runtime.
  *

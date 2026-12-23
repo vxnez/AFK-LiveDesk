@@ -43,7 +43,7 @@ app. Los overlays de OBS son páginas HTML sin paso de compilación que se conec
 Las URLs canónicas son fijas y se sirven desde el servidor local. Aceptan `username=demo` (o `?demo=1`) para
 probar sin un directo real y un `&token=` opcional cuando el servidor exige token:
 
-- Panel: `/multichat.html?username=NAME`, `/index.html`, `/settings.html`, `/media.html`, `/viewers.html`
+- Panel: `/multichat.html?username=NAME` (vistas `#inicio`, `#chat`, `#alertas`, `#golive`, `#hud`, `#obs`, `#media`, `#points`, `#interactividad`, `#stats`, `#config`, `#updates`). Las rutas legadas (`/index.html`, `/actions.html`, `/media.html`, `/viewers.html`, `/overlays.html`, `/settings.html`) redirigen a su vista conservando la query.
 - Overlays OBS: `/overlays/chat.html`, `/overlays/alerts.html`, `/overlays/goal.html?username=NAME&metric=likes&target=10000`,
   `/overlays/leaderboard.html`, `/overlays/poll.html`, `/overlays/wheel.html`, `/overlays/timer.html`,
   `/overlays/actions.html` y `/overlays/hud.html`

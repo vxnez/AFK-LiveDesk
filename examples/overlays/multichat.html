@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>AFK LiveDesk</title>
     <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/app/app.css" />
     <link rel="stylesheet" href="/app/multichat.css" />
     <script>
       try {
@@ -548,6 +549,54 @@
         stroke-linejoin="round"
       >
         <path d="m6 9 6 6 6-6" />
+      </symbol>
+      <symbol
+        id="mod-check"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.85"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M20 6 9 17l-5-5" />
+      </symbol>
+      <symbol
+        id="mod-close"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.85"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M18 6 6 18" />
+        <path d="m6 6 12 12" />
+      </symbol>
+      <symbol
+        id="mod-pencil"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.85"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+        <path d="m15 5 4 4" />
+      </symbol>
+      <symbol
+        id="mod-trash"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.85"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M3 6h18" />
+        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+        <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
       </symbol>
     </svg>
     <div class="app">
@@ -1201,7 +1250,9 @@
                     >
                   </div>
                   <button class="icon-btn" id="sim-close" type="button" aria-label="Cerrar simulador">
-                    ✕
+                    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                      <use href="#mod-close"></use>
+                    </svg>
                   </button>
                 </div>
                 <div class="sim-grid">
@@ -1362,8 +1413,8 @@
                   <p class="card-note">
                     El catálogo de eventos decide qué condiciones admite cada plataforma. «Todas las
                     plataformas» permite los eventos compartidos; los eventos con semántica distinta (como las
-                    suscripciones) se limitan a una plataforma concreta. Las reglas clásicas de TikTok siguen
-                    en su editor independiente.
+                    suscripciones) se limitan a una plataforma concreta. Las reglas clásicas de TikTok se
+                    conservan aparte en la pestaña Reglas clásicas.
                   </p>
                   <div class="template-row" id="rule-templates">
                     <span class="label">Plantillas:</span>
@@ -1972,14 +2023,11 @@
                 <p class="card-note">
                   Reglas del motor de acciones de TikTok. Se ejecutan en el reproductor oculto del escritorio
                   y en el overlay de acciones para OBS. Para pasos avanzados (escenas, webhooks, contadores)
-                  usa el editor completo.
+                  usa el editor de Reglas unificadas.
                 </p>
                 <div class="rule-list" id="classic-rule-list"><p class="empty is-loading" role="status">Cargando reglas...</p></div>
                 <div class="card-actions wrap">
                   <button class="btn btn-small" id="classic-rule-reload" type="button">Recargar</button>
-                  <a class="btn btn-small" href="/actions.html" target="_blank" rel="noopener"
-                    >Editor completo</a
-                  >
                   <span class="form-status" id="classic-rule-status"></span>
                 </div>
               </article>
@@ -4102,8 +4150,8 @@
                       role="group"
                       aria-label="Tema"
                     >
-                      <button type="button" data-theme-choice="light" aria-pressed="true">Claro</button>
-                      <button type="button" data-theme-choice="dark" aria-pressed="false">Oscuro</button>
+                      <button type="button" data-theme-choice="light" aria-pressed="false">Claro</button>
+                      <button type="button" data-theme-choice="dark" aria-pressed="true">Oscuro</button>
                     </div>
                     <span class="label">Acento (pizarra)</span>
                     <div class="swatches" id="accent-swatches">
@@ -4286,7 +4334,13 @@
     </div>
 
     <dialog id="overlay-code-modal" class="dialog dialog-code">
-      <form method="dialog"><button class="dialog-close" aria-label="Cerrar">×</button></form>
+      <form method="dialog">
+        <button class="dialog-close" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <use href="#mod-close"></use>
+          </svg>
+        </button>
+      </form>
       <div class="code-modal-head">
         <h2 id="overlay-code-title">
           <span class="module-badge tone-coral"
@@ -4325,7 +4379,13 @@
     </dialog>
 
     <dialog id="auth-dialog" class="dialog">
-      <form method="dialog"><button class="dialog-close" aria-label="Cerrar">×</button></form>
+      <form method="dialog">
+        <button class="dialog-close" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <use href="#mod-close"></use>
+          </svg>
+        </button>
+      </form>
       <h2>
         <span class="platform-badge pb-twitch"
           ><svg class="pb-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -4336,6 +4396,27 @@
       <div class="device-code" id="device-code">————</div>
       <button class="btn btn-primary" id="auth-open" type="button">Abrir Twitch</button>
       <p class="form-note" id="auth-status">Esperando autorización…</p>
+    </dialog>
+
+    <dialog
+      id="confirm-dialog"
+      class="dialog confirm-dialog"
+      aria-labelledby="confirm-title"
+      aria-describedby="confirm-message"
+    >
+      <div class="confirm-body">
+        <h2 id="confirm-title">Confirmar acción</h2>
+        <p id="confirm-message" class="confirm-message"></p>
+        <div class="confirm-input-wrap" id="confirm-input-wrap" hidden>
+          <label for="confirm-input" id="confirm-input-label">Nombre</label>
+          <input id="confirm-input" class="input" type="text" autocomplete="off" maxlength="80" />
+        </div>
+        <p class="error-text" id="confirm-error" role="alert" hidden></p>
+        <div class="card-actions wrap confirm-actions">
+          <button class="btn" id="confirm-cancel" type="button">Cancelar</button>
+          <button class="btn btn-primary" id="confirm-accept" type="button">Confirmar</button>
+        </div>
+      </div>
     </dialog>
 
     <div class="toast-stack" id="toasts" aria-live="polite"></div>

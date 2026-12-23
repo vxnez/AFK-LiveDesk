@@ -1,8 +1,8 @@
 /**
  * Biblioteca de medios nativa de Multichat (vista data-panel="media").
- * Modulo ES: reutiliza los helpers puros de media.js y record.js (los mismos de la pagina
- * legacy) y pinta su UI dentro de #media-shell. multichat.js emite "multichat:view" al abrir
- * una vista; aqui solo se carga la biblioteca cuando se abre "media".
+ * Modulo ES: reutiliza los helpers puros de media.js y record.js y pinta su UI dentro de
+ * #media-shell. multichat.js emite "multichat:view" al abrir una vista; la biblioteca solo
+ * se carga cuando se abre "media".
  * Endpointes: GET/PATCH/DELETE /api/media, POST /api/media (subida raw), POST /api/media/import,
  * GET /api/sounds/search (MyInstants), GET /api/rules (uso en acciones, para avisos de borrado).
  */
@@ -467,52 +467,30 @@ if (shell) {
     const rename = el("button", "media-icon-btn", "Renombrar");
     rename.type = "button";
     rename.title = "Renombrar";
-    rename.addEventListener("click", () => {
-      main.textContent = "";
-      const input = el("input", "input media-rename-input");
-      input.type = "text";
-      input.value = item.name;
-      input.maxLength = 100;
-      input.setAttribute("aria-label", "Nuevo nombre");
-      let canceled = false;
-      const commit = () => {
-        if (canceled) return;
-        canceled = true;
-        void renameItem(item, input.value);
-      };
-      input.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commit();
-        }
-        if (event.key === "Escape") {
-          canceled = true;
-          render();
-        }
+    rename.addEventListener("click", async () => {
+      const next = await window.afkPrompt({
+        title: "Renombrar archivo",
+        message: "Escribe el nuevo nombre para este archivo de la biblioteca.",
+        inputLabel: "Nuevo nombre",
+        input: item.name,
+        confirmLabel: "Renombrar",
+        requiredMessage: "Escribe un nombre para el archivo.",
       });
-      input.addEventListener("blur", commit);
-      main.appendChild(input);
-      input.focus();
-      input.select();
+      if (next !== null) void renameItem(item, next);
     });
     actions.appendChild(rename);
     const remove = el("button", "media-icon-btn media-danger", "Eliminar");
     remove.type = "button";
     remove.title = "Eliminar";
-    remove.addEventListener("click", () => {
-      if (row.querySelector(".media-confirm")) return;
+    remove.addEventListener("click", async () => {
       const warning = deleteWarning(state.usage.get(item.url) || 0);
-      const box = el("div", "media-confirm");
-      box.appendChild(el("span", null, warning || "¿Seguro que quieres eliminar este sonido?"));
-      const yes = el("button", "btn btn-small btn-primary", "Eliminar");
-      yes.type = "button";
-      yes.addEventListener("click", () => void deleteItem(item));
-      const no = el("button", "btn btn-small", "Cancelar");
-      no.type = "button";
-      no.addEventListener("click", () => box.remove());
-      box.appendChild(yes);
-      box.appendChild(no);
-      row.appendChild(box);
+      const confirmed = await window.afkConfirm({
+        title: "Eliminar sonido",
+        message: warning || "¿Seguro que quieres eliminar este sonido de la biblioteca?",
+        confirmLabel: "Eliminar sonido",
+        danger: true,
+      });
+      if (confirmed) void deleteItem(item);
     });
     actions.appendChild(remove);
     row.appendChild(actions);
@@ -541,15 +519,28 @@ if (shell) {
     const actions = el("div", "media-actions");
     const rename = el("button", "media-icon-btn", "Renombrar");
     rename.type = "button";
-    rename.addEventListener("click", () => {
-      const next = window.prompt("Nuevo nombre:", item.name);
+    rename.addEventListener("click", async () => {
+      const next = await window.afkPrompt({
+        title: "Renombrar archivo",
+        message: "Escribe el nuevo nombre para este archivo de la biblioteca.",
+        inputLabel: "Nuevo nombre",
+        input: item.name,
+        confirmLabel: "Renombrar",
+        requiredMessage: "Escribe un nombre para el archivo.",
+      });
       if (next !== null) void renameItem(item, next);
     });
     actions.appendChild(rename);
     const remove = el("button", "media-icon-btn media-danger", "Eliminar");
     remove.type = "button";
-    remove.addEventListener("click", () => {
-      if (!window.confirm("Eliminar este archivo de la biblioteca?")) return;
+    remove.addEventListener("click", async () => {
+      const confirmed = await window.afkConfirm({
+        title: "Eliminar archivo",
+        message: `¿Eliminar «${item.name}» de la biblioteca? Esta acción no se puede deshacer.`,
+        confirmLabel: "Eliminar archivo",
+        danger: true,
+      });
+      if (!confirmed) return;
       void deleteItem(item);
     });
     actions.appendChild(remove);
@@ -760,8 +751,8 @@ if (shell) {
     const styles = getComputedStyle(document.documentElement);
     const read = (name, fallback) => (styles.getPropertyValue(name) || "").trim() || fallback;
     return {
-      accent: read("--accent", "#334155"),
-      faint: read("--border", "#d5dce6"),
+      accent: read("--accent", "#165c63"),
+      faint: read("--border", "#d3dbe5"),
       text: read("--text", "#0f172a"),
     };
   }

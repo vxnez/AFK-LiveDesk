@@ -1,140 +1,24 @@
 /**
- * afklivedesk app shell: the shared module for the dashboard, actions and settings pages.
- * Plain ES module, no build step. Styles are in ./app.css.
+ * Utilidades compartidas de AFK LiveDesk (sin navegación ni sidebar propios).
+ * Módulo ES sin build; los estilos viven en ./app.css y la app principal es multichat.html.
  *
- * ## Page setup
+ * Exporta helpers DOM y de red, resolución de tema claro/oscuro (con migración de valores
+ * guardados legacy), y el puente de audio/reproductor de la app de escritorio:
  *
- * Put this in <head>, before the stylesheet, so the saved theme applies with no flash:
+ *   THEME_SNIPPET                   Script de <head> que fija data-theme antes del CSS.
+ *   token, isDesktop                Token de la página y detección del shell de escritorio.
+ *   el, img, safeUrl, avatar, profileUrl, profileLink, pill, icon, debounce, toast
+ *   withToken, errorMessage, api   Fetch con token y errores legibles.
+ *   getUsername, saveUsername, normalizeUsername, onUsernameChange
+ *   normalizeTheme, getTheme, themeColors, setTheme   Solo "light" y "dark" (por defecto "dark").
+ *   getAppAudio, setAppAudio, onAppAudio, onPlayer, playerCommand
  *
- *   <script>try{var t=localStorage.getItem("afklivedesk.theme");if(t&&(t.charCodeAt(0)===123||t.charCodeAt(0)===34))t=JSON.parse(t);if(t&&typeof t==="object")t=t.theme||t.mode||t.name;document.documentElement.dataset.theme=String(t||"dark").toLowerCase()==="light"?"light":"dark"}catch{}</script>
- *   <link rel="stylesheet" href="/app/app.css" />
- *
- * (The same text is exported as THEME_SNIPPET.) Then, in <body>, this skeleton:
- *
- *   <div class="app">
- *     <aside id="sidebar"></aside>
- *     <main id="main">
- *       <header id="page-header"></header>
- *       <div class="page" id="page">…page content…</div>
- *     </main>
- *   </div>
- *
- * and a module script:
- *
- *   <script type="module">
- *     import { mountShell } from "/app/shell.js";
- *     mountShell({ page: "settings", crumbs: ["Settings"] });
- *   </script>
- *
- * ## Exports
- *
- * Constants
- *   USERNAME              RegExp for a valid TikTok username (copied from the dashboard).
- *   INVALID_USERNAME      The message shown for an invalid username.
- *   NAV                   The sidebar's nav items: { id, label, href, icon }.
- *   THEME_SNIPPET         The head script above, as a string.
- *   token                 The page's ?token= value, or "".
- *   isDesktop             True inside the desktop app (window.afklivedeskDesktop exists).
- *
- * DOM helpers
- *   el(tag, props, ...children)   Builds an element. Strings become text nodes, never HTML.
- *                                 props: attributes; class; null/undefined/false are skipped.
- *   img(src, props)               An <img> for a safe http(s) URL, or null. Hides itself on error.
- *   safeUrl(u)                    The absolute http(s) URL for u (relative to this page), or "".
- *   avatar(url, name, size)       Profile picture over a letter. size: "" | "sm" | "lg".
- *   profileUrl(uniqueId)          The TikTok profile page for a @handle, or "" when there's none.
- *   profileLink(uniqueId, props, ...children)
- *                                 An <a> (class profile-link) that opens the profile in a new tab, or
- *                                 a <span> when there's no handle. The desktop app opens it in the browser.
- *   pill(state)                   Status pill. state: live | waiting | connecting | error | idle.
- *   icon(name, size)              Inline SVG: dashboard | actions | overlays | settings | speaker |
- *                                 speakerOff | menu | external | video | filters | silence | volume | muted |
- *                                 mod | friend | gift | arrowDown | close | retry | media | mic | stop | play |
- *                                 pause | upload | pencil | trash | viewers | plus | minus.
- *   debounce(fn, ms)              Delayed call. Has .cancel().
- *   toast(message, { error })     Shows a short notice at the bottom. Auto-hides after 3 s.
- *
- * Network
- *   api(path, { method, json, body, headers })
- *                                 fetch with the Bearer token. json is sent as JSON, and the
- *                                 response is parsed as JSON (null when empty). Non-2xx throws an
- *                                 Error with the server's message, plus .status and .data.
- *   errorMessage(res)             The message text from a failed fetch Response (async).
- *   withToken(path)               Appends ?token= or &token= when a token is set.
- *
- * Username
- *   normalizeUsername(input)      Trims, strips @ and tiktok.com/@ links, lowercases.
- *   getUsername()                 ?username= first, then the saved name. Normalized and valid, or "".
- *   saveUsername(input)           Validates and saves the name, and removes ?username= from the
- *                                 address bar. Returns the normalized name. Throws Error with
- *                                 INVALID_USERNAME when invalid. Updates the sidebar and all
- *                                 other open tabs.
- *   onUsernameChange(cb)          Calls cb(newName) when the username changes in this window or
- *                                 another. Returns an unsubscribe function.
- *
- * Connection status (one shared status socket per page, opened by the shell)
- *   onStatus(cb)                  Calls cb(status) now and on each change. status is a
- *                                 SessionStatus, or null when there's no username. Returns an
- *                                 unsubscribe function.
- *   describeStatus(status)        Short text: "Live · 1,234 viewers", "Offline — waiting",
- *                                 "Connecting…", "Error", "Not connected".
- *   onHello(cb)                   Calls cb(hello) when the server greets us. hello.serverVersion is
- *                                 the server version. Called now if already known. Returns an unsubscribe.
- *
- * Theme
- *   normalizeTheme(value)         Resolves saved, legacy ("system", JSON, {theme}) or unknown values to "light" | "dark".
- *   getTheme()                    "light" | "dark" (default "dark"; legacy "system" migrates to "dark").
- *   setTheme(theme)               Saves and applies the theme at once. Accepts "light", "dark" or legacy "system". Throws on an unknown value.
- *
- * Desktop app only (these do nothing useful in a browser; the player runs in the desktop app)
- *   getAppAudio()                 { enabled, volume } (volume 0–1). Saved in localStorage.
- *   setAppAudio(patch)            Saves { enabled?, volume? } and notifies onAppAudio listeners.
- *   onAppAudio(cb)                Calls cb({ enabled, volume }) now and on change. Returns an unsubscribe.
- *   onPlayer(cb)                  Calls cb(view) now and on change. view = { offline, connected,
- *                                 playing (rule name or null), queued (count) }. offline is true
- *                                 when the player has been silent for 5 s.
- *   playerCommand("skip" | "clear")
- *                                 Skips the current action, or clears the queue.
- *
- * Window
- *   mountShell({ page, crumbs, actions })
- *                                 page: "dashboard" | "actions" | "media" | "viewers" | "overlays" | "settings" (marks the
- *                                 nav item). crumbs: string[] for the breadcrumb. actions: Node[]
- *                                 for the header's right side. Fills #sidebar and #page-header.
- *                                 Adds html.desktop-mac on macOS. Returns { setCrumbs(crumbs), setActions(nodes) }.
- *
- * Sidebar (filled by mountShell): brand/product selector (appearance, server version, collapse); full-width
- * search ("/" shortcut); main nav (max 5 items, solid red badge for new chat messages); desktop only: a
- * "System" section with the update button and the sound player; utilities (Settings, Support) right above the
- * compact account footer (opens your TikTok profile, or / when no name). The rail collapse persists under
- * localStorage "afklivedesk.sidebar.collapsed".
+ * No monta shell ni navegación: multichat.html concentra las vistas de la aplicación.
  */
-import { AfkLiveDesk } from "/afklivedesk.js";
 
 export const USERNAME = /^[a-z0-9._]{1,32}$/;
 export const INVALID_USERNAME =
-  "That doesn't look like a TikTok username. Use letters, numbers, dots and underscores.";
-
-export const NAV = Object.freeze([
-  { id: "dashboard", label: "Dashboard", href: "/", icon: "dashboard" },
-  { id: "actions", label: "Actions", href: "/actions.html", icon: "actions" },
-  { id: "media", label: "Media", href: "/media.html", icon: "media" },
-  { id: "viewers", label: "Viewers", href: "/viewers.html", icon: "viewers" },
-  { id: "overlays", label: "Overlays", href: "/overlays.html", icon: "overlays" },
-  { id: "settings", label: "Settings", href: "/settings.html", icon: "settings" },
-]);
-
-// Left-aligned sidebar sections (no accordions): the main block stays at 5 items; Settings and
-// Support live in a utilities block right above the account footer. "updates" and the sound player
-// form the desktop-only "System" section. Support is the MIT project page.
-const NAV_MAIN = Object.freeze(["dashboard", "actions", "media", "viewers", "overlays"]);
-const SUPPORT_URL = "https://github.com/vxnez/AFK-LiveDesk";
-
-// Everything the sidebar search can jump to: the real pages plus external support.
-const SEARCH_TARGETS = Object.freeze([
-  ...NAV.map((item) => ({ id: item.id, label: item.label, href: item.href, icon: item.icon })),
-  { id: "support", label: "Support", href: SUPPORT_URL, icon: "support", external: true },
-]);
+  "Ese nombre de usuario de TikTok no es válido. Usa letras, números, puntos y guiones bajos.";
 
 export const THEME_SNIPPET =
   '<script>try{var t=localStorage.getItem("afklivedesk.theme");if(t&&(t.charCodeAt(0)===123||t.charCodeAt(0)===34))t=JSON.parse(t);if(t&&typeof t==="object")t=t.theme||t.mode||t.name;document.documentElement.dataset.theme=String(t||"dark").toLowerCase()==="light"?"light":"dark"}catch{document.documentElement.dataset.theme="dark"}</script>';
@@ -142,7 +26,6 @@ export const THEME_SNIPPET =
 const USERNAME_KEY = "afklivedesk.username";
 const THEME_KEY = "afklivedesk.theme";
 const APP_AUDIO_KEY = "afklivedesk.appAudio";
-const COLLAPSE_KEY = "afklivedesk.sidebar.collapsed";
 const THEMES = ["light", "dark"];
 const PLAYER_OFFLINE_MS = 5000;
 const PLAYER_POLL_MS = 1000;
@@ -406,7 +289,7 @@ export function profileLink(uniqueId, props = {}, ...children) {
   return el(
     "a",
     {
-      title: `Open @${uniqueId} on TikTok`,
+      title: `Abrir @${uniqueId} en TikTok`,
       ...props,
       class: cls,
       href,
@@ -424,11 +307,11 @@ export function avatar(url, name, size = "") {
 }
 
 const PILL_LABELS = {
-  live: "Live",
-  waiting: "Offline",
-  connecting: "Connecting",
+  live: "En vivo",
+  waiting: "Sin conexión",
+  connecting: "Conectando",
   error: "Error",
-  idle: "Idle",
+  idle: "Inactivo",
 };
 export function pill(state) {
   const key = PILL_LABELS[state] ? state : "idle";
@@ -769,91 +652,9 @@ export function onUsernameChange(cb) {
   };
 }
 
-// ---------- Connection status (one socket for the page) ----------
-
 const bus = new EventTarget();
 function emit(type, detail) {
   bus.dispatchEvent(new CustomEvent(type, { detail }));
-}
-function subscribe(type, cb, current) {
-  const handler = (event) => cb(event.detail);
-  bus.addEventListener(type, handler);
-  cb(current());
-  return () => bus.removeEventListener(type, handler);
-}
-
-let currentName = "";
-let client = null;
-let lastStatus = null;
-let lastHello = null;
-
-function setStatus(status) {
-  lastStatus = status;
-  emit("status", status);
-}
-
-function connect(name) {
-  client?.close();
-  client = null;
-  currentName = name;
-  if (!name) {
-    setStatus(null);
-    return;
-  }
-  const own = new AfkLiveDesk({ username: name, token, events: [] });
-  client = own;
-  // Messages from a socket that has since been replaced are ignored.
-  const mine = (handler) => (value) => {
-    if (own === client) handler(value);
-  };
-  own.on(
-    "status",
-    mine((status) => setStatus(status)),
-  );
-  own.on(
-    "hello",
-    mine((hello) => {
-      lastHello = hello;
-      emit("hello", hello);
-    }),
-  );
-  setStatus({ username: name, state: "connecting", stats: {} });
-}
-
-function syncUsername() {
-  const name = getUsername();
-  if (name !== currentName) connect(name);
-  renderAccount();
-  refreshPlayer();
-}
-
-export function describeStatus(status) {
-  if (!status) return "Not connected";
-  switch (status.state) {
-    case "live": {
-      const viewers = Number(status.stats?.viewers) || 0;
-      return viewers ? `Live · ${viewers.toLocaleString()} viewers` : "Live";
-    }
-    case "waiting":
-      return "Offline — waiting";
-    case "connecting":
-      return "Connecting…";
-    case "error":
-      return "Error";
-    default:
-      return "Not connected";
-  }
-}
-
-export function onStatus(cb) {
-  return subscribe("status", cb, () => lastStatus);
-}
-
-export function onHello(cb) {
-  const handler = (event) => cb(event.detail);
-  bus.addEventListener("hello", handler);
-  if (lastHello) cb(lastHello);
-  return () => bus.removeEventListener("hello", handler);
 }
 
 // ---------- Theme ----------
@@ -931,7 +732,7 @@ function withThemeCrossfade(fn) {
 }
 
 export function setTheme(theme) {
-  if (theme !== "light" && theme !== "dark" && theme !== "system") {
+  if (theme !== "light" && theme !== "dark") {
     throw new Error(`Unknown theme: ${theme}`);
   }
   const next = normalizeTheme(theme);
@@ -1023,10 +824,10 @@ function updateAction(s) {
 }
 
 function updateLabel(s) {
-  if (s.status === "downloading") return `Downloading… ${Math.round(s.downloadPercent ?? 0)}%`;
-  if (s.status === "downloaded") return "Restart to update";
-  if (s.status === "available") return `Update to v${s.availableVersion}`;
-  return "Retry update";
+  if (s.status === "downloading") return `Descargando… ${Math.round(s.downloadPercent ?? 0)}%`;
+  if (s.status === "downloaded") return "Reiniciar para actualizar";
+  if (s.status === "available") return `Actualizar a v${s.availableVersion}`;
+  return "Reintentar actualización";
 }
 
 function updatePanel() {
@@ -1057,7 +858,13 @@ function updatePanel() {
       await updates.download();
     } else if (action === "install") {
       const version = state.availableVersion ?? "";
-      if (confirm(`Restart afklivedesk to install v${version}? Live connections will drop briefly.`)) {
+      const confirmed = await window.afkConfirm?.({
+        title: "Instalar actualización",
+        message: `¿Reiniciar AFK LiveDesk para instalar la versión ${version}? Las conexiones en vivo se cortarán brevemente.`,
+        confirmLabel: "Reiniciar e instalar",
+        danger: true,
+      });
+      if (confirmed) {
         await updates.install();
       }
     }
@@ -1070,9 +877,9 @@ function updatePanel() {
     openFolder.textContent = "Abriendo…";
     try {
       await bridge.openInstallerFolder(filePath);
-      toast("Installer folder opened.");
+      toast("Carpeta del instalador abierta.");
     } catch (error) {
-      toast(`Could not open the folder: ${error?.message ?? error}`, { error: true });
+      toast(`No se pudo abrir la carpeta: ${error?.message ?? error}`, { error: true });
     } finally {
       openFolder.disabled = false;
       openFolder.textContent = "Abrir carpeta";
@@ -1102,8 +909,8 @@ function playerPanel() {
     type: "button",
     class: "switch",
     role: "switch",
-    "aria-label": "App sound",
-    title: "Sounds and speech from the app",
+    "aria-label": "Sonido de la app",
+    title: "Sonidos y voz de la aplicación",
   });
   const volume = el("input", {
     type: "range",
@@ -1116,13 +923,13 @@ function playerPanel() {
   const nowText = el("span", { class: "player-now-text" });
   const skip = el(
     "button",
-    { type: "button", class: "btn btn-ghost btn-small", title: "Skip the action that's playing" },
-    "Skip",
+    { type: "button", class: "btn btn-ghost btn-small", title: "Saltar la acción que se está reproduciendo" },
+    "Saltar",
   );
   const clear = el(
     "button",
-    { type: "button", class: "btn btn-ghost btn-small", title: "Drop the queue and stop what's playing" },
-    "Clear",
+    { type: "button", class: "btn btn-ghost btn-small", title: "Vaciar la cola y detener la reproducción" },
+    "Vaciar",
   );
   const now = el(
     "div",
@@ -1130,24 +937,24 @@ function playerPanel() {
     nowText,
     el("div", { class: "player-now-actions" }, skip, clear),
   );
-  const offline = el("div", { class: "hint", hidden: true }, "Sound player offline");
+  const offline = el("div", { class: "hint", hidden: true }, "Reproductor de sonido sin conexión");
   const audioError = el("div", { class: "hint", hidden: true });
 
   const renderAudio = (a) => {
     toggle.setAttribute("aria-checked", String(a.enabled));
     speaker.replaceChildren(icon(a.enabled ? "speaker" : "speakerOff", 16));
     volume.value = String(Math.round(a.volume * 100));
-    volume.title = `Volume ${Math.round(a.volume * 100)}%`;
+    volume.title = `Volumen ${Math.round(a.volume * 100)}%`;
   };
   const renderPlayer = (v) => {
     offline.hidden = !v.offline;
     audioError.hidden = !v.error;
-    if (v.error) audioError.textContent = `⚠ ${v.error}`;
+    if (v.error) audioError.textContent = v.error;
     const busy = !v.offline && Boolean(v.playing || v.queued > 0);
     now.hidden = !busy;
     if (busy) {
-      const parts = [v.playing ? `▶ ${v.playing}` : `${v.queued} queued`];
-      if (v.playing && v.queued > 0) parts.push(`${v.queued} queued`);
+      const parts = [v.playing ? `Reproduciendo: ${v.playing}` : `${v.queued} en cola`];
+      if (v.playing && v.queued > 0) parts.push(`${v.queued} en cola`);
       nowText.textContent = parts.join(" · ");
       skip.disabled = !v.playing;
     }
@@ -1164,7 +971,7 @@ function playerPanel() {
 
   return el(
     "section",
-    { class: "player", "aria-label": "Sound player" },
+    { class: "player", "aria-label": "Reproductor de sonido" },
     el("div", { class: "player-row" }, speaker, volume, toggle),
     now,
     offline,
@@ -1172,459 +979,12 @@ function playerPanel() {
   );
 }
 
-// ---------- Sidebar and window ----------
-
-let sidebarAccount = null;
-let sidebarRefs = null;
-let applyCollapseUi = () => {};
-
-function readCollapsed() {
-  try {
-    return localStorage.getItem(COLLAPSE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-let sidebarCollapsed = readCollapsed();
-
-function setSidebarCollapsed(collapsed) {
-  sidebarCollapsed = !!collapsed;
-  try {
-    localStorage.setItem(COLLAPSE_KEY, sidebarCollapsed ? "1" : "0");
-  } catch {
-    /* storage unavailable: the state still applies to this page */
-  }
-  applyCollapseUi();
-}
-
-function renderAccount() {
-  if (!sidebarAccount) return;
-  const { link, slot, name, dot, text } = sidebarAccount;
-  if (!currentName) {
-    link.href = withToken("/");
-    link.removeAttribute("target");
-    link.removeAttribute("rel");
-    link.removeAttribute("title");
-    slot.replaceChildren(avatar("", "", "sm"));
-    name.textContent = "Set your TikTok username";
-    dot.dataset.state = "idle";
-    text.textContent = "Open the dashboard to get started";
-    return;
-  }
-  const owner = lastStatus?.owner;
-  link.href = profileUrl(currentName);
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.title = `Open @${currentName} on TikTok`;
-  slot.replaceChildren(avatar(owner?.profilePictureUrl, currentName, "sm"));
-  name.textContent = `@${currentName}`;
-  dot.dataset.state = lastStatus?.state ?? "connecting";
-  text.textContent = describeStatus(lastStatus);
-}
-
-function buildSidebar(sidebar, page) {
-  const account = {
-    link: el("a", { class: "account" }),
-    slot: el("span"),
-    name: el("span", { class: "account-name" }),
-    dot: el("span", { class: "dot", "aria-hidden": "true" }),
-    text: el("span"),
-  };
-  account.link.append(
-    account.slot,
-    el(
-      "span",
-      { class: "account-text" },
-      account.name,
-      el("span", { class: "account-status" }, account.dot, account.text),
-    ),
-  );
-  sidebarAccount = account;
-
-  // --- Brand / product picker: the app's single entry (appearance, version, collapse) ---
-  const themeItems = THEMES.map((mode) =>
-    el(
-      "button",
-      { type: "button", class: "sb-brand-item", role: "menuitemradio", "aria-checked": "false" },
-      mode[0].toUpperCase() + mode.slice(1),
-    ),
-  );
-  const syncThemeItems = () => {
-    const current = getTheme();
-    themeItems.forEach((btn, i) => btn.setAttribute("aria-checked", String(THEMES[i] === current)));
-  };
-  const versionLine = el("div", { class: "sb-brand-meta" }, "Server —");
-  onHello((hello) => {
-    versionLine.textContent = hello?.serverVersion ? `Server v${hello.serverVersion}` : "Server —";
-  });
-  const collapseItem = el(
-    "button",
-    { type: "button", class: "sb-brand-item", role: "menuitem" },
-    icon("panelCollapse", 16),
-    el("span", {}, "Collapse sidebar"),
-  );
-  const brandMenu = el(
-    "div",
-    { class: "sb-brand-menu", id: "sb-brand-menu", role: "menu", hidden: true },
-    el("div", { class: "sb-brand-label" }, "Appearance"),
-    ...themeItems,
-    el("div", { class: "sb-brand-sep" }),
-    collapseItem,
-    el("div", { class: "sb-brand-sep" }),
-    versionLine,
-  );
-  const brandToggle = el(
-    "button",
-    {
-      type: "button",
-      class: "sb-brand",
-      "aria-expanded": "false",
-      "aria-haspopup": "menu",
-      "aria-controls": "sb-brand-menu",
-    },
-    icon("logo", 18),
-    el("span", { class: "sb-brand-name" }, "AFK LiveDesk"),
-    icon("arrowDown", 14),
-  );
-  const setBrandMenu = (open) => {
-    brandMenu.hidden = !open;
-    brandToggle.setAttribute("aria-expanded", String(open));
-    brandToggle.classList.toggle("is-open", open);
-  };
-  brandToggle.addEventListener("click", () => {
-    if (sidebarCollapsed) {
-      setSidebarCollapsed(false);
-      return;
-    }
-    setBrandMenu(brandMenu.hidden);
-  });
-  brandMenu.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      setBrandMenu(false);
-      brandToggle.focus();
-    }
-  });
-  document.addEventListener("click", (event) => {
-    if (!brandMenu.hidden && !(event.target instanceof Element && event.target.closest(".sb-head"))) {
-      setBrandMenu(false);
-    }
-  });
-  themeItems.forEach((btn, i) =>
-    btn.addEventListener("click", () => {
-      try {
-        setTheme(THEMES[i]);
-      } catch {
-        /* unknown mode: nothing to apply */
-      }
-      syncThemeItems();
-      setBrandMenu(false);
-    }),
-  );
-  syncThemeItems();
-  window.addEventListener("afklivedesk:theme", syncThemeItems);
-
-  // --- Search: full width, magnifier left, "/" hint right, "/" shortcut anywhere ---
-  const searchInput = el("input", {
-    type: "search",
-    class: "sb-search-input",
-    placeholder: "Search",
-    "aria-label": "Search pages",
-    autocomplete: "off",
-  });
-  const searchResults = el("div", { class: "sb-search-results", role: "listbox", hidden: true });
-  const searchWrap = el(
-    "div",
-    { class: "sb-search" },
-    icon("search", 16),
-    searchInput,
-    el("kbd", {}, "/"),
-    searchResults,
-  );
-  let matches = [];
-  let activeIndex = 0;
-  const go = (target) => {
-    if (!target) return;
-    if (target.external) window.open(target.href, "_blank", "noopener");
-    else location.href = withToken(target.href);
-  };
-  const markActive = () => {
-    const items = searchResults.querySelectorAll("button");
-    for (let i = 0; i < items.length; i++) items[i].setAttribute("aria-selected", String(i === activeIndex));
-  };
-  const closeResults = () => {
-    matches = [];
-    searchResults.hidden = true;
-  };
-  const renderResults = () => {
-    const q = searchInput.value.trim().toLowerCase();
-    matches = q
-      ? SEARCH_TARGETS.filter((t) => t.label.toLowerCase().includes(q) || t.id.includes(q))
-      : [];
-    activeIndex = 0;
-    searchResults.hidden = matches.length === 0;
-    searchResults.replaceChildren(
-      ...matches.map((t) =>
-        el(
-          "button",
-          { type: "button", class: "sb-search-item", role: "option" },
-          icon(t.icon, 15),
-          el("span", {}, t.label),
-          t.external ? el("span", { class: "sr-only" }, "(opens in new tab)") : null,
-        ),
-      ),
-    );
-    const items = searchResults.querySelectorAll("button");
-    for (let i = 0; i < items.length; i++) items[i].addEventListener("click", () => go(matches[i]));
-    markActive();
-  };
-  searchInput.addEventListener("input", renderResults);
-  searchInput.addEventListener("focus", () => {
-    if (searchInput.value.trim()) renderResults();
-  });
-  searchInput.addEventListener("blur", () => window.setTimeout(closeResults, 120));
-  searchInput.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      if (searchInput.value) {
-        searchInput.value = "";
-        closeResults();
-        event.stopPropagation();
-      } else {
-        searchInput.blur();
-      }
-      return;
-    }
-    if (!matches.length) return;
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      activeIndex = (activeIndex + 1) % matches.length;
-      markActive();
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      activeIndex = (activeIndex - 1 + matches.length) % matches.length;
-      markActive();
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      go(matches[activeIndex]);
-    }
-  });
-  // On the collapsed rail the whole search block is the expand control.
-  searchWrap.addEventListener("mousedown", (event) => {
-    if (sidebarCollapsed && event.target !== searchInput) {
-      event.preventDefault();
-      setSidebarCollapsed(false);
-      searchInput.focus();
-    }
-  });
-
-  // --- Main block: 5 items max, uniform spacing, font-weight hierarchy ---
-  const links = new Map(NAV.map((item) => [item.id, item]));
-  const chatBadge = el("span", { class: "badge badge-alert nav-badge", hidden: true });
-  const nav = el(
-    "nav",
-    { class: "nav", "aria-label": "Pages" },
-    ...NAV_MAIN.map((id) => {
-      const item = links.get(id);
-      const link = el(
-        "a",
-        {
-          class: "nav-link",
-          href: withToken(item.href),
-          "aria-current": item.id === page ? "page" : false,
-          title: item.label,
-        },
-        icon(item.icon, 18),
-        el("span", { class: "nav-label" }, item.label),
-      );
-      if (id === "viewers") link.append(chatBadge);
-      return link;
-    }),
-  );
-
-  // Solid red badge: chat messages on the current stream, counted since Viewers was last open.
-  let chatsSeen;
-  const updateBadge = (status) => {
-    const total = Number(status?.stats?.chats) || 0;
-    if (chatsSeen === undefined || page === "viewers") chatsSeen = total;
-    const fresh = Math.max(0, total - chatsSeen);
-    chatBadge.hidden = fresh === 0;
-    chatBadge.textContent = fresh > 999 ? "999+" : String(fresh);
-    chatBadge.setAttribute("aria-label", `${fresh} new chat messages`);
-  };
-  onStatus(updateBadge);
-
-  // --- Desktop-only System section: the update button and the sound player, no floating gears ---
-  const system = isDesktop
-    ? el(
-        "div",
-        { class: "sb-section" },
-        el("div", { class: "sb-section-label" }, "System"),
-        updatePanel(),
-        playerPanel(),
-      )
-    : null;
-
-  // --- Utilities (Settings, Support) grouped right above the account footer ---
-  const settings = links.get("settings");
-  const utils = el(
-    "nav",
-    { class: "nav sb-utils", "aria-label": "Utilities" },
-    el(
-      "a",
-      {
-        class: "nav-link",
-        href: withToken(settings.href),
-        "aria-current": page === "settings" ? "page" : false,
-        title: settings.label,
-      },
-      icon(settings.icon, 18),
-      el("span", { class: "nav-label" }, settings.label),
-    ),
-    el(
-      "a",
-      {
-        class: "nav-link",
-        href: SUPPORT_URL,
-        target: "_blank",
-        rel: "noopener noreferrer",
-        title: "Support on GitHub",
-      },
-      icon("support", 18),
-      el("span", { class: "nav-label" }, "Support"),
-      el("span", { class: "sr-only" }, "(opens in new tab)"),
-    ),
-  );
-
-  // --- Footer: compact profile + rail collapse toggle ---
-  const collapseToggle = el("button", { type: "button", class: "sb-collapse" });
-  const renderCollapseToggle = () => {
-    collapseToggle.replaceChildren(icon(sidebarCollapsed ? "panelExpand" : "panelCollapse", 16));
-    collapseToggle.setAttribute("aria-label", sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar");
-  };
-  collapseToggle.addEventListener("click", () => setSidebarCollapsed(!sidebarCollapsed));
-  collapseItem.addEventListener("click", () => {
-    setSidebarCollapsed(true);
-    setBrandMenu(false);
-  });
-  applyCollapseUi = () => {
-    document.documentElement.toggleAttribute("data-sidebar-collapsed", sidebarCollapsed);
-    renderCollapseToggle();
-  };
-  renderCollapseToggle();
-
-  const parts = [
-    el("div", { class: "sb-head" }, brandToggle, brandMenu),
-    searchWrap,
-    nav,
-    el("div", { class: "sb-spacer" }),
-  ];
-  if (system) parts.push(system);
-  parts.push(utils, el("div", { class: "sb-foot" }, account.link, collapseToggle));
-  sidebar.replaceChildren(...parts);
-
-  sidebarRefs = {
-    focus: () => {
-      if (sidebarCollapsed) setSidebarCollapsed(false);
-      searchInput.focus();
-      searchInput.select();
-    },
-  };
-
-  applyCollapseUi();
-  renderAccount();
-  onStatus(() => renderAccount());
-}
-
-/**
- * Fills #sidebar and #page-header for the page. See the module comment for the expected markup.
- * @returns {{ setCrumbs: (crumbs: string[]) => void, setActions: (nodes: Node[]) => void }}
- */
-export function mountShell({ page, crumbs = [], actions = [] } = {}) {
-  const sidebar = document.getElementById("sidebar");
-  const header = document.getElementById("page-header");
-  const main = document.getElementById("main");
-  if (!sidebar || !header || !main) {
-    throw new Error("mountShell needs #sidebar, #main and #page-header. See app/shell.js.");
-  }
-  const app = sidebar.closest(".app") ?? document.body;
-  if (window.afklivedeskDesktop?.platform === "darwin") document.documentElement.classList.add("desktop-mac");
-
-  buildSidebar(sidebar, page);
-
-  const crumbList = el("ol", { class: "crumbs" });
-  const actionBox = el("div", { class: "page-actions" });
-  const scrim = el("div", { class: "scrim", hidden: true });
-  const menu = el(
-    "button",
-    {
-      type: "button",
-      class: "btn btn-ghost btn-small menu-button",
-      "aria-label": "Open menu",
-      "aria-expanded": "false",
-      "aria-controls": "sidebar",
-    },
-    icon("menu", 18),
-  );
-  const setDrawer = (open) => {
-    app.classList.toggle("drawer-open", open);
-    scrim.hidden = !open;
-    menu.setAttribute("aria-expanded", String(open));
-  };
-  menu.addEventListener("click", () => setDrawer(!app.classList.contains("drawer-open")));
-  scrim.addEventListener("click", () => setDrawer(false));
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") setDrawer(false);
-  });
-  // "/" focuses the sidebar search from anywhere outside a text field.
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
-    const target = event.target;
-    if (
-      target instanceof HTMLElement &&
-      (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)
-    ) {
-      return;
-    }
-    event.preventDefault();
-    if (window.innerWidth <= 860) setDrawer(true);
-    sidebarRefs?.focus();
-  });
-  sidebar.addEventListener("click", (event) => {
-    if (event.target instanceof Element && event.target.closest("a")) setDrawer(false);
-  });
-  app.append(scrim);
-
-  header.classList.add("page-header");
-  header.replaceChildren(menu, el("nav", { "aria-label": "Breadcrumb" }, crumbList), actionBox);
-  main.addEventListener("scroll", () => header.toggleAttribute("data-scrolled", main.scrollTop > 0), {
-    passive: true,
-  });
-
-  const setCrumbs = (list) => {
-    crumbList.replaceChildren(
-      ...list.map((text, i) => el("li", i === list.length - 1 ? { "aria-current": "page" } : {}, text)),
-    );
-  };
-  const setActions = (nodes) => actionBox.replaceChildren(...nodes);
-  setCrumbs(crumbs);
-  setActions(actions);
-  return { setCrumbs, setActions };
-}
-
 // ---------- Module setup (runs once per page) ----------
 
 applyTheme(getTheme());
-document.documentElement.toggleAttribute("data-sidebar-collapsed", sidebarCollapsed);
-connect(getUsername());
-window.addEventListener("afklivedesk:username", syncUsername);
 window.addEventListener("storage", (event) => {
-  if (event.key === null || event.key === USERNAME_KEY) syncUsername();
   if (event.key === null || event.key === THEME_KEY) withThemeCrossfade(() => applyTheme(getTheme()));
   if (event.key === null || event.key === APP_AUDIO_KEY) emit("audio", getAppAudio());
-  if (event.key === COLLAPSE_KEY) {
-    sidebarCollapsed = readCollapsed();
-    applyCollapseUi();
-  }
 });
 
 if (isDesktop) {

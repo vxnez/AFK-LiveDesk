@@ -1,16 +1,16 @@
 # Actions
 
 Actions are rules for your stream. "When someone sends a Rose, play a sound, show a GIF and say thanks."
-You make them on the **Actions** page (`/actions.html`), and the **actions player** in OBS runs them on
-your stream.
+You make them on the **Alertas y eventos** page (`/multichat.html#alertas`), and the **actions player** in OBS runs
+them on your stream.
 
 The page is linked from the sidebar. Open it with `?token=` if the server runs with `--token`, the same as the
 dashboard.
 
 ## 1. Add the player to OBS
 
-The player's URL and setup steps are on the **Overlays** page, in the **Actions player** section (sidebar →
-**Overlays**, or `/overlays.html#actions`). In short:
+The player's URL and setup steps are on the **Configuración** page, in the **Audio** tab (sidebar →
+**Configuración**, or `/multichat.html#config`). In short:
 
 1. In OBS, add a **Browser Source** and paste the URL. Set the size to 1920×1080.
 2. With the command line, tick **Control audio via OBS**, so sounds and speech go through OBS's mixer. Leave it off
@@ -212,7 +212,7 @@ Click an action's name to edit it. The **⋯** menu on each row has **Test**, **
 
 - **Test**, in an action's **⋯** menu, sends a fake firing to the player in OBS. The page shows "Sent to the player".
   The Activity list on the page shows the firing with a **test** badge. This needs your stream session to
-  be running, which the Actions page keeps open for you while it's loaded. Webhook steps send their requests
+  be running, which the Alertas y eventos page keeps open for you while it's loaded. Webhook steps send their requests
   too, so you can check a webhook with a real call. The sample viewer is "Test User".
 - The test buttons on the dashboard also trigger your actions.
 
@@ -237,8 +237,9 @@ problem is OBS's audio or browser source, not afklivedesk.
 
 Uploads need a data folder. Without one, the server turns uploads off and the library says so.
 
-Uploads, pasted links and imported sounds are listed in the **Media library** at the bottom of the Actions page.
-It's collapsed until you open it. The **Media** page in the sidebar shows the whole library: play, rename and delete
+Uploads, pasted links and imported sounds are listed in the **Media library** at the bottom of the Alertas y eventos
+page. It's collapsed until you open it. The **Biblioteca** page in the sidebar (`/multichat.html#media`) shows the
+whole library: play, rename and delete
 files, upload by dropping them on the page, and see how many actions use each one. On **All** and **Sounds**, its
 search box works like the sound picker's: typing filters your files, and Enter also searches MyInstants. **Add**
 copies a result into your library. In the desktop app's **Library** tab the same Enter key searches by tab filter:
@@ -248,7 +249,7 @@ clips are often larger than the 25 MB library limit, which the import then repor
 
 ### Record a sound
 
-On the Media page, click **New sound**, then record up to 30 seconds from your microphone. Drag the Start and End
+On the Biblioteca page, click **New sound**, then record up to 30 seconds from your microphone. Drag the Start and End
 sliders to trim it, play it back, name it and save. It's saved as a WAV file and shows up with your other sounds in
 Actions. The first time, the desktop app asks for microphone access. If you said no, turn it on in System Settings
 → Privacy & Security → Microphone (macOS), or Settings → Privacy → Microphone (Windows).

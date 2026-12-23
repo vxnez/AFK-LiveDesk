@@ -204,7 +204,7 @@
     input.style.setProperty("--range-progress", `${progress}%`);
   }
 
-  // Keeps only supported appearance parameters. Legacy baseTheme is tolerated in saved
+  // Keeps only supported appearance parameters. Legacy base-theme values are tolerated in saved
   // presets/exports but ignored: overlays use a fixed neutral surface.
   function sanitizeOverlayAppearancePatch(patch) {
     const clean = {};
@@ -330,6 +330,100 @@
     dialogReturnFocus.delete(dialog);
     if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
   }
+
+  // Shared confirmation and prompt dialog. Every destructive or naming action
+  // uses this component instead of window.confirm/window.prompt.
+  function confirmDialog(options = {}) {
+    const dialog = $("confirm-dialog");
+    if (!dialog || typeof dialog.showModal !== "function") return Promise.resolve(false);
+    const title = $("confirm-title");
+    const message = $("confirm-message");
+    const inputWrap = $("confirm-input-wrap");
+    const inputLabel = $("confirm-input-label");
+    const input = $("confirm-input");
+    const error = $("confirm-error");
+    const cancel = $("confirm-cancel");
+    const accept = $("confirm-accept");
+    if (!title || !message || !inputWrap || !inputLabel || !input || !error || !cancel || !accept) {
+      return Promise.resolve(false);
+    }
+    const trigger = activeDialogTrigger();
+    const wantsInput = typeof options.input === "string";
+    title.textContent = options.title || "Confirmar acción";
+    message.textContent = options.message || "";
+    message.hidden = !message.textContent;
+    inputWrap.hidden = !wantsInput;
+    inputLabel.textContent = options.inputLabel || "Nombre";
+    input.value = wantsInput ? String(options.input) : "";
+    input.placeholder = options.placeholder || "";
+    error.hidden = true;
+    error.textContent = "";
+    accept.textContent = options.confirmLabel || "Confirmar";
+    accept.classList.toggle("btn-danger", Boolean(options.danger));
+    accept.classList.toggle("btn-primary", !options.danger);
+    cancel.textContent = options.cancelLabel || "Cancelar";
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        accept.removeEventListener("click", onAccept);
+        cancel.removeEventListener("click", onCancel);
+        dialog.removeEventListener("cancel", onCancelEvent);
+        dialog.removeEventListener("close", onClose);
+        if (dialog.open) dialog.close();
+        restoreDialogFocus(dialog);
+        resolve(value);
+      };
+      const onAccept = () => {
+        if (!wantsInput) {
+          finish(true);
+          return;
+        }
+        const value = input.value.trim();
+        if (!value) {
+          error.textContent = options.requiredMessage || "Escribe un nombre para continuar.";
+          error.hidden = false;
+          input.setAttribute("aria-invalid", "true");
+          input.setAttribute("aria-describedby", "confirm-error");
+          input.focus();
+          return;
+        }
+        finish(value);
+      };
+      const onCancel = () => finish(wantsInput ? null : false);
+      const onCancelEvent = (event) => {
+        event.preventDefault();
+        finish(wantsInput ? null : false);
+      };
+      const onClose = () => {
+        if (!settled) finish(wantsInput ? null : false);
+      };
+      const onInput = () => {
+        error.hidden = true;
+        input.removeAttribute("aria-invalid");
+      };
+      input.addEventListener("input", onInput);
+      accept.addEventListener("click", onAccept);
+      cancel.addEventListener("click", onCancel);
+      dialog.addEventListener("cancel", onCancelEvent);
+      dialog.addEventListener("close", onClose);
+      dialog.addEventListener(
+        "click",
+        (event) => {
+          if (event.target === dialog) finish(wantsInput ? null : false);
+        },
+        { once: true },
+      );
+      showModalDialog(dialog, trigger);
+      if (wantsInput) input.focus();
+      else cancel.focus();
+      input.select();
+    });
+  }
+
+  window.afkConfirm = (options = {}) => confirmDialog(options);
+  window.afkPrompt = (options = {}) => confirmDialog({ ...options, input: options.input ?? "" });
   const boundedNumber = (raw, min, max, fallback) => {
     const trimmed = String(raw ?? "").trim();
     if (trimmed === "") return fallback;
@@ -359,11 +453,20 @@
     const existing = activeToasts.get(key);
     if (existing) {
       clearTimeout(existing.timer);
-      existing.node.textContent = message;
+      const messageNode = existing.node.querySelector(".toast-message");
+      if (messageNode) messageNode.textContent = message;
+      else existing.node.textContent = message;
       existing.timer = setTimeout(() => dismissToast(key), 5200);
       return;
     }
-    const node = el("div", `toast ${kind}`, message);
+    const node = el("div", `toast ${kind}`.trim());
+    node.setAttribute("role", kind === "error" ? "alert" : "status");
+    node.appendChild(el("span", "toast-message", message));
+    const close = el("button", "toast-close", spriteIcon("mod-close", 12));
+    close.type = "button";
+    close.setAttribute("aria-label", "Cerrar notificación");
+    close.addEventListener("click", () => dismissToast(key));
+    node.appendChild(close);
     const entry = { node, timer: 0 };
     activeToasts.set(key, entry);
     while (container.children.length >= MAX_VISIBLE_TOASTS) {
@@ -455,6 +558,17 @@
     svg.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(SVG_NS_LOCAL, "use");
     use.setAttribute("href", ref);
+    svg.appendChild(use);
+    return svg;
+  }
+  function spriteIcon(symbol, size = 14) {
+    const svg = document.createElementNS(SVG_NS_LOCAL, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", String(size));
+    svg.setAttribute("height", String(size));
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(SVG_NS_LOCAL, "use");
+    use.setAttribute("href", symbol.startsWith("#") ? symbol : `#${symbol}`);
     svg.appendChild(use);
     return svg;
   }
@@ -1048,7 +1162,7 @@
     switch (event.type) {
       case "gift":
         return {
-          icon: "◆",
+          icon: "mod-award",
           title: en
             ? `${user} sent ${formatNumber(event.gift.count)}× ${event.gift.name}`
             : `${user} envió ${formatNumber(event.gift.count)}× ${event.gift.name}`,
@@ -1056,7 +1170,7 @@
         };
       case "giftSubscribe":
         return {
-          icon: "★",
+          icon: "mod-trophy",
           title: en
             ? `${event.gifter?.displayName || user || "Anonymous"} gifted ${formatNumber(event.count)} subscription(s)`
             : `${event.gifter?.displayName || user || "Anónimo"} regaló ${formatNumber(event.count)} suscripción(es)`,
@@ -1064,39 +1178,39 @@
         };
       case "bits":
         return {
-          icon: "✦",
+          icon: "mod-zap",
           title: en ? `${user} sent ${formatNumber(event.bits)} bits` : `${user} envió ${formatNumber(event.bits)} bits`,
           sub: event.message || "",
         };
       case "follow":
         return {
-          icon: "＋",
+          icon: "mod-user",
           title: en ? `${user} started following you` : `${user} empezó a seguirte`,
           sub: "",
         };
       case "share":
         return {
-          icon: "↗",
+          icon: "mod-external",
           title: en ? `${user} shared the stream` : `${user} compartió la transmisión`,
           sub: "",
         };
       case "join":
-        return { icon: "→", title: en ? `${user} joined the channel` : `${user} entró al canal`, sub: "" };
+        return { icon: "mod-user", title: en ? `${user} joined the channel` : `${user} entró al canal`, sub: "" };
       case "subscribe":
         return {
-          icon: "★",
+          icon: "mod-trophy",
           title: en ? `${user} subscribed` : `${user} se suscribió`,
           sub: event.tier || "",
         };
       case "resubscribe":
         return {
-          icon: "★",
+          icon: "mod-trophy",
           title: en ? `${user} renewed ${event.months} month(s)` : `${user} renovó ${event.months} mes(es)`,
           sub: event.message || "",
         };
       case "raid":
         return {
-          icon: "⚑",
+          icon: "mod-bell",
           title: en
             ? `${user} raided with ${formatNumber(event.viewers)} viewers`
             : `${user} hizo raid con ${formatNumber(event.viewers)} espectadores`,
@@ -1104,21 +1218,21 @@
         };
       case "like":
         return {
-          icon: "♥",
+          icon: "mod-sparkles",
           title: en ? `${user} sent ${formatNumber(event.count)} likes` : `${user} envió ${formatNumber(event.count)} likes`,
           sub: `Total ${formatNumber(event.total)}`,
         };
       case "viewers":
         return {
-          icon: "◉",
+          icon: "mod-bars",
           title: en ? `${formatNumber(event.viewers)} viewers` : `${formatNumber(event.viewers)} espectadores`,
           sub: "",
         };
       case "question":
-        return { icon: "?", title: en ? `${user} asked` : `${user} preguntó`, sub: event.question };
+        return { icon: "mod-help", title: en ? `${user} asked` : `${user} preguntó`, sub: event.question };
       case "chatDelete":
         return {
-          icon: "✕",
+          icon: "mod-list-checks",
           title: en ? "Messages removed" : "Mensajes eliminados",
           sub: en
             ? `${formatNumber(event.messageIds.length || event.userIds.length)} reference(s)`
@@ -1126,14 +1240,14 @@
         };
       case "moderation":
         return {
-          icon: "⛔",
+          icon: "mod-alert-triangle",
           title: en ? `Moderation: ${event.action}` : `Moderación: ${event.action}`,
           sub: event.targetDisplayName || event.reason || "",
         };
       case "streamEnd":
-        return { icon: "■", title: en ? "Stream ended" : "Fin de transmisión", sub: event.reason };
+        return { icon: "mod-video", title: en ? "Stream ended" : "Fin de transmisión", sub: event.reason };
       default:
-        return { icon: "•", title: event.text || event.originalType || event.type, sub: "" };
+        return { icon: "mod-chat", title: event.text || event.originalType || event.type, sub: "" };
     }
   }
 
@@ -1244,7 +1358,7 @@
   function specialRow(event) {
     const info = eventText(event);
     const row = el("div", event.simulated ? "event-line is-simulated" : "event-line");
-    row.appendChild(el("div", "event-icon", info.icon));
+    row.appendChild(el("div", "event-icon", spriteIcon(info.icon, 14)));
     const main = el("div", "event-main");
     const title = el("div", "event-title");
     title.appendChild(document.createTextNode(info.title));
@@ -1277,7 +1391,7 @@
       const chip = el("button", "filter-chip");
       chip.type = "button";
       chip.setAttribute("aria-label", `Quitar filtro: ${label}`);
-      chip.append(el("span", "", label), el("span", "filter-chip-x", "×"));
+      chip.append(el("span", "", label), el("span", "filter-chip-x", spriteIcon("mod-close", 11)));
       chip.addEventListener("click", () => {
         clear();
         renderChat();
@@ -1464,7 +1578,7 @@
     for (const event of specials) {
       const info = eventText(event);
       const line = el("div", event.simulated ? "mini-line is-simulated" : "mini-line");
-      line.appendChild(el("span", "who", info.icon));
+      line.appendChild(el("span", "who", spriteIcon(info.icon, 12)));
       const what = el("span", "what", info.title);
       if (event.simulated) what.appendChild(el("span", "test-badge", "PRUEBA"));
       line.appendChild(what);
@@ -2497,7 +2611,13 @@
   }
 
   $("twitch-logout").addEventListener("click", async () => {
-    if (!confirm("¿Cerrar la sesión de Twitch en esta aplicación?")) return;
+    const confirmed = await window.afkConfirm({
+      title: "Cerrar sesión de Twitch",
+      message: "¿Cerrar la sesión de Twitch en esta aplicación? Tendrás que autorizarla de nuevo para volver a usarla.",
+      confirmLabel: "Cerrar sesión",
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await api("/api/multichat/twitch/auth", { method: "DELETE" });
       toast("Sesión de Twitch cerrada.", "ok");
@@ -2652,7 +2772,7 @@
 
   function giftOptionLabel(gift) {
     const diamonds = giftDiamondCost(gift);
-    const price = diamonds === null ? "" : ` · ${diamonds} 💎`;
+    const price = diamonds === null ? "" : ` · ${diamonds} diamantes`;
     return `${gift.name}${price}`;
   }
 
@@ -2742,24 +2862,24 @@
     tierPills.setAttribute("aria-label", "Filtrar regalos por diamantes");
     const tierPresets = [
       { value: "all", label: "Todos" },
-      { value: "1", label: "1 💎" },
-      { value: "5", label: "5 💎" },
-      { value: "10", label: "10 💎" },
-      { value: "50", label: "50 💎" },
-      { value: "100", label: "100 💎" },
+      { value: "1", label: "1 diamante" },
+      { value: "5", label: "5 diamantes" },
+      { value: "10", label: "10 diamantes" },
+      { value: "50", label: "50 diamantes" },
+      { value: "100", label: "100 diamantes" },
     ];
     const tierMin = document.createElement("input");
     tierMin.type = "number";
     tierMin.min = "0";
     tierMin.step = "1";
-    tierMin.placeholder = "mín 💎";
+    tierMin.placeholder = "mín. diamantes";
     tierMin.className = "gift-picker-tier-input";
     tierMin.setAttribute("aria-label", "Diamantes mínimos");
     const tierMax = document.createElement("input");
     tierMax.type = "number";
     tierMax.min = "0";
     tierMax.step = "1";
-    tierMax.placeholder = "máx 💎";
+    tierMax.placeholder = "máx. diamantes";
     tierMax.className = "gift-picker-tier-input";
     tierMax.setAttribute("aria-label", "Diamantes máximos");
     const applyTierRange = el("button", "btn btn-small gift-picker-tier-apply", "Filtrar");
@@ -2823,7 +2943,7 @@
           id,
           name: gift.name || `Regalo ${id}`,
           diamonds,
-          price: diamonds === null ? "" : `${diamonds} 💎`,
+          price: diamonds === null ? "" : `${diamonds} diamantes`,
         });
       }
       for (const id of selected) {
@@ -2852,8 +2972,8 @@
     };
 
     const tierLabel = () => {
-      if (tierFilter.mode === "exact") return `${tierFilter.exact} 💎`;
-      if (tierFilter.mode === "range") return `${tierFilter.min}–${tierFilter.max} 💎`;
+      if (tierFilter.mode === "exact") return `${tierFilter.exact} diamantes`;
+      if (tierFilter.mode === "range") return `${tierFilter.min}–${tierFilter.max} diamantes`;
       return "";
     };
 
@@ -2885,7 +3005,7 @@
         const chip = el("button", "filter-chip");
         chip.type = "button";
         chip.setAttribute("aria-label", `Quitar filtro: ${labelText}`);
-        chip.append(el("span", "", labelText), el("span", "filter-chip-x", "×"));
+        chip.append(el("span", "", labelText), el("span", "filter-chip-x", spriteIcon("mod-close", 11)));
         chip.addEventListener("click", () => {
           clearFilter();
           draw();
@@ -2959,14 +3079,15 @@
         return;
       }
       notice.hidden = false;
-      notice.textContent = `⚠ Posible solapamiento: ${conflicts
+      const conflictText = `Posible solapamiento: ${conflicts
         .map(
           (item) =>
-            `«${item.name}»${item.diamondTier !== undefined ? ` (tier ${item.diamondTier} 💎)` : ""} comparte ${item.giftIds.map(giftLabelForId).join(", ")}`,
+            `«${item.name}»${item.diamondTier !== undefined ? ` (tier ${item.diamondTier} diamantes)` : ""} comparte ${item.giftIds.map(giftLabelForId).join(", ")}`,
         )
         .join(
           "; ",
         )}. Se aplicará primero la coincidencia exacta y luego la prioridad; el audio duplicado se omite.`;
+      notice.replaceChildren(spriteIcon("mod-alert-triangle", 14), document.createTextNode(conflictText));
     };
 
     const syncTierActions = () => {
@@ -4331,12 +4452,14 @@
         const overlaps = ruleGiftOverlaps(ruleGiftIdList(rule.trigger), rule.id, rule.platforms || []);
         if (overlaps.length) {
           const sharedIds = [...new Set(overlaps.flatMap((item) => item.giftIds))];
+          const warningText = `Posible solapamiento con ${overlaps.map((item) => `«${item.name}»`).join(", ")} en ${sharedIds.map(giftLabelForId).join(", ")}.`;
           const warning = el(
             "div",
             "rule-meta rule-meta-warning",
-            `⚠ Posible solapamiento con ${overlaps.map((item) => `«${item.name}»`).join(", ")} en ${sharedIds.map(giftLabelForId).join(", ")}.`,
+            spriteIcon("mod-alert-triangle", 12),
+            warningText,
           );
-          warning.title = warning.textContent;
+          warning.title = warningText;
           body.appendChild(warning);
         }
       }
@@ -4354,9 +4477,14 @@
       const remove = el("button", "btn btn-small", "Eliminar");
       remove.type = "button";
       remove.title = "Eliminar esta regla";
-      remove.addEventListener("click", () => {
-        if (confirm(`¿Eliminar la regla «${rule.name}»?`))
-          saveRuleList(state.rules.rules.filter((item) => item.id !== rule.id));
+      remove.addEventListener("click", async () => {
+        const confirmed = await window.afkConfirm({
+          title: "Eliminar regla",
+          message: `¿Eliminar la regla «${rule.name}»? Esta acción no se puede deshacer.`,
+          confirmLabel: "Eliminar regla",
+          danger: true,
+        });
+        if (confirmed) await saveRuleList(state.rules.rules.filter((item) => item.id !== rule.id));
       });
       actions.append(test, edit, remove);
       row.append(toggle, body, actions);
@@ -5097,7 +5225,13 @@
   $("points-reset").addEventListener("click", async (event) => {
     if (!state.pointsUsername) return;
     const platformMsg = state.pointsPlatform ? ` (plataforma: ${state.pointsPlatform})` : "";
-    if (!confirm(`¿Reiniciar todos los puntos de @${state.pointsUsername}${platformMsg}?`)) return;
+    const confirmed = await window.afkConfirm({
+      title: "Reiniciar puntos",
+      message: `¿Reiniciar todos los puntos de @${state.pointsUsername}${platformMsg}? El ranking de esta sala volverá a cero.`,
+      confirmLabel: "Reiniciar puntos",
+      danger: true,
+    });
+    if (!confirmed) return;
     const button = event.currentTarget;
     const label = button.textContent;
     button.disabled = true;
@@ -5207,7 +5341,7 @@
   }
 
   function setTheme(theme) {
-    if (!THEMES.includes(theme) && theme !== "system") {
+    if (!THEMES.includes(theme)) {
       throw new Error(`Unknown theme: ${theme}`);
     }
     const next = normalizeTheme(theme);
@@ -5453,7 +5587,7 @@
   // points and the /ws/multichat broadcast that feeds the previews and OBS Browser Sources.
   const OBS_TEST_USER = { username: "usuario_prueba", displayName: "Usuario de prueba" };
   const OBS_TEST_EVENTS = {
-    chat: { label: "Mensaje de chat", body: { type: "chat", message: "¡Este es un mensaje de prueba! 🔥" } },
+    chat: { label: "Mensaje de chat", body: { type: "chat", message: "¡Este es un mensaje de prueba!" } },
     gift: { label: "Regalo", body: { type: "gift", giftName: "Rose", giftCoins: 1, giftCount: 5 } },
     follow: { label: "Follow", body: { type: "follow" } },
     share: { label: "Share", body: { type: "share" } },
@@ -5870,6 +6004,7 @@
         ovTransparent.setAttribute("aria-checked", String(next));
         const ok = await saveOverlayAppearance({ transparentBackground: next });
         if (!ok) {
+          ovTransparent.setAttribute("aria-checked", String(!next));
           renderOverlayAppearanceControls();
           return;
         }
@@ -6186,16 +6321,28 @@
     }
   }
 
-  function saveOverlayPreset() {
-    const name = prompt("Nombre para el nuevo preset:", "Mi preset");
-    if (!name || !name.trim()) return;
+  async function saveOverlayPreset() {
+    const name = await window.afkPrompt({
+      title: "Guardar preset de apariencia",
+      message: "Escribe un nombre para el nuevo preset de apariencia de overlays.",
+      inputLabel: "Nombre del preset",
+      input: "Mi preset",
+      placeholder: "Mi preset",
+      confirmLabel: "Guardar preset",
+      requiredMessage: "Escribe un nombre para el preset.",
+    });
+    if (!name) return;
     const trimmedName = name.trim();
+    if (!trimmedName) return;
 
-    if (
-      state.overlayPresets[trimmedName] &&
-      !confirm(`El preset "${trimmedName}" ya existe. ¿Sobrescribir?`)
-    ) {
-      return;
+    if (state.overlayPresets[trimmedName]) {
+      const overwrite = await window.afkConfirm({
+        title: "Sobrescribir preset",
+        message: `El preset «${trimmedName}» ya existe. ¿Sobrescribir su configuración guardada?`,
+        confirmLabel: "Sobrescribir",
+        danger: true,
+      });
+      if (!overwrite) return;
     }
 
     state.overlayPresets[trimmedName] = {
@@ -6211,11 +6358,17 @@
     toast(`Preset "${trimmedName}" guardado.`, "ok");
   }
 
-  function deleteOverlayPreset() {
+  async function deleteOverlayPreset() {
     const select = $("ov-preset-select");
     const name = select?.value;
     if (!name) return;
-    if (!confirm(`Eliminar preset "${name}"?`)) return;
+    const confirmed = await window.afkConfirm({
+      title: "Eliminar preset",
+      message: `¿Eliminar el preset «${name}»? Esta acción no se puede deshacer.`,
+      confirmLabel: "Eliminar preset",
+      danger: true,
+    });
+    if (!confirmed) return;
 
     delete state.overlayPresets[name];
     saveOverlayPresetsToStorage();
@@ -6255,9 +6408,17 @@
         for (const [name, preset] of Object.entries(data.presets)) {
           const clean = hydrateOverlayPreset(preset);
           if (clean) {
-            if (state.overlayPresets[name] && !confirm(`El preset "${name}" ya existe. ¿Sobrescribir?`)) {
-              skipped++;
-              continue;
+            if (state.overlayPresets[name]) {
+              const overwrite = await window.afkConfirm({
+                title: "Sobrescribir preset",
+                message: `El preset «${name}» ya existe. ¿Sobrescribir su configuración guardada con la del archivo?`,
+                confirmLabel: "Sobrescribir",
+                danger: true,
+              });
+              if (!overwrite) {
+                skipped++;
+                continue;
+              }
             }
             state.overlayPresets[name] = clean;
             imported++;
@@ -6313,7 +6474,7 @@
           toast("Apariencia importada y aplicada.", "ok");
           return;
         }
-        // Validate supported fields (legacy baseTheme-only exports have nothing to apply)
+        // Validate supported fields (legacy base-theme-only exports have nothing to apply)
         if (!Object.keys(clean).length) {
           throw new Error("Apariencia incompleta: no contiene parámetros válidos");
         }
@@ -6742,8 +6903,14 @@
 
   async function restoreOverlayCode() {
     if (!overlayEditor.name) return;
-    if (!window.confirm("Se eliminará tu versión personalizada y volverá el diseño original. ¿Continuar?"))
-      return;
+    const confirmed = await window.afkConfirm({
+      title: "Restaurar overlay original",
+      message:
+        "Se eliminará tu versión personalizada de este overlay y volverá el diseño original. ¿Continuar?",
+      confirmLabel: "Restaurar original",
+      danger: true,
+    });
+    if (!confirmed) return;
     const button = $("overlay-code-restore");
     if (button) button.disabled = true;
     try {
@@ -6858,8 +7025,8 @@
     },
   ];
   const CONTINUOUS_SIM_COMMENTS = [
-    "¡Qué buen stream! 🔥",
-    "Saludos desde Monterrey 🇲🇽",
+    "¡Qué buen stream!",
+    "Saludos desde Monterrey",
     "¿Jugamos otra ronda?",
     "Ese clip fue increíble jajaja",
     "Primera vez por aquí, me quedo",
@@ -7376,11 +7543,11 @@
           el("span", "pad-meta", `${pad.volume}%${pad.shortcut ? ` · ${pad.shortcut}` : ""}`),
         );
         const controls = el("div", "pad-controls");
-        const edit = el("button", "pad-edit", "✎");
+        const edit = el("button", "pad-edit", spriteIcon("mod-pencil", 12));
         edit.type = "button";
         edit.dataset.padEdit = pad.id;
         edit.title = "Editar pad";
-        const remove = el("button", "pad-remove", "✕");
+        const remove = el("button", "pad-remove", spriteIcon("mod-trash", 12));
         remove.type = "button";
         remove.dataset.padRemove = pad.id;
         remove.title = "Eliminar pad";
@@ -7738,11 +7905,15 @@
     const file = event.target.files && event.target.files[0];
     event.target.value = "";
     if (!file) return;
-    const ok = window.confirm(
-      `Vas a restaurar el respaldo "${file.name}".\n\n` +
-        "Se reemplazarán ajustes, reglas, contadores, soundboard, ruleta, recompensas, puntos, audios y overlays personalizados. " +
-        "El estado actual queda guardado primero en una copia de seguridad en el servidor.\n\n¿Continuar?",
-    );
+    const ok = await window.afkConfirm({
+      title: "Restaurar respaldo",
+      message:
+        `Vas a restaurar el respaldo «${file.name}». Se reemplazarán ajustes, reglas, contadores, soundboard, ruleta, ` +
+        "recompensas, puntos, audios y overlays personalizados. El estado actual queda guardado primero en una " +
+        "copia de seguridad en el servidor.",
+      confirmLabel: "Restaurar respaldo",
+      danger: true,
+    });
     if (!ok) return;
     const button = $("backup-import");
     button.disabled = true;
@@ -8067,7 +8238,7 @@
         const card = el("div", "update-card update-latest");
         const head = el("div", "update-latest-head");
         head.append(
-          el("span", "update-latest-icon", "✓"),
+          el("span", "update-latest-icon", spriteIcon("mod-check", 12)),
           el("strong", "", "Ya tienes la última versión disponible"),
         );
         card.append(
@@ -11176,7 +11347,7 @@
     if (!list) return;
     list.textContent = "";
     if (classicState.rules.length === 0) {
-      list.appendChild(el("p", "empty", "No hay reglas clásicas. Créalas en el editor completo."));
+      list.appendChild(el("p", "empty", "No hay reglas clásicas. Crea reglas nuevas en Reglas unificadas."));
       return;
     }
     classicState.rules.forEach((rule) => {
@@ -11225,9 +11396,15 @@
       actions.appendChild(test);
       const remove = el("button", "btn btn-small", "Eliminar");
       remove.type = "button";
-      remove.addEventListener("click", () => {
-        if (!window.confirm(`¿Eliminar la regla "${rule.name || rule.id}"?`)) return;
-        void saveClassicRules(classicState.rules.filter((other) => other.id !== rule.id));
+      remove.addEventListener("click", async () => {
+        const confirmed = await window.afkConfirm({
+          title: "Eliminar regla",
+          message: `¿Eliminar la regla «${rule.name || rule.id}»? Esta acción no se puede deshacer.`,
+          confirmLabel: "Eliminar regla",
+          danger: true,
+        });
+        if (!confirmed) return;
+        await saveClassicRules(classicState.rules.filter((other) => other.id !== rule.id));
       });
       actions.appendChild(remove);
       row.appendChild(actions);
@@ -11271,7 +11448,9 @@
     const nuevo = $("classic-rule-new");
     if (nuevo) {
       nuevo.addEventListener("click", () => {
-        window.open("/actions.html", "_blank", "noopener");
+        setRulesetTab("unificadas");
+        resetRuleForm();
+        $("rule-name").focus();
       });
     }
   }

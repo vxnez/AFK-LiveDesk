@@ -1,53 +1,13 @@
 /*
- * afklivedesk app shell: design tokens and shared components for the dashboard, actions and settings pages.
- * Used together with app/shell.js (see the API comment there). Plain CSS, no build step.
+ * AFK LiveDesk desktop design system: single source of truth for tokens, reset and shared
+ * primitives. Loaded before multichat.css by the app shell. No theme overrides live elsewhere.
  *
- * Layout
- *   .app                  grid: [#sidebar 272px] [#main]. Full height.
- *   #sidebar              brand, account, nav, spacer, desktop-only mini player and update button.
- *   #main                 scrolls. Holds #page-header (sticky) and .page (centered content).
- *   .page-header          breadcrumb (.crumbs) on the left, actions (.page-actions) on the right.
- *   .page                 centered, max-width 920px.
- *
- * Components
- *   .section-title        small muted heading above a group.
- *   .group                rounded bordered card. Holds .row children, separated by hairlines.
- *   .row                  title + description (.row-text > .row-title, .row-desc) and a control (.row-control).
- *   .card                 plain rounded surface, for things that aren't settings rows.
- *   .btn                  button. Modifiers: .btn-primary, .btn-ghost, .btn-danger, .btn-small.
- *   .input, .select, .textarea, .range, .affix (@ prefix wrapper for usernames).
- *   .switch               <button role="switch" aria-checked="true|false">.
- *   .segmented            radio group: <div class="segmented" role="radiogroup"> with <label><input type="radio"> Text</label>.
- *   .pill                 status pill. Variants: .live .waiting .connecting .error .idle.
- *   .dot                  status dot. Set data-state="live|waiting|connecting|error|idle".
- *   .badge, .badge-accent small count.
- *   .avatar               circle with an image or a letter. Sizes: .sm, .lg.
- *   .empty                centered placeholder for an empty list.
- *   .toast, .toast.error  bottom-centre notice (created by toast() in shell.js).
- *   .hint, .error-text, .muted, .mono
- *   .sr-only              visually hidden.
- *
- * Theme
- *   Semantic design tokens in three layers (see the token section below): base colors (--color-*),
- *   component tokens (<elemento-ui>-<prioridad>-<estado>, e.g. --button-primary-hover,
- *   --input-secondary-focus, --text-muted-disabled) and legacy aliases (--bg, --surface, --line...)
- *   kept for backwards compatibility. Two base themes: Nocturno (default on first load) and
- *   Light (optional, html[data-theme="light"]). The inline
- *   script in the page head sets data-theme before this file loads, so there is no flash, and
- *   shell.js crossfades color/background-color/border-color on theme change without reloading.
- *
- * Desktop (macOS): html.desktop-mac pads the sidebar top for the traffic lights, and the sidebar
- *   top area and page header are drag regions. Interactive elements are no-drag.
+ * Palette: slate monochrome with one accent (cian pizarra). Dark is the default (Nocturno);
+ * light is derived from the same hierarchy. Lime and per-platform decorative accents are
+ * intentionally gone: green, amber and red are semantic states only.
  */
 
 /* ---------- Fonts: vendored locally (OFL, see vendor/fonts/) ---------- */
-@font-face {
-  font-family: "Alata";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/vendor/fonts/alata-latin.woff2") format("woff2");
-}
 @font-face {
   font-family: "Instrument Sans";
   font-style: normal;
@@ -64,40 +24,34 @@
 }
 
 /* ================================================================
- * Design tokens — three semantic layers. Components never use raw
- * color literals; themes only override the base layer.
- *
- *   L1  Base semantic tokens (--color-*). Theme-dependent.
- *   L2  Component tokens, pattern <elemento-ui>-<prioridad>-<estado>
- *       (--button-primary-hover, --input-secondary-focus, --text-muted-disabled…).
- *       Declared once; resolve through L1, so every theme flows automatically.
- *   L3  Legacy aliases (--bg, --surface, --line…). Keep existing rules and any
- *       user-injected overlay CSS working; new code must use L1/L2.
- *
- *   data-theme="light" | "dark"; unset (and legacy "system") resolves to dark.
- *   See Theme in the header comment.
+ * L1 shared primitives (identical in both themes)
  * ================================================================ */
-
-/* ---------- L1 shared primitives (identical in both themes) ---------- */
 :root {
   --color-status-alert: #991b1b;
   --color-on-alert: #ffffff;
   --color-scrim: rgba(15, 23, 42, 0.35);
+  --color-scrim-strong: rgba(15, 23, 42, 0.4);
   --color-swatch-ring: #ffffff;
   --color-qr-surface: #ffffff;
   --color-checker-1: #e2e8f0;
   --color-checker-2: #f1f5f9;
-  --radius-lg: 20px;
-  --radius: 16px;
+  --radius-lg: 16px;
+  --radius: 14px;
   --radius-md: 12px;
   --radius-sm: 10px;
   --radius-xs: 8px;
+  --radius-control: var(--radius-sm);
+  --radius-panel: var(--radius);
+  --radius-modal: var(--radius-lg);
+  --radius-chip: var(--radius-xs);
   --sidebar-width: 256px;
   --sidebar-rail-width: 64px;
   --font:
-    "Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
-    Arial, sans-serif;
-  --font-display: "Alata", "Instrument Sans", system-ui, sans-serif;
+    "Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-display:
+    "Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
   --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --motion-theme-switch: 240ms;
   --opacity-disabled: 0.5;
@@ -110,95 +64,156 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-rhythm: 8px;
+  --border-width: 1px;
 }
 
-/* ---------- L1 base semantic tokens: light ---------- */
+/* ================================================================
+ * L1 semantic tokens: light (derived from Nocturno)
+ * ================================================================ */
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --color-action: #334155;
-  --color-action-hover: #1e293b;
-  --color-action-active: #0f172a;
-  --color-on-action: #f8fafc;
-  /* Surfaces: page, elevated zone, cards/panels, raised tier (selected segment), sunken tier, fields */
-  --color-bg: #f8fafc;
-  --color-bg-elevated: #f1f5f9;
-  --color-surface: #f1f5f9;
-  --color-surface-raised: #ffffff;
-  --color-surface-sunken: #e8edf3;
+  --color-action: #165c63;
+  --color-action-hover: #12484e;
+  --color-action-active: #0e3c42;
+  --color-on-action: #ffffff;
+  --color-bg: #f5f7fa;
+  --color-bg-elevated: #eef2f6;
+  --color-workspace: #eef2f6;
+  --color-surface: #ffffff;
+  --color-surface-raised: #f8fafc;
+  --color-surface-overlay: #ffffff;
+  --color-surface-sunken: #e9eef4;
   --color-surface-field: #ffffff;
-  /* Lines */
-  --color-border: #d5dce6;
-  --color-border-strong: #64748b;
-  /* Text */
+  --color-border: #d3dbe5;
+  --color-border-strong: #7c8a9c;
+  --color-control-border: #7c8a9c;
+  --color-hairline: rgba(15, 23, 42, 0.08);
   --color-text: #0f172a;
-  --color-text-muted: #334155;
-  --color-text-faint: #475569;
+  --color-text-muted: #445165;
+  --color-text-faint: #5c6878;
   --color-text-disabled: #64748b;
-  /* Icons — dark polarity on light surfaces */
   --color-icon: #334155;
   --color-icon-muted: #475569;
-  /* Interaction */
   --color-hover: rgba(15, 23, 42, 0.05);
   --color-press: #e2e8f0;
-  --color-focus-ring: #334155;
-  /* Brand accent — single restrained slate tone */
-  --color-accent: #334155;
-  --color-accent-soft: rgba(51, 65, 85, 0.1);
-  /* Status (theme-dependent, muted and AA on surfaces) */
-  --color-status-warning: #92400e;
-  --color-status-info: #334155;
+  --color-focus-ring: #165c63;
+  --color-accent: #165c63;
+  --color-accent-strong: #12484e;
+  --color-accent-soft: #e3f1f2;
+  --color-accent-contrast: #ffffff;
+  --color-status-warning: #8a4b0f;
+  --color-status-warning-ink: #78350f;
+  --color-status-warning-container: #fffbeb;
+  --color-status-info: #165c63;
   --color-status-success: #166534;
-  --color-status-danger: #991b1b;
-  --color-switch-off: #64748b;
-  --color-status-live: #991b1b;
-  /* Effects */
+  --color-status-success-ink: #14532d;
+  --color-status-success-container: #f0fdf4;
+  --color-status-danger: #b42318;
+  --color-status-danger-ink: #7f1d1d;
+  --color-status-danger-container: #fef2f2;
+  --color-status-live: #b42318;
+  --color-switch-off: #7c8a9c;
+  --color-scrollbar-thumb: #c4cedb;
+  --color-checker-1: #e2e8f0;
+  --color-checker-2: #f1f5f9;
+  --color-swatch-ring: #ffffff;
   --color-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 10px 28px rgba(15, 23, 42, 0.08);
-  /* Glass surfaces: translucent panels, hairline borders and soft elevation */
-  --surface-glass: rgba(255, 255, 255, 0.72);
-  --surface-glass-strong: rgba(255, 255, 255, 0.88);
-  --border-glass: rgba(15, 23, 42, 0.08);
+  --surface-glass: rgba(255, 255, 255, 0.86);
+  --surface-glass-strong: rgba(255, 255, 255, 0.94);
+  --border-glass: rgba(15, 23, 42, 0.1);
   --glass-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  /* Platforms render as neutral labels; identity comes from the label, not a color. */
+  --color-platform-tiktok: #334155;
+  --color-platform-tiktok-2: #475569;
+  --color-platform-twitch: #334155;
+  --color-platform-twitch-ink: #1e293b;
+  --color-platform-kick: #475569;
+  --color-platform-youtube: #334155;
+  --color-tone-azure: #334155;
+  --color-tone-azure-ink: #1e293b;
+  --color-tone-blue: #475569;
+  --color-tone-blue-ink: #334155;
+  --color-role-pink: #475569;
+  --color-swatch-slate: #165c63;
+  --color-swatch-violet: #64748b;
+  --color-swatch-cyan: #64748b;
+  --color-swatch-red: #64748b;
+  --color-swatch-green: #64748b;
 }
 
-/* ---------- L1 base semantic tokens: dark (secondary, explicit only) ---------- */
+/* ================================================================
+ * L1 semantic tokens: dark (Nocturno, default)
+ * ================================================================ */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-action: #c8f169;
-  --color-action-hover: #d7f58c;
-  --color-action-active: #b7df50;
-  --color-on-action: #1a2510;
-  --color-bg: #0e1a1c;
-  --color-bg-elevated: #122326;
-  --color-surface: #1c3033;
-  --color-surface-raised: #264145;
-  --color-surface-sunken: #14282b;
-  --color-surface-field: #132629;
-  --color-border: #36565a;
-  --color-border-strong: #52777a;
-  --color-text: #f1f8f6;
-  --color-text-muted: #c4d8d6;
-  --color-text-faint: #9ab6b7;
-  --color-text-disabled: #718e90;
-  /* Icons — light polarity on dark surfaces */
-  --color-icon: #b8d5d5;
-  --color-icon-muted: #91b1b2;
+  --color-action: #85ced1;
+  --color-action-hover: #a5dde0;
+  --color-action-active: #6abcc2;
+  --color-on-action: #082629;
+  --color-bg: #0f1216;
+  --color-bg-elevated: #14191f;
+  --color-workspace: #14191f;
+  --color-surface: #1a2028;
+  --color-surface-raised: #222a34;
+  --color-surface-overlay: #28313d;
+  --color-surface-sunken: #12171d;
+  --color-surface-field: #11161c;
+  --color-border: #2b3542;
+  --color-border-strong: #6b7a8d;
+  --color-control-border: #6b7a8d;
+  --color-hairline: rgba(255, 255, 255, 0.08);
+  --color-text: #eef2f7;
+  --color-text-muted: #a9b5c4;
+  --color-text-faint: #8f9caf;
+  --color-text-disabled: #647383;
+  --color-icon: #aeb9c8;
+  --color-icon-muted: #8f9caf;
   --color-hover: rgba(133, 206, 209, 0.08);
-  --color-press: #294448;
+  --color-press: #25303c;
   --color-focus-ring: #85ced1;
   --color-accent: #85ced1;
-  --color-accent-soft: rgba(133, 206, 209, 0.13);
-  --color-status-warning: #f2c879;
+  --color-accent-strong: #a5dde0;
+  --color-accent-soft: rgba(133, 206, 209, 0.14);
+  --color-accent-contrast: #082629;
+  --color-status-warning: #e6c06a;
+  --color-status-warning-ink: #f0d08a;
+  --color-status-warning-container: #332a17;
   --color-status-info: #85ced1;
-  --color-status-success: #c8f169;
-  --color-status-danger: #ffaaa8;
-  --color-switch-off: #52777a;
-  --color-status-live: #ffaaa8;
-  --color-shadow: 0 2px 6px rgba(0, 0, 0, 0.18), 0 16px 38px rgba(2, 12, 14, 0.36);
-  --surface-glass: rgba(28, 48, 51, 0.82);
-  --surface-glass-strong: rgba(32, 57, 60, 0.96);
-  --border-glass: rgba(133, 206, 209, 0.17);
-  --glass-shadow: 0 8px 26px rgba(3, 13, 15, 0.2), inset 0 1px 0 rgba(210, 246, 244, 0.045);
+  --color-status-success: #7bd3a0;
+  --color-status-success-ink: #9be2b8;
+  --color-status-success-container: #172b20;
+  --color-status-danger: #ff9a9a;
+  --color-status-danger-ink: #ffbcbc;
+  --color-status-danger-container: #331d1f;
+  --color-status-live: #ff9a9a;
+  --color-switch-off: #5a687a;
+  --color-scrollbar-thumb: #3a4757;
+  --color-checker-1: #222a34;
+  --color-checker-2: #1a2028;
+  --color-swatch-ring: #0f1216;
+  --color-shadow: 0 2px 6px rgba(0, 0, 0, 0.22), 0 16px 38px rgba(0, 0, 0, 0.38);
+  --surface-glass: rgba(26, 32, 40, 0.86);
+  --surface-glass-strong: rgba(30, 37, 46, 0.96);
+  --border-glass: rgba(255, 255, 255, 0.09);
+  --glass-shadow: 0 8px 26px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --color-platform-tiktok: #cbd5e1;
+  --color-platform-tiktok-2: #94a3b8;
+  --color-platform-twitch: #cbd5e1;
+  --color-platform-twitch-ink: #e2e8f0;
+  --color-platform-kick: #94a3b8;
+  --color-platform-youtube: #cbd5e1;
+  --color-tone-azure: #cbd5e1;
+  --color-tone-azure-ink: #e2e8f0;
+  --color-tone-blue: #94a3b8;
+  --color-tone-blue-ink: #cbd5e1;
+  --color-role-pink: #94a3b8;
+  --color-swatch-slate: #85ced1;
+  --color-swatch-violet: #94a3b8;
+  --color-swatch-cyan: #94a3b8;
+  --color-swatch-red: #94a3b8;
+  --color-swatch-green: #94a3b8;
 }
 
 /* Solid fallback where backdrop blur is unsupported or transparency is reduced. */
@@ -209,8 +224,8 @@
     --surface-glass-strong: #ffffff;
   }
   :root[data-theme="dark"] {
-    --surface-glass: #161a21;
-    --surface-glass-strong: #1e2530;
+    --surface-glass: #1a2028;
+    --surface-glass-strong: #1e252e;
   }
 }
 @media (prefers-reduced-transparency: reduce) {
@@ -220,59 +235,55 @@
     --surface-glass-strong: #ffffff;
   }
   :root[data-theme="dark"] {
-    --surface-glass: #161a21;
-    --surface-glass-strong: #1e2530;
+    --surface-glass: #1a2028;
+    --surface-glass-strong: #1e252e;
   }
 }
 
-/* ---------- L2 component tokens: <elemento-ui>-<prioridad>-<estado> ---------- */
+/* ================================================================
+ * L2 component tokens
+ * ================================================================ */
 :root {
-  /* Button — secondary (the default .btn) */
-  --button-secondary-bg: var(--color-surface);
-  --button-secondary-fg: var(--color-text);
-  --button-secondary-border: var(--color-border-strong);
-  --button-secondary-hover: var(--color-hover);
-  --button-secondary-active: var(--color-press);
-  --button-secondary-focus: var(--color-focus-ring);
-  --button-secondary-disabled-fg: var(--color-text-faint);
-  /* Button — primary (solid action) */
   --button-primary-bg: var(--color-action);
   --button-primary-fg: var(--color-on-action);
   --button-primary-border: color-mix(in srgb, var(--color-accent) 30%, transparent);
   --button-primary-hover: var(--color-action-hover);
   --button-primary-active: var(--color-action-active);
   --button-primary-focus: var(--color-focus-ring);
-  /* Button — ghost */
+  --button-secondary-bg: var(--color-surface);
+  --button-secondary-fg: var(--color-text);
+  --button-secondary-border: var(--color-control-border);
+  --button-secondary-hover: var(--color-hover);
+  --button-secondary-hover-border: var(--color-border-strong);
+  --button-secondary-hover-bg: var(--color-surface-raised);
+  --button-secondary-active: var(--color-press);
+  --button-secondary-focus: var(--color-focus-ring);
+  --button-secondary-disabled-fg: var(--color-text-faint);
   --button-ghost-bg: transparent;
   --button-ghost-border: transparent;
   --button-ghost-fg: var(--color-text-muted);
   --button-ghost-hover: var(--color-hover);
   --button-ghost-active: var(--color-press);
   --button-ghost-fg-hover: var(--color-text);
-  /* Button — danger */
   --button-danger-fg: var(--color-status-danger);
   --button-danger-hover: var(--color-hover);
-  /* Inputs and text fields */
   --input-primary-bg: var(--color-surface-field);
   --input-primary-fg: var(--color-text);
-  --input-primary-border: var(--color-border-strong);
+  --input-primary-border: var(--color-control-border);
   --input-primary-focus: var(--color-focus-ring);
   --input-secondary-border: var(--color-border);
   --input-secondary-focus: var(--color-focus-ring);
   --input-placeholder-fg: var(--color-text-faint);
   --input-disabled-fg: var(--color-text-disabled);
-  /* Text emphasis */
   --text-primary-fg: var(--color-text);
   --text-muted-fg: var(--color-text-muted);
   --text-faint-fg: var(--color-text-faint);
   --text-accent-fg: var(--color-accent);
   --text-muted-disabled: var(--color-text-disabled);
-  /* Switch */
   --switch-off-bg: var(--color-switch-off);
   --switch-on-bg: var(--color-action);
   --switch-thumb-bg: var(--color-on-action);
   --switch-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  /* Segmented control */
   --segmented-bg: var(--color-surface-sunken);
   --segmented-thumb-bg: var(--color-surface-raised);
   --segmented-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
@@ -280,7 +291,6 @@
   --segmented-fg-hover: var(--color-text);
   --segmented-fg-active: var(--color-text);
   --segmented-focus: var(--color-focus-ring);
-  /* Containers: cards, panels, popovers, toasts */
   --card-bg: var(--color-surface);
   --card-border: var(--color-border);
   --panel-bg: var(--color-surface);
@@ -290,7 +300,6 @@
   --toast-bg: var(--color-surface);
   --toast-border: var(--color-border-strong);
   --divider: var(--color-border);
-  /* Navigation and menu items */
   --nav-item-fg: var(--color-text-muted);
   --nav-item-fg-hover: var(--color-text);
   --nav-item-hover: var(--color-hover);
@@ -300,52 +309,76 @@
   --menu-item-hover: var(--color-hover);
   --menu-item-active-bg: var(--color-accent-soft);
   --menu-item-active-fg: var(--color-accent);
-  /* Pills and badges */
   --pill-neutral-bg: var(--color-hover);
   --pill-neutral-fg: var(--color-text-muted);
   --badge-accent-bg: var(--color-accent-soft);
   --badge-alert-bg: var(--color-status-alert);
   --badge-alert-fg: var(--color-on-alert);
-  /* Keyboard hint chip */
   --kbd-bg: var(--color-surface-sunken);
   --kbd-border: var(--color-border);
   --kbd-fg: var(--color-text-faint);
 }
 
-/* ---------- L3 legacy aliases (compat; prefer L1/L2 in new rules) ---------- */
+/* ================================================================
+ * L3 legacy aliases (compat; new rules use L1/L2)
+ * ================================================================ */
 :root {
   --bg: var(--color-bg);
+  --bg-elevated: var(--color-bg-elevated);
   --sidebar: var(--color-bg-elevated);
   --surface: var(--color-surface);
+  --panel: var(--color-surface);
+  --panel-2: var(--color-surface-raised);
+  --panel-3: var(--color-surface-overlay);
   --field: var(--color-surface-field);
   --segmented: var(--color-surface-sunken);
   --segment-on: var(--color-surface-raised);
   --line: var(--color-border);
   --line-strong: var(--color-border-strong);
+  --border: var(--color-border);
+  --border-strong: var(--color-border-strong);
   --hover: var(--color-hover);
   --active: var(--color-press);
   --text: var(--color-text);
+  --text-secondary: var(--color-text-muted);
+  --text-dim: var(--color-text-faint);
   --muted: var(--color-text-muted);
+  --subtle: var(--color-text-faint);
   --faint: var(--color-text-faint);
   --icon: var(--color-icon);
   --accent: var(--color-accent);
+  --accent-strong: var(--color-accent-strong);
+  --accent-soft: var(--color-accent-soft);
+  --accent-contrast: var(--color-accent-contrast);
   --accent-btn: var(--color-action);
   --accent-btn-hover: var(--color-action-hover);
   --accent-text: var(--color-on-action);
-  --accent-soft: var(--color-accent-soft);
   --focus: var(--color-focus-ring);
   --live: var(--color-status-live);
   --warning: var(--color-status-warning);
+  --warning-ink: var(--color-status-warning-ink);
+  --warning-container: var(--color-status-warning-container);
   --info: var(--color-status-info);
   --success: var(--color-status-success);
+  --success-ink: var(--color-status-success-ink);
+  --success-container: var(--color-status-success-container);
   --danger: var(--color-status-danger);
+  --danger-ink: var(--color-status-danger-ink);
+  --danger-container: var(--color-status-danger-container);
   --alert: var(--color-status-alert);
   --alert-on: var(--color-on-alert);
   --switch-off: var(--color-switch-off);
   --shadow: var(--color-shadow);
+  --tiktok: var(--color-platform-tiktok);
+  --tiktok-2: var(--color-platform-tiktok-2);
+  --twitch: var(--color-platform-twitch);
+  --kick: var(--color-platform-kick);
+  --youtube: var(--color-platform-youtube);
 }
 
-/* ---------- Base ---------- */
+/* ================================================================
+ * Base reset and typography
+ * ================================================================ */
 *,
 *::before,
 *::after {
@@ -366,26 +399,36 @@ body {
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
-  overflow: hidden;
 }
 :root[data-theme="dark"] body {
   background-image:
-    radial-gradient(ellipse at 14% 6%, rgba(133, 206, 209, 0.1), transparent 34%),
-    radial-gradient(ellipse at 88% 84%, rgba(200, 241, 105, 0.055), transparent 30%);
-}
-p {
-  margin: 0;
+    radial-gradient(ellipse at 16% 8%, rgba(133, 206, 209, 0.1), transparent 34%),
+    radial-gradient(ellipse at 82% 86%, rgba(148, 163, 184, 0.06), transparent 31%);
 }
 h1,
 h2,
 h3 {
   margin: 0;
+  font-family: var(--font-display);
   font-weight: 600;
 }
 h1 {
-  font-family: var(--font-display);
-  font-weight: 400;
-  letter-spacing: -0.25px;
+  font-size: 24px;
+  line-height: 30px;
+  letter-spacing: -0.02em;
+}
+h2 {
+  font-size: 16px;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+}
+h3 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+p {
+  margin: 0;
 }
 a {
   color: inherit;
@@ -400,9 +443,19 @@ textarea {
 button {
   cursor: pointer;
 }
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+  opacity: var(--opacity-disabled);
+}
 :focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
+}
+::selection {
+  background: var(--color-accent-soft);
 }
 .sr-only {
   position: absolute;
@@ -411,6 +464,26 @@ button {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 1000;
+  padding: 8px 14px;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-160%);
+  transition: transform 0.15s ease;
+}
+.skip-link:focus {
+  transform: translateY(0);
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }
 .muted {
   color: var(--text-muted-fg);
@@ -432,6 +505,101 @@ button {
   font-size: 13px;
 }
 
+/* ================================================================
+ * Shared async states: skeleton loading, empty and error
+ * ================================================================ */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 120px;
+  padding: 24px 16px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-panel);
+  color: var(--color-text-muted);
+  font-size: 13.5px;
+  text-align: center;
+}
+.empty.is-error {
+  border-color: color-mix(in srgb, var(--color-status-danger) 45%, transparent);
+  color: var(--color-status-danger);
+}
+.empty.is-loading {
+  border-style: solid;
+  border-color: var(--color-hairline);
+  background:
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--color-accent) 10%, transparent) 50%,
+      transparent 100%
+    )
+    no-repeat;
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+.empty.is-loading::before {
+  content: "";
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: skeleton-spin 0.9s linear infinite;
+}
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+@keyframes skeleton-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.skeleton-line {
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  background:
+    linear-gradient(
+      90deg,
+      var(--color-surface-raised) 0%,
+      color-mix(in srgb, var(--color-accent) 12%, var(--color-surface-raised)) 50%,
+      var(--color-surface-raised) 100%
+    );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .empty.is-loading,
+  .empty.is-loading::before,
+  .skeleton-line {
+    animation: none;
+  }
+  .empty.is-loading::before {
+    display: none;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .skip-link {
+    background: var(--color-surface);
+  }
+}
+
+/* ================================================================
+ * Shared legacy shell components (layout, cards, buttons, forms, picks, toasts)
+ * ================================================================ */
 /* ---------- Layout ---------- */
 .app {
   display: grid;
@@ -1232,7 +1400,7 @@ a.profile-link:hover {
   border-color: var(--button-primary-border);
   color: var(--button-primary-fg);
   font-weight: 600;
-  box-shadow: 0 8px 22px rgba(200, 241, 105, .12);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .22);
 }
 .btn-primary:hover:not(:disabled) {
   background: var(--button-primary-hover);
@@ -1290,13 +1458,13 @@ a.profile-link:hover {
 .select {
   appearance: none;
   padding-right: 30px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23334155' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 10px center;
   cursor: pointer;
 }
 :root[data-theme="dark"] .select {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23b8d5d5' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23aeb9c8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 .affix {
   position: relative;
@@ -1532,63 +1700,6 @@ a.profile-link:hover {
   object-fit: cover;
 }
 
-/* ---------- Empty state, toast ---------- */
-.empty {
-  display: grid;
-  place-items: center;
-  gap: 8px;
-  padding: 40px 20px;
-  border: 1px dashed var(--popover-border);
-  border-radius: var(--radius);
-  color: var(--text-muted-fg);
-  text-align: center;
-}
-.empty.is-loading {
-  position: relative;
-  display: block;
-  overflow: hidden;
-  min-height: 88px;
-  font-size: 0;
-  border-style: solid;
-}
-.empty.is-loading::before {
-  content: "";
-  display: block;
-  height: 54px;
-  border-radius: var(--radius-xs);
-  background:
-    linear-gradient(90deg, var(--color-surface-raised), var(--color-hover), var(--color-surface-raised)) 0 0 /
-      100% 10px,
-    linear-gradient(90deg, var(--color-surface-raised), var(--color-hover), var(--color-surface-raised)) 0 22px /
-      78% 10px,
-    linear-gradient(90deg, var(--color-surface-raised), var(--color-hover), var(--color-surface-raised)) 0 44px /
-      56% 10px;
-  background-repeat: no-repeat;
-}
-.empty.is-loading::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, var(--color-hover), transparent);
-  transform: translateX(-100%);
-  animation: skeleton-shimmer 1.8s ease-in-out infinite;
-  pointer-events: none;
-}
-.empty.is-error {
-  color: var(--color-status-danger);
-  border-color: var(--color-status-danger);
-}
-@keyframes skeleton-shimmer {
-  to {
-    transform: translateX(100%);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .empty.is-loading::after {
-    animation: none;
-    opacity: 0;
-  }
-}
 .toast {
   position: fixed;
   bottom: 20px;
@@ -1672,4 +1783,82 @@ a.profile-link:hover {
 .row-value {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Shared confirmation dialog and closable toasts ---------- */
+.confirm-dialog {
+  width: min(440px, 92vw);
+  padding: 22px 24px;
+}
+.confirm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.confirm-dialog h2 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 22px;
+}
+.confirm-message {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.confirm-input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.confirm-input-wrap label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.confirm-actions .btn {
+  min-width: 104px;
+}
+.toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+.toast .toast-message {
+  flex: 1 1 auto;
+}
+.toast .toast-close {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.toast .toast-close:hover {
+  background: var(--color-hover);
+}
+.toast .toast-close:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .confirm-dialog {
+    background: var(--color-surface);
+  }
 }

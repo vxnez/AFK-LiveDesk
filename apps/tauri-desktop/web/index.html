@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="es-MX">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -15,54 +15,82 @@
       }
     </script>
     <style>
+      @font-face {
+        font-family: "Instrument Sans";
+        src: url("./fonts/instrumentsans-latin.woff2") format("woff2");
+        font-weight: 400 700;
+        font-style: normal;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Spline Sans Mono";
+        src: url("./fonts/splinesansmono-latin.woff2") format("woff2");
+        font-weight: 400 700;
+        font-style: normal;
+        font-display: swap;
+      }
       :root {
         color-scheme: dark;
-        --bg: #0e1a1c;
-        --surface-glass: rgba(28, 48, 51, 0.82);
-        --border-glass: rgba(133, 206, 209, 0.17);
-        --border: #36565a;
-        --field: #132629;
-        --text: #f1f8f6;
-        --muted: #c4d8d6;
-        --faint: #9ab6b7;
-        --accent: #c8f169;
-        --accent-hover: #d7f58c;
-        --on-accent: #1a2510;
-        --danger: #ffaaa8;
-        --success: #c8f169;
-        --warning: #f2c879;
-        --radius: 20px;
+        --bg: #0f1216;
+        --workspace: #14191f;
+        --surface: #1a2028;
+        --raised: #222a34;
+        --field: #11161c;
+        --border: #2b3542;
+        --border-strong: #6b7a8d;
+        --text: #eef2f7;
+        --muted: #a9b5c4;
+        --faint: #8f9caf;
+        --accent: #85ced1;
+        --accent-hover: #a5dde0;
+        --on-accent: #082629;
+        --accent-soft: rgba(133, 206, 209, 0.14);
+        --success: #7bd3a0;
+        --warning: #e6c06a;
+        --danger: #ff9a9a;
+        --surface-glass: rgba(26, 32, 40, 0.86);
+        --border-glass: rgba(255, 255, 255, 0.09);
+        --radius: 16px;
         --radius-md: 12px;
         --radius-sm: 10px;
-        --blur-md: 16px;
-        --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 32px rgba(15, 23, 42, 0.08);
+        --blur-md: 12px;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.24), 0 18px 48px rgba(0, 0, 0, 0.36);
+        --font: "Instrument Sans", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+        --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
       }
       :root[data-theme="light"] {
         color-scheme: light;
-        --bg: #f8fafc;
-        --surface-glass: rgba(255, 255, 255, 0.72);
-        --border-glass: rgba(15, 23, 42, 0.08);
-        --border: #d5dce6;
-        --field: #f1f5f9;
+        --bg: #f5f7fa;
+        --workspace: #eef2f6;
+        --surface: #ffffff;
+        --raised: #f8fafc;
+        --field: #ffffff;
+        --border: #d3dbe5;
+        --border-strong: #7c8a9c;
         --text: #0f172a;
-        --muted: #334155;
-        --faint: #475569;
-        --accent: #334155;
-        --accent-hover: #1e293b;
+        --muted: #445165;
+        --faint: #5c6878;
+        --accent: #165c63;
+        --accent-hover: #12484e;
         --on-accent: #ffffff;
-        --danger: #991b1b;
+        --accent-soft: #e3f1f2;
         --success: #166534;
-        --warning: #92400e;
-        --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 12px 32px rgba(15, 23, 42, 0.12);
+        --warning: #8a4b0f;
+        --danger: #b42318;
+        --surface-glass: rgba(255, 255, 255, 0.86);
+        --border-glass: rgba(15, 23, 42, 0.1);
+        --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 16px 40px rgba(15, 23, 42, 0.1);
       }
       * {
         box-sizing: border-box;
       }
       body {
-        font-family: "Instrument Sans", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+        font-family: var(--font);
         margin: 0;
         padding: 2rem;
-        background: var(--bg);
+        background:
+          radial-gradient(ellipse at 50% 0%, var(--accent-soft), transparent 58%),
+          var(--bg);
         color: var(--text);
         min-height: 100vh;
         display: flex;
@@ -70,12 +98,13 @@
         align-items: center;
         justify-content: center;
         -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
       }
       .container {
-        max-width: 460px;
+        max-width: 440px;
         width: 100%;
         text-align: center;
-        padding: 2rem 1.75rem;
+        padding: 2rem 1.75rem 1.75rem;
         background: var(--surface-glass);
         border: 1px solid var(--border-glass);
         border-radius: var(--radius);
@@ -83,14 +112,22 @@
         -webkit-backdrop-filter: blur(var(--blur-md)) saturate(140%);
         backdrop-filter: blur(var(--blur-md)) saturate(140%);
       }
+      .kicker {
+        margin: 0 0 10px;
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 0.68rem;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
       .spinner {
-        width: 44px;
-        height: 44px;
-        border: 3px solid var(--border);
+        width: 40px;
+        height: 40px;
+        border: 2px solid var(--border);
         border-top-color: var(--accent);
         border-radius: 50%;
-        animation: spin 1s linear infinite;
-        margin: 0 auto 1.5rem;
+        animation: spin 0.9s linear infinite;
+        margin: 0 auto 1.35rem;
       }
       @keyframes spin {
         to {
@@ -100,28 +137,30 @@
       h1 {
         font-size: 1.5rem;
         font-weight: 600;
-        letter-spacing: -0.01em;
-        margin: 0 0 0.5rem;
+        letter-spacing: -0.015em;
+        margin: 0 0 0.35rem;
       }
       .status {
         color: var(--muted);
-        font-size: 0.95rem;
-        margin-bottom: 1.25rem;
+        font-size: 0.92rem;
+        margin-bottom: 1.1rem;
         min-height: 1.5em;
       }
       .details {
         background: var(--field);
         border: 1px solid var(--border);
         border-radius: var(--radius-sm);
-        padding: 1rem;
-        margin: 1rem 0 0;
+        padding: 0.85rem 0.95rem;
+        margin: 0.9rem 0 0;
         text-align: left;
-        font-family: "Spline Sans Mono", ui-monospace, SFMono-Regular, monospace;
-        font-size: 0.8rem;
+        font-family: var(--font-mono);
+        font-size: 0.76rem;
+        line-height: 1.5;
         color: var(--muted);
         max-height: 200px;
         overflow: auto;
         white-space: pre-wrap;
+        overflow-wrap: anywhere;
         display: none;
       }
       .details.visible {
@@ -140,16 +179,16 @@
         background: var(--accent);
         color: var(--on-accent);
         border: 1px solid transparent;
-        padding: 0.7rem 1.4rem;
+        padding: 0.62rem 1.25rem;
         border-radius: var(--radius-sm);
         font: inherit;
-        font-size: 0.95rem;
+        font-size: 0.9rem;
         font-weight: 600;
         cursor: pointer;
         transition:
           background 0.12s cubic-bezier(0.2, 0, 0, 1),
           transform 0.1s;
-        margin-top: 1rem;
+        margin-top: 0.9rem;
         display: none;
       }
       button:hover {
@@ -163,25 +202,32 @@
         outline-offset: 2px;
       }
       button.visible {
-        display: inline-block;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
       }
       button:disabled {
         opacity: 0.5;
         cursor: not-allowed;
       }
-      .port-badge {
-        display: inline-block;
-        background: color-mix(in srgb, var(--accent) 12%, transparent);
-        color: var(--text);
-        padding: 0.2rem 0.6rem;
-        border-radius: 999px;
-        font-family: "Spline Sans Mono", ui-monospace, monospace;
-        font-size: 0.85rem;
-        margin-left: 0.5rem;
+      .footer {
+        margin-top: 1rem;
+        color: var(--faint);
+        font-family: var(--font-mono);
+        font-size: 0.68rem;
+        letter-spacing: 0.04em;
       }
       @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
         :root {
-          --surface-glass: #1c3033;
+          --surface-glass: #1a2028;
+        }
+        :root[data-theme="light"] {
+          --surface-glass: #ffffff;
+        }
+      }
+      @media (prefers-reduced-transparency: reduce) {
+        :root {
+          --surface-glass: #1a2028;
         }
         :root[data-theme="light"] {
           --surface-glass: #ffffff;
@@ -198,13 +244,15 @@
     </style>
   </head>
   <body>
-    <div class="container">
-      <div class="spinner" id="spinner"></div>
-      <h1>AFK LiveDesk</h1>
-      <div class="status" id="status">Iniciando servidor local…</div>
-      <div class="details" id="details"></div>
+    <main class="container" aria-labelledby="splash-title">
+      <p class="kicker">Aplicación de escritorio</p>
+      <div class="spinner" id="spinner" role="progressbar" aria-label="Iniciando servidor local"></div>
+      <h1 id="splash-title">AFK LiveDesk</h1>
+      <div class="status" id="status" role="status">Iniciando servidor local…</div>
+      <div class="details" id="details" role="log" aria-label="Detalles del arranque"></div>
       <button id="retryBtn" type="button">Reintentar</button>
-    </div>
+      <p class="footer">Multichat y overlays para OBS Studio</p>
+    </main>
     <script>
       let pollInterval = null;
 
@@ -237,7 +285,7 @@
           const result = await tauriInvoke('get_server_boot_status');
           updateUI(result);
         } catch (e) {
-          console.error('Error polling boot status:', e);
+          console.error('Error al consultar el estado de arranque:', e);
           showFailure('No se pudo consultar el servidor local', e);
         }
       }
@@ -304,7 +352,7 @@
           detailsLines.push(`Puerto: ${status.port}`);
         }
         if (status.healthy) {
-          detailsLines.push('Health check OK');
+          detailsLines.push('Verificación de salud correcta');
         }
         if (status.exited) {
           detailsLines.push(`Proceso terminado (código: ${status.exit_code ?? 'desconocido'})`);
@@ -338,7 +386,7 @@
           startPolling();
           pollStatus();
         } catch (e) {
-          console.error('Retry failed:', e);
+          console.error('Error al reintentar:', e);
           showFailure('Error al reintentar', e);
         }
       }

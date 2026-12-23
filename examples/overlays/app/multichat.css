@@ -1,359 +1,11 @@
-/* Tokens visuales AFK LiveDesk: Nocturno por defecto, Light opcional;
-   superficies teal, acentos accesibles y brillo ambiental contenido. */
-
-/* Fonts: vendored locally (OFL, see vendor/fonts/) */
-@font-face {
-  font-family: "Alata";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/vendor/fonts/alata-latin.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Instrument Sans";
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url("/vendor/fonts/instrumentsans-latin.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Spline Sans Mono";
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url("/vendor/fonts/splinesansmono-latin.woff2") format("woff2");
-}
-
-/* ---------- Design tokens ----------
-   Two base themes: Nocturno (default) and Light (optional, data-theme="light").
-   L1 primitives: --color-* semantic roles, overridden per theme.
-   L2 component tokens: --element-priority-state, derived from L1.
-   L3 legacy aliases: old flat names kept as var() maps (zero-breakage).
-   Saved presets with legacy data-accent values (violet/cyan/red/green/hex) stay
-   valid markup and resolve to the single restrained slate accent. */
-
-/* L1 shared primitives (theme-independent) */
-:root {
-  --color-swatch-ring: #ffffff;
-  --color-qr-surface: #ffffff;
-  --color-scrim-strong: rgba(15, 23, 42, 0.4);
-  --color-checker-1: #e2e8f0;
-  --color-checker-2: #f1f5f9;
-  --radius-lg: 20px;
-  --radius: 16px;
-  --radius-md: 12px;
-  --radius-sm: 10px;
-  --radius-xs: 8px;
-  --sidebar: 256px;
-  --motion-theme-switch: 240ms;
-  --opacity-disabled: 0.5;
-  --blur-sm: 6px;
-  --blur-md: 12px;
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --font-display: "Alata", "Instrument Sans", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "Spline Sans Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
-  font-family: "Instrument Sans", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
-}
-
-/* L1 Light primitives (optional explicit theme) */
-:root,
-:root[data-theme="light"] {
-  color-scheme: light;
-  --color-action: #334155;
-  --color-action-hover: #1e293b;
-  --color-action-active: #0f172a;
-  --color-on-action: #f8fafc;
-  --color-bg: #f8fafc;
-  --color-bg-elevated: #f1f5f9;
-  --color-surface: #f1f5f9;
-  --color-surface-raised: #ffffff;
-  --color-surface-overlay: #ffffff;
-  --color-surface-field: #ffffff;
-  --color-border: #d5dce6;
-  --color-border-strong: #64748b;
-  --color-text: #0f172a;
-  --color-text-muted: #334155;
-  --color-text-faint: #475569;
-  --color-text-disabled: #64748b;
-  --color-icon: #334155;
-  --color-icon-muted: #475569;
-  --color-hover: rgba(15, 23, 42, 0.05);
-  --color-press: #e2e8f0;
-  --color-focus-ring: #334155;
-  --color-accent: #334155;
-  --color-accent-strong: #1e293b;
-  --color-accent-soft: rgba(51, 65, 85, 0.1);
-  --color-accent-contrast: #f8fafc;
-  --color-swatch-ring: #ffffff;
-  --color-scrollbar-thumb: #cbd5e1;
-  --color-checker-1: #e2e8f0;
-  --color-checker-2: #f1f5f9;
-  --color-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 10px 28px rgba(15, 23, 42, 0.08);
-  --surface-glass: rgba(255, 255, 255, 0.72);
-  --surface-glass-strong: rgba(255, 255, 255, 0.88);
-  --border-glass: rgba(15, 23, 42, 0.08);
-  --glass-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.65);
-  --color-status-danger: #991b1b;
-  --color-status-danger-ink: #7f1d1d;
-  --color-status-danger-container: #fef2f2;
-  --color-status-success: #166534;
-  --color-status-success-ink: #14532d;
-  --color-status-success-container: #f0fdf4;
-  --color-status-warning: #92400e;
-  --color-status-warning-ink: #78350f;
-  --color-status-warning-container: #fffbeb;
-  --color-status-live: #991b1b;
-  --color-switch-off: #64748b;
-  --color-platform-tiktok: #334155;
-  --color-platform-tiktok-2: #475569;
-  --color-platform-twitch: #334155;
-  --color-platform-twitch-ink: #1e293b;
-  --color-platform-kick: #475569;
-  --color-platform-youtube: #334155;
-  --color-tone-azure: #334155;
-  --color-tone-azure-ink: #1e293b;
-  --color-tone-blue: #475569;
-  --color-tone-blue-ink: #334155;
-  --color-role-pink: #475569;
-  --color-swatch-slate: #334155;
-  --color-swatch-violet: #64748b;
-  --color-swatch-cyan: #64748b;
-  --color-swatch-red: #64748b;
-  --color-swatch-green: #64748b;
-}
-
-/* L1 Nocturno primitives (default theme, data-theme="dark") */
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --color-action: #c8f169;
-  --color-action-hover: #d7f58c;
-  --color-action-active: #b7df50;
-  --color-on-action: #1a2510;
-  --color-bg: #0e1a1c;
-  --color-bg-elevated: #122326;
-  --color-surface: #1c3033;
-  --color-surface-raised: #264145;
-  --color-surface-overlay: #294448;
-  --color-surface-field: #132629;
-  --color-border: #36565a;
-  --color-border-strong: #52777a;
-  --color-text: #f1f8f6;
-  --color-text-muted: #c4d8d6;
-  --color-text-faint: #9ab6b7;
-  --color-text-disabled: #718e90;
-  --color-icon: #b8d5d5;
-  --color-icon-muted: #91b1b2;
-  --color-hover: rgba(133, 206, 209, 0.08);
-  --color-press: #294448;
-  --color-focus-ring: #85ced1;
-  --color-accent: #85ced1;
-  --color-accent-strong: #a7e4e5;
-  --color-accent-soft: rgba(133, 206, 209, 0.13);
-  --color-accent-contrast: #102124;
-  --color-swatch-ring: #0e1a1c;
-  --color-scrollbar-thumb: #52777a;
-  --color-checker-1: #294448;
-  --color-checker-2: #1c3033;
-  --color-shadow: 0 8px 26px rgba(3, 13, 15, 0.2), 0 1px 0 rgba(210, 246, 244, 0.025);
-  --surface-glass: rgba(28, 48, 51, 0.82);
-  --surface-glass-strong: rgba(32, 57, 60, 0.96);
-  --border-glass: rgba(133, 206, 209, 0.17);
-  --glass-shadow: 0 8px 26px rgba(3, 13, 15, 0.2), inset 0 1px 0 rgba(210, 246, 244, 0.045);
-  --color-status-danger: #ffaaa8;
-  --color-status-danger-ink: #ffc0be;
-  --color-status-danger-container: #352123;
-  --color-status-success: #c8f169;
-  --color-status-success-ink: #d7f58c;
-  --color-status-success-container: #24351b;
-  --color-status-warning: #f2c879;
-  --color-status-warning-ink: #f2c879;
-  --color-status-warning-container: #352d1d;
-  --color-status-live: #ffaaa8;
-  --color-switch-off: #52777a;
-  --color-platform-tiktok: #cbd5e1;
-  --color-platform-tiktok-2: #94a3b8;
-  --color-platform-twitch: #cbd5e1;
-  --color-platform-twitch-ink: #e2e8f0;
-  --color-platform-kick: #94a3b8;
-  --color-platform-youtube: #cbd5e1;
-  --color-tone-azure: #cbd5e1;
-  --color-tone-azure-ink: #e2e8f0;
-  --color-tone-blue: #94a3b8;
-  --color-tone-blue-ink: #cbd5e1;
-  --color-role-pink: #94a3b8;
-  --color-swatch-slate: #cbd5e1;
-  --color-swatch-violet: #94a3b8;
-  --color-swatch-cyan: #94a3b8;
-  --color-swatch-red: #94a3b8;
-  --color-swatch-green: #94a3b8;
-}
-
-/* Solid fallback where backdrop blur is unsupported or transparency is reduced. */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root,
-  :root[data-theme="light"] {
-    --surface-glass: #ffffff;
-    --surface-glass-strong: #ffffff;
-  }
-  :root[data-theme="dark"] {
-    --surface-glass: #161a21;
-    --surface-glass-strong: #1e2530;
-  }
-}
-@media (prefers-reduced-transparency: reduce) {
-  :root,
-  :root[data-theme="light"] {
-    --surface-glass: #ffffff;
-    --surface-glass-strong: #ffffff;
-  }
-  :root[data-theme="dark"] {
-    --surface-glass: #161a21;
-    --surface-glass-strong: #1e2530;
-  }
-}
-
-/* Legacy accent selectors (data-accent="violet|cyan|red|green|#hex") intentionally
-   keep resolving to the same slate tokens above so old presets stay readable and
-   migrate without changing markup or serialized shape. */
-
-/* L2 component tokens */
-:root {
-  --button-primary-bg: var(--color-action);
-  --button-primary-fg: var(--color-on-action);
-  --button-primary-border: color-mix(in srgb, var(--color-accent) 30%, transparent);
-  --button-primary-hover: var(--color-action-hover);
-  --button-primary-active: var(--color-action-active);
-  --button-secondary-hover-border: var(--color-border-strong);
-  --button-secondary-hover-bg: var(--color-surface-raised);
-  --button-secondary-focus: var(--color-focus-ring);
-  --input-primary-bg: var(--color-surface-field);
-  --input-primary-border: var(--color-border);
-  --input-primary-focus: var(--color-focus-ring);
-  --input-secondary-focus: var(--color-focus-ring);
-  --input-placeholder-fg: var(--color-text-faint);
-  --input-disabled-fg: var(--color-text-disabled);
-  --text-primary-fg: var(--color-text);
-  --text-muted-fg: var(--color-text-muted);
-  --text-faint-fg: var(--color-text-faint);
-  --text-muted-disabled: var(--color-text-disabled);
-}
-
-/* L3 legacy aliases (keep existing var() refs and user CSS working) */
-:root {
-  --bg: var(--color-bg);
-  --bg-elevated: var(--color-bg-elevated);
-  --panel: var(--color-surface);
-  --panel-2: var(--color-surface-raised);
-  --panel-3: var(--color-surface-overlay);
-  --border: var(--color-border);
-  --border-strong: var(--color-border-strong);
-  --text: var(--color-text);
-  --muted: var(--color-text-muted);
-  --subtle: var(--color-text-faint);
-  --icon: var(--color-icon);
-  --accent: var(--color-accent);
-  --accent-strong: var(--color-accent-strong);
-  --accent-soft: var(--color-accent-soft);
-  --accent-contrast: var(--color-accent-contrast);
-  --accent-btn: var(--color-action);
-  --accent-btn-hover: var(--color-action-hover);
-  --tiktok: var(--color-platform-tiktok);
-  --tiktok-2: var(--color-platform-tiktok-2);
-  --twitch: var(--color-platform-twitch);
-  --kick: var(--color-platform-kick);
-  --youtube: var(--color-platform-youtube);
-  --danger: var(--color-status-danger);
-  --danger-ink: var(--color-status-danger-ink);
-  --danger-container: var(--color-status-danger-container);
-  --success: var(--color-status-success);
-  --success-ink: var(--color-status-success-ink);
-  --success-container: var(--color-status-success-container);
-  --warning: var(--color-status-warning);
-  --warning-ink: var(--color-status-warning-ink);
-  --warning-container: var(--color-status-warning-container);
-  --shadow: var(--color-shadow);
-}
-
-* {
-  box-sizing: border-box;
-}
-html,
-body {
-  height: 100%;
-}
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 14px;
-  line-height: 1.45;
-  overflow: hidden;
-}
-:root[data-theme="dark"] body::before {
-  position: fixed;
-  z-index: 0;
-  inset: -12%;
-  content: "";
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse at 16% 8%, rgba(133, 206, 209, 0.14), transparent 34%),
-    radial-gradient(ellipse at 82% 86%, rgba(200, 241, 105, 0.07), transparent 31%);
-  filter: blur(72px);
-}
-button,
-input,
-select,
-textarea {
-  font: inherit;
-  color: inherit;
-}
-button {
-  cursor: pointer;
-}
-a {
-  color: inherit;
-}
-h1,
-h2,
-h3,
-p {
-  margin: 0;
-}
-h1 {
-  font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 400;
-  line-height: 30px;
-  letter-spacing: -0.25px;
-}
-h2 {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 20px;
-  letter-spacing: -0.01em;
-}
-small {
-  font-size: 11px;
-}
-
-.app {
-  position: relative;
-  z-index: 1;
-  isolation: isolate;
-  display: flex;
-  height: 100vh;
-}
-
+/* AFK LiveDesk app layout and view styles.
+ * Design tokens, fonts, reset and shared async states live in app.css (loaded before this file).
+ * This file contains no palette declarations, no @font-face and no theme overrides.
+ */
 /* ---------- Sidebar ---------- */
 .sidebar {
-  width: var(--sidebar);
-  flex: 0 0 var(--sidebar);
+  width: var(--sidebar-width);
+  flex: 0 0 var(--sidebar-width);
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -1183,7 +835,7 @@ textarea[aria-invalid="true"]:focus {
   gap: 5px;
 }
 .tts-var-chip {
-  font-family: "Cascadia Code", ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   color: var(--muted);
   background: var(--panel);
@@ -1212,7 +864,7 @@ textarea[aria-invalid="true"]:focus {
   gap: 7px;
 }
 .tts-var-example code {
-  font-family: "Cascadia Code", ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   color: var(--text);
   background: var(--color-bg-elevated);
@@ -1348,9 +1000,15 @@ hr {
   background: var(--color-press);
 }
 .filter-chip-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--accent);
   font-size: 15px;
   line-height: 1;
+}
+.filter-chip-x svg {
+  display: block;
 }
 .filter-clear {
   min-height: 28px;
@@ -1887,6 +1545,11 @@ html[data-compact="1"] .chat-line {
   font-size: 12px;
   flex: 0 0 auto;
 }
+.event-icon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
 .event-main {
   min-width: 0;
   flex: 1;
@@ -2003,6 +1666,12 @@ html[data-compact="1"] .chat-line {
   font-weight: 700;
   white-space: nowrap;
 }
+.mini-line .who svg {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 4px;
+  color: var(--accent);
+}
 .mini-line .what {
   color: var(--muted);
   overflow: hidden;
@@ -2107,8 +1776,16 @@ html[data-compact="1"] .chat-line {
 }
 .rule-meta-warning {
   color: var(--color-status-warning-ink);
-  display: block;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
   margin-top: 3px;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
+.rule-meta-warning svg {
+  flex: none;
+  margin-top: 1px;
 }
 .rule-gift-picker {
   gap: 7px;
@@ -2246,6 +1923,13 @@ html[data-compact="1"] .chat-line {
 .rule-gift-overlap {
   color: var(--color-status-warning-ink);
   margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.rule-gift-overlap svg {
+  flex: none;
+  margin-top: 1px;
 }
 .rule-actions {
   display: flex;
@@ -2845,7 +2529,7 @@ input[type="range"].appearance-range::-moz-range-thumb {
   color: var(--subtle);
   font-size: 9px;
   font-weight: 600;
-  font-family: "Cascadia Code", ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 .overlay-param .rule-block-chevron {
   padding-top: 0;
@@ -3085,13 +2769,18 @@ input[type="range"].appearance-range::-moz-range-thumb {
   position: absolute;
   right: 12px;
   top: 10px;
+  display: grid;
+  place-items: center;
   border: 0;
   background: none;
   color: var(--muted);
   font-size: 20px;
 }
+.dialog-close svg {
+  display: block;
+}
 .device-code {
-  font-family: "Cascadia Code", ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 26px;
   font-weight: 700;
   letter-spacing: 0.16em;
@@ -3135,7 +2824,7 @@ input[type="range"].appearance-range::-moz-range-thumb {
 .code-file {
   color: var(--subtle);
   font-size: 11px;
-  font-family: "Cascadia Code", ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 .code-editor {
   flex: 1 1 auto;
@@ -3147,7 +2836,7 @@ input[type="range"].appearance-range::-moz-range-thumb {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 12px 14px;
-  font-family: "Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.55;
   tab-size: 2;
@@ -3299,9 +2988,15 @@ input[type="range"].appearance-range::-moz-range-thumb {
   color: var(--accent-strong);
 }
 .update-notice-arrow {
+  display: inline-flex;
+  align-items: center;
   padding-bottom: 1px;
   color: var(--subtle);
   font-size: 14px;
+}
+.update-notice-arrow svg {
+  display: block;
+  transform: rotate(-90deg);
 }
 .update-notice-progress {
   margin: 0;
@@ -3634,8 +3329,11 @@ input[type="range"] {
 }
 .pad-edit,
 .pad-remove {
+  display: grid;
+  place-items: center;
   width: 22px;
   height: 22px;
+  padding: 0;
   border: 0;
   border-radius: var(--radius-xs);
   background: var(--color-scrim-strong);
@@ -3645,6 +3343,10 @@ input[type="range"] {
   cursor: pointer;
   opacity: 0;
   transition: opacity 0.15s ease;
+}
+.pad-edit svg,
+.pad-remove svg {
+  display: block;
 }
 .pad-remove:hover {
   color: var(--danger);
@@ -3923,6 +3625,11 @@ input[type="range"] {
   font-size: 12px;
   font-weight: 700;
   flex: none;
+}
+.update-latest-icon svg {
+  display: block;
+  width: 12px;
+  height: 12px;
 }
 .update-card.update-error {
   border-color: var(--danger);
