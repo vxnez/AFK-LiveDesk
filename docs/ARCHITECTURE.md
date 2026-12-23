@@ -280,3 +280,23 @@ These are things the code does that the design doesn't intend, or things that ar
 - **`encodeEnterRoom` takes an optional `cursor`**, but nothing sends one. TikTok's socket has no resume
   cursor in afklivedesk's flow (see Reconnects above).
 - **`packages/core/scripts/record.ts`** is a fixture-recording script that is not part of the package API.
+
+## Native desktop migration
+
+The desktop UI is being migrated incrementally to Rust with **eframe/egui**. The first native
+workspace crate lives in `apps/native-desktop`; it establishes the visual system, navigation
+pattern, and a loopback health monitor without changing the existing Tauri app. Run it with
+`cargo run -p afklivedesk-native-desktop`; check it with `cargo test -p afklivedesk-native-desktop`.
+
+The migration is deliberately additive until feature parity is verified. The current desktop
+remains the production path while views and workflows are ported. The local server, its HTTP/WS
+protocol, and the HTML/CSS/JS OBS overlays remain unchanged. In the target architecture, WebView2
+is reserved for ephemeral TikTok login and browser-only SDK capture; it must not become a hidden
+persistent dashboard. Until cutover, the existing Tauri app still hosts its current dashboard and
+actions player.
+
+Before switching the production entry point, the native app must cover the existing desktop
+workflows (Go Live and login, multichat, rules/actions, soundboard, media, overlays/HUD,
+statistics, settings, diagnostics, updates, global shortcuts, tray behavior, and audio) and pass
+Windows packaging and regression checks. The old UI should only be removed after those checks
+demonstrate parity.
