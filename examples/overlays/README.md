@@ -1,6 +1,6 @@
 # Example overlays
 
-A dashboard and three OBS overlays built on the `/afklivedesk.js` client. They are plain HTML
+The AFK LiveDesk dashboard and OBS overlays built on the `/afklivedesk.js` client. They are plain HTML
 files with no build step, so you can copy one and start editing.
 
 Run the server from the repo root with `bun run dev` (reloads while you work) or `bun run start`. Both serve

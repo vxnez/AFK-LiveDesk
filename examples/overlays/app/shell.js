@@ -152,7 +152,7 @@ export const token = new URLSearchParams(location.search).get("token") ?? "";
 
 // ---------- Desktop bridge (Tauri v2) ----------
 // The Tauri shell injects window.__afklivedeskTauri through initialization_script. Pages still
-// speak through window.afklivedeskDesktop (the contract the old Electron shell left behind), so
+// speak through window.afklivedeskDesktop (the desktop bridge contract), so
 // build that facade here and back its `updates` object with the server's /api/updates
 // endpoints. Browser sessions get no bridge: isDesktop stays false and the updates panel
 // keeps working without install (it can still check and download).

@@ -28,7 +28,7 @@ const BRIDGE_SCRIPT: &str = r#"
 })();
 "#;
 
-/// Electron-style platform name; the overlay JS compares against "win32"/"darwin".
+/// Node-style platform name; the overlay JS compares against "win32"/"darwin".
 fn platform_label() -> &'static str {
     if cfg!(target_os = "windows") {
         "win32"

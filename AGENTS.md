@@ -5,8 +5,10 @@ Protocol details are in [docs/PROTOCOL.md](docs/PROTOCOL.md). Design notes are i
 
 ## What this is
 
-afklivedesk is an open-source TikTok LIVE connector and event server. It turns TikTok's LIVE WebSocket
-into typed JSON events for stream overlays. It's MIT licensed.
+AFK LiveDesk is a standalone multistream desktop application and event server for OBS overlays. It combines a
+Tauri v2 desktop shell, a loopback server, TikTok LIVE ingestion, Twitch/Kick/YouTube chat connectors and a
+rule engine. The underlying TikTok LIVE connector turns TikTok's LIVE WebSocket into typed JSON events. It's MIT
+licensed.
 
 The hard rule: **no third-party signing services, no login, no headless browser.** The connector uses
 only plain HTTPS calls to tiktok.com and an anonymous `ttwid` cookie. Don't add a dependency or code path
@@ -25,12 +27,12 @@ packages/server      SessionManager, Session, HTTP/WS routes (http.ts), Server.l
                      Publishes to npm as `afklivedesk`, and bundles the other three packages.
 packages/client      AfkLiveDesk browser/Node client, built to dist/afklivedesk.js (served as /afklivedesk.js).
                      No Effect, no runtime deps.
-apps/tauri-desktop   Tauri v2 shell (Rust): server sidecar on 127.0.0.1:8090, tray, global soundboard
-                     shortcuts. The desktop app; the old Electron shell was removed.
+apps/tauri-desktop   Tauri v2 desktop shell (Rust + WebView2): server sidecar on 127.0.0.1:8090, tray,
+                     global soundboard shortcuts, HUD window, TikTok RTMP relay, in-app updater.
 crates/afklivedesk-native Optional Rust engine (Piper TTS + ZIP) invoked by packages/server through
                      src/native/nativeEngine.ts. The server falls back to pure TypeScript when absent.
-examples/overlays    Dashboard and OBS overlays (plain HTML, no build step)
-docs/                Index in docs/README.md. user/ (using afklivedesk), operations/ (releases),
+examples/overlays    Multichat dashboard, settings, media/library pages and OBS overlays (plain HTML, no build step)
+docs/                Index in docs/README.md. user/ (using AFK LiveDesk), operations/ (releases),
                      PROTOCOL.md, ARCHITECTURE.md
 patches/             Patch to @effect/vitest (see Gotchas)
 .repos/              Gitignored reference repos. Read-only, never committed.
@@ -203,15 +205,19 @@ Patterns used here:
    - Verifies `canary` is clean (no uncommitted changes)
    - Runs full validation suite on `canary`
    - Merges `canary` → `main` with `--no-ff` (preserves history)
-   - Creates annotated tag `v<version>-<date>` if `--tag`
    - Pushes `main` + tags to `origin` + `local-audit`
    - Returns to `canary` for continued development
+   - Creates annotated tag in the `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` contract if `--tag`
+     (default update slug: `<package-version>-<short-commit>`; override with `--slug <slug>`)
 4. **Publish installers (optional, explicit)** — Add `--release` to build Windows NSIS/MSI and push them to
    GitHub Releases via `gh`. Default sync/promote never upload binaries (installers stay out of Git; Releases
    host them). Requires `gh auth login` on Windows; if `gh` is missing/unauth the branch sync still completes
-   and publishing is skipped with a warning.
-   - `bun run release:canary` — sync canary, then publish a **Pre-release** tagged `canary-YYYYMMDD-HHmm`.
-   - `bun run release:stable` — promote (tag implied), then publish the **official** Release (`--latest`).
+   and publishing is skipped with a warning. The checksum manifest is written to a temporary directory, never
+   the repository root.
+   - `bun run release:canary` — sync canary, then publish a **Pre-release** tagged
+     `canary-<YYYYMMDD>-<update-slug>-<HHMM>`.
+   - `bun run release:stable` — promote (tag implied), then publish the **official** Release (`--latest`) tagged
+     `stable-<YYYYMMDD>-<update-slug>-<HHMM>`.
 
 ### Commands Added
 
@@ -219,14 +225,17 @@ Patterns used here:
 | ------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | `bun run sync:canary`    | `scripts/release-channel.ts sync:canary`                    | Validate + push current branch to `canary` (GitHub + local-audit)                      |
 | `bun run promote:stable` | `scripts/release-channel.ts promote:stable`                 | Promote `canary` → `main` with verification, tag option, return to `canary`            |
-| `bun run release:canary` | `scripts/release-channel.ts sync-canary --release`          | Sync canary + build NSIS/MSI + publish GitHub **Pre-release** (`canary-YYYYMMDD-HHmm`) |
+| `bun run release:canary` | `scripts/release-channel.ts sync-canary --release`          | Sync canary + build NSIS/MSI + publish GitHub **Pre-release** (`canary-<date>-<slug>-<time>`) |
 | `bun run release:stable` | `scripts/release-channel.ts promote-stable --tag --release` | Promote + build NSIS/MSI + publish **official** GitHub Release (`--latest`)            |
+
+Release tags use `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` in local time; `--slug <slug>` overrides the default
+`<package-version>-<short-commit>` slug.
 
 ### GitHub Actions (`.github/workflows/channels.yml`)
 
 - **On push to `canary` or `main`**: `bun install --frozen-lockfile` → `typecheck` → `test` → `test:node` →
   `cargo test` (lightweight validation only, **no installer build**)
-- **On tag `v*`** (Stable) **or manual dispatch** `channel=main` + `publish_release=true`: build sidecars →
+- **On tag `stable-*`** (Stable) **or manual dispatch** `channel=main` + `publish_release=true`: build sidecars →
   build NSIS/MSI → publish **official** GitHub Release
 - **On tag `canary-*`** or manual dispatch `channel=canary` + `publish_release=true`: build installer →
   publish GitHub **Pre-release**

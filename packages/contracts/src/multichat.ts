@@ -738,7 +738,7 @@ export type TtsSettings = typeof TtsSettings.Type;
 export const AlertLanguage = Schema.Literals(["es-MX", "en"]);
 export type AlertLanguage = typeof AlertLanguage.Type;
 
-/** Release channel the in-app updater follows: stable tags (`v*`) or canary pre-releases. */
+/** Release channel the in-app updater follows: stable releases (`stable-*`, legacy `v*`) or canary pre-releases. */
 export const UpdateChannel = Schema.Literals(["stable", "canary"]);
 export type UpdateChannel = typeof UpdateChannel.Type;
 

@@ -191,20 +191,3 @@ Each event has `type`, `timestamp` (unix ms), and usually `msgId`. Users look li
 should use that one.
 
 The TypeScript definitions are in [`packages/contracts/src/events.ts`](../../packages/contracts/src/events.ts).
-
-## Migrating from the old packages
-
-Earlier versions shipped four npm packages. Each one is now a path in `afklivedesk`:
-
-| Before                       | After                |
-| ---------------------------- | -------------------- |
-| `@afklivedesk/server`            | `afklivedesk`            |
-| `@afklivedesk/server/node`       | `afklivedesk/node`       |
-| `@afklivedesk/server/bun`        | `afklivedesk/bun`        |
-| `@afklivedesk/core`              | `afklivedesk/core`       |
-| `@afklivedesk/core/testing`      | `afklivedesk/testing`    |
-| `@afklivedesk/contracts`         | `afklivedesk/contracts`  |
-| `@afklivedesk/client`            | `afklivedesk/client`     |
-| `@afklivedesk/client/afklivedesk.js` | `afklivedesk/afklivedesk.js` |
-
-The `afklivedesk` command is unchanged.

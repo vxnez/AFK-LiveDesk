@@ -4,7 +4,6 @@
  * the server options to run.
  */
 import { normalizeUsername } from "@afklivedesk/contracts";
-import { existsSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -118,18 +117,7 @@ Clients connect to ws://HOST:PORT/ws. Use the username "demo" for fake events.${
     values.port ?? process.env.AFKLIVEDESK_PORT ?? process.env.PORT ?? "8080",
   );
 
-  // One-time move of the previous data directory (~/.tiklive), intentionally the only
-  // surviving reference to the legacy name: existing rules, uploads and overlay
-  // customizations must survive the identity change. Only for the default location.
   const dataDir = values["data-dir"] ?? process.env.AFKLIVEDESK_DATA_DIR ?? join(homedir(), ".afklivedesk");
-  if (dataDir === join(homedir(), ".afklivedesk")) {
-    const legacy = join(homedir(), ".tiklive");
-    try {
-      if (existsSync(legacy) && !existsSync(dataDir)) renameSync(legacy, dataDir);
-    } catch {
-      // Best-effort: an unwritable legacy directory just means starting fresh.
-    }
-  }
 
   const options: ServerOptions = {
     port,
@@ -148,9 +136,9 @@ Clients connect to ws://HOST:PORT/ws. Use the username "demo" for fake events.${
     ...(values["log-requests"] ? { logRequests: true } : {}),
     dataDir,
     sessions: { watch },
-    // buildVersion (tag del release embebido en tiempo de compilación, ej.
-    // canary-YYYYMMDD-HHMM) prevalece sobre pkg.version para que la app
-    // instalada reporte la misma nomenclatura que el release de GitHub.
+    // buildVersion (tag del release embebido en tiempo de compilación, con formato
+    // <channel>-<YYYYMMDD>-<update-slug>-<HHMM>) prevalece sobre pkg.version para que
+    // la app instalada reporte la misma nomenclatura que el release de GitHub.
     serverVersion: buildVersion ?? pkg.version,
   };
 

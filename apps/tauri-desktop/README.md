@@ -4,8 +4,6 @@ Tauri v2 shell for AFK LiveDesk: a lightweight native window that supervises the
 sidecar process, shows the dashboard, lives in the system tray and registers the soundboard's global
 shortcuts natively (no keyboard focus required, no console window).
 
-It replaced the Electron app (`apps/desktop`), which has since been removed from the repo.
-
 ## Run in development
 
 ```sh

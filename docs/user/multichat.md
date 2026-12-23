@@ -12,7 +12,7 @@ necesita Bun ni una terminal para funcionar.
 - Aplicación instalada: acceso directo **AFK LiveDesk** en el escritorio y
   en el menú Inicio.
 - Servidor local: `http://127.0.0.1:8090/`
-- Documento de arquitectura: [../MULTICHAT_ARCHITECTURE.md](../MULTICHAT_ARCHITECTURE.md)
+- Documento de arquitectura: [../ARCHITECTURE.md](../ARCHITECTURE.md)
 
 ## 1. Requisitos
 
@@ -41,22 +41,18 @@ distinto del 8080 del servidor de línea de comandos, para que ambos puedan
 convivir. Si otro proceso ocupa el puerto, la app muestra un error; libera el
 puerto o cambia la variable.
 
-### Datos de una instalación anterior
+### Datos de la app
 
-La app original guardaba sus datos en `%APPDATA%\afklivedesk`. La versión Tauri usa
-`%APPDATA%\app.afklivedesk.desktop`. No hay migración automática: si vienes de una
-instalación anterior, copia a mano `points/` (puntos y rankings de TikTok),
-`media/` (sonidos, imágenes y vídeos subidos) y `rules.json` (reglas TikTok
-originales) desde la carpeta vieja a la nueva con la app cerrada. Las
-credenciales de Twitch no se migran y hay que volver a autorizar la cuenta.
+La app guarda sus datos en `%APPDATA%\app.afklivedesk.desktop`: puntos y rankings,
+medios subidos, reglas, credenciales de Twitch y ajustes del HUD.
 
 ### Actualizar la app desde la app
 
 **Configuración → Actualizaciones** gestiona el ciclo completo sin abrir el navegador:
 
-1. Elige el canal: **Estable** (releases `v*` oficiales) o **Canary** (pre-releases
-   `canary-YYYYMMDD-HHmm` que salen de `bun run release:canary`). La elección se
-   guarda con el resto de ajustes.
+1. Elige el canal: **Estable** (releases `stable-*` oficiales) o **Canary** (pre-releases
+   `canary-*` que salen de `bun run release:canary`). Los tags siguen
+   `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>`. La elección se guarda con el resto de ajustes.
 2. Pulsa **Buscar actualizaciones**. El panel muestra si estás al día o, si hay
    novedad, la etiqueta, la fecha y las notas del release de GitHub.
 3. Con una actualización disponible, pulsa **Descargar e instalar actualización**:
@@ -81,7 +77,7 @@ hasta la próxima sesión. Si no hay novedad o la comprobación falla, no se mue
 ## 3. TikTok LIVE
 
 En **Configuración → Cuentas**, escribe el usuario o la URL del LIVE y pulsa
-**Conectar TikTok**. La conexión es de solo lectura, igual que en afklivedesk: se
+**Conectar TikTok**. La conexión es de solo lectura: se
 reciben chat, regalos, likes, follows, shares, entradas, suscripciones,
 preguntas, espectadores y fin de stream.
 

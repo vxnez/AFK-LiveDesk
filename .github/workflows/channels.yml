@@ -6,7 +6,7 @@ on:
       - canary
       - main
     tags:
-      - "v*"
+      - "stable-*"
       - "canary-*"
   workflow_dispatch:
     inputs:
@@ -91,13 +91,13 @@ jobs:
         run: cargo test --workspace
         working-directory: crates
 
-  # Stable official release. Only on an explicit `v*` tag, or manual dispatch on
+  # Stable official release. Only on an explicit `stable-*` tag, or manual dispatch on
   # channel=main with publish_release=true.
   release-stable:
     name: Release Stable (Windows NSIS/MSI)
     needs: validate
     if: >
-      startsWith(github.ref, 'refs/tags/v') ||
+      startsWith(github.ref, 'refs/tags/stable-') ||
       (github.event_name == 'workflow_dispatch' && inputs.channel == 'main' && inputs.publish_release == true)
     runs-on: windows-latest
     timeout-minutes: 75
@@ -120,6 +120,22 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Resolve release tag
+        id: release_tag
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $tag = "${{ github.ref_name }}"
+          } else {
+            $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+            $shortSha = "${{ github.sha }}".Substring(0, 7)
+            $slug = ("$version-$shortSha" -replace '[^a-zA-Z0-9]+', '-').ToLower().Trim('-')
+            $date = Get-Date -Format 'yyyyMMdd'
+            $time = Get-Date -Format 'HHmm'
+            $tag = "stable-$date-$slug-$time"
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
       # El vendor de TTS (piper.exe + espeak-ng-data + voz es_MX-claude-high, ~97 MB) no
       # vive en Git; se restaura desde la pre-release de activos `vendor-assets` para que
       # el instalador salga con TTS completo, igual que en las builds locales.
@@ -132,6 +148,11 @@ jobs:
           New-Item -ItemType Directory -Force packages/server/vendor | Out-Null
           Expand-Archive -Path afklivedesk-vendor-assets.zip -DestinationPath packages/server/vendor -Force
           Remove-Item afklivedesk-vendor-assets.zip
+
+      - name: Escribir build-info (tag del release embebido en el binario)
+        shell: pwsh
+        run: |
+          bun scripts/write-build-info.ts "${{ steps.release_tag.outputs.tag }}" "${{ github.sha }}"
 
       - name: Build Tauri sidecars
         run: bun run tauri:sidecars
@@ -153,8 +174,8 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: true
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('stable-{0}', github.run_number) }}
-          name: "${{ startsWith(github.ref, 'refs/tags/') && format('Release {0}', github.ref_name) || format('Stable Build #{0}', github.run_number) }}"
+          tag_name: ${{ steps.release_tag.outputs.tag }}
+          name: "Stable ${{ steps.release_tag.outputs.tag }}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -187,6 +208,22 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Resolve release tag
+        id: release_tag
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $tag = "${{ github.ref_name }}"
+          } else {
+            $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+            $shortSha = "${{ github.sha }}".Substring(0, 7)
+            $slug = ("$version-$shortSha" -replace '[^a-zA-Z0-9]+', '-').ToLower().Trim('-')
+            $date = Get-Date -Format 'yyyyMMdd'
+            $time = Get-Date -Format 'HHmm'
+            $tag = "canary-$date-$slug-$time"
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
       # El vendor de TTS (piper.exe + espeak-ng-data + voz es_MX-claude-high, ~97 MB) no
       # vive en Git; se restaura desde la pre-release de activos `vendor-assets` para que
       # el instalador salga con TTS completo, igual que en las builds locales.
@@ -203,8 +240,7 @@ jobs:
       - name: Escribir build-info (tag del release embebido en el binario)
         shell: pwsh
         run: |
-          $tag = "${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('canary-{0}', github.run_number) }}"
-          bun scripts/write-build-info.ts $tag "${{ github.sha }}"
+          bun scripts/write-build-info.ts "${{ steps.release_tag.outputs.tag }}" "${{ github.sha }}"
 
       - name: Build Tauri sidecars
         run: bun run tauri:sidecars
@@ -223,7 +259,7 @@ jobs:
           draft: false
           prerelease: true
           generate_release_notes: true
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('canary-{0}', github.run_number) }}
-          name: "${{ startsWith(github.ref, 'refs/tags/') && format('Canary {0}', github.ref_name) || format('Canary Build #{0}', github.run_number) }}"
+          tag_name: ${{ steps.release_tag.outputs.tag }}
+          name: "Canary ${{ steps.release_tag.outputs.tag }}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

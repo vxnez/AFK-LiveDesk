@@ -34,7 +34,7 @@
   function versionLabel(value) {
     const text = String(value ?? "").trim();
     if (!text) return "";
-    if (/^v\d/i.test(text) || /^canary-/i.test(text)) return text;
+    if (/^v\d/i.test(text) || /^canary-/i.test(text) || /^stable-/i.test(text)) return text;
     return `v${text}`;
   }
 

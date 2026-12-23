@@ -11,9 +11,11 @@ import path from "node:path";
 import {
   compareVersions,
   isNewerTag,
+  parseContractTag,
   parseSemver,
   pickInstaller,
   selectRelease,
+  semverFromSlug,
   stripV,
   UpdateService,
   type GithubRelease,
@@ -57,6 +59,24 @@ describe("version helpers", () => {
     expect(compareVersions("2.0.0", "v2.0.0+build")).toBe(0);
     expect(compareVersions("beta", "alpha")).toBe(1);
   });
+
+  it("parseContractTag parses channel, date, slug and time", () => {
+    expect(parseContractTag("canary-20261223-1-2-0-c315985-1045")).toEqual({
+      channel: "canary",
+      date: "20261223",
+      slug: "1-2-0-c315985",
+      time: "1045",
+      stamp: "20261223-1045",
+    });
+    expect(parseContractTag("stable-20261223-release-candidate-0900")?.channel).toBe("stable");
+    expect(parseContractTag("canary-20261202-0800")).toBeNull();
+    expect(parseContractTag("v0.7.0")).toBeNull();
+  });
+
+  it("semverFromSlug reads a leading major-minor-patch", () => {
+    expect(semverFromSlug("1-2-0-c315985")).toBe("1.2.0");
+    expect(semverFromSlug("release-candidate")).toBeNull();
+  });
 });
 
 describe("isNewerTag", () => {
@@ -91,6 +111,40 @@ describe("isNewerTag", () => {
     expect(isNewerTag("canary-5", "canary-10", "canary")).toBe(false);
     expect(isNewerTag("canary-7", "canary-7", "canary")).toBe(false);
   });
+
+  it("contract canary tags compare by timestamp and beat stable builds", () => {
+    expect(
+      isNewerTag("canary-20261223-1-2-0-c315985-1045", "canary-20261222-1-2-0-c315985-2359", "canary"),
+    ).toBe(true);
+    expect(
+      isNewerTag("canary-20261222-1-2-0-c315985-2359", "canary-20261222-1-2-0-c315985-2359", "canary"),
+    ).toBe(false);
+    expect(
+      isNewerTag("canary-20261223-1-2-0-c315985-1045", "stable-20261220-1-2-0-c315985-1000", "canary"),
+    ).toBe(true);
+    expect(
+      isNewerTag("stable-20261223-1-2-0-c315985-1045", "canary-20261220-1-2-0-c315985-1000", "canary"),
+    ).toBe(false);
+    expect(isNewerTag("canary-20261223-1-2-0-c315985-1045", "0.6.0", "canary")).toBe(true);
+  });
+
+  it("contract stable tags compare slug semver and timestamp", () => {
+    expect(
+      isNewerTag("stable-20261223-1-2-0-c315985-1045", "stable-20261222-1-2-0-c315985-2359", "stable"),
+    ).toBe(true);
+    expect(
+      isNewerTag("stable-20261223-1-2-0-c315985-1045", "stable-20261223-1-2-0-c315985-1045", "stable"),
+    ).toBe(false);
+    expect(
+      isNewerTag("stable-20261223-1-3-0-c315985-1045", "stable-20261224-1-2-0-c315985-1045", "stable"),
+    ).toBe(true);
+    expect(isNewerTag("stable-20261223-1-2-0-c315985-1045", "1.2.0", "stable")).toBe(false);
+    expect(isNewerTag("stable-20261223-1-3-0-c315985-1045", "1.2.0", "stable")).toBe(true);
+    expect(isNewerTag("stable-20261223-custom-build-1045", "1.2.0", "stable")).toBe(true);
+    expect(
+      isNewerTag("canary-20261223-1-3-0-c315985-1045", "stable-20261223-1-2-0-c315985-1045", "stable"),
+    ).toBe(false);
+  });
 });
 
 describe("selectRelease / pickInstaller", () => {
@@ -107,6 +161,20 @@ describe("selectRelease / pickInstaller", () => {
   it("canary only follows canary pre-releases", () => {
     expect(selectRelease(releases, "canary")?.tag_name).toBe("canary-20261202-0800");
     expect(selectRelease([release("v0.7.0", false, [asset("x.exe")])], "canary")).toBeUndefined();
+  });
+
+  it("recognizes contract stable and canary tags", () => {
+    const contractReleases: ReadonlyArray<GithubRelease> = [
+      release("stable-20261223-1-2-0-c315985-1045", false, [asset("stable-setup.exe")]),
+      release("canary-20261223-1-2-1-c315985-1100", true, [asset("canary-setup.exe")]),
+      release("v0.7.0", false, [asset("legacy-setup.exe")]),
+    ];
+    expect(selectRelease(contractReleases, "stable")?.tag_name).toBe(
+      "stable-20261223-1-2-0-c315985-1045",
+    );
+    expect(selectRelease(contractReleases, "canary")?.tag_name).toBe(
+      "canary-20261223-1-2-1-c315985-1100",
+    );
   });
 
   it("prefers *-setup.exe, then .msi, then any .exe", () => {

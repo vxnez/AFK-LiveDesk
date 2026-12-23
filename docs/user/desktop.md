@@ -8,14 +8,15 @@
 
 The desktop app is a Tauri v2 shell (`apps/tauri-desktop`, Rust + WebView2). It starts the afklivedesk server as a
 sidecar process on `127.0.0.1:8090` and shows the Multichat dashboard in its window. OBS browser sources keep
-working while the app is open. The old Electron shell was removed; Tauri is the only desktop app in this repo.
+working while the app is open.
 
 ## Install
 
-There is no published installer feed yet. Build the installer locally (see
-[Build it yourself](#build-it-yourself)): `bun run tauri:sidecars` then `bun run tauri:build` produce an NSIS
-installer and an MSI under `apps/tauri-desktop/src-tauri/target/release/bundle/`. The builds are not code-signed
-yet, so Windows SmartScreen warns when you run them. Click **More info**, then **Run anyway**.
+Download the Windows NSIS installer or MSI from [GitHub Releases](https://github.com/vxnez/AFK-LiveDesk/releases)
+or build it locally (see [Build it yourself](#build-it-yourself)): `bun run tauri:sidecars` then
+`bun run tauri:build` produce an NSIS installer and an MSI under
+`apps/tauri-desktop/src-tauri/target/release/bundle/`. The builds are not code-signed yet, so Windows SmartScreen
+warns when you run them. Click **More info**, then **Run anyway**.
 
 Your data lives in `%APPDATA%\app.afklivedesk.desktop` (server state, media, settings), separate from the
 command-line server's directory.
@@ -32,12 +33,14 @@ The app serves on `127.0.0.1:8090`, deliberately different from the command-line
 side by side. Set `AFKLIVEDESK_DESKTOP_PORT` to change it. If the sidecar cannot bind the port, the window shows an
 error; free the port or change the variable.
 
-## Stable or nightly
+## Stable or canary
 
-The project has two release channels (see [the release runbook](../operations/release.md)): **stable** releases
-and **nightly** prereleases, published on GitHub Releases and as the `latest` / `nightly` dist-tags of the
-`afklivedesk` npm package. There is no in-app updater: to move between channels, download and run the installer for
-the version you want from [GitHub Releases](https://github.com/vxnez/AFK-LiveDesk/releases).
+The app has an in-app updater under **Configuración → Actualizaciones**. Choose **Estable** for official stable
+releases or **Canary** for pre-releases; the app checks GitHub Releases, shows the release notes and verifies the
+published SHA-256 digest when available before installing. Release tags follow
+`<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` (for example `stable-20261223-1-2-0-c315985-1100` or
+`canary-20261223-1-2-0-c315985-1045`); see [the release runbook](../operations/release.md) for the maintainer flow.
+You can also download installers from [GitHub Releases](https://github.com/vxnez/AFK-LiveDesk/releases).
 
 ## Dashboard
 

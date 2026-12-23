@@ -265,8 +265,10 @@ falling back to the local `gh` CLI when the repository is private or the API is 
 
   `error` (Spanish, present when the check could not complete or the release has no Windows
   installer) and `source: "gh"` are optional. The `channel` parameter overrides the persisted
-  `updateChannel` setting; an invalid value returns `400`. Stable follows non-prerelease `v*`
-  tags needing a strictly greater semver; canary follows `canary-YYYYMMDD-HHmm` pre-releases.
+  `updateChannel` setting; an invalid value returns `400`. Stable follows non-prerelease stable tags
+  (`stable-<YYYYMMDD>-<update-slug>-<HHMM>`, comparing the slug's leading semver when present, plus legacy
+  `v*` semver tags); canary follows canary pre-releases (`canary-<YYYYMMDD>-<update-slug>-<HHMM>`, plus legacy
+  timestamp/run-number canary tags).
 
 - `PUT /api/updates/channel` — body `{ "channel": "stable" | "canary" }` (4 KB limit), persists
   the choice in `MultichatSettings.updateChannel` and returns `{ "ok": true, "updateChannel": ... }`.

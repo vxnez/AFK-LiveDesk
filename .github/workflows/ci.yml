@@ -1,12 +1,11 @@
 name: CI
 
-# Pushes to main run this through release.yml, which ships only if it passes.
+# Lightweight pull-request checks plus main validation for lint and builds.
 on:
   pull_request:
   # Checks main after every merge. Cheap, unlike a release.
   push:
     branches: [main]
-  workflow_call:
 
 permissions:
   contents: read

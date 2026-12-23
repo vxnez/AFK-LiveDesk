@@ -2,8 +2,10 @@
  * In-app updater (Configuración → Actualizaciones).
  *
  * Queries the GitHub Releases of `vxnez/AFK-LiveDesk`, filters them by channel
- * (`stable` = official `v*` releases, `canary` = `canary-*` pre-releases) and downloads
- * the Windows installer into the system temp folder with progress reporting. The server
+ * (`stable` = official stable releases, `canary` = canary pre-releases; current tags use
+ * `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>`) and downloads the Windows installer into
+ * the system temp folder with progress reporting. Legacy `v*` stable and timestamp/run
+ * canary tags stay recognized. The server
  * never runs the installer: the Tauri shell does, via the `install_update_package`
  * command exposed to the dashboard. Plain async code (no Effect) so it stays unit-testable;
  * http.ts wraps it. See docs/PROTOCOL.md.
@@ -21,8 +23,11 @@ import { pipeline } from "node:stream/promises";
 export const UPDATE_REPO = "vxnez/AFK-LiveDesk";
 const RELEASES_API = `https://api.github.com/repos/${UPDATE_REPO}/releases`;
 const CANARY_TAG = /^canary-\d{8}-\d{4}$/;
-/** Manual-dispatch canary builds are tagged `canary-<github run number>`. */
+/** Legacy manual-dispatch canary builds were tagged `canary-<github run number>`. */
 const CANARY_RUN_TAG = /^canary-(\d+)$/;
+/** Current release contract: `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>`. */
+const CONTRACT_TAG = /^(canary|stable)-(\d{8})-([a-z0-9]+(?:-[a-z0-9]+)*)-(\d{4})$/;
+const SLUG_SEMVER = /^(\d+)-(\d+)-(\d+)(?:-|$)/;
 /** Cap for the JSON body of the release list (GitHub returns megabytes of notes+assets). */
 const MAX_RELEASES_BYTES = 8 * 1024 * 1024;
 /**
@@ -135,18 +140,57 @@ export const compareVersions = (a: string, b: string): number => {
   return sa < sb ? -1 : sa > sb ? 1 : 0;
 };
 
+export interface ContractTag {
+  readonly channel: "canary" | "stable";
+  readonly date: string;
+  readonly slug: string;
+  readonly time: string;
+  /** `YYYYMMDD-HHMM`, sortable within a channel. */
+  readonly stamp: string;
+}
+
+/** Parses `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>`, or null for legacy tags. */
+export const parseContractTag = (tag: string): ContractTag | null => {
+  const match = CONTRACT_TAG.exec(stripV(tag));
+  if (!match) return null;
+  const [, channel, date, slug, time] = match;
+  if (!channel || !date || !slug || !time) return null;
+  return {
+    channel: channel as "canary" | "stable",
+    date,
+    slug,
+    time,
+    stamp: `${date}-${time}`,
+  };
+};
+
+/** Reads a `major-minor-patch` prefix from a contract slug, e.g. `1-2-0-c315985`. */
+export const semverFromSlug = (slug: string): string | null => {
+  const match = SLUG_SEMVER.exec(slug);
+  if (!match) return null;
+  const [, major, minor, patch] = match;
+  return major && minor && patch ? `${major}.${minor}.${patch}` : null;
+};
+
 /**
  * Whether `latestTag` is an update over the running `currentVersion` on `channel`.
- * Stable channels need a strictly greater semver. Canary tags are timestamps: a canary
- * tag is newer when it sorts after the running canary tag; over a stable build any
- * canary pre-release counts as newer. Manual-dispatch builds carry plain `canary-<n>`
- * run numbers, and those compare numerically (text order would call canary-10 older
- * than canary-5).
+ * Contract tags compare by channel and timestamp; stable contract slugs that start with
+ * `major-minor-patch` also compare that semver. Legacy stable tags need a strictly greater
+ * semver. Legacy canary tags are timestamps and run numbers (run numbers compare
+ * numerically); any canary pre-release counts as newer than a stable build.
  */
 export const isNewerTag = (latestTag: string, currentVersion: string, channel: UpdateChannel): boolean => {
   const latest = stripV(latestTag);
   const current = stripV(currentVersion);
+  const latestContract = parseContractTag(latest);
+  const currentContract = parseContractTag(current);
+
   if (channel === "canary") {
+    if (latestContract) {
+      if (latestContract.channel !== "canary") return false;
+      if (currentContract?.channel === "canary") return latestContract.stamp > currentContract.stamp;
+      return true;
+    }
     if (!CANARY_TAG.test(latest)) {
       const runLatest = CANARY_RUN_TAG.exec(latest);
       const runCurrent = CANARY_RUN_TAG.exec(current);
@@ -155,6 +199,20 @@ export const isNewerTag = (latestTag: string, currentVersion: string, channel: U
     }
     if (CANARY_TAG.test(current)) return latest > current;
     return true;
+  }
+
+  if (latestContract) {
+    if (latestContract.channel !== "stable") return false;
+    const latestSemver = semverFromSlug(latestContract.slug);
+    if (currentContract?.channel === "stable") {
+      const currentSemver = semverFromSlug(currentContract.slug);
+      if (latestSemver && currentSemver) {
+        const cmp = compareVersions(latestSemver, currentSemver);
+        if (cmp !== 0) return cmp > 0;
+      }
+      return latestContract.stamp > currentContract.stamp;
+    }
+    return latestSemver ? compareVersions(latestSemver, current) > 0 : true;
   }
   return compareVersions(latest, current) > 0;
 };
@@ -166,10 +224,14 @@ export const selectRelease = (
 ): GithubRelease | undefined => {
   for (const release of releases) {
     const tag = stripV(release.tag_name);
+    const contract = parseContractTag(tag);
     if (channel === "stable") {
-      if (!release.prerelease && /^\d+\.\d+\.\d+/.test(tag)) return release;
-    } else if (release.prerelease && (CANARY_TAG.test(tag) || tag.startsWith("canary"))) {
-      return release;
+      if (release.prerelease) continue;
+      if (contract?.channel === "stable" || /^\d+\.\d+\.\d+/.test(tag)) return release;
+    } else if (release.prerelease) {
+      if (contract?.channel === "canary" || CANARY_TAG.test(tag) || tag.startsWith("canary")) {
+        return release;
+      }
     }
   }
   return undefined;

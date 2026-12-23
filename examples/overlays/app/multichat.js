@@ -8046,11 +8046,11 @@
       tick();
     }
 
-    /** Muestra una versión sin anteponer `v` cuando ya lleva prefijo (`v0.6.0` o `canary-...`). */
+    /** Muestra una versión sin anteponer `v` cuando ya lleva prefijo (`v0.6.0`, `canary-...` o `stable-...`). */
     function labelVersion(value) {
       const text = String(value ?? "").trim();
       if (!text) return "";
-      if (/^v\d/i.test(text) || /^canary-/i.test(text)) return text;
+      if (/^v\d/i.test(text) || /^canary-/i.test(text) || /^stable-/i.test(text)) return text;
       return `v${text}`;
     }
 

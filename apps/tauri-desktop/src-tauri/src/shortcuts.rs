@@ -1,4 +1,4 @@
-//! Soundboard global shortcuts: translate the dashboard's Electron-style accelerators
+//! Soundboard global shortcuts: translate the dashboard's accelerator strings
 //! (e.g. `Ctrl+Shift+1`, `Alt+F7`) into Tauri shortcut strings, register them natively,
 //! and fire POSTs to the local server on press — without ever focusing the window.
 
@@ -13,7 +13,7 @@ use crate::localhttp;
 /// those before registering the new set (the tray can hold unrelated combos).
 static REGISTERED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Maps Electron accelerator names to Tauri/keyboard-types modifier tokens.
+/// Maps accelerator names to Tauri/keyboard-types modifier tokens.
 fn normalize_mod(token: &str) -> Option<&'static str> {
     match token.to_ascii_lowercase().as_str() {
         "ctrl" | "control" => Some("Control"),
@@ -82,7 +82,7 @@ pub fn refresh_shortcuts(app: &tauri::AppHandle) {
             continue;
         };
         if combos.contains(&combo) {
-            continue; // duplicate combo: first pad wins, same as Electron
+            continue; // duplicate combo: first pad wins
         }
         combos.push(combo);
         pad_ids.push((shortcut, pad_id.clone()));

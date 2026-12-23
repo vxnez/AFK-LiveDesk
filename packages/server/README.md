@@ -26,10 +26,6 @@ Open http://127.0.0.1:8080/ and type `demo` as the username to get fake events. 
 | `afklivedesk/testing`    | Fakes for tests                                             |
 | `afklivedesk/afklivedesk.js` | The browser client bundle, served at `/afklivedesk.js`          |
 
-Before, these were `@afklivedesk/server` (now `afklivedesk`), `@afklivedesk/server/node` and `@afklivedesk/server/bun`
-(now `afklivedesk/node` and `afklivedesk/bun`), `@afklivedesk/core` and `@afklivedesk/core/testing` (now `afklivedesk/core` and
-`afklivedesk/testing`), `@afklivedesk/contracts` and `@afklivedesk/client` (now `afklivedesk/contracts` and `afklivedesk/client`).
-
 ## Documentation
 
 - [README on GitHub](https://github.com/vxnez/AFK-LiveDesk#readme): overview, quick start, notes

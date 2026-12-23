@@ -12,7 +12,7 @@ You need [Bun](https://bun.sh) 1.4.3 or newer. The version is pinned in `package
 
 ```sh
 git clone https://github.com/vxnez/AFK-LiveDesk
-cd afklivedesk
+cd AFK-LiveDesk
 bun install
 bun run dev               # http://localhost:8080 with the example overlays
 ```
@@ -88,11 +88,10 @@ For example, a TikTok message that afklivedesk doesn't normalize yet:
 
 ## Releasing
 
-Contributors add a changeset in any PR that changes the published `afklivedesk` package: run `bun run changeset`, pick
-the bump (patch, minor or major), write a one-line summary, and commit the generated `.changeset/*.md` file.
-
-Only the maintainer merges to `main`. Merged changesets go out in the next nightly (`afklivedesk@nightly`), built at
-most every six hours, and the maintainer promotes a nightly to a stable release. See [docs/operations/release.md](docs/operations/release.md).
+Development lands on `canary`. The maintainer validates and pushes it with `bun run sync:canary`, and promotes it
+to `main` with `bun run promote:stable`. Installers are published only through explicit release commands or GitHub
+Actions, using tags in the `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` contract. See
+[docs/operations/release.md](docs/operations/release.md).
 
 ## Reporting problems
 

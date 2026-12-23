@@ -302,10 +302,6 @@ pub fn run() {
             tiktok_rtmp::tiktok_search_games,
         ])
         .setup(move |app| {
-            // Run before anything reads app data (HUD settings, sidecar --data-dir): a
-            // one-time rename so persistence survives the identifier change. This and the
-            // server's ~/.tiklive move are the only intentional legacy-name references.
-            migrate_legacy_app_dir(app.handle());
             let handle = app.handle().clone();
             build_tray(&handle);
 
@@ -471,19 +467,6 @@ fn configure_webview2_audio() {
             }
         }
         std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args.join(" "));
-    }
-}
-
-/// One-time migration from the previous identifier: renames
-/// `%APPDATA%\app.tiklive.desktop` to the current app-data directory when the old one
-/// exists and the new one does not (server state, media, cookies, SDK cache, HUD
-/// settings). Best-effort: any error leaves a fresh directory, never a deleted one.
-fn migrate_legacy_app_dir(app: &tauri::AppHandle) {
-    let Ok(new_dir) = app.path().app_data_dir() else { return };
-    let Some(parent) = new_dir.parent() else { return };
-    let old_dir = parent.join("app.tiklive.desktop");
-    if old_dir.exists() && !new_dir.exists() {
-        let _ = std::fs::rename(&old_dir, &new_dir);
     }
 }
 
