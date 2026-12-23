@@ -659,7 +659,7 @@ fn finish_probe_script(url: &str, marker: &str, nonce: &str) -> Option<String> {
         return None;
     }
     Some(format!(
-        "(function(){{var m=\"{marker}\",n=\"{nonce}\";function cur(){{return window.__tlf&&window.__tlf.n===n}}function pub(v){{if(cur()){{window.__tlf.v=v;document.title=m+v}}}}try{{var c=window.__tlf;if(c&&c.n===n){{if(c.v)document.title=m+c.v;else document.title=m+\"pending\";return}}window.__tlf={{n:n,v:\"\"}};document.title=m+\"pending\";fetch(\"{url}\",{{method:\"POST\",credentials:\"include\"}}).then(function(r){{return r.text().then(function(b){{var c=-1;try{{var j=JSON.parse(b);if(j&&typeof j.status_code===\"number\"){{c=j.status_code}}else if(j&&j.data&&typeof j.data.status_code===\"number\"){{c=j.data.status_code}}}}catch(e){{}}pub(encodeURIComponent(r.status+\"|\"+c))}})}},function(){{pub(encodeURIComponent(\"0|-1\"))}});}}catch(e){{if(cur()){{pub(encodeURIComponent(\"0|-1\"))}}else if(!window.__tlf){{window.__tlf={{n:n,v:encodeURIComponent(\"0|-1\")}};document.title=m+window.__tlf.v}}}}}})();",
+        "(function(){{var m=\"{marker}\",n=\"{nonce}\";function cur(){{return window.__tlf&&window.__tlf.n===n}}function pt(x){{try{{if(typeof window.__tlfTitle!==\"string\"){{var o=document.title||\"\";window.__tlfTitle=o.indexOf(m)===0?\"\":o}}document.title=x;if(window.__tlfTimer){{clearTimeout(window.__tlfTimer)}}window.__tlfTimer=setTimeout(function(){{try{{document.title=window.__tlfTitle||\"\"}}catch(e){{}}}},1500)}}catch(e){{}}}}function pub(v){{if(cur()){{window.__tlf.v=v;pt(m+v)}}}}try{{var c=window.__tlf;if(c&&c.n===n){{if(c.v)pt(m+c.v);else pt(m+\"pending\");return}}window.__tlf={{n:n,v:\"\"}};pt(m+\"pending\");fetch(\"{url}\",{{method:\"POST\",credentials:\"include\"}}).then(function(r){{return r.text().then(function(b){{var c=-1;try{{var j=JSON.parse(b);if(j&&typeof j.status_code===\"number\"){{c=j.status_code}}else if(j&&j.data&&typeof j.data.status_code===\"number\"){{c=j.data.status_code}}}}catch(e){{}}pub(encodeURIComponent(r.status+\"|\"+c))}})}},function(){{pub(encodeURIComponent(\"0|-1\"))}});}}catch(e){{if(cur()){{pub(encodeURIComponent(\"0|-1\"))}}else if(!window.__tlf){{window.__tlf={{n:n,v:encodeURIComponent(\"0|-1\")}};pt(m+window.__tlf.v)}}}}}})();",
         marker = marker,
         nonce = nonce,
         url = url
@@ -2152,6 +2152,8 @@ mod tests {
         assert!(script.contains(&format!("m=\"{marker}\"")));
         assert!(script.contains(&format!("n=\"{nonce}\"")));
         assert!(script.contains("window.__tlf.n===n"));
+        assert!(script.contains("window.__tlfTitle"));
+        assert!(script.contains("window.__tlfTimer"));
         // Every attempt gets a fresh nonce and marker.
         let next = next_finish_probe_nonce();
         assert_ne!(next, nonce);

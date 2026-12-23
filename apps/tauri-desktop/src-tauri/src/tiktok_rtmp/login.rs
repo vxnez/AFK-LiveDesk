@@ -1168,6 +1168,9 @@ pub async fn tiktok_browser_login_start(
     .min_inner_size(640.0, 480.0)
     .resizable(true)
     .focused(true)
+    .on_document_title_changed(|window, title| {
+        let _ = window.set_title(&title);
+    })
     .build()
     {
         Ok(window) => window,

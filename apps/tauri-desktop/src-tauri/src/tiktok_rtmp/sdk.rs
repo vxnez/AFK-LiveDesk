@@ -8,7 +8,9 @@
 //   1. the login WebView2 window: a small script lists candidate SDK asset URLs from the
 //      `script[src]` tags and from the page's resource timing entries
 //      (`performance.getEntriesByType("resource")`), and publishes them through the window
-//      title (the proven eval channel from the login watcher; no IPC, no remote
+//      title. The window mirrors document.title to the native title through
+//      `on_document_title_changed`; without that handler `window.title()` keeps the
+//      builder title and the probe never sees the payload. No IPC, no remote
 //      capability, nothing readable by the page about us beyond what the page already has),
 //   2. a hidden WebView2 window on www.tiktok.com when the login window is not open: the
 //      same app's own browser runtime (WebView2), not a third-party service and not an
@@ -159,9 +161,9 @@ const SDK_CDN_MARKERS: &[&str] = &[
 /// requests. Up to four candidate URLs flow back through window.title(), pipe-joined and
 /// ranked (webmssdk > mssdk family > CDN *.js with "sdk" in the name), followed by a
 /// compact diagnostic (`#s<scripts>r<resources>`) so a zero-candidate probe still says
-/// what the page exposed. The URL flows back through window.title(), which is the same
-/// eval channel the login watcher uses.
-const SDK_PROBE_JS: &str = r##"(function(){try{var m="__AFKLIVEDESK_SDK__";var t=document.title||"";if(t.indexOf(m)===0)return;function ab(u){if(!u)return"";u=String(u);if(u.indexOf("http")===0)return u;try{return new URL(u,location.href).href}catch(e){return""}}function rk(u){var x=u.toLowerCase();if(x.length>=2048)return-1;if(x.indexOf("webmssdk")>=0)return 0;if(x.indexOf("mssdk")>=0)return 1;var p=x.split("?")[0].split("#")[0];if(p.length>=3&&p.slice(-3)===".js"&&x.indexOf("sdk")>=0){var h=["tiktokcdn","bytedance","ttwstatic","bytecdn","sf16","sf19","sf26","lf16","lf19","lf1-cdn","p16","p26"];for(var i=0;i<h.length;i++){if(x.indexOf(h[i])>=0)return 2}}return-1}var seen={},rows=[],n=0,r=0;function add(u){var a=ab(u);if(!a||seen[a])return;var g=rk(a);if(g<0)return;seen[a]=1;rows.push({u:a,g:g})}var s=document.getElementsByTagName("script");for(var j=0;j<s.length;j++){n++;add(s[j].getAttribute("src")||"")}if(window.webmssdkUrl)add(String(window.webmssdkUrl));if(performance&&performance.getEntriesByType){var q=performance.getEntriesByType("resource")||[];r=q.length;for(var k=0;k<q.length;k++){add(q[k].name)}}rows.sort(function(a,b){return a.g-b.g});var out=[];for(var z=0;z<rows.length&&out.length<4;z++){out.push(rows[z].u)}document.title=m+encodeURIComponent(out.join("|")+"#s"+n+"r"+r)}catch(e){}})();"##;
+/// what the page exposed. The URL flows back through document.title, mirrored to the
+/// native window title by `on_document_title_changed` on every window this probe reads.
+const SDK_PROBE_JS: &str = r##"(function(){try{var m="__AFKLIVEDESK_SDK__";var t=document.title||"";if(t.indexOf(m)===0)return;window.__afkSdkTitle=t;function ab(u){if(!u)return"";u=String(u);if(u.indexOf("http")===0)return u;try{return new URL(u,location.href).href}catch(e){return""}}function rk(u){var x=u.toLowerCase();if(x.length>=2048)return-1;if(x.indexOf("webmssdk")>=0)return 0;if(x.indexOf("mssdk")>=0)return 1;var p=x.split("?")[0].split("#")[0];if(p.length>=3&&p.slice(-3)===".js"&&x.indexOf("sdk")>=0){var h=["tiktokcdn","bytedance","ttwstatic","bytecdn","sf16","sf19","sf26","lf16","lf19","lf1-cdn","p16","p26"];for(var i=0;i<h.length;i++){if(x.indexOf(h[i])>=0)return 2}}return-1}var seen={},rows=[],n=0,r=0;function add(u){var a=ab(u);if(!a||seen[a])return;var g=rk(a);if(g<0)return;seen[a]=1;rows.push({u:a,g:g})}var s=document.getElementsByTagName("script");for(var j=0;j<s.length;j++){n++;add(s[j].getAttribute("src")||"")}if(window.webmssdkUrl)add(String(window.webmssdkUrl));if(performance&&performance.getEntriesByType){var q=performance.getEntriesByType("resource")||[];r=q.length;for(var k=0;k<q.length;k++){add(q[k].name)}}rows.sort(function(a,b){return a.g-b.g});var out=[];for(var z=0;z<rows.length&&out.length<4;z++){out.push(rows[z].u)}document.title=m+encodeURIComponent(out.join("|")+"#s"+n+"r"+r);if(window.__afkSdkTitleTimer){clearTimeout(window.__afkSdkTitleTimer)}window.__afkSdkTitleTimer=setTimeout(function(){try{document.title=window.__afkSdkTitle||""}catch(e){}},1500)}catch(e){}})();"##;
 
 const SDK_MEDIA_MUTE_JS: &str = r##"
 (function () {
@@ -306,7 +308,12 @@ fn extract_sdk_url(html: &str) -> Option<String> {
                 _ => end += 1,
             }
         }
-        let token = html[start..end].replace("\\/", "/").replace("%2F", "/");
+        let token = html[start..end]
+            .replace("\\/", "/")
+            .replace("\\u002F", "/")
+            .replace("\\u002f", "/")
+            .replace("%2F", "/")
+            .replace("%2f", "/");
         // Protocol-relative assets get the web app scheme.
         let candidate = if let Some(rel) = token.strip_prefix("//") {
             format!("https://{rel}")
@@ -392,7 +399,13 @@ pub(crate) fn ensure_hidden_tiktok_window(app: &tauri::AppHandle, label: &str) -
             .title("afklivedesk-probe")
             .inner_size(1280.0, 900.0)
             .visible(false)
-            .additional_browser_args("--mute-audio")
+            // Do not change additional_browser_args here: WebView2 rejects a second
+            // environment for the same data directory with different browser args
+            // (0x8007139F), which used to make this window "no disponible". The mute
+            // is applied below through ICoreWebView2_8::SetIsMuted and the init script.
+            .on_document_title_changed(|window, title| {
+                let _ = window.set_title(&title);
+            })
             .initialization_script(SDK_MEDIA_MUTE_JS)
             .build();
             if let Ok(window) = built {
@@ -488,7 +501,7 @@ fn fetch_client() -> Result<reqwest::Client, SdkSyncError> {
 /// Channel 3: fetch the public web app HTML and scan it for the asset URL.
 async fn url_from_page(client: &reqwest::Client) -> Option<String> {
     let html = client
-        .get("https://www.tiktok.com/")
+        .get("https://www.tiktok.com/login")
         .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml")
         .header(reqwest::header::ACCEPT_LANGUAGE, "es-MX,es;q=0.9,en;q=0.8")
         .send()
@@ -813,6 +826,17 @@ mod tests {
     }
 
     #[test]
+    fn probe_script_restores_the_page_title_after_publishing() {
+        // The title channel only works because the window mirrors document.title to the
+        // native title; restore the page's own title shortly after so the visible login
+        // window does not keep the internal marker.
+        assert!(SDK_PROBE_JS.contains("window.__afkSdkTitle"));
+        assert!(SDK_PROBE_JS.contains("window.__afkSdkTitleTimer"));
+        assert!(SDK_PROBE_JS.contains("setTimeout"));
+        assert!(SDK_PROBE_JS.contains("1500"));
+    }
+
+    #[test]
     fn percent_decode_round_trips_title_channel() {
         assert_eq!(percent_decode("a%3Ab"), "a:b");
         assert_eq!(percent_decode("plain"), "plain");
@@ -877,11 +901,17 @@ mod tests {
             extract_sdk_url(plain).as_deref(),
             Some("https://sf16-static.tiktokcdn.com/webmssdk/v1.2.3/webmssdk.js")
         );
-        // JSON-escaped script payloads embed \/ sequences.
+        // JSON-escaped script payloads embed \/ sequences, and JS-escaped JSON may use \u002F.
         let escaped = r#"{"url":"https:\/\/sf19-static.tiktokcdn.com\/webmssdk.svxjs\/sec_1.js"}"#;
         assert_eq!(
             extract_sdk_url(escaped).as_deref(),
             Some("https://sf19-static.tiktokcdn.com/webmssdk.svxjs/sec_1.js")
+        );
+        let unicode_escaped =
+            r#"{"url":"https:\u002F\u002Fsf16-website-login.neutral.ttwstatic.com\u002Fobj\u002Fwebmssdk.js"}"#;
+        assert_eq!(
+            extract_sdk_url(unicode_escaped).as_deref(),
+            Some("https://sf16-website-login.neutral.ttwstatic.com/obj/webmssdk.js")
         );
         // Protocol-relative assets gain the https scheme.
         let relative =
