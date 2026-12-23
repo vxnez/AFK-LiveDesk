@@ -9058,6 +9058,10 @@
   const goliveState = {
     busy: false,
     streaming: false,
+    relayDegraded: false,
+    relayDetail: "",
+    closePending: false,
+    heartbeatLost: false,
     capabilities: null,
     session: null,
     dual: false,
@@ -9142,7 +9146,7 @@
         ? `El archivo de cookies no es JSON válido (línea ${s.line}${s.column ? `, columna ${s.column}` : ""}).`
         : `El archivo de cookies no es JSON válido${s.stage ? ` (${clipText(s.stage, 40)})` : ""}.`,
     no_tiktok_cookies: () => "El archivo no contiene cookies de TikTok.",
-    missing_session_cookie: () => "Falta la cookie de sesión (sessionid). Vuelve a exportar las cookies.",
+    missing_session_cookie: () => "Falta una cookie de sesión válida (sessionid o sid_tt). Vuelve a exportar las cookies desde TikTok.",
     expired: (s) => `La cookie ${clipText(s.name || "de sesión", 40)} ha caducado. Vuelve a exportarlas.`,
     client_config: () => "No se pudo obtener la configuración del cliente de TikTok.",
     sign: () => "El firmado de la petición falló. Revisa el SDK de TikTok e inténtalo de nuevo.",
@@ -9179,6 +9183,12 @@
     ffmpeg_not_found: () =>
       "Hace falta ffmpeg.exe para el relé RTMP local y no se encontró junto a la aplicación ni en PATH. Define AFKLIVEDESK_FFMPEG_PATH con su ruta absoluta.",
     spawn_failed: () => "No se pudo iniciar el relé RTMP local.",
+    port_in_use: () =>
+      "El puerto local del relé RTMP ya está ocupado. Cierra la otra aplicación o relé que lo use y vuelve a intentarlo.",
+    exited_early: () =>
+      "ffmpeg se cerró antes de abrir el relé local. Revisa la configuración de OBS y que los puertos locales estén libres.",
+    listen_timeout: () =>
+      "ffmpeg no abrió el relé local a tiempo. Inténtalo de nuevo o revisa si otro proceso ocupa el puerto.",
     already_running: () => "Ya hay una sesión de RTMP TikTok en curso.",
     invalid_target: () => "El destino del relé no está permitido.",
     // Sesion de login.rs (QR, LIVE Studio, ventana nativa)
@@ -9203,6 +9213,7 @@
 
   const GOLIVE_TOP_MESSAGES = {
     already_active: "Ya hay una transmisión de TikTok activa en este servidor.",
+    transition_in_progress: "Ya hay una operación de TikTok en curso. Espera a que termine y vuelve a intentarlo.",
     no_active_room: "No hay una transmisión activa para actualizar en vivo.",
     auth: "Las cookies de TikTok no son válidas o han caducado.",
     room: "No se pudo abrir la sala en TikTok.",
@@ -9886,7 +9897,37 @@
     facts.push(`Visual C++ Redistributable x64: ${d.vcRedistX64 ? "instalado" : "faltante"}.`);
     if (Array.isArray(d.dualPorts) && d.dualPorts.length)
       facts.push(`Puertos del relé: ${d.dualPorts.join(" / ")}.`);
-    if (d.activeRoomId) facts.push(`Sala registrada por la aplicación: ${clipText(d.activeRoomId, 24)}.`);
+    const relays = d.relays && typeof d.relays === "object" ? d.relays : null;
+    if (relays) {
+      const expectsPortrait = Boolean(
+        (goliveState.session && goliveState.session.isDual) || relays.portraitFailure,
+      );
+      if (relays.landscapeFailure) {
+        facts.push(`Relé horizontal: ${goliveRelayFailureDetail(relays.landscapeFailure)}`);
+      } else if (relays.landscapeActive) {
+        facts.push("Relé horizontal: escuchando.");
+      } else if (d.activeRoomId && !d.closePending) {
+        facts.push("Relé horizontal: inactivo.");
+      }
+      if (relays.portraitFailure) {
+        facts.push(`Relé vertical: ${goliveRelayFailureDetail(relays.portraitFailure)}`);
+      } else if (relays.portraitActive) {
+        facts.push("Relé vertical: escuchando.");
+      } else if (d.activeRoomId && !d.closePending && expectsPortrait) {
+        facts.push("Relé vertical: inactivo.");
+      }
+    }
+    if (d.activeRoomId) {
+      facts.push(`Sala registrada por la aplicación: ${clipText(d.activeRoomId, 24)}.`);
+      if (d.closePending) {
+        facts.push("Cierre de la sala: pendiente; pulsa Detener para reintentar.");
+        facts.push("Latido de la sala: detenido mientras el cierre está pendiente.");
+      } else if (d.heartbeatAlive === true) {
+        facts.push("Latido de la sala: activo.");
+      } else if (d.heartbeatAlive === false) {
+        facts.push("Latido de la sala: agotado o fallido; TikTok pudo haber cerrado el directo.");
+      }
+    }
     facts.forEach((fact) => box.appendChild(el("p", "golive-diagnostic-line", fact)));
     box.hidden = false;
   }
@@ -9908,8 +9949,38 @@
   // o el heartbeat desistía, la UI seguía mostrando "En directo" con relés muertos. Este
   // sondeo reconcilia el flag contra la verdad viva que reporta el puente: sala activa + relés.
   const GOLIVE_POLL_MS = 5000;
+  function goliveRelayFailureDetail(failure) {
+    const f = failure && typeof failure === "object" ? failure : null;
+    const code =
+      f && f.exitCode !== undefined && f.exitCode !== null && Number.isFinite(Number(f.exitCode))
+        ? `, código ${Number(f.exitCode)}`
+        : "";
+    const detail = f && f.detail ? `: ${clipText(String(f.detail), 140)}` : "";
+    return `detenido${code}${detail}.`;
+  }
+
+  function goliveRelayStoppedLabel(kind, failure) {
+    return `Relé ${kind} ${goliveRelayFailureDetail(failure)}`;
+  }
+
+  function goliveRelayHealth() {
+    const relays = goliveState.diagnostics && goliveState.diagnostics.relays;
+    if (!relays) return { known: false, degraded: false, detail: "" };
+    const expectsPortrait = Boolean(
+      (goliveState.session && goliveState.session.isDual) || relays.portraitFailure,
+    );
+    const problems = [];
+    if (!relays.landscapeActive) {
+      problems.push(goliveRelayStoppedLabel("horizontal", relays.landscapeFailure));
+    }
+    if (expectsPortrait && !relays.portraitActive) {
+      problems.push(goliveRelayStoppedLabel("vertical", relays.portraitFailure));
+    }
+    return { known: true, degraded: problems.length > 0, detail: problems.join(" ") };
+  }
+
   async function golivePollLiveState() {
-    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri) return;
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri || goliveState.busy) return;
     const input = $("golive-cookies");
     let diag = null;
     try {
@@ -9919,14 +9990,55 @@
     } catch {
       return; // El sidecar todavía no expone el comando: nada que reconciliar.
     }
+    if (goliveState.busy) return;
     goliveState.diagnostics = diag;
     const roomAlive = Boolean(diag && diag.activeRoomId);
-    if (roomAlive === goliveState.streaming) {
-      goliveRenderPorts();
+    const closePending = Boolean(roomAlive && diag && diag.closePending);
+    const heartbeatLost = Boolean(
+      roomAlive && !closePending && diag && diag.heartbeatAlive === false,
+    );
+    const relayHealth = goliveRelayHealth();
+    // Cierre pendiente: los relés ya se detuvieron a propósito y el registro de sala se
+    // conserva para reintentar Detener, así que no es un relé degradado ni un latido roto.
+    const relayDegraded = roomAlive && !closePending && relayHealth.known && relayHealth.degraded;
+    const relayDetail = relayDegraded ? relayHealth.detail : "";
+    const wasStreaming = goliveState.streaming;
+    const changed =
+      roomAlive !== wasStreaming ||
+      closePending !== Boolean(goliveState.closePending) ||
+      heartbeatLost !== Boolean(goliveState.heartbeatLost) ||
+      relayDegraded !== Boolean(goliveState.relayDegraded) ||
+      relayDetail !== String(goliveState.relayDetail || "");
+    goliveState.closePending = closePending;
+    goliveState.heartbeatLost = heartbeatLost;
+    goliveState.relayDegraded = relayDegraded;
+    goliveState.relayDetail = relayDetail;
+    if (!changed) {
+      if (roomAlive) {
+        goliveRenderDiagnostics();
+        goliveRenderPorts();
+        goliveRenderGuide();
+        goliveRenderSession();
+      }
       return;
     }
     goliveState.streaming = roomAlive;
     if (roomAlive) {
+      if (closePending) {
+        goliveSetError(
+          "El cierre de la sala en TikTok quedó pendiente: los relés locales ya están detenidos. Pulsa Detener para reintentar el cierre o finaliza el DIRECTO desde TikTok o TikTok LIVE Studio.",
+        );
+      } else if (relayDegraded) {
+        goliveSetError(
+          `La sala sigue abierta en TikTok, pero los relés RTMP locales dejaron de funcionar.${relayDetail ? ` ${relayDetail}` : ""} Detén la transmisión y vuelve a iniciarla con OBS conectado.`,
+        );
+      } else if (heartbeatLost) {
+        goliveSetError(
+          "El latido de la sala se agotó o falló; TikTok pudo haber cerrado el directo. Pulsa Detener para reintentar el cierre y vuelve a iniciarla revisando OBS.",
+        );
+      } else if (!wasStreaming) {
+        goliveSetError("");
+      }
       goliveRefresh();
       return;
     }
@@ -10013,7 +10125,8 @@
       // no_url now carries a concrete `detail` from Rust (window state, probe counts,
       // page scan), so the panel says why instead of repeating a generic sentence.
       const base = GOLIVE_SDK_SYNC_ERRORS[kind] || `No se pudo actualizar el SDK (${clipText(kind, 40)}).`;
-      goliveState.sdkNote = base;
+      const detail = err && typeof err === "object" && err.detail ? clipText(String(err.detail), 180) : "";
+      goliveState.sdkNote = detail ? `${base} Detalle: ${detail}` : base;
       const loginBtn = $("golive-sdk-login");
       if (loginBtn && (kind === "no_url" || kind === "timeout")) loginBtn.hidden = false;
     } finally {
@@ -10155,7 +10268,7 @@
       label: "ffmpeg para los relés",
       detail: diag
         ? diag.ffmpeg
-          ? `Ruta resuelta: ${clipText(diag.ffmpeg, 70)}.`
+          ? `Origen del binario: ${clipText(diag.ffmpeg, 70)}.`
           : "No se encontró ffmpeg: instala uno o define AFKLIVEDESK_FFMPEG_PATH. Sin él no arranca ningún relé."
         : "Se comprueba automáticamente con el diagnóstico del puente.",
       action: "",
@@ -10177,20 +10290,41 @@
       action: caps && !caps.canGoLive ? "" : "check",
       actionLabel: "Verificar",
     });
+    const closePending = Boolean(goliveState.closePending);
+    const heartbeatLost = Boolean(goliveState.heartbeatLost);
     steps.push({
-      state: goliveState.streaming ? "ok" : "pend",
+      state: goliveState.streaming && !closePending ? "ok" : "pend",
       label: "Salidas de OBS hacia los relés",
       detail:
         "Salida 1 (horizontal): servidor rtmp://127.0.0.1:19350/live, clave «landscape». Para el doble formato, salida 2: rtmp://127.0.0.1:19351/live con clave «portrait». Usa codificación H.264 + AAC.",
       action: "",
       actionLabel: "",
     });
+    const relayHealth = goliveRelayHealth();
     steps.push({
-      state: goliveState.streaming ? "ok" : "pend",
+      state: closePending
+        ? "pend"
+        : goliveState.streaming
+          ? heartbeatLost || relayHealth.degraded
+            ? "error"
+            : "ok"
+          : "pend",
       label: "Iniciar transmisión",
-      detail: goliveState.streaming
-        ? "Sala abierta y relés escuchando. Verifica en TikTok que el directo es visible."
-        : "Con OBS listo, pulsa Iniciar transmisión. Si TikTok no concede la señal vertical, el directo sigue en horizontal.",
+      detail: closePending
+        ? "El cierre de la sala en TikTok quedó pendiente y los relés locales ya están detenidos. Pulsa Detener para reintentar el cierre o finaliza el DIRECTO desde TikTok o TikTok LIVE Studio."
+        : goliveState.streaming
+          ? (() => {
+              if (relayHealth.degraded) {
+                return relayHealth.detail
+                  ? `Sala abierta en TikTok, pero un relé local se detuvo. ${relayHealth.detail} Detén la transmisión y vuelve a iniciarla con OBS conectado.`
+                  : "Sala abierta en TikTok, pero los relés locales no están escuchando. Detén la transmisión y vuelve a iniciarla con OBS conectado.";
+              }
+              if (heartbeatLost) {
+                return "Sala abierta y relés escuchando, pero el latido de la sala se agotó o falló; TikTok pudo haber cerrado el directo. Pulsa Detener para reintentar el cierre y vuelve a iniciarla revisando OBS.";
+              }
+              return "Sala abierta y relés escuchando. Verifica en TikTok que el directo es visible.";
+            })()
+          : "Con OBS listo, pulsa Iniciar transmisión. Si TikTok no concede la señal vertical, el directo sigue en horizontal.",
       action: goliveState.streaming ? "" : "start",
       actionLabel: "Iniciar",
     });
@@ -10233,7 +10367,15 @@
     rows.forEach((row) => {
       const stateText = document.querySelector(`[data-port-state="${row[0]}"]`);
       const dot = document.querySelector(`.status-dot[data-port="${row[0]}"]`);
-      if (stateText) stateText.textContent = row[1] ? "Escuchando" : "Inactivo";
+      const failure = relays && typeof relays === "object" ? relays[`${row[0]}Failure`] : null;
+      if (stateText) {
+        stateText.textContent = row[1] ? "Escuchando" : failure ? "Detenido" : "Inactivo";
+        if (failure && !row[1] && failure.detail) {
+          stateText.title = clipText(String(failure.detail), 140);
+        } else {
+          stateText.removeAttribute("title");
+        }
+      }
       if (dot) dot.dataset.state = row[1] ? "live" : "idle";
     });
   }
@@ -10284,13 +10426,16 @@
               : "Actívalo para pedir el doble formato. TikTok entrega la señal vertical al crear la sala; si no la concede, el directo sigue en horizontal.";
       }
     }
+    const closePending = Boolean(goliveState.closePending);
+    const heartbeatLost = Boolean(goliveState.heartbeatLost);
+    const canUpdate = streaming && !closePending;
     const updateBtn = $("golive-update");
     if (updateBtn) {
-      updateBtn.hidden = !streaming;
-      updateBtn.disabled = busy || !streaming;
+      updateBtn.hidden = !canUpdate;
+      updateBtn.disabled = busy || !canUpdate;
     }
     const updateHint = $("golive-update-hint");
-    if (updateHint) updateHint.hidden = !streaming;
+    if (updateHint) updateHint.hidden = !canUpdate;
     goliveRenderChips();
     goliveRenderPorts();
     goliveRenderSession();
@@ -10298,7 +10443,10 @@
     goliveRenderGuide();
     goliveRenderSafety();
     if (!busy) {
-      if (streaming) goliveSetStatus("live", "En directo");
+      if (streaming && closePending) goliveSetStatus("waiting", "Cierre pendiente");
+      else if (streaming && goliveState.relayDegraded) goliveSetStatus("error", "Relé detenido");
+      else if (streaming && heartbeatLost) goliveSetStatus("error", "Latido agotado");
+      else if (streaming) goliveSetStatus("live", "En directo");
       else if (caps && caps.canGoLive) goliveSetStatus("waiting", "Listo para iniciar");
       else if (caps) goliveSetStatus("error", "Cuenta no habilitada");
       else goliveSetStatus("idle", "Sin verificar");
@@ -10411,6 +10559,10 @@
     try {
       const session = await goliveInvoke("tiktok_start_stream", { cookiesPath: path, config: config });
       goliveState.streaming = true;
+      goliveState.closePending = false;
+      goliveState.heartbeatLost = false;
+      goliveState.relayDegraded = false;
+      goliveState.relayDetail = "";
       goliveState.session = session || null;
       if (goliveState.dual && session && session.isDual === false) {
         goliveSetError(
@@ -10432,6 +10584,12 @@
   }
 
   async function goliveUpdateLive() {
+    if (goliveState.closePending) {
+      goliveSetError(
+        "El cierre de la sala está pendiente. Pulsa Detener para reintentar el cierre o finaliza el DIRECTO desde TikTok.",
+      );
+      return;
+    }
     if (!goliveState.streaming) {
       goliveSetError("Inicia una transmisión para actualizar el título y la categoría en vivo.");
       return;
@@ -10481,17 +10639,31 @@
 
   async function goliveStop() {
     const result = await goliveInvoke("tiktok_stop_stream", {});
-    goliveState.streaming = false;
-    goliveState.session = null;
-    goliveState.capabilities = null;
     const stopped = result && typeof result.relaysStopped === "number" ? result.relaysStopped : 0;
-    if (result && result.roomId && result.roomFinished === false) {
+    const stillOpen = Boolean(result && result.roomId && result.roomFinished === false);
+    if (stillOpen) {
+      // El backend conserva el registro de sala para reintentar el cierre: la UI sigue
+      // en modo transmisión (Detener habilitado, Iniciar bloqueado) hasta confirmarlo.
+      goliveState.streaming = true;
+      goliveState.closePending = true;
+      goliveState.heartbeatLost = false;
+      goliveState.relayDegraded = false;
+      goliveState.relayDetail = "";
       const reason = result.finishReason ? ` (${clipText(String(result.finishReason), 200)})` : "";
       goliveSetError(
-        `El relé local se detuvo${stopped ? ` (procesos cerrados: ${stopped})` : ""}, pero TikTok no cerró la sala${reason}. Finaliza el DIRECTO desde TikTok o TikTok LIVE Studio.`,
+        `El relé local se detuvo${stopped ? ` (procesos cerrados: ${stopped})` : ""}, pero TikTok no cerró la sala${reason}. Pulsa Detener de nuevo para reintentar el cierre o finaliza el DIRECTO desde TikTok o TikTok LIVE Studio.`,
       );
-      toast("Relé detenido. La sala de TikTok quedó abierta.", "warn");
-    } else if (result && result.roomFinished) {
+      toast("Relé detenido. El cierre de la sala en TikTok quedó pendiente.", "warn");
+      return;
+    }
+    goliveState.streaming = false;
+    goliveState.closePending = false;
+    goliveState.heartbeatLost = false;
+    goliveState.relayDegraded = false;
+    goliveState.relayDetail = "";
+    goliveState.session = null;
+    goliveState.capabilities = null;
+    if (result && result.roomFinished) {
       toast("Transmisión detenida y sala cerrada en TikTok.", "ok");
     } else {
       toast(

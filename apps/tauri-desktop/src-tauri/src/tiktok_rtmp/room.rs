@@ -45,6 +45,13 @@ const STAGE_UPDATE: &str = "update";
 const STAGE_ANCHOR: &str = "anchor";
 const STAGE_ROOM_INFO: &str = "room_info";
 
+/// Hard ceiling for any webcast response body so a malformed or hostile reply cannot
+/// force unbounded buffering. Oversized bodies reuse the existing `bad_json` kind so
+/// the frontend needs no new message.
+const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+/// Fallback deadline for calls that do not pass an explicit per-request timeout.
+const DEFAULT_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// Lifecycle states the `room/ping/anchor/` endpoint moves a creator session through.
 /// Live Studio itself drives these: 2 keeps the room living (heartbeat), 3 pauses it
 /// (viewers see the pause card, the room stays open and resumable), 4 ends it. 4 is
@@ -397,6 +404,33 @@ pub(crate) fn sanitize_hint(raw: &str) -> String {
     }
 }
 
+/// Normalizes display-only text from TikTok payloads: replaces control/whitespace runs
+/// with single spaces, trims, and caps at `max_chars` characters. Callers only pass
+/// display fields (topic names, game tags, moderation copy), never credentials.
+pub(crate) fn sanitize_display_text(raw: &str, max_chars: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(256));
+    for ch in raw.chars() {
+        if ch.is_control() || ch.is_whitespace() {
+            if !out.is_empty() && !out.ends_with(' ') {
+                out.push(' ');
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    let trimmed = out.trim_end();
+    if trimmed.chars().count() > max_chars {
+        trimmed
+            .chars()
+            .take(max_chars)
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 /// Human explanation carried by a rejected webcast body, if any. Field order follows what
 /// live probes actually returned (`status_msg`, then `data.prompts`, `data.message`).
 fn rejection_hint(body: &Value) -> String {
@@ -446,6 +480,13 @@ pub(crate) async fn webcast_json(
     webcast_request(client, method, url, user_agent, stage, None, None).await
 }
 
+fn parse_webcast_body(bytes: &[u8], stage: &'static str) -> Result<Value, RoomError> {
+    if bytes.len() > MAX_RESPONSE_BYTES {
+        return Err(RoomError::BadJson { stage });
+    }
+    serde_json::from_slice(bytes).map_err(|_| RoomError::BadJson { stage })
+}
+
 /// Same transport with two finish-ladder options: a form-encoded body (webcast write
 /// endpoints often read parameters from the body, not the query) and a per-request
 /// timeout, so a rejected variant cannot stall the whole stop flow behind the default
@@ -471,9 +512,7 @@ pub(crate) async fn webcast_request(
             request = request.form(fields);
         }
     }
-    if let Some(limit) = timeout {
-        request = request.timeout(limit);
-    }
+    request = request.timeout(timeout.unwrap_or(DEFAULT_REQUEST_TIMEOUT));
     for header in &headers {
         request = request.header(header.name.as_str(), header.value.as_str());
     }
@@ -488,10 +527,25 @@ pub(crate) async fn webcast_request(
             stage,
         });
     }
-    let body: Value = response
-        .json()
+    let mut response = response;
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_RESPONSE_BYTES as u64)
+    {
+        return Err(RoomError::BadJson { stage });
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|_| RoomError::BadJson { stage })?;
+        .map_err(|_| RoomError::BadJson { stage })?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+            return Err(RoomError::BadJson { stage });
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let body = parse_webcast_body(&bytes, stage)?;
     if let Some(error) = rejection_error(&body, stage) {
         return Err(error);
     }
@@ -667,26 +721,49 @@ fn parse_capabilities(
     })
 }
 
+fn is_push_url_text(text: &str) -> bool {
+    text.starts_with("rtmp://") || text.starts_with("rtmps://")
+}
+
 /// Split an rtmp push URL into (base-with-trailing-slash, stream-key). The key is the
 /// final path segment, and it KEEPS the query/fragment: TikTok signs the push URL with
 /// parameters on `rtmp_push_url`, and an ffmpeg target without them gets rejected by the
 /// ingest server (the relay child dies seconds after spawning). The search for the final
 /// slash runs only over the path portion so slashes inside the query cannot corrupt the
-/// split.
+/// split. Only canonical `rtmp://` / `rtmps://` URLs with a non-empty host, at least one
+/// app segment and a non-empty key segment are accepted; whitespace and control bytes
+/// are rejected outright.
 fn split_push_url(raw: &str) -> Option<(String, String)> {
-    if !raw.starts_with("rtmp") {
+    if raw.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
         return None;
     }
+    let scheme_len = if raw.starts_with("rtmp://") {
+        7
+    } else if raw.starts_with("rtmps://") {
+        8
+    } else {
+        return None;
+    };
     let path_end = raw.find(['?', '#']).unwrap_or(raw.len());
-    let idx = raw[..path_end].rfind('/')?;
+    let path_portion = &raw[..path_end];
+    let authority_end = path_portion[scheme_len..].find('/')? + scheme_len;
+    let host = &raw[scheme_len..authority_end];
+    if host.is_empty() {
+        return None;
+    }
+    let idx = path_portion.rfind('/')?;
+    if idx < authority_end {
+        return None;
+    }
+    let base_path = &raw[authority_end..idx];
+    if !base_path.split('/').any(|segment| !segment.is_empty()) {
+        return None;
+    }
+    if idx + 1 >= path_end {
+        return None;
+    }
     let base = &raw[..idx];
     let key = &raw[idx + 1..];
-    // base is scheme://host/app...: it must keep a host plus at least one app
-    // segment after the authority so rtmp://host (no key) is rejected.
-    let after_authority = base.split_once("//")?.1;
-    if key.is_empty() || !after_authority.contains('/') {
-        return None;
-    }
     Some((format!("{base}/"), key.to_string()))
 }
 
@@ -701,20 +778,20 @@ fn collect_multi_urls(node: &Value) -> Vec<String> {
             value
                 .get(*key)
                 .and_then(Value::as_str)
-                .filter(|text| text.starts_with("rtmp"))
+                .filter(|text| is_push_url_text(text))
                 .map(str::to_string)
         })
     }
 
     fn from_value(value: &Value) -> Option<String> {
         match value {
-            Value::String(text) if text.starts_with("rtmp") => Some(text.clone()),
+            Value::String(text) if is_push_url_text(text) => Some(text.clone()),
             Value::Object(_) => own_push_url(value).or_else(|| {
                 value
                     .get("default_resolution")
                     .and_then(|nested| nested.get("rtmp_push_url"))
                     .and_then(Value::as_str)
-                    .filter(|text| text.starts_with("rtmp"))
+                    .filter(|text| is_push_url_text(text))
                     .map(str::to_string)
             }),
             _ => None,
@@ -2326,5 +2403,59 @@ mod tests {
         // A non-numeric stream id is dropped, the URL still builds.
         let url = finish_url_for_webview("123", Some("x?y")).expect("room id is numeric");
         assert!(!url.contains("stream_id"));
+    }
+
+    #[test]
+    fn split_push_url_requires_canonical_scheme_host_app_and_key() {
+        let (base, key) = split_push_url("rtmps://host.example/app/key?x=1#frag").unwrap();
+        assert_eq!(base, "rtmps://host.example/app/");
+        assert_eq!(key, "key?x=1#frag");
+        let (base, key) = split_push_url("rtmp://host.example/app/sub/key#frag").unwrap();
+        assert_eq!(base, "rtmp://host.example/app/sub/");
+        assert_eq!(key, "key#frag");
+        for bad in [
+            "rtmpfoo://host/app/key",
+            "rtmp:///app/key",
+            "rtmp://host//key",
+            "rtmp://host/app/?x=1",
+            "rtmp://host/app/key with space",
+            "rtmp://host/app/key\n",
+            "rtmp://host/app/key\u{0007}",
+            "http://host/app/key",
+        ] {
+            assert!(split_push_url(bad).is_none(), "must reject {bad:?}");
+        }
+        assert!(!is_push_url_text("http://host/app/key"));
+        assert!(!is_push_url_text("rtmpfoo://host/app/key"));
+        assert!(is_push_url_text("rtmp://host/app/key"));
+        assert!(is_push_url_text("rtmps://host/app/key"));
+    }
+
+    #[test]
+    fn parse_webcast_body_rejects_oversized_and_invalid_payloads() {
+        let valid = parse_webcast_body(br#"{"status_code":0}"#, "create_info").unwrap();
+        assert_eq!(valid["status_code"], 0);
+        assert!(matches!(
+            parse_webcast_body(b"not json", "create_info").unwrap_err(),
+            RoomError::BadJson { stage: "create_info" }
+        ));
+        let oversized = vec![b' '; MAX_RESPONSE_BYTES + 1];
+        assert!(matches!(
+            parse_webcast_body(&oversized, "create_info").unwrap_err(),
+            RoomError::BadJson { stage: "create_info" }
+        ));
+    }
+
+    #[test]
+    fn sanitize_display_text_collapses_controls_and_caps_chars() {
+        assert_eq!(
+            sanitize_display_text("  Hola\n\tmundo\u{0007}  ", 120),
+            "Hola mundo"
+        );
+        assert_eq!(sanitize_display_text(" \n\t ", 120), "");
+        let long: String = std::iter::repeat('ñ').take(150).collect();
+        let capped = sanitize_display_text(&long, 120);
+        assert_eq!(capped.chars().count(), 120);
+        assert!(!capped.chars().any(char::is_control));
     }
 }

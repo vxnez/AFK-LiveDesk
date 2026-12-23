@@ -23,7 +23,10 @@ use reqwest::Url;
 use serde::Serialize;
 use thiserror::Error;
 
-use super::auth::{domain_is_tiktok, is_session_name, TikTokSession};
+use super::auth::{
+    cookie_fields_are_valid, domain_is_tiktok, domain_reaches_webcast, is_session_name,
+    TikTokSession,
+};
 use super::room::DEFAULT_USER_AGENT;
 
 // ---------------------------------------------------------------------------
@@ -201,24 +204,50 @@ fn live_from_cookie(cookie: &Cookie<'_>) -> LiveCookie {
     }
 }
 
-/// True when the list carries a live session marker (this is the exact condition
-/// `TikTokSession::build` requires, minus the expiry check).
+/// True when the list carries a live, well-formed session marker that webcast can
+/// actually receive. Mirrors `auth::TikTokSession::build` so the login flow cannot
+/// save a cookies.json that the session loader would later reject.
 pub fn has_session_marker(cookies: &[LiveCookie]) -> bool {
+    let now = unix_now();
     cookies.iter().any(|cookie| {
         is_session_name(&cookie.name)
-            && domain_is_tiktok(cookie.domain.as_deref())
+            && cookie_fields_are_valid(
+                &cookie.name,
+                &cookie.value,
+                cookie.domain.as_deref(),
+                cookie.path.as_deref(),
+            )
+            && domain_reaches_webcast(cookie.domain.as_deref())
             && !cookie.value.trim().is_empty()
+            && cookie
+                .expiry_secs
+                .map(|expiry| (expiry.max(0) as u64) > now)
+                .unwrap_or(true)
     })
 }
 
-/// Serialise tiktok-scoped, non-expired cookies into the browser-export shape
-/// `{ cookies: [ { name, value, domain, path, expirationDate } ] }` that
-/// `auth::TikTokSession::load_file` accepts. Expired entries are dropped; session
-/// cookies (no expiry) are kept with a null expirationDate.
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Serialise tiktok-scoped, non-expired, well-formed cookies into the browser-export
+/// shape `{ cookies: [ { name, value, domain, path, expirationDate } ] }` that
+/// `auth::TikTokSession::load_file` accepts. Malformed and expired entries are
+/// dropped; session cookies (no expiry) are kept with a null expirationDate.
 pub fn cookies_to_export(cookies: &[LiveCookie], now_secs: u64) -> serde_json::Value {
     let list: Vec<serde_json::Value> = cookies
         .iter()
-        .filter(|cookie| !cookie.name.is_empty() && domain_is_tiktok(cookie.domain.as_deref()))
+        .filter(|cookie| {
+            cookie_fields_are_valid(
+                &cookie.name,
+                &cookie.value,
+                cookie.domain.as_deref(),
+                cookie.path.as_deref(),
+            )
+        })
         .filter(|cookie| {
             cookie
                 .expiry_secs
@@ -226,11 +255,17 @@ pub fn cookies_to_export(cookies: &[LiveCookie], now_secs: u64) -> serde_json::V
                 .unwrap_or(true)
         })
         .map(|cookie| {
+            let path = cookie
+                .path
+                .as_deref()
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .unwrap_or("/");
             serde_json::json!({
                 "name": cookie.name,
                 "value": cookie.value,
                 "domain": cookie.domain.clone().unwrap_or_else(|| ".tiktok.com".to_string()),
-                "path": cookie.path.clone().unwrap_or_else(|| "/".to_string()),
+                "path": path,
                 "expirationDate": cookie.expiry_secs.map(|e| e as f64),
             })
         })
@@ -240,28 +275,52 @@ pub fn cookies_to_export(cookies: &[LiveCookie], now_secs: u64) -> serde_json::V
 
 /// Turn the live cookie list into the saved file. The path lives under the app
 /// data dir; only the path (never the values) is ever returned to the frontend.
+/// The write is atomic (temp file in the same directory + rename) so a crash or
+/// concurrent reader never observes a truncated cookies.json.
 pub fn save_cookies_file(
     app_data_dir: &Path,
     cookies: &[LiveCookie],
 ) -> Result<PathBuf, LoginError> {
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let now_secs = unix_now();
     if !has_session_marker(cookies) {
         return Err(LoginError::NoSessionCookies);
     }
     let export = cookies_to_export(cookies, now_secs);
     let path = app_data_dir.join("cookies.json");
-    let text = serde_json::to_string_pretty(&export).map_err(|_| LoginError::FileWrite {
-        path: path.display().to_string(),
-    })?;
-    std::fs::create_dir_all(app_data_dir).map_err(|_| LoginError::FileWrite {
-        path: path.display().to_string(),
-    })?;
-    std::fs::write(&path, text).map_err(|_| LoginError::FileWrite {
-        path: path.display().to_string(),
-    })?;
+    let file_write_error = || LoginError::FileWrite {
+        path: "cookies.json".to_string(),
+    };
+    let text = serde_json::to_string_pretty(&export).map_err(|_| file_write_error())?;
+    // Never hand the loader a file it would reject (for example if the export shape
+    // changed or a marker stopped reaching webcast after serialization).
+    TikTokSession::from_json_at(&text, now_secs).map_err(|_| LoginError::NoSessionCookies)?;
+    std::fs::create_dir_all(app_data_dir).map_err(|_| file_write_error())?;
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = app_data_dir.join(format!(
+        ".cookies.json.{}.{}.tmp",
+        std::process::id(),
+        nonce
+    ));
+    let write_result = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        std::io::Write::write_all(&mut file, text.as_bytes())?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if write_result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(file_write_error());
+    }
+    if std::fs::rename(&tmp, &path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(file_write_error());
+    }
     Ok(path)
 }
 
@@ -1423,6 +1482,13 @@ mod tests {
             "ok",
             "webcast.tiktok.com"
         )]));
+        assert!(
+            !has_session_marker(&[cookie("sessionid", "ok", "www.tiktok.com")]),
+            "host-only www marker cannot reach webcast"
+        );
+        let mut expired = cookie("sessionid", "ok", ".tiktok.com");
+        expired.expiry_secs = Some(100);
+        assert!(!has_session_marker(&[expired]));
     }
 
     #[test]
@@ -1445,6 +1511,62 @@ mod tests {
         let err = save_cookies_file(&dir, &[cookie("ttwid", "w", ".tiktok.com")]).unwrap_err();
         assert!(matches!(err, LoginError::NoSessionCookies));
         assert!(!dir.join("cookies.json").exists());
+        let www_only = save_cookies_file(&dir, &[cookie("sessionid", "s", "www.tiktok.com")])
+            .expect_err("www-only session must not be saved");
+        assert!(matches!(www_only, LoginError::NoSessionCookies));
+        let mut expired = cookie("sessionid", "s", ".tiktok.com");
+        expired.expiry_secs = Some(100);
+        let expired_err = save_cookies_file(&dir, &[expired]).expect_err("expired session");
+        assert!(matches!(expired_err, LoginError::NoSessionCookies));
+        assert!(!dir.join("cookies.json").exists());
+    }
+
+    #[test]
+    fn write_errors_do_not_echo_the_absolute_path() {
+        let dir = std::env::temp_dir().join(format!(
+            "afklivedesk-login-path-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&dir);
+        std::fs::write(&dir, "blocks directory creation").unwrap();
+        let cookies = vec![
+            cookie("sessionid", "s", ".tiktok.com"),
+            cookie("ttwid", "w", ".tiktok.com"),
+        ];
+        let error = save_cookies_file(&dir, &cookies).expect_err("cannot use a file as a folder");
+        let json = serde_json::to_string(&error).unwrap();
+        assert!(json.contains("cookies.json"));
+        assert!(!json.contains(&dir.display().to_string()));
+        assert!(!json.contains("afklivedesk-login-path-test"));
+        let _ = std::fs::remove_file(&dir);
+    }
+
+    #[test]
+    fn save_replaces_existing_file_atomically_without_temp_leftovers() {
+        let dir =
+            std::env::temp_dir().join(format!("afklivedesk-login-atomic-{}", std::process::id()));
+        let first = vec![
+            cookie("sessionid", "first-secret", ".tiktok.com"),
+            cookie("ttwid", "wide", "tiktok.com"),
+        ];
+        let second = vec![
+            cookie("sid_tt", "second-secret", ".tiktok.com"),
+            cookie("ttwid", "wide", "tiktok.com"),
+            cookie("msToken", "token", ".tiktok.com"),
+        ];
+        let path = save_cookies_file(&dir, &first).expect("first save");
+        save_cookies_file(&dir, &second).expect("overwrite");
+        let session = TikTokSession::load_file(&path).expect("loadable after overwrite");
+        assert_eq!(session.session_marker(), "sid_tt");
+        assert_eq!(session.cookie_count(), 3);
+        let leftover: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(leftover.is_empty(), "temporary files must be cleaned up");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

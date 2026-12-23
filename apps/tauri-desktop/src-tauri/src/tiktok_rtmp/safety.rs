@@ -2,8 +2,9 @@
 // the producer tools surface as the Safety / Violations panel (columns Room, Violation,
 // Reason, Start, End). Only signed GETs are issued — appeals and any other write action are
 // deliberately out of scope for this connector. Errors stay sanitized (`super::room`
-// classification: stage + status code, never response bodies), and record text is user-
-// visible moderation copy, not credentials, so it may cross to the frontend as-is.
+// classification: stage + status code, never response bodies), and record text is
+// user-visible moderation copy sanitized before crossing to the frontend (control and
+// whitespace runs collapsed, trimmed, length-capped).
 //
 // Wire facts mirrored from observed webcast responses (reference implementations parse the
 // same shapes): `data.records[]` carries `live_info.title`, `punish_info.punish_title`,
@@ -15,7 +16,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use super::room::{build_url, flag_at, string_at, RoomError};
+use super::room::{build_url, flag_at, sanitize_display_text, string_at, RoomError};
 
 /// Stage label for both violation-list fetches; the caller never sees bodies, only this tag.
 const STAGE_SAFETY: &str = "safety";
@@ -85,37 +86,49 @@ fn parse_record(record: &Value, index: usize, now: i64) -> SafetyViolation {
     let id = ["violation_id_str", "violation_id", "punish_record_id_str", "punish_record_id", "punish_id"]
         .iter()
         .find_map(|key| {
-            record
-                .get(*key)
-                .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_i64().map(|n| n.to_string())))
-                .map(|value| if value.is_empty() { None } else { Some(value) })
-                .flatten()
+            let raw = record.get(*key).and_then(|value| {
+                value
+                    .as_str()
+                    .map(str::to_string)
+                    .or_else(|| value.as_i64().map(|n| n.to_string()))
+            })?;
+            let clean = sanitize_display_text(&raw, 128);
+            if clean.is_empty() { None } else { Some(clean) }
         })
         .unwrap_or_else(|| format!("violation-{index}"));
-    let room = text_first(
-        record,
-        &[
-            &["live_info", "title"],
-            &["room_info", "title"],
-            &["title"],
-        ],
+    let room = sanitize_display_text(
+        &text_first(
+            record,
+            &[
+                &["live_info", "title"],
+                &["room_info", "title"],
+                &["title"],
+            ],
+        ),
+        200,
     );
-    let violation = text_first(
-        record,
-        &[
-            &["punish_info", "punish_title"],
-            &["punish_title"],
-            &["punish_info", "title"],
-        ],
+    let violation = sanitize_display_text(
+        &text_first(
+            record,
+            &[
+                &["punish_info", "punish_title"],
+                &["punish_title"],
+                &["punish_info", "title"],
+            ],
+        ),
+        200,
     );
-    let reason = text_first(
-        record,
-        &[
-            &["punish_info", "punish_reason"],
-            &["punish_reason"],
-            &["perception_info", "perception_code"],
-            &["perception_code"],
-        ],
+    let reason = sanitize_display_text(
+        &text_first(
+            record,
+            &[
+                &["punish_info", "punish_reason"],
+                &["punish_reason"],
+                &["perception_info", "perception_code"],
+                &["perception_code"],
+            ],
+        ),
+        200,
     );
     let start_time = [
         &["punish_start_time"][..],
@@ -334,5 +347,36 @@ mod tests {
         assert_eq!(count, 0);
         let (rows, _, _) = parse_violation_page(&json!({ "status_code": 0 }), now());
         assert!(rows.is_empty());
+    }
+
+    #[test]
+    fn record_text_is_sanitized_collapsed_and_capped() {
+        let long_room = format!("  Sala\n\t{}\u{0007}  ", "x".repeat(300));
+        let body = json!({
+            "status_code": 0,
+            "data": { "records": [
+                {
+                    "violation_id_str": " \n\t\u{0007} ",
+                    "live_info": { "title": long_room },
+                    "punish_info": {
+                        "punish_title": "Linea1\nLinea2\u{0007}fin",
+                        "punish_reason": "razón\r\ncon\tcontroles"
+                    },
+                    "punish_start_time": 1_690_000_000
+                },
+                {
+                    "punish_record_id_str": "abc\n123",
+                    "punish_title": "otra"
+                }
+            ]}
+        });
+        let (rows, _, _) = parse_violation_page(&body, now());
+        assert_eq!(rows[0].id, "violation-0");
+        assert_eq!(rows[0].violation, "Linea1 Linea2 fin");
+        assert_eq!(rows[0].reason, "razón con controles");
+        assert!(rows[0].room.chars().count() <= 200);
+        assert!(!rows[0].room.chars().any(char::is_control));
+        assert!(rows[0].room.starts_with("Sala "));
+        assert_eq!(rows[1].id, "abc 123");
     }
 }

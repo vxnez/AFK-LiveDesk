@@ -40,6 +40,11 @@ const JS_GC_THRESHOLD: usize = 6 * 1024 * 1024;
 pub const SDK_ENV_VAR: &str = "AFKLIVEDESK_WEBMSSDK_PATH";
 /// File name looked up next to the executable and inside the vendor directory.
 pub const SDK_FILE_NAME: &str = "webmssdk.js";
+/// Bounds shared with `sdk.rs::publish` for a plausible webmssdk.js asset.
+const MIN_SDK_BYTES: usize = 10_000;
+const MAX_SDK_BYTES: usize = 5 * 1024 * 1024;
+/// Signature tokens are short opaque strings; anything else is a bad result.
+const MAX_SIGNATURE_TOKEN_LEN: usize = 2048;
 
 /// Errors produced by the signer. Serializeable so Tauri commands (Phase 3) can
 /// return them directly; the Display text is safe to show, it never contains
@@ -109,7 +114,7 @@ pub fn cache_path() -> Option<PathBuf> {
     root.map(|dir| dir.join(APP_DIR_NAME).join("vendor").join(SDK_FILE_NAME))
 }
 
-/// Absolute-ish list of locations the loader tries, in order. Used for errors.
+/// Locations the loader tries, in order.
 fn candidate_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     if let Some(from_env) = std::env::var_os(SDK_ENV_VAR) {
@@ -133,33 +138,92 @@ fn candidate_paths() -> Vec<PathBuf> {
     paths
 }
 
-/// Successful reads are cached here (path + source). The mutex exists so
-/// [invalidate_cache] can drop it after a sync writes a newer file.
-static SDK_CACHE: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
+/// Human-readable candidate label for diagnostics. Never includes local paths.
+fn candidate_label(path: &Path) -> String {
+    if let Some(from_env) = std::env::var_os(SDK_ENV_VAR) {
+        if path == PathBuf::from(&from_env) {
+            return format!("{SDK_ENV_VAR} ({SDK_FILE_NAME})");
+        }
+    }
+    if let Some(cached) = cache_path() {
+        if path == cached {
+            return format!("app data vendor ({SDK_FILE_NAME})");
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            if path == dir.join(SDK_FILE_NAME) {
+                return format!("executable directory ({SDK_FILE_NAME})");
+            }
+        }
+    }
+    format!("development vendor directory ({SDK_FILE_NAME})")
+}
 
-fn cache_slot() -> MutexGuard<'static, Option<(PathBuf, String)>> {
+fn validates_sdk_source(source: &str) -> bool {
+    let bytes = source.len();
+    (MIN_SDK_BYTES..=MAX_SDK_BYTES).contains(&bytes) && source.contains("byted_acrawler")
+}
+
+#[derive(Clone)]
+struct CachedSdk {
+    path: PathBuf,
+    source: String,
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+/// Successful reads are cached here (path + source + file stamp). The mutex exists so
+/// [invalidate_cache] can drop it after a sync writes a newer file.
+static SDK_CACHE: Mutex<Option<CachedSdk>> = Mutex::new(None);
+
+fn cache_slot() -> MutexGuard<'static, Option<CachedSdk>> {
     SDK_CACHE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+fn file_stamp(path: &Path) -> Option<(u64, Option<SystemTime>)> {
+    let metadata = std::fs::metadata(path).ok()?;
+    Some((metadata.len(), metadata.modified().ok()))
+}
+
+fn cached_sdk_is_fresh(cached: &CachedSdk) -> bool {
+    file_stamp(&cached.path) == Some((cached.len, cached.modified))
+}
+
 /// Resolves the SDK source (file contents) and caches the first successful read.
 /// A miss is deliberately not cached: webmssdk.js can be dropped into any candidate
-/// location while the app runs, and the next request must see it.
+/// location while the app runs, and the next request must see it. Cached reads are
+/// revalidated against the file's length and modification time so an edited or
+/// deleted asset cannot keep signing with stale code.
 fn resolve_sdk() -> Result<(PathBuf, String), SignerError> {
-    if let Some(loaded) = cache_slot().clone() {
-        return Ok(loaded);
+    {
+        let mut cache = cache_slot();
+        if let Some(cached) = cache.as_ref() {
+            if cached_sdk_is_fresh(cached) {
+                return Ok((cached.path.clone(), cached.source.clone()));
+            }
+            *cache = None;
+        }
     }
     let mut checked = Vec::new();
     for path in candidate_paths() {
+        let label = candidate_label(&path);
         match std::fs::read_to_string(&path) {
-            Ok(source) if !source.trim().is_empty() => {
-                let entry = (path, source);
-                *cache_slot() = Some(entry.clone());
-                return Ok(entry);
+            Ok(source) if validates_sdk_source(&source) => {
+                if let Some((len, modified)) = file_stamp(&path) {
+                    *cache_slot() = Some(CachedSdk {
+                        path: path.clone(),
+                        source: source.clone(),
+                        len,
+                        modified,
+                    });
+                }
+                return Ok((path, source));
             }
-            Ok(_) => checked.push(format!("{} (empty)", path.display())),
-            Err(_) => checked.push(path.display().to_string()),
+            Ok(_) => checked.push(format!("{label} (invalid content)")),
+            Err(_) => checked.push(label),
         }
     }
     Err(SignerError::SdkNotFound {
@@ -268,7 +332,7 @@ pub fn status() -> SdkStatus {
             age_secs: age_secs(&path),
         },
         Err(SignerError::SdkNotFound { .. }) => SdkStatus::Missing {
-            checked: "sin candidatos locales disponibles".to_string(),
+            checked: format!("sin candidatos locales para {SDK_FILE_NAME}"),
         },
         Err(SignerError::SdkRead { .. }) => SdkStatus::Unreadable {
             path: "archivo local ilegible".to_string(),
@@ -324,6 +388,9 @@ fn sign_with_sdk_source(
     let mut headers = Vec::new();
     let mut signed_url = url.to_string();
     if let Some(bogus) = tokens.get("X-Bogus") {
+        if !valid_signature_token(bogus) {
+            return Err(SignerError::BadResult);
+        }
         signed_url = append_query(&signed_url, "X-Bogus", bogus);
         headers.push(SignerHeader {
             name: "X-Bogus".to_string(),
@@ -331,6 +398,9 @@ fn sign_with_sdk_source(
         });
     }
     if let Some(gnarly) = tokens.get("X-Gnarly") {
+        if !valid_signature_token(gnarly) {
+            return Err(SignerError::BadResult);
+        }
         headers.push(SignerHeader {
             name: "X-Gnarly".to_string(),
             value: gnarly.clone(),
@@ -347,10 +417,34 @@ fn sign_with_sdk_source(
     })
 }
 
-/// Appends a query parameter, percent-encoding the value. Unreserved set per RFC 3986.
+/// Signature tokens are opaque ASCII visible characters with no whitespace or control
+/// bytes, so they are safe both as header values and as query values.
+fn valid_signature_token(token: &str) -> bool {
+    !token.is_empty()
+        && token.len() <= MAX_SIGNATURE_TOKEN_LEN
+        && token.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
+}
+
+/// Appends a query parameter before any fragment, percent-encoding the value.
+/// Unreserved set per RFC 3986. A trailing `?` or `&` already supplies the separator.
 fn append_query(url: &str, key: &str, value: &str) -> String {
-    let separator = if url.contains('?') { '&' } else { '?' };
-    format!("{url}{separator}{key}={}", percent_encode(value))
+    let (base, fragment) = match url.split_once('#') {
+        Some((base, fragment)) => (base, Some(fragment)),
+        None => (url, None),
+    };
+    let separator = if base.ends_with('?') || base.ends_with('&') {
+        ""
+    } else if base.contains('?') {
+        "&"
+    } else {
+        "?"
+    };
+    let mut out = format!("{base}{separator}{key}={}", percent_encode(value));
+    if let Some(fragment) = fragment {
+        out.push('#');
+        out.push_str(fragment);
+    }
+    out
 }
 
 fn percent_encode(value: &str) -> String {
@@ -1123,5 +1217,107 @@ mod tests {
     fn test_percent_encode_leaves_url_safe_tokens() {
         assert_eq!(percent_encode("Abc-09_~."), "Abc-09_~.");
         assert_eq!(percent_encode("a=b/c+d"), "a%3Db%2Fc%2Bd");
+    }
+
+    #[test]
+    fn append_query_handles_fragments_and_existing_separators() {
+        assert_eq!(
+            append_query("https://webcast.tiktok.com/p?aid=1", "X-Bogus", "a=b"),
+            "https://webcast.tiktok.com/p?aid=1&X-Bogus=a%3Db"
+        );
+        assert_eq!(
+            append_query("https://webcast.tiktok.com/p#frag", "X-Bogus", "t"),
+            "https://webcast.tiktok.com/p?X-Bogus=t#frag"
+        );
+        assert_eq!(
+            append_query("https://webcast.tiktok.com/p?aid=1#frag", "X-Bogus", "t"),
+            "https://webcast.tiktok.com/p?aid=1&X-Bogus=t#frag"
+        );
+        assert_eq!(
+            append_query("https://webcast.tiktok.com/p?", "X-Bogus", "t"),
+            "https://webcast.tiktok.com/p?X-Bogus=t"
+        );
+        assert_eq!(
+            append_query("https://webcast.tiktok.com/p?aid=1&", "X-Bogus", "t"),
+            "https://webcast.tiktok.com/p?aid=1&X-Bogus=t"
+        );
+    }
+
+    #[test]
+    fn malformed_signature_tokens_are_rejected() {
+        const BAD_TOKEN_SDK_JS: &str = r#"
+(function () {
+  "use strict";
+  var w = globalThis.window || globalThis;
+  w.byted_acrawler = {
+    frontierSign: function () { return "bad token"; },
+    generateXGnarly: function () { return "gnarly-ok"; }
+  };
+})();
+"#;
+        let error = sign_with_sdk_source(BAD_TOKEN_SDK_JS, SAMPLE_URL, SAMPLE_UA)
+            .expect_err("a token with whitespace must be rejected");
+        assert!(matches!(error, SignerError::BadResult), "got {error:?}");
+        assert!(valid_signature_token("dfsAbc123=="));
+        assert!(valid_signature_token("gnarly-ok_1.2~"));
+        assert!(!valid_signature_token(""));
+        assert!(!valid_signature_token("bad token"));
+        assert!(!valid_signature_token("bad\ntoken"));
+        assert!(!valid_signature_token("bad\u{7f}token"));
+        let oversized = "a".repeat(MAX_SIGNATURE_TOKEN_LEN + 1);
+        assert!(!valid_signature_token(&oversized));
+    }
+
+    #[test]
+    fn sdk_source_validation_rejects_small_or_unrelated_payloads() {
+        assert!(!validates_sdk_source("byted_acrawler"));
+        let valid = format!(
+            "/*{}*/window.byted_acrawler = {{}};",
+            "x".repeat(MIN_SDK_BYTES)
+        );
+        assert!(validates_sdk_source(&valid));
+        let oversized = format!(
+            "window.byted_acrawler = {{}};/*{}*/",
+            "x".repeat(MAX_SDK_BYTES)
+        );
+        assert!(!validates_sdk_source(&oversized));
+    }
+
+    #[test]
+    fn cached_sdk_is_revalidated_against_disk_changes() {
+        let nanos = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!(
+            "afklivedesk-signer-{}-{nanos}.js",
+            std::process::id()
+        ));
+        std::fs::write(&path, "abc").expect("write temp sdk");
+        let (len, modified) = file_stamp(&path).expect("stamp");
+        let cached = CachedSdk {
+            path: path.clone(),
+            source: "abc".to_string(),
+            len,
+            modified,
+        };
+        assert!(cached_sdk_is_fresh(&cached));
+        std::fs::write(&path, "abcd").expect("rewrite temp sdk");
+        assert!(!cached_sdk_is_fresh(&cached));
+        let _ = std::fs::remove_file(&path);
+        assert!(!cached_sdk_is_fresh(&cached));
+    }
+
+    #[test]
+    fn candidate_labels_name_locations_without_paths() {
+        for path in candidate_paths() {
+            let label = candidate_label(&path);
+            assert!(
+                label.contains(SDK_FILE_NAME),
+                "label must name the file: {label}"
+            );
+            assert!(!label.contains(":\\"), "label leaked a path: {label}");
+            assert!(!label.contains("\\\\"), "label leaked a path: {label}");
+        }
     }
 }

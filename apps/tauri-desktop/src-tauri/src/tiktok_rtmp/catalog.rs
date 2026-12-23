@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::room::{RoomError, build_url, webcast_json};
+use super::room::{RoomError, build_url, sanitize_display_text, webcast_json};
 
 const STAGE_CATALOG: &str = "catalog";
 const CATALOG_TTL: Duration = Duration::from_secs(300);
@@ -163,12 +163,8 @@ pub fn fallback_topics() -> Vec<RoomTopic> {
 }
 
 fn clean_label(value: Option<&Value>) -> Option<String> {
-    let text = value?.as_str()?.trim();
-    if text.is_empty() {
-        None
-    } else {
-        Some(text.chars().take(120).collect())
-    }
+    let text = sanitize_display_text(value?.as_str()?, 120);
+    if text.is_empty() { None } else { Some(text) }
 }
 
 fn first_label(node: &Value, keys: &[&str]) -> Option<String> {
@@ -582,5 +578,18 @@ mod tests {
         assert_eq!(ids.len(), topics.len());
         assert!(topics.iter().all(|topic| !topic.name.trim().is_empty()));
         assert!(topics.iter().any(|topic| topic.hashtag_id == "5"));
+    }
+
+    #[test]
+    fn labels_strip_controls_collapse_whitespace_and_cap_length() {
+        assert_eq!(
+            clean_label(Some(&json!("  Gaming\n\t&\u{0007} Chat  "))),
+            Some("Gaming & Chat".to_string())
+        );
+        assert_eq!(clean_label(Some(&json!(" \n\t "))), None);
+        let long: String = std::iter::repeat('é').take(200).collect();
+        let cleaned = clean_label(Some(&json!(long))).expect("label");
+        assert_eq!(cleaned.chars().count(), 120);
+        assert!(!cleaned.chars().any(char::is_control));
     }
 }
