@@ -1546,6 +1546,12 @@ pub struct GoLiveDiagnostics {
     pub cookies: auth::SessionInspection,
     pub signer: signer::SdkStatus,
     pub ffmpeg: Option<String>,
+    /// Resolution state for ffmpeg: "found", "invalid" or "missing".
+    pub ffmpeg_status: String,
+    /// Sanitized path of the resolved binary, or None when resolution failed.
+    pub ffmpeg_path: Option<String>,
+    /// Sanitized lookup error when ffmpeg is missing or invalid.
+    pub ffmpeg_error: Option<String>,
     pub webview2: bool,
     pub vc_redist_x64: bool,
     pub relays: relay::RelayStatus,
@@ -1562,6 +1568,18 @@ fn diagnostics_ffmpeg_label() -> Option<String> {
     relay::ffmpeg_label()
 }
 
+fn diagnostics_ffmpeg_status() -> String {
+    relay::ffmpeg_status().to_string()
+}
+
+fn diagnostics_ffmpeg_path() -> Option<String> {
+    relay::ffmpeg_diagnostic_path()
+}
+
+fn diagnostics_ffmpeg_error() -> Option<String> {
+    relay::ffmpeg_error()
+}
+
 fn build_diagnostics(
     state: &TikTokLiveState,
     cookies: auth::SessionInspection,
@@ -1575,6 +1593,9 @@ fn build_diagnostics(
         cookies,
         signer: signer::status(),
         ffmpeg: diagnostics_ffmpeg_label(),
+        ffmpeg_status: diagnostics_ffmpeg_status(),
+        ffmpeg_path: diagnostics_ffmpeg_path(),
+        ffmpeg_error: diagnostics_ffmpeg_error(),
         webview2: crate::startup::webview2_installed(),
         #[cfg(windows)]
         vc_redist_x64: crate::startup::vc_redist_present(&crate::startup::system_dir()),
@@ -1662,6 +1683,17 @@ mod tests {
         assert_eq!(json["dualPorts"].as_array().map(|p| p.len()), Some(2));
         assert_eq!(json["closePending"].as_bool(), Some(false));
         assert_eq!(json["heartbeatAlive"].as_bool(), Some(false));
+        assert!(matches!(
+            json["ffmpegStatus"].as_str(),
+            Some("found" | "missing" | "invalid")
+        ));
+        if let Some(path) = json["ffmpegPath"].as_str() {
+            assert!(!path.starts_with(r"\\?\"), "extended prefix leaked: {path}");
+            assert!(
+                !path.to_ascii_lowercase().contains(r"\users\alice\"),
+                "account name leaked: {path}"
+            );
+        }
 
         let rendered = json.to_string();
         for secret in ["MARKER-SECRET", "TTWID-SECRET", "MSTOKEN-SECRET"] {
@@ -2340,6 +2372,21 @@ mod tests {
                     | "junto a la aplicación"
                     | "instalación local"
             ));
+        }
+        assert!(matches!(
+            diagnostics_ffmpeg_status().as_str(),
+            "found" | "missing" | "invalid"
+        ));
+        if let Some(path) = diagnostics_ffmpeg_path() {
+            assert!(!path.starts_with(r"\\?\"));
+            let lower = path.to_ascii_lowercase();
+            if let Some(index) = lower.find(r"\users\") {
+                let rest = &path[index + r"\users\".len()..];
+                assert!(
+                    rest.starts_with("[redacted]\\") || rest == "[redacted]",
+                    "account name leaked: {path}"
+                );
+            }
         }
     }
 

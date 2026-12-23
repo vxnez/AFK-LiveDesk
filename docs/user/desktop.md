@@ -109,6 +109,13 @@ finishing your own room; it never uses third-party signing services.
    keeps the room id and tells you to end the LIVE manually in TikTok LIVE Studio. Errors never carry cookies,
    tokens or stream keys.
 
+**ffmpeg resolution.** The app checks the bundled `ffmpeg.exe` next to the executable first, then
+`AFKLIVEDESK_FFMPEG_PATH`, PATH and common installs (WinGet, Scoop, Chocolatey, Kdenlive, Stremio). Each candidate
+must be a PE/x64 binary that answers `-version`. If `%LOCALAPPDATA%\AFK LiveDesk\ffmpeg.exe` is invalid, it is moved
+to `%LOCALAPPDATA%\AFK LiveDesk\quarantine\` (never deleted) and the search continues. The Go LIVE diagnostics show
+the sanitized path and state, with a one-click copy of an `AFKLIVEDESK_FFMPEG_PATH` example; set the variable to the
+full `ffmpeg.exe` path and restart the app if no valid build is found automatically.
+
 Client modes Mobile and TV (XArgus/Ladon signers) are intentionally unavailable: those signers are third-party
 signing services, prohibited by this project's rules. Everything runs on the anonymous web client only.
 

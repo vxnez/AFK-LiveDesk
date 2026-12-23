@@ -54,7 +54,19 @@ const RELAY_STDERR_MAX_LINES: usize = 8;
 const RELAY_STDERR_MAX_CHARS: usize = 240;
 const RELAY_SUPERVISOR_POLL: Duration = Duration::from_millis(50);
 const RELAY_REDACTED: &str = "[redacted]";
-const FFMPEG_MINIMUM_SIZE_BYTES: u64 = 1_000_000;
+/// Minimum bytes a valid PE32+ (x64) image header spans: 64-byte DOS header,
+/// 4-byte PE signature, 20-byte COFF header and the 240-byte PE32+ optional
+/// header. No real ffmpeg build is near this floor; the old 1 MB floor rejected
+/// valid small builds (Kdenlive/Stremio ship ~330-490 KB binaries), and the
+/// `-version` probe below is what proves the image actually runs.
+const FFMPEG_MINIMUM_SIZE_BYTES: u64 = 64 + 4 + 20 + 0xf0;
+const FFMPEG_APP_RELATIVE_PATHS: [&str; 5] = [
+    "ffmpeg.exe",
+    "ffmpeg",
+    "vendor/ffmpeg.exe",
+    "resources/ffmpeg.exe",
+    "../ffmpeg.exe",
+];
 const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 const IMAGE_NT_OPTIONAL_HDR64_MAGIC: u16 = 0x20b;
 
@@ -287,13 +299,24 @@ fn validate_pe_x64_file(program: &Path) -> bool {
     }
 }
 
-pub fn normalize_diagnostic_path(path: &str) -> String {
-    let mut normalized = path.replace('/', "\\");
-    if let Some(rest) = normalized.strip_prefix(r"\\?\UNC\") {
-        normalized = format!("\\\\{rest}");
-    } else if let Some(rest) = normalized.strip_prefix(r"\\?\") {
-        normalized = rest.to_string();
+/// Strips Win32 extended-length prefixes (`\\?\` and `\\?\UNC\`) and normalizes
+/// separators without touching the rest of the path.
+fn strip_windows_extended_prefix(path: &str) -> String {
+    let normalized = path.replace('/', "\\");
+    let lower = normalized.to_ascii_lowercase();
+    if lower.starts_with(r"\\?\unc\") {
+        format!(r"\\{}", &normalized[8..])
+    } else if lower.starts_with(r"\\?\") {
+        normalized[4..].to_string()
+    } else {
+        normalized
     }
+}
+
+/// Normalizes a diagnostics path and redacts the Windows account name under
+/// `\Users\<name>\`, keeping the rest of the path readable.
+pub fn normalize_diagnostic_path(path: &str) -> String {
+    let normalized = strip_windows_extended_prefix(path);
     let lower = normalized.to_ascii_lowercase();
     let marker = r"\users\";
     if let Some(marker_index) = lower.find(marker) {
@@ -301,14 +324,31 @@ pub fn normalize_diagnostic_path(path: &str) -> String {
         if let Some(relative) = normalized[after_marker..].find('\\') {
             let end = after_marker + relative;
             return format!(
-                "{}{}\\{}",
+                "{}\\Users\\[redacted]{}",
                 &normalized[..marker_index],
-                r"\Users\[redacted]",
-                &normalized[end + 1..]
+                &normalized[end..]
             );
         }
     }
     normalized
+}
+
+/// Compares two Windows paths ignoring case and extended-length prefixes, and
+/// falls back to canonicalization when possible. Used only to recognize the
+/// local AFK LiveDesk ffmpeg candidate, never to display it.
+fn windows_paths_match(left: &Path, right: &Path) -> bool {
+    let fold = |path: &Path| {
+        strip_windows_extended_prefix(&path.to_string_lossy())
+            .trim_end_matches('\\')
+            .to_lowercase()
+    };
+    if fold(left) == fold(right) {
+        return true;
+    }
+    match (std::fs::canonicalize(left), std::fs::canonicalize(right)) {
+        (Ok(left), Ok(right)) => fold(&left) == fold(&right),
+        _ => false,
+    }
 }
 
 fn redact_diagnostic_text(text: &str) -> String {
@@ -331,37 +371,56 @@ fn redact_diagnostic_text(text: &str) -> String {
 }
 
 #[cfg(windows)]
-fn quarantine_invalid_local_ffmpeg(program: &Path) {
-    let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
-        return;
-    };
+fn quarantine_invalid_local_ffmpeg(program: &Path) -> Option<PathBuf> {
+    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    quarantine_invalid_local_ffmpeg_under(&local, program)
+}
+
+/// Moves a broken `%LOCALAPPDATA%\AFK LiveDesk\ffmpeg.exe` into its quarantine
+/// folder so the cascade can continue and the invalid file stays available for
+/// diagnosis. Never moves any other candidate and never deletes the file.
+#[cfg(windows)]
+fn quarantine_invalid_local_ffmpeg_under(local: &Path, program: &Path) -> Option<PathBuf> {
     let expected = local.join(r"AFK LiveDesk").join("ffmpeg.exe");
-    if program != expected {
-        return;
+    if !windows_paths_match(program, &expected) {
+        return None;
     }
     let quarantine_dir = local.join(r"AFK LiveDesk").join("quarantine");
-    if std::fs::create_dir_all(&quarantine_dir).is_err() {
-        return;
-    }
+    std::fs::create_dir_all(&quarantine_dir).ok()?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis())
         .unwrap_or(0);
-    let target = quarantine_dir.join(format!("ffmpeg-invalid-{stamp}.exe"));
-    let _ = std::fs::rename(program, target);
+    for attempt in 0..1000u32 {
+        let name = if attempt == 0 {
+            format!("ffmpeg-invalid-{stamp}.exe")
+        } else {
+            format!("ffmpeg-invalid-{stamp}-{attempt}.exe")
+        };
+        let target = quarantine_dir.join(name);
+        if target.exists() {
+            continue;
+        }
+        match std::fs::rename(program, &target) {
+            Ok(()) => return Some(target),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
-/// Resolve the ffmpeg program. Precedence: an explicit AFKLIVEDESK_FFMPEG_PATH file,
-/// otherwise a `ffmpeg -version` probe on PATH with all stdio discarded so the probe
-/// output cannot reach the app logs.
-/// Every place ffmpeg is looked for, in priority order.
+/// Resolve the ffmpeg program. Precedence: the bundled resource next to the
+/// executable (the Windows Tauri resource dir is the executable directory), an
+/// explicit AFKLIVEDESK_FFMPEG_PATH file, PATH, and known local/third-party
+/// installations. Every ffmpeg is probed with `-version` and all stdio is
+/// discarded so probe output cannot reach the app logs.
 ///
 /// The old lookup was `AFKLIVEDESK_FFMPEG_PATH` else PATH, and it stopped on the first
 /// answer: a set-but-wrong variable returned FfmpegNotFound without ever trying PATH,
 /// and on a machine where ffmpeg is not on PATH at all (the measured case here: only
 /// Kdenlive and Stremio ship one) the relays could never start. The scan now continues
-/// through all candidates: variable, binary next to the app, PATH, known third-party
-/// installs.
+/// through all candidates: bundled binary, variable, PATH, known third-party installs.
 fn collect_ffmpeg_package_candidates(root: &std::path::Path, depth: usize, out: &mut Vec<PathBuf>) {
     if depth == 0 {
         return;
@@ -385,25 +444,22 @@ fn collect_ffmpeg_package_candidates(root: &std::path::Path, depth: usize, out: 
 
 fn ffmpeg_candidates() -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
+    // 1. Bundled resource next to the executable (Windows Tauri resource_dir).
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for rel in FFMPEG_APP_RELATIVE_PATHS {
+                candidates.push(dir.join(rel));
+            }
+        }
+    }
+    // 2. Explicit override.
     if let Some(from_env) = std::env::var_os(FFMPEG_ENV_VAR) {
         let path = PathBuf::from(&from_env);
         if !path.as_os_str().is_empty() {
             candidates.push(path);
         }
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            for rel in [
-                "ffmpeg.exe",
-                "ffmpeg",
-                "vendor/ffmpeg.exe",
-                "resources/ffmpeg.exe",
-                "../ffmpeg.exe",
-            ] {
-                candidates.push(dir.join(rel));
-            }
-        }
-    }
+    // 3. PATH, then local and known third-party installations.
     candidates.push(PathBuf::from(FFMPEG_PATH_NAME));
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         let local = PathBuf::from(local);
@@ -413,7 +469,7 @@ fn ffmpeg_candidates() -> Vec<PathBuf> {
         candidates.push(local.join(r"scoop\apps\ffmpeg\current\bin\ffmpeg.exe"));
         candidates.push(local.join(r"scoop\persist\ffmpeg\bin\ffmpeg.exe"));
         let winget_packages = local.join(r"Microsoft\WinGet\Packages");
-        collect_ffmpeg_package_candidates(&winget_packages, 3, &mut candidates);
+        collect_ffmpeg_package_candidates(&winget_packages, 4, &mut candidates);
         candidates.push(
             local
                 .join("Programs")
@@ -457,18 +513,15 @@ fn hide_child_window(command: &mut Command) {
 #[cfg(not(windows))]
 fn hide_child_window(_command: &mut Command) {}
 
-/// PATH probe: a bare name is only usable if it actually runs.
+/// PATH probe: a bare name is only usable if it is a valid PE/x64 image and
+/// `ffmpeg -version` succeeds. Every PATH entry is tried so a corrupt or broken
+/// copy earlier on PATH does not hide a working one later.
 fn find_ffmpeg_on_path() -> Option<PathBuf> {
-    let Some(path) = std::env::var_os("PATH") else {
-        return None;
-    };
+    let path = std::env::var_os("PATH")?;
+    let executable = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
     for directory in std::env::split_paths(&path) {
-        let candidate = directory.join(if cfg!(windows) {
-            "ffmpeg.exe"
-        } else {
-            "ffmpeg"
-        });
-        if candidate.is_file() && validate_pe_x64_file(&candidate) {
+        let candidate = directory.join(executable);
+        if candidate.is_file() && ffmpeg_runs_at(&candidate) {
             return Some(candidate);
         }
     }
@@ -533,13 +586,7 @@ fn ffmpeg_candidate_label(candidate: &Path) -> &'static str {
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            for rel in [
-                "ffmpeg.exe",
-                "ffmpeg",
-                "vendor/ffmpeg.exe",
-                "resources/ffmpeg.exe",
-                "../ffmpeg.exe",
-            ] {
+            for rel in FFMPEG_APP_RELATIVE_PATHS {
                 if candidate == dir.join(rel) {
                     return "junto a la aplicación";
                 }
@@ -559,12 +606,10 @@ fn resolve_ffmpeg_uncached() -> Result<ResolvedFfmpeg, RelayError> {
             && candidate.parent().is_some_and(|p| p.as_os_str().is_empty())
         {
             if let Some(program) = find_ffmpeg_on_path() {
-                if ffmpeg_runs_at(&program) {
-                    return Ok(ResolvedFfmpeg {
-                        label: ffmpeg_candidate_label(&candidate),
-                        program,
-                    });
-                }
+                return Ok(ResolvedFfmpeg {
+                    label: ffmpeg_candidate_label(&candidate),
+                    program,
+                });
             }
             continue;
         }
@@ -641,6 +686,26 @@ pub fn ffmpeg_label() -> Option<String> {
     resolve_ffmpeg()
         .ok()
         .map(|resolved| resolved.label.to_string())
+}
+
+/// Machine-readable resolution state for diagnostics: "found", "invalid" or "missing".
+pub fn ffmpeg_status() -> &'static str {
+    match resolve_ffmpeg() {
+        Ok(_) => "found",
+        Err(RelayError::FfmpegInvalid) => "invalid",
+        Err(_) => "missing",
+    }
+}
+
+/// Sanitized resolution error for diagnostics, if the ffmpeg lookup failed.
+pub fn ffmpeg_error() -> Option<String> {
+    resolve_ffmpeg().err().map(|error| error.to_string())
+}
+
+/// Sanitized resolved path for diagnostics: extended-length prefixes are stripped
+/// and the Windows account name is replaced with [redacted].
+pub fn ffmpeg_diagnostic_path() -> Option<String> {
+    ffmpeg_path().map(|path| normalize_diagnostic_path(&path.to_string_lossy()))
 }
 
 fn wait_until_listening(
@@ -1329,6 +1394,114 @@ mod tests {
     }
 
     #[test]
+    fn small_valid_pe_x64_build_below_one_megabyte_is_accepted() {
+        // Kdenlive/Stremio ship valid x64 ffmpeg binaries under 1 MB; the header
+        // gate must not reject them before the -version probe runs.
+        let small_build = synthetic_pe_x64(IMAGE_FILE_MACHINE_AMD64, 332_264);
+        assert!(
+            validate_pe_x64_bytes(&small_build),
+            "valid 332 KB x64 PE rejected"
+        );
+        assert!(validate_pe_x64_bytes(&synthetic_pe_x64(
+            IMAGE_FILE_MACHINE_AMD64,
+            487_955
+        )));
+    }
+
+    #[test]
+    fn pe_gate_rejects_malformed_headers_and_truncated_optional_data() {
+        let mut bad_signature = synthetic_pe_x64(IMAGE_FILE_MACHINE_AMD64, 1024);
+        bad_signature[64..68].copy_from_slice(b"PX\0\0");
+        assert!(!validate_pe_x64_bytes(&bad_signature), "bad PE signature");
+
+        let mut bad_magic = synthetic_pe_x64(IMAGE_FILE_MACHINE_AMD64, 1024);
+        bad_magic[88..90].copy_from_slice(&0x010bu16.to_le_bytes());
+        assert!(!validate_pe_x64_bytes(&bad_magic), "PE32 magic accepted");
+
+        let mut short_optional = synthetic_pe_x64(IMAGE_FILE_MACHINE_AMD64, 1024);
+        short_optional[84..86].copy_from_slice(&0x00efu16.to_le_bytes());
+        assert!(
+            !validate_pe_x64_bytes(&short_optional),
+            "short optional header accepted"
+        );
+
+        let mut low_pe_offset = synthetic_pe_x64(IMAGE_FILE_MACHINE_AMD64, 1024);
+        low_pe_offset[0x3c..0x40].copy_from_slice(&32u32.to_le_bytes());
+        assert!(
+            !validate_pe_x64_bytes(&low_pe_offset),
+            "PE overlapping DOS header accepted"
+        );
+
+        let mut huge_pe_offset = synthetic_pe_x64(IMAGE_FILE_MACHINE_AMD64, 1024);
+        huge_pe_offset[0x3c..0x40].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(
+            !validate_pe_x64_bytes(&huge_pe_offset),
+            "out-of-range PE offset accepted"
+        );
+
+        let mut clipped_optional = synthetic_pe_x64(IMAGE_FILE_MACHINE_AMD64, 1024);
+        clipped_optional.truncate(300);
+        assert!(
+            !validate_pe_x64_bytes(&clipped_optional),
+            "optional header past EOF accepted"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pe_file_validator_accepts_small_x64_build_and_rejects_lfs_pointer() {
+        let root =
+            std::env::temp_dir().join(format!("afklivedesk-pe-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("temp dir");
+        let valid = root.join("valid-small.exe");
+        std::fs::write(
+            &valid,
+            synthetic_pe_x64(IMAGE_FILE_MACHINE_AMD64, 332_264),
+        )
+        .expect("write valid fixture");
+        let lfs_pointer = root.join("lfs-ffmpeg.exe");
+        std::fs::write(
+            &lfs_pointer,
+            "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 231078400\n",
+        )
+        .expect("write LFS fixture");
+        let x86 = root.join("x86.exe");
+        std::fs::write(&x86, synthetic_pe_x64(0x014c, 1024)).expect("write x86 fixture");
+        assert!(validate_pe_x64_file(&valid));
+        assert!(!validate_pe_x64_file(&lfs_pointer));
+        assert!(!validate_pe_x64_file(&x86));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn invalid_local_ffmpeg_is_quarantined_preserving_content() {
+        let root =
+            std::env::temp_dir().join(format!("afklivedesk-quarantine-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let local = root.join("local");
+        let app_dir = local.join("AFK LiveDesk");
+        std::fs::create_dir_all(&app_dir).expect("app dir");
+        let program = app_dir.join("ffmpeg.exe");
+        std::fs::write(&program, b"not a valid PE").expect("write invalid ffmpeg");
+        let extended = PathBuf::from(format!(r"\\?\{}", program.display()));
+        assert!(!validate_pe_x64_file(&extended));
+        let moved = quarantine_invalid_local_ffmpeg_under(&local, &extended)
+            .expect("invalid local ffmpeg moved to quarantine");
+        assert!(!program.exists());
+        assert!(moved.is_file());
+        assert_eq!(std::fs::read(&moved).expect("read quarantined"), b"not a valid PE");
+        assert!(moved.starts_with(local.join(r"AFK LiveDesk").join("quarantine")));
+
+        let other = root.join("other-ffmpeg.exe");
+        std::fs::write(&other, b"not local").expect("write other");
+        assert!(quarantine_invalid_local_ffmpeg_under(&local, &other).is_none());
+        assert!(other.exists(), "non-local candidate must not be moved");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn extended_windows_paths_are_normalized_and_redacted() {
         assert_eq!(
             normalize_diagnostic_path(r"\\?\C:\Users\alice\AppData\Local\AFK LiveDesk\ffmpeg.exe"),
@@ -1338,6 +1511,14 @@ mod tests {
             normalize_diagnostic_path(r"\\?\UNC\server\share\ffmpeg.exe"),
             r"\\server\share\ffmpeg.exe"
         );
+        assert!(windows_paths_match(
+            Path::new(r"\\?\C:\Users\alice\AppData\Local\AFK LiveDesk\ffmpeg.exe"),
+            Path::new(r"c:\users\ALICE\appdata\local\AFK LiveDesk\FFMPEG.EXE"),
+        ));
+        assert!(!windows_paths_match(
+            Path::new(r"C:\Users\alice\AppData\Local\AFK LiveDesk\ffmpeg.exe"),
+            Path::new(r"C:\Users\alice\AppData\Local\Other\ffmpeg.exe"),
+        ));
         let redacted = redact_diagnostic_text(
             r"\\?\C:\Users\alice\AppData\Local\AFK LiveDesk\ffmpeg.exe rtmp://host/live/stream-key cookie=secret",
         );
@@ -1446,11 +1627,31 @@ mod tests {
     fn ffmpeg_candidates_cover_the_app_folder_and_path() {
         let candidates = ffmpeg_candidates();
         assert!(!candidates.is_empty());
+        // Bundled candidate next to the executable comes first.
+        let exe_dir = std::env::current_exe()
+            .expect("current exe")
+            .parent()
+            .map(Path::to_path_buf);
+        if let Some(dir) = exe_dir {
+            assert_eq!(candidates[0], dir.join("ffmpeg.exe"));
+        }
         // Bare PATH entry: file_name is ffmpeg and it has no parent directory.
-        assert!(candidates.iter().any(|path| {
-            path.file_name().map(|name| name == FFMPEG_PATH_NAME) == Some(true)
-                && path.parent().map(|parent| parent.as_os_str().is_empty()) == Some(true)
-        }));
+        let path_index = candidates
+            .iter()
+            .position(|path| {
+                path.file_name().map(|name| name == FFMPEG_PATH_NAME) == Some(true)
+                    && path.parent().map(|parent| parent.as_os_str().is_empty()) == Some(true)
+            })
+            .expect("PATH candidate");
+        // The explicit environment override, when set, is considered before PATH.
+        if let Some(from_env) = std::env::var_os(FFMPEG_ENV_VAR) {
+            let env_path = PathBuf::from(from_env);
+            let env_index = candidates
+                .iter()
+                .position(|path| path == &env_path)
+                .expect("env candidate");
+            assert!(env_index > 0 && env_index < path_index);
+        }
         // Next to the executable, under the names the bundler can produce.
         let names: Vec<String> = candidates
             .iter()

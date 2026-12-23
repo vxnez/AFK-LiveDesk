@@ -4463,6 +4463,9 @@ input[type="range"] {
 .golive-diagnostic-line + .golive-diagnostic-line {
   margin-top: 3px;
 }
+.golive-diagnostic-action {
+  margin-top: 8px;
+}
 
 /* ---------- Go Live: selector de método de sesión ---------- */
 .golive-modes {

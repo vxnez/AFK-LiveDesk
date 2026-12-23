@@ -9139,6 +9139,8 @@
     return text;
   }
 
+  const GOLIVE_FFMPEG_ENV_EXAMPLE = 'setx AFKLIVEDESK_FFMPEG_PATH "C:\\ruta\\a\\ffmpeg.exe"';
+
   const GOLIVE_SOURCE_MESSAGES = {
     file_read: () => "No se pudo leer el archivo de cookies.",
     bad_json: (s) =>
@@ -9181,9 +9183,9 @@
     bad_result: () => "El SDK devolvió un resultado ilegible.",
     no_tokens: () => "TikTok no devolvió tokens de emisión.",
     ffmpeg_not_found: () =>
-      "No hay una compilación válida de ffmpeg.exe 64-bit para el relé RTMP. Vuelve a extraer o reemplaza ffmpeg.exe en %LOCALAPPDATA%\\AFK LiveDesk y define AFKLIVEDESK_FFMPEG_PATH si quedó en otra ruta.",
+      "No hay una compilación válida de ffmpeg.exe 64-bit para el relé RTMP. Vuelve a extraer o instala ffmpeg.exe x64 en %LOCALAPPDATA%\\AFK LiveDesk; si está en otra carpeta, define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
     ffmpeg_invalid: () =>
-      "ffmpeg.exe está corrupto, truncado o no es PE/x64. Reemplázalo o vuelve a extraer una compilación válida de 64-bit en %LOCALAPPDATA%\\AFK LiveDesk.",
+      "ffmpeg.exe está corrupto, truncado o no es PE/x64. Se apartó el binario local inválido en cuarentena; vuelve a extraer o reemplaza ffmpeg.exe por una compilación x64 válida en %LOCALAPPDATA%\\AFK LiveDesk, o define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
     spawn_failed: () => "No se pudo iniciar el relé RTMP local.",
     port_in_use: () =>
       "El puerto local del relé RTMP ya está ocupado. Cierra la otra aplicación o relé que lo use y vuelve a intentarlo.",
@@ -9867,6 +9869,12 @@
 
   // Diagnóstico del puente: por qué una acción está bloqueada. El comando solo
   // devuelve nombres y estados, nunca valores de cookies, tokens ni claves RTMP.
+  function goliveFfmpegStatus(d) {
+    if (!d) return "";
+    if (typeof d.ffmpegStatus === "string") return d.ffmpegStatus;
+    return d.ffmpeg ? "found" : "missing";
+  }
+
   function goliveRenderDiagnostics() {
     const box = $("golive-diagnostics");
     if (!box) return;
@@ -9894,9 +9902,23 @@
           )} KB).`
         : `SDK de firmado: ${signerLabels[String(signer.state)] || clipText(signer.state || "desconocido", 30)}.`,
     );
-    facts.push(`ffmpeg para el relé: ${d.ffmpeg ? "encontrado" : "no encontrado"}.`);
-    if (!d.ffmpeg) {
-      facts.push("Recuperación: reemplaza o vuelve a extraer ffmpeg.exe x64 válido en %LOCALAPPDATA%\\AFK LiveDesk.");
+    const ffmpegStatus = goliveFfmpegStatus(d);
+    if (ffmpegStatus === "found") {
+      facts.push(
+        `ffmpeg para el relé: encontrado${d.ffmpeg ? ` (origen: ${clipText(String(d.ffmpeg), 70)})` : ""}.`,
+      );
+      if (d.ffmpegPath) {
+        facts.push(`Ruta de ffmpeg: ${clipText(String(d.ffmpegPath), 160)}.`);
+      }
+    } else {
+      facts.push(
+        `ffmpeg para el relé: ${ffmpegStatus === "invalid" ? "binario inválido" : "no encontrado"}.`,
+      );
+      if (d.ffmpegError) facts.push(`Detalle: ${clipText(String(d.ffmpegError), 180)}.`);
+      if (d.ffmpegPath) facts.push(`Ruta descartada: ${clipText(String(d.ffmpegPath), 160)}.`);
+      facts.push(
+        "Recuperación: vuelve a extraer o coloca un ffmpeg.exe PE/x64 válido junto a la aplicación o en %LOCALAPPDATA%\\AFK LiveDesk; si está en otra carpeta, define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
+      );
     }
     facts.push(`WebView2: ${d.webview2 ? "instalado" : "faltante"}.`);
     facts.push(`Visual C++ Redistributable x64: ${d.vcRedistX64 ? "instalado" : "faltante"}.`);
@@ -9934,6 +9956,18 @@
       }
     }
     facts.forEach((fact) => box.appendChild(el("p", "golive-diagnostic-line", fact)));
+    if (ffmpegStatus !== "found") {
+      const copy = el(
+        "button",
+        "btn btn-small golive-diagnostic-action",
+        "Copiar variable de ffmpeg",
+      );
+      copy.type = "button";
+      copy.addEventListener("click", () =>
+        goliveCopy(GOLIVE_FFMPEG_ENV_EXAMPLE, "AFKLIVEDESK_FFMPEG_PATH"),
+      );
+      box.appendChild(copy);
+    }
     box.hidden = false;
   }
 
@@ -10268,16 +10302,22 @@
       action: sdkReady ? "" : "sdk",
       actionLabel: "Actualizar SDK",
     });
+    const ffmpegStatus = goliveFfmpegStatus(diag);
+    const ffmpegOk = ffmpegStatus === "found";
     steps.push({
-      state: diag ? (diag.ffmpeg ? "ok" : "error") : "pend",
+      state: diag ? (ffmpegOk ? "ok" : "error") : "pend",
       label: "ffmpeg para los relés",
-      detail: diag
-        ? diag.ffmpeg
-          ? `Origen del binario: ${clipText(diag.ffmpeg, 70)}.`
-          : "No hay ffmpeg.exe PE/x64 válido: reemplázalo o vuelve a extraer la compilación 64-bit en %LOCALAPPDATA%\\AFK LiveDesk; si está fuera, define AFKLIVEDESK_FFMPEG_PATH."
-        : "Se comprueba automáticamente con el diagnóstico del puente.",
-      action: "",
-      actionLabel: "",
+      detail: !diag
+        ? "Se comprueba automáticamente con el diagnóstico del puente."
+        : ffmpegOk
+          ? `Origen del binario: ${clipText(diag.ffmpeg || "desconocido", 70)}.${
+              diag.ffmpegPath ? ` Ruta: ${clipText(String(diag.ffmpegPath), 140)}.` : ""
+            }`
+          : ffmpegStatus === "invalid"
+            ? "El ffmpeg.exe encontrado no es PE/x64 válido o no responde a -version; si estaba en %LOCALAPPDATA%\\AFK LiveDesk se apartó en cuarentena. Vuelve a extraer o coloca un ffmpeg.exe x64 válido junto a la aplicación, o define AFKLIVEDESK_FFMPEG_PATH con su ruta completa y reinicia la app."
+            : "No hay ffmpeg.exe PE/x64 válido para los relés. Vuelve a extraer o coloca un ffmpeg.exe x64 válido junto a la aplicación o en %LOCALAPPDATA%\\AFK LiveDesk; si está en otra carpeta, define AFKLIVEDESK_FFMPEG_PATH y reinicia la app.",
+      action: diag && !ffmpegOk ? "ffmpeg" : "",
+      actionLabel: diag && !ffmpegOk ? "Copiar variable" : "",
     });
     steps.push({
       state: caps ? (caps.canGoLive ? "ok" : "error") : "pend",
@@ -11022,6 +11062,8 @@
         else if (action === "session") goliveSetMode("qr");
         else if (action === "check") void goliveRunCommand(goliveCheck);
         else if (action === "start") void goliveRunCommand(goliveStart);
+        else if (action === "ffmpeg")
+          goliveCopy(GOLIVE_FFMPEG_ENV_EXAMPLE, "AFKLIVEDESK_FFMPEG_PATH");
       });
     }
     if (goliveReadPath()) void goliveSafetyRefresh();
