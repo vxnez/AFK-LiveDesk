@@ -9181,7 +9181,9 @@
     bad_result: () => "El SDK devolvió un resultado ilegible.",
     no_tokens: () => "TikTok no devolvió tokens de emisión.",
     ffmpeg_not_found: () =>
-      "Hace falta ffmpeg.exe para el relé RTMP local y no se encontró junto a la aplicación ni en PATH. Define AFKLIVEDESK_FFMPEG_PATH con su ruta absoluta.",
+      "No hay una compilación válida de ffmpeg.exe 64-bit para el relé RTMP. Vuelve a extraer o reemplaza ffmpeg.exe en %LOCALAPPDATA%\\AFK LiveDesk y define AFKLIVEDESK_FFMPEG_PATH si quedó en otra ruta.",
+    ffmpeg_invalid: () =>
+      "ffmpeg.exe está corrupto, truncado o no es PE/x64. Reemplázalo o vuelve a extraer una compilación válida de 64-bit en %LOCALAPPDATA%\\AFK LiveDesk.",
     spawn_failed: () => "No se pudo iniciar el relé RTMP local.",
     port_in_use: () =>
       "El puerto local del relé RTMP ya está ocupado. Cierra la otra aplicación o relé que lo use y vuelve a intentarlo.",
@@ -9893,6 +9895,9 @@
         : `SDK de firmado: ${signerLabels[String(signer.state)] || clipText(signer.state || "desconocido", 30)}.`,
     );
     facts.push(`ffmpeg para el relé: ${d.ffmpeg ? "encontrado" : "no encontrado"}.`);
+    if (!d.ffmpeg) {
+      facts.push("Recuperación: reemplaza o vuelve a extraer ffmpeg.exe x64 válido en %LOCALAPPDATA%\\AFK LiveDesk.");
+    }
     facts.push(`WebView2: ${d.webview2 ? "instalado" : "faltante"}.`);
     facts.push(`Visual C++ Redistributable x64: ${d.vcRedistX64 ? "instalado" : "faltante"}.`);
     if (Array.isArray(d.dualPorts) && d.dualPorts.length)
@@ -10269,7 +10274,7 @@
       detail: diag
         ? diag.ffmpeg
           ? `Origen del binario: ${clipText(diag.ffmpeg, 70)}.`
-          : "No se encontró ffmpeg: instala uno o define AFKLIVEDESK_FFMPEG_PATH. Sin él no arranca ningún relé."
+          : "No hay ffmpeg.exe PE/x64 válido: reemplázalo o vuelve a extraer la compilación 64-bit en %LOCALAPPDATA%\\AFK LiveDesk; si está fuera, define AFKLIVEDESK_FFMPEG_PATH."
         : "Se comprueba automáticamente con el diagnóstico del puente.",
       action: "",
       actionLabel: "",

@@ -17,7 +17,7 @@
 // the availability probe discards its output. Nothing here logs anything.
 
 use std::collections::VecDeque;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -54,6 +54,9 @@ const RELAY_STDERR_MAX_LINES: usize = 8;
 const RELAY_STDERR_MAX_CHARS: usize = 240;
 const RELAY_SUPERVISOR_POLL: Duration = Duration::from_millis(50);
 const RELAY_REDACTED: &str = "[redacted]";
+const FFMPEG_MINIMUM_SIZE_BYTES: u64 = 1_000_000;
+const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
+const IMAGE_NT_OPTIONAL_HDR64_MAGIC: u16 = 0x20b;
 
 /// Relay lifecycle errors. Same wire shape as SignerError/AuthError/RoomError: a
 /// `kind` tag for the frontend plus sanitized Display text. No variant carries a URL,
@@ -61,8 +64,10 @@ const RELAY_REDACTED: &str = "[redacted]";
 #[derive(Debug, Error, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RelayError {
-    #[error("ffmpeg was not found. Install it or set AFKLIVEDESK_FFMPEG_PATH to its absolute path.")]
+    #[error("ffmpeg 64-bit no fue encontrado. Reemplaza o vuelve a extraer un binario ffmpeg.exe válido para Windows 64-bit.")]
     FfmpegNotFound,
+    #[error("ffmpeg.exe encontrado no es un binario válido de 64-bit. Reemplázalo o vuelve a extraer una compilación ffmpeg.exe x64 válida.")]
+    FfmpegInvalid,
     #[error("ffmpeg could not be started: {reason}")]
     SpawnFailed { reason: String },
     #[error("a relay is already running for this layout; stop the stream first")]
@@ -184,6 +189,168 @@ fn is_valid_rtmp_target(url: &str) -> bool {
     !authority.is_empty() && !path.is_empty()
 }
 
+fn read_u16(bytes: &[u8], offset: usize) -> Option<u16> {
+    let slice = bytes.get(offset..offset.checked_add(2)?)?;
+    Some(u16::from_le_bytes([slice[0], slice[1]]))
+}
+
+fn read_u32(bytes: &[u8], offset: usize) -> Option<u32> {
+    let slice = bytes.get(offset..offset.checked_add(4)?)?;
+    Some(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
+}
+
+#[cfg(test)]
+fn validate_pe_x64_bytes(bytes: &[u8]) -> bool {
+    if bytes.len() < FFMPEG_MINIMUM_SIZE_BYTES as usize {
+        return false;
+    }
+    if bytes.get(0..2) != Some(&b"MZ"[..]) {
+        return false;
+    }
+    let pe_offset = read_u32(bytes, 0x3c).map(|offset| offset as usize);
+    let Some(pe_offset) = pe_offset else {
+        return false;
+    };
+    if pe_offset < 64 {
+        return false;
+    }
+    if bytes.get(pe_offset..pe_offset.saturating_add(4)) != Some(&b"PE\0\0"[..]) {
+        return false;
+    }
+    let coff = pe_offset.checked_add(4);
+    let Some(coff) = coff else {
+        return false;
+    };
+    if read_u16(bytes, coff) != Some(IMAGE_FILE_MACHINE_AMD64) {
+        return false;
+    }
+    let Some(optional_size_offset) = coff.checked_add(16) else {
+        return false;
+    };
+    let optional_size = read_u16(bytes, optional_size_offset).unwrap_or(0);
+    if optional_size < 0xf0 {
+        return false;
+    }
+    let Some(optional) = coff.checked_add(20) else {
+        return false;
+    };
+    if optional.checked_add(usize::from(optional_size)).is_none_or(|end| end > bytes.len()) {
+        return false;
+    }
+    read_u16(bytes, optional) == Some(IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+}
+
+fn validate_pe_x64_file(program: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let Ok(metadata) = std::fs::metadata(program) else {
+            return false;
+        };
+        if !metadata.is_file() || metadata.len() < FFMPEG_MINIMUM_SIZE_BYTES {
+            return false;
+        }
+        let Ok(mut file) = std::fs::File::open(program) else {
+            return false;
+        };
+        let mut dos_header = [0u8; 64];
+        if file.read_exact(&mut dos_header).is_err() || dos_header[0..2] != *b"MZ" {
+            return false;
+        }
+        let Some(pe_offset) = read_u32(&dos_header, 0x3c) else {
+            return false;
+        };
+        if pe_offset < 64 {
+            return false;
+        }
+        if file.seek(SeekFrom::Start(u64::from(pe_offset))).is_err() {
+            return false;
+        }
+        let mut pe_header = [0u8; 26];
+        if file.read_exact(&mut pe_header).is_err() || pe_header[0..4] != *b"PE\0\0" {
+            return false;
+        }
+        let machine = read_u16(&pe_header, 4);
+        let optional_size = read_u16(&pe_header, 20).unwrap_or(0);
+        let optional_magic = read_u16(&pe_header, 24);
+        let image_end = u64::from(pe_offset)
+            .checked_add(24)
+            .and_then(|offset| offset.checked_add(u64::from(optional_size)));
+        machine == Some(IMAGE_FILE_MACHINE_AMD64)
+            && optional_size >= 0xf0
+            && optional_magic == Some(IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+            && image_end.is_some_and(|end| end <= metadata.len())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = program;
+        true
+    }
+}
+
+pub fn normalize_diagnostic_path(path: &str) -> String {
+    let mut normalized = path.replace('/', "\\");
+    if let Some(rest) = normalized.strip_prefix(r"\\?\UNC\") {
+        normalized = format!("\\\\{rest}");
+    } else if let Some(rest) = normalized.strip_prefix(r"\\?\") {
+        normalized = rest.to_string();
+    }
+    let lower = normalized.to_ascii_lowercase();
+    let marker = r"\users\";
+    if let Some(marker_index) = lower.find(marker) {
+        let after_marker = marker_index + marker.len();
+        if let Some(relative) = normalized[after_marker..].find('\\') {
+            let end = after_marker + relative;
+            return format!(
+                "{}{}\\{}",
+                &normalized[..marker_index],
+                r"\Users\[redacted]",
+                &normalized[end + 1..]
+            );
+        }
+    }
+    normalized
+}
+
+fn redact_diagnostic_text(text: &str) -> String {
+    let mut normalized = text.to_string();
+    normalized = normalized.replace(r"\\?\UNC\", r"\\");
+    normalized = normalized.replace(r"\\?\", "");
+    let lower = normalized.to_ascii_lowercase();
+    if let Some(marker_index) = lower.find(r"\users\") {
+        let after_marker = marker_index + r"\users\".len();
+        if let Some(relative) = normalized[after_marker..].find('\\') {
+            let end = after_marker + relative;
+            normalized = format!(
+                "{}\\Users\\[redacted]\\{}",
+                &normalized[..marker_index],
+                &normalized[end + 1..]
+            );
+        }
+    }
+    normalized
+}
+
+#[cfg(windows)]
+fn quarantine_invalid_local_ffmpeg(program: &Path) {
+    let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
+        return;
+    };
+    let expected = local.join(r"AFK LiveDesk").join("ffmpeg.exe");
+    if program != expected {
+        return;
+    }
+    let quarantine_dir = local.join(r"AFK LiveDesk").join("quarantine");
+    if std::fs::create_dir_all(&quarantine_dir).is_err() {
+        return;
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let target = quarantine_dir.join(format!("ffmpeg-invalid-{stamp}.exe"));
+    let _ = std::fs::rename(program, target);
+}
+
 /// Resolve the ffmpeg program. Precedence: an explicit AFKLIVEDESK_FFMPEG_PATH file,
 /// otherwise a `ffmpeg -version` probe on PATH with all stdio discarded so the probe
 /// output cannot reach the app logs.
@@ -240,6 +407,7 @@ fn ffmpeg_candidates() -> Vec<PathBuf> {
     candidates.push(PathBuf::from(FFMPEG_PATH_NAME));
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         let local = PathBuf::from(local);
+        candidates.push(local.join(r"AFK LiveDesk").join("ffmpeg.exe"));
         candidates.push(local.join(r"Microsoft\WinGet\Links\ffmpeg.exe"));
         candidates.push(local.join(r"scoop\shims\ffmpeg.exe"));
         candidates.push(local.join(r"scoop\apps\ffmpeg\current\bin\ffmpeg.exe"));
@@ -290,12 +458,28 @@ fn hide_child_window(command: &mut Command) {
 fn hide_child_window(_command: &mut Command) {}
 
 /// PATH probe: a bare name is only usable if it actually runs.
-fn ffmpeg_runs_on_path() -> bool {
-    ffmpeg_runs_at(std::path::Path::new(FFMPEG_PATH_NAME))
+fn find_ffmpeg_on_path() -> Option<PathBuf> {
+    let Some(path) = std::env::var_os("PATH") else {
+        return None;
+    };
+    for directory in std::env::split_paths(&path) {
+        let candidate = directory.join(if cfg!(windows) {
+            "ffmpeg.exe"
+        } else {
+            "ffmpeg"
+        });
+        if candidate.is_file() && validate_pe_x64_file(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 /// Executability probe for an explicit path: a file that cannot run `-version` is skipped.
 fn ffmpeg_runs_at(program: &std::path::Path) -> bool {
+    if !validate_pe_x64_file(program) {
+        return false;
+    }
     let mut command = Command::new(program);
     command
         .arg("-version")
@@ -316,6 +500,7 @@ struct ResolvedFfmpeg {
 enum CachedResolution {
     Found(ResolvedFfmpeg),
     Missing,
+    Invalid,
 }
 
 struct FfmpegCacheEntry {
@@ -365,6 +550,7 @@ fn ffmpeg_candidate_label(candidate: &Path) -> &'static str {
 }
 
 fn resolve_ffmpeg_uncached() -> Result<ResolvedFfmpeg, RelayError> {
+    let mut invalid_found = false;
     for candidate in ffmpeg_candidates() {
         if candidate.as_os_str().is_empty() {
             continue;
@@ -372,22 +558,33 @@ fn resolve_ffmpeg_uncached() -> Result<ResolvedFfmpeg, RelayError> {
         if candidate.file_name().map(|n| n == FFMPEG_PATH_NAME) == Some(true)
             && candidate.parent().is_some_and(|p| p.as_os_str().is_empty())
         {
-            if ffmpeg_runs_on_path() {
+            if let Some(program) = find_ffmpeg_on_path() {
+                if ffmpeg_runs_at(&program) {
+                    return Ok(ResolvedFfmpeg {
+                        label: ffmpeg_candidate_label(&candidate),
+                        program,
+                    });
+                }
+            }
+            continue;
+        }
+        if candidate.is_file() {
+            if validate_pe_x64_file(&candidate) && ffmpeg_runs_at(&candidate) {
                 return Ok(ResolvedFfmpeg {
                     label: ffmpeg_candidate_label(&candidate),
                     program: candidate,
                 });
             }
-            continue;
-        }
-        if candidate.is_file() && ffmpeg_runs_at(&candidate) {
-            return Ok(ResolvedFfmpeg {
-                label: ffmpeg_candidate_label(&candidate),
-                program: candidate,
-            });
+            invalid_found = true;
+            #[cfg(windows)]
+            quarantine_invalid_local_ffmpeg(&candidate);
         }
     }
-    Err(RelayError::FfmpegNotFound)
+    if invalid_found {
+        Err(RelayError::FfmpegInvalid)
+    } else {
+        Err(RelayError::FfmpegNotFound)
+    }
 }
 
 fn resolve_ffmpeg() -> Result<ResolvedFfmpeg, RelayError> {
@@ -401,6 +598,7 @@ fn resolve_ffmpeg() -> Result<ResolvedFfmpeg, RelayError> {
                 return match &entry.resolution {
                     CachedResolution::Found(resolved) => Ok(resolved.clone()),
                     CachedResolution::Missing => Err(RelayError::FfmpegNotFound),
+                    CachedResolution::Invalid => Err(RelayError::FfmpegInvalid),
                 };
             }
         }
@@ -408,6 +606,7 @@ fn resolve_ffmpeg() -> Result<ResolvedFfmpeg, RelayError> {
     let resolution = match resolve_ffmpeg_uncached() {
         Ok(resolved) => CachedResolution::Found(resolved),
         Err(RelayError::FfmpegNotFound) => CachedResolution::Missing,
+        Err(RelayError::FfmpegInvalid) => CachedResolution::Invalid,
         Err(other) => return Err(other),
     };
     {
@@ -422,6 +621,7 @@ fn resolve_ffmpeg() -> Result<ResolvedFfmpeg, RelayError> {
     match resolution {
         CachedResolution::Found(resolved) => Ok(resolved),
         CachedResolution::Missing => Err(RelayError::FfmpegNotFound),
+        CachedResolution::Invalid => Err(RelayError::FfmpegInvalid),
     }
 }
 
@@ -580,8 +780,9 @@ fn looks_like_windows_path(token: &str) -> bool {
 /// Reduces one stderr line to a short, safe token sequence: controls are stripped,
 /// URLs, local paths and the stream key become `[redacted]`, and the result is capped.
 fn sanitize_stderr_line(line: &str, secrets: &StderrSecrets) -> String {
-    let cleaned = strip_terminal_controls(line);
+    let cleaned = strip_terminal_controls(&redact_diagnostic_text(line));
     let mut tokens = Vec::new();
+    let mut redact_next = false;
     for raw in cleaned.split_whitespace() {
         let probe = raw.trim_matches(|ch: char| {
             matches!(
@@ -590,12 +791,16 @@ fn sanitize_stderr_line(line: &str, secrets: &StderrSecrets) -> String {
                     | '?'
             )
         });
+        let is_bearer = probe.eq_ignore_ascii_case("bearer");
+        let credential = redact_next || looks_like_credential_assignment(probe);
+        redact_next = is_bearer;
         let redacted = probe.is_empty()
             || probe.contains("://")
             || raw.contains("://")
             || looks_like_windows_path(probe)
             || probe.starts_with("\\\\")
             || probe.starts_with('/')
+            || credential
             || secrets.matches(probe)
             || secrets.matches(raw);
         if redacted {
@@ -605,6 +810,30 @@ fn sanitize_stderr_line(line: &str, secrets: &StderrSecrets) -> String {
         }
     }
     truncate_chars(&tokens.join(" "), RELAY_STDERR_MAX_CHARS)
+}
+
+fn looks_like_credential_assignment(token: &str) -> bool {
+    let Some(separator) = token.find(|ch| ch == '=' || ch == ':') else {
+        return false;
+    };
+    let (name, value) = token.split_at(separator);
+    let value = &value[1..];
+    if value.is_empty() {
+        return false;
+    }
+    matches!(
+        name.trim_matches(|ch: char| ch == '"' || ch == '\'').to_ascii_lowercase().as_str(),
+        "cookie"
+            | "cookies"
+            | "set-cookie"
+            | "authorization"
+            | "token"
+            | "access_token"
+            | "sessionid"
+            | "sid_tt"
+            | "stream_key"
+            | "stream-key"
+    )
 }
 
 fn push_stderr_line(
@@ -1057,6 +1286,66 @@ mod tests {
     const LANDSCAPE_TARGET: &str = "rtmp://p11-webcast.example.com/stream-010/land-key-1";
     const PORTRAIT_TARGET: &str = "rtmp://p11-webcast.example.com/stream-020/port-key-2";
 
+    fn synthetic_pe_x64(machine: u16, size: usize) -> Vec<u8> {
+        let mut bytes = vec![0u8; size];
+        bytes[0..2].copy_from_slice(b"MZ");
+        bytes[0x3c..0x40].copy_from_slice(&64u32.to_le_bytes());
+        bytes[64..68].copy_from_slice(b"PE\0\0");
+        let coff = 68;
+        bytes[coff..coff + 2].copy_from_slice(&machine.to_le_bytes());
+        bytes[coff + 16..coff + 18].copy_from_slice(&240u16.to_le_bytes());
+        bytes[coff + 20..coff + 22].copy_from_slice(&IMAGE_NT_OPTIONAL_HDR64_MAGIC.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn pe_gate_rejects_zero_byte_truncated_html_and_non_x64() {
+        assert!(!validate_pe_x64_bytes(&[]), "zero-byte binary accepted");
+        assert!(
+            !validate_pe_x64_bytes(&synthetic_pe_x64(
+                IMAGE_FILE_MACHINE_AMD64,
+                FFMPEG_MINIMUM_SIZE_BYTES as usize - 1
+            )),
+            "truncated binary accepted"
+        );
+        assert!(
+            !validate_pe_x64_bytes(b"<html>not a binary"),
+            "HTML stub accepted"
+        );
+        assert!(
+            !validate_pe_x64_bytes(&synthetic_pe_x64(
+                0x014c,
+                FFMPEG_MINIMUM_SIZE_BYTES as usize
+            )),
+            "x86 binary accepted"
+        );
+        assert!(
+            validate_pe_x64_bytes(&synthetic_pe_x64(
+                IMAGE_FILE_MACHINE_AMD64,
+                FFMPEG_MINIMUM_SIZE_BYTES as usize
+            )),
+            "valid synthetic x64 PE rejected"
+        );
+    }
+
+    #[test]
+    fn extended_windows_paths_are_normalized_and_redacted() {
+        assert_eq!(
+            normalize_diagnostic_path(r"\\?\C:\Users\alice\AppData\Local\AFK LiveDesk\ffmpeg.exe"),
+            r"C:\Users\[redacted]\AppData\Local\AFK LiveDesk\ffmpeg.exe"
+        );
+        assert_eq!(
+            normalize_diagnostic_path(r"\\?\UNC\server\share\ffmpeg.exe"),
+            r"\\server\share\ffmpeg.exe"
+        );
+        let redacted = redact_diagnostic_text(
+            r"\\?\C:\Users\alice\AppData\Local\AFK LiveDesk\ffmpeg.exe rtmp://host/live/stream-key cookie=secret",
+        );
+        assert!(redacted.contains(r"C:\Users\[redacted]"), "got {redacted}");
+        assert!(!redacted.contains("alice"));
+        assert!(redacted.contains("rtmp://"));
+    }
+
     #[test]
     fn build_ffmpeg_args_landscape_is_pure_copy() {
         let args = build_ffmpeg_args(LANDSCAPE_LISTEN_URL, LANDSCAPE_TARGET);
@@ -1201,6 +1490,7 @@ mod tests {
     fn error_kinds_are_tagged_and_never_leak_urls() {
         let cases = [
             RelayError::FfmpegNotFound,
+            RelayError::FfmpegInvalid,
             RelayError::AlreadyRunning,
             RelayError::InvalidTarget,
             RelayError::SpawnFailed {
@@ -1227,6 +1517,7 @@ mod tests {
             kinds,
             [
                 "ffmpeg_not_found",
+                "ffmpeg_invalid",
                 "already_running",
                 "invalid_target",
                 "spawn_failed",
@@ -1371,6 +1662,10 @@ mod tests {
                 "leaked {banned} in {sanitized}"
             );
         }
+        let credential_line =
+            sanitize_stderr_line("cookie=COOKIE_SECRET Authorization: Bearer TOKEN_SECRET", &secrets);
+        assert!(!credential_line.contains("COOKIE_SECRET"), "{credential_line}");
+        assert!(!credential_line.contains("TOKEN_SECRET"), "{credential_line}");
         assert_eq!(
             sanitize_stderr_line("Error\tat\r\nline\u{0}two", &secrets),
             "Error at line two"
