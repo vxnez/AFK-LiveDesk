@@ -287,7 +287,7 @@ async fn apply_settings_to_window(app: &AppHandle, settings: &HudSettings) -> Re
         if settings.visible {
             let _ = window.show();
         } else {
-            let _ = window.hide();
+            let _ = window.close();
         }
     }
     Ok(())
@@ -499,8 +499,19 @@ pub struct HudPosition {
     pub height: f64,
 }
 
-/// Creates or configures the HUD overlay window.
-pub fn configure_hud_window(app: &AppHandle, settings: &HudSettings, port: u16) -> Result<(), String> {
+/// Creates or configures the HUD overlay window when visible.
+pub fn configure_hud_window(
+    app: &AppHandle,
+    settings: &HudSettings,
+    port: u16,
+) -> Result<(), String> {
+    if !settings.visible {
+        if let Some(window) = app.get_webview_window(HUD_WINDOW_LABEL) {
+            let _ = window.close();
+        }
+        return Ok(());
+    }
+
     let hud_url = format!("http://127.0.0.1:{port}/overlays/hud.html");
     let target: tauri::Url = hud_url
         .parse()
@@ -539,11 +550,7 @@ pub fn configure_hud_window(app: &AppHandle, settings: &HudSettings, port: u16) 
     let _ = window.set_ignore_cursor_events(settings.click_through);
     emit_hud_event(app, "hud:opacity", settings.opacity);
 
-    if settings.visible {
-        let _ = window.show();
-    } else {
-        let _ = window.hide();
-    }
+    let _ = window.show();
 
     Ok(())
 }
@@ -588,14 +595,13 @@ pub fn show_hud_window(app: &AppHandle) -> Result<(), String> {
     save_settings(app, &settings)
 }
 
-/// Hides the HUD overlay window.
+/// Destroys the HUD overlay window while it is not in use.
 pub fn hide_hud_window(app: &AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(HUD_WINDOW_LABEL) {
-        let _ = window.hide();
+        let _ = window.close();
     }
 
-    // Update settings and let the webview (and any listener) know the overlay is off,
-    // so the dashboard's visibility badge stops lying after a close from the HUD itself.
+    // Update settings so the dashboard's visibility badge reflects that the HUD is off.
     let state = app.state::<DesktopState>();
     let settings = {
         let mut hud = state.hud.lock().unwrap();
