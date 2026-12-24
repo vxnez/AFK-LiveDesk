@@ -10,18 +10,27 @@
     <script>
       try {
         const saved = JSON.parse(localStorage.getItem("multichat.appearance") || "{}");
-        document.documentElement.dataset.accent = "slate";
+        const accents = { slate: 1, copper: 1, indigo: 1, moss: 1, rose: 1 };
+        const accent = String(saved.accent || "slate").toLowerCase();
+        document.documentElement.dataset.accent = accents[accent] ? accent : "slate";
         if (saved.compact) document.documentElement.dataset.compact = "1";
+        if (saved.timestamps === false) document.documentElement.dataset.hidetimes = "1";
       } catch {
         document.documentElement.dataset.accent = "slate";
       }
       try {
-        const t = localStorage.getItem("afklivedesk.theme");
+        const themes = { light: 1, dark: 1, paper: 1, midnight: 1, forest: 1, ember: 1, contrast: 1 };
+        let t = localStorage.getItem("afklivedesk.theme");
         if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
         if (t && typeof t === "object") t = t.theme || t.mode || t.name;
-        document.documentElement.dataset.theme = String(t || "dark").toLowerCase() === "light" ? "light" : "dark";
+        t = String(t || "dark").toLowerCase();
+        if (t === "claro") t = "light";
+        if (t === "oscuro" || t === "night" || t === "system" || !themes[t]) t = "dark";
+        document.documentElement.dataset.theme = t;
+        document.documentElement.dataset.scheme = t === "light" || t === "paper" ? "light" : "dark";
       } catch {
         document.documentElement.dataset.theme = "dark";
+        document.documentElement.dataset.scheme = "dark";
       }
     </script>
   </head>
@@ -3764,10 +3773,15 @@
                         >
                           <button type="button" data-theme-choice="light" aria-pressed="false">Claro</button>
                           <button type="button" data-theme-choice="dark" aria-pressed="true">Oscuro</button>
+                          <button type="button" data-theme-choice="paper" aria-pressed="false">Papel</button>
+                          <button type="button" data-theme-choice="midnight" aria-pressed="false">Medianoche</button>
+                          <button type="button" data-theme-choice="forest" aria-pressed="false">Bosque</button>
+                          <button type="button" data-theme-choice="ember" aria-pressed="false">Brasa</button>
+                          <button type="button" data-theme-choice="contrast" aria-pressed="false">Contraste</button>
                         </div>
                       </div>
                       <div>
-                        <span class="label">Acento (pizarra)</span>
+                        <span class="label">Acento</span>
                         <div class="swatches" id="accent-swatches">
                           <button
                             class="swatch slate is-active"
@@ -3775,6 +3789,10 @@
                             type="button"
                             aria-label="Pizarra"
                           ></button>
+                          <button class="swatch copper" data-accent="copper" type="button" aria-label="Cobre"></button>
+                          <button class="swatch indigo" data-accent="indigo" type="button" aria-label="Índigo"></button>
+                          <button class="swatch moss" data-accent="moss" type="button" aria-label="Musgo"></button>
+                          <button class="swatch rose" data-accent="rose" type="button" aria-label="Rosa"></button>
                         </div>
                       </div>
                     </div>

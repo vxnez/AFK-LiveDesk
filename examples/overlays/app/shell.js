@@ -21,12 +21,12 @@ export const INVALID_USERNAME =
   "Ese nombre de usuario de TikTok no es válido. Usa letras, números, puntos y guiones bajos.";
 
 export const THEME_SNIPPET =
-  '<script>try{var t=localStorage.getItem("afklivedesk.theme");if(t&&(t.charCodeAt(0)===123||t.charCodeAt(0)===34))t=JSON.parse(t);if(t&&typeof t==="object")t=t.theme||t.mode||t.name;document.documentElement.dataset.theme=String(t||"dark").toLowerCase()==="light"?"light":"dark"}catch{document.documentElement.dataset.theme="dark"}</script>';
+  '<script>try{var themes={light:1,dark:1,paper:1,midnight:1,forest:1,ember:1,contrast:1};var t=localStorage.getItem("afklivedesk.theme");if(t&&(t.charCodeAt(0)===123||t.charCodeAt(0)===34))t=JSON.parse(t);if(t&&typeof t==="object")t=t.theme||t.mode||t.name;t=String(t||"dark").toLowerCase();if(t==="claro")t="light";if(t==="oscuro"||t==="night"||t==="system"||!themes[t])t="dark";document.documentElement.dataset.theme=t;document.documentElement.dataset.scheme=t==="light"||t==="paper"?"light":"dark"}catch{document.documentElement.dataset.theme="dark";document.documentElement.dataset.scheme="dark"}</script>';
 
 const USERNAME_KEY = "afklivedesk.username";
 const THEME_KEY = "afklivedesk.theme";
 const APP_AUDIO_KEY = "afklivedesk.appAudio";
-const THEMES = ["light", "dark"];
+const THEMES = ["light", "dark", "paper", "midnight", "forest", "ember", "contrast"];
 const PLAYER_OFFLINE_MS = 5000;
 const PLAYER_POLL_MS = 1000;
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -672,12 +672,18 @@ export function normalizeTheme(value) {
       }
     }
     const lower = trimmed.toLowerCase();
-    return lower === "light" || lower === "claro" ? "light" : "dark";
+    if (lower === "claro") return "light";
+    if (lower === "oscuro" || lower === "night") return "dark";
+    return THEMES.includes(lower) ? lower : "dark";
   }
   if (value && typeof value === "object") {
     return normalizeTheme(value.theme ?? value.mode ?? value.name);
   }
   return "dark";
+}
+
+function themeScheme(theme) {
+  return theme === "light" || theme === "paper" ? "light" : "dark";
 }
 
 export function getTheme() {
@@ -696,6 +702,7 @@ export function getTheme() {
 function applyTheme(theme) {
   const resolved = normalizeTheme(theme);
   document.documentElement.dataset.theme = resolved;
+  document.documentElement.dataset.scheme = themeScheme(resolved);
   emit("theme", resolved);
   window.dispatchEvent(new CustomEvent("afklivedesk:theme", { detail: resolved }));
   const colors = themeColors();
@@ -730,7 +737,7 @@ function withThemeCrossfade(fn) {
 }
 
 export function setTheme(theme) {
-  if (theme !== "light" && theme !== "dark") {
+  if (!THEMES.includes(theme)) {
     throw new Error(`Unknown theme: ${theme}`);
   }
   const next = normalizeTheme(theme);

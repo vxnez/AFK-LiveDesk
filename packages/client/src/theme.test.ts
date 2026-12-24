@@ -36,7 +36,7 @@ const SNIPPET_MARKERS = [
   'localStorage.getItem("afklivedesk.theme")',
   "t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34",
   "t.theme || t.mode || t.name",
-  'String(t || "dark").toLowerCase() === "light" ? "light" : "dark"',
+  'document.documentElement.dataset.scheme = t === "light" || t === "paper" ? "light" : "dark"',
 ];
 
 const LEGACY_BRIGHT_COLORS = [
@@ -69,7 +69,7 @@ const LEGACY_BRIGHT_COLORS = [
   "#7fdcff",
 ];
 
-type NormalizeTheme = (value: unknown) => "light" | "dark";
+type NormalizeTheme = (value: unknown) => string;
 
 const loadNormalizeTheme = async (): Promise<NormalizeTheme> => {
   const shell = await readRepoFile("examples/overlays/app/shell.js");
@@ -77,7 +77,9 @@ const loadNormalizeTheme = async (): Promise<NormalizeTheme> => {
   const end = shell.indexOf("export function getTheme");
   if (start < 0 || end <= start) throw new Error("normalizeTheme not found in shell.js");
   const code = shell.slice(start, end).replace("export function normalizeTheme", "function normalizeTheme");
-  return new Function(`${code}; return normalizeTheme;`)() as NormalizeTheme;
+  return new Function(
+    `const THEMES = ["light", "dark", "paper", "midnight", "forest", "ember", "contrast"];\n${code}; return normalizeTheme;`,
+  )() as NormalizeTheme;
 };
 
 const luminance = (hex: string): number => {
@@ -101,7 +103,7 @@ const contrast = (foreground: string, background: string): number => {
 };
 
 describe("Theme resolution", () => {
-  it("resolves only light/dark with legacy migration and Nocturno as fallback", async () => {
+  it("resolves named themes with legacy migration and Nocturno as fallback", async () => {
     const normalize = await loadNormalizeTheme();
     expect(normalize(undefined)).toBe("dark");
     expect(normalize(null)).toBe("dark");
@@ -123,12 +125,20 @@ describe("Theme resolution", () => {
     expect(normalize({ name: "light" })).toBe("light");
     expect(normalize({ theme: "system" })).toBe("dark");
     expect(normalize(42)).toBe("dark");
+    expect(normalize("forest")).toBe("forest");
+    expect(normalize("paper")).toBe("paper");
+    expect(normalize("midnight")).toBe("midnight");
+    expect(normalize("ember")).toBe("ember");
+    expect(normalize("contrast")).toBe("contrast");
+    expect(normalize({ theme: "forest" })).toBe("forest");
   });
 
-  it("keeps the two-theme API, deterministic events and no OS preference branch", async () => {
+  it("keeps the named-theme API, deterministic events and no OS preference branch", async () => {
     const shell = await readRepoFile("examples/overlays/app/shell.js");
-    expect(shell).toContain('const THEMES = ["light", "dark"];');
-    expect(shell).toContain('if (theme !== "light" && theme !== "dark")');
+    expect(shell).toContain(
+      'const THEMES = ["light", "dark", "paper", "midnight", "forest", "ember", "contrast"];',
+    );
+    expect(shell).toContain("if (!THEMES.includes(theme))");
     expect(shell).toContain("throw new Error(`Unknown theme: ${theme}`);");
     expect(shell).toContain("normalizeTheme(theme)");
     expect(shell).toContain("if (raw != null && raw !== theme)");
@@ -182,7 +192,9 @@ describe("Deterministic page bootstraps and poll options", () => {
     expect(multichatHtml).toContain('data-theme-choice="light" aria-pressed="false">Claro</button>');
     expect(multichatHtml).toContain('data-theme-choice="dark" aria-pressed="true">Oscuro</button>');
     expect(multichatHtml).not.toContain('data-theme-choice="system"');
-    expect(multichatHtml).toContain("Acento (pizarra)");
+    expect(multichatHtml).toContain('<span class="label">Acento</span>');
+    expect(multichatHtml).toContain('data-theme-choice="forest"');
+    expect(multichatHtml).toContain('data-accent="copper"');
     expect(multichatHtml).toMatch(/class="swatch slate is-active"[^>]*data-accent="slate"/);
     expect(multichatHtml).toContain('id="pad-color" type="color" value="#334155"');
     expect(multichatHtml).not.toContain("#6d8bf2");
@@ -197,8 +209,8 @@ describe("Deterministic page bootstraps and poll options", () => {
     expect(pollSchema).not.toContain("Oscuro");
     expect(pollSchema).not.toContain('"system"');
     expect(multichatJs).toContain('placeholder: "#334155"');
-    expect(multichatJs).toContain('accent: "slate"');
-    expect(multichatJs).toContain('document.documentElement.dataset.accent = "slate"');
+    expect(multichatJs).toContain("accent,");
+    expect(multichatJs).toContain("document.documentElement.dataset.accent = accent");
     expect(multichatJs).toContain(
       'const WHEEL_PALETTE = ["#334155", "#475569", "#64748b", "#1e293b", "#475569", "#64748b"];',
     );
@@ -766,7 +778,7 @@ describe("2026 glass UI upgrade", () => {
     const js = await readRepoFile("examples/overlays/app/multichat.js");
     for (const marker of [
       'const THEME_KEY = "afklivedesk.theme";',
-      'const THEMES = ["light", "dark"];',
+      'const THEMES = ["light", "dark", "paper", "midnight", "forest", "ember", "contrast"];',
       "function normalizeTheme(value)",
       "function getTheme()",
       "function applyTheme(theme)",
@@ -788,7 +800,9 @@ describe("2026 glass UI upgrade", () => {
     expect(shell).not.toContain("syncThemeItems");
     expect(shell).not.toContain("mountShell");
     expect(shell).not.toContain('window.addEventListener("afklivedesk:theme", sync');
-    expect(shell).toContain('const THEMES = ["light", "dark"];');
+    expect(shell).toContain(
+      'const THEMES = ["light", "dark", "paper", "midnight", "forest", "ember", "contrast"];',
+    );
     expect(shell).not.toContain("prefers-color-scheme");
   });
 

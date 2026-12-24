@@ -47,7 +47,7 @@ You can also download installers from [GitHub Releases](https://github.com/vxnez
 The dashboard is the view to keep open while you're live. It shows who's live and the room's numbers at the top,
 your chat in the middle, and gifts on the right. Likes, joins and other noise stay out of it.
 
-The desktop interface opens with the **Nocturno** theme by default; the light theme remains available in Settings.
+The desktop interface opens with the **Oscuro** theme by default. Settings also offers Claro, Papel, Medianoche, Bosque, Brasa and Contraste, plus an accent color. The chosen theme, accent, compact chat mode and message timestamps are stored on this computer and restored on launch.
 The saved preference is applied before first paint on the loading screen and dashboard, with a dark fallback if
 storage is unreadable, so there is no initial theme flash. Glass effects are kept to one `backdrop-filter` layer per
 level, and shimmer/pulse animations run as compositor-only transforms and opacity on pseudo-elements.

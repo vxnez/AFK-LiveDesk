@@ -9,9 +9,15 @@
         let t = localStorage.getItem("afklivedesk.theme");
         if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
         if (t && typeof t === "object") t = t.theme || t.mode || t.name;
-        document.documentElement.dataset.theme = String(t || "dark").toLowerCase() === "light" ? "light" : "dark";
+        const themes = { light: 1, dark: 1, paper: 1, midnight: 1, forest: 1, ember: 1, contrast: 1 };
+        t = String(t || "dark").toLowerCase();
+        if (t === "claro") t = "light";
+        if (t === "oscuro" || t === "night" || t === "system" || !themes[t]) t = "dark";
+        document.documentElement.dataset.theme = t;
+        document.documentElement.dataset.scheme = t === "light" || t === "paper" ? "light" : "dark";
       } catch {
         document.documentElement.dataset.theme = "dark";
+        document.documentElement.dataset.scheme = "dark";
       }
     </script>
     <style>
@@ -58,7 +64,8 @@
         --font: "Instrument Sans", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
         --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
       }
-      :root[data-theme="light"] {
+      :root[data-theme="light"],
+      :root[data-scheme="light"] {
         color-scheme: light;
         --bg: #f5f7fa;
         --workspace: #eef2f6;
@@ -221,7 +228,8 @@
         :root {
           --surface-glass: #1a2028;
         }
-        :root[data-theme="light"] {
+        :root[data-theme="light"],
+        :root[data-scheme="light"] {
           --surface-glass: #ffffff;
         }
       }
@@ -229,7 +237,8 @@
         :root {
           --surface-glass: #1a2028;
         }
-        :root[data-theme="light"] {
+        :root[data-theme="light"],
+        :root[data-scheme="light"] {
           --surface-glass: #ffffff;
         }
       }

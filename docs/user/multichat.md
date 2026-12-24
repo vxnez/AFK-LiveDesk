@@ -396,11 +396,13 @@ OBS captura el proceso, así que la ventana del panel puede estar minimizada.
   y espectadores si el canal los informa; YouTube cuenta mensajes, Super Chats
   o Super Stickers y membresías. Los eventos de prueba no suman. Un guion
   significa que esa plataforma no entregó el dato.
-- La interfaz de escritorio abre con el tema **Nocturno**: fondo verde azulado,
-  paneles suaves y acentos turquesa/lima. El tema claro sigue disponible en
-  Configuración; esta preferencia no cambia la apariencia neutra de vidrio de
-  los overlays ni del HUD. La preferencia se aplica antes del primer pintado,
-  con respaldo oscuro si el almacenamiento no se puede leer, para evitar el
+- La interfaz de escritorio abre con el tema **Oscuro** (Nocturno). En
+  Configuración también están Claro, Papel, Medianoche, Bosque, Brasa y
+  Contraste, más el acento Pizarra, Cobre, Índigo, Musgo o Rosa. Tema, acento,
+  modo compacto y hora de los mensajes se guardan en este equipo y se
+  recuperan al abrir la app. Esa preferencia no cambia la apariencia neutra de
+  vidrio de los overlays ni del HUD. Se aplica antes del primer pintado, con
+  respaldo oscuro si el almacenamiento no se puede leer, para evitar el
   destello de tema inicial.
 - El vidrio usa un solo `backdrop-filter` por nivel en superficies de nivel 1,
   sin filtros apilados; las animaciones de shimmer y pulso usan solo

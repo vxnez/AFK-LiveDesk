@@ -1254,7 +1254,11 @@ hr {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 .appearance-theme {
-  align-self: flex-start;
+  align-self: stretch;
+  flex-wrap: wrap;
+}
+.appearance-theme button {
+  flex: 1 1 auto;
 }
 .chat-tools {
   display: flex;
@@ -2976,7 +2980,19 @@ input[type="range"].appearance-range::-moz-range-thumb {
   border: 2px solid transparent;
 }
 .swatch.slate {
-  background: var(--color-swatch-slate);
+  background: #165c63;
+}
+.swatch.copper {
+  background: #8a4b12;
+}
+.swatch.indigo {
+  background: #3d4f8a;
+}
+.swatch.moss {
+  background: #2f6b45;
+}
+.swatch.rose {
+  background: #8d3d55;
 }
 .swatch.violet {
   background: var(--color-swatch-violet);
@@ -5733,7 +5749,8 @@ select {
   background-position: right 10px center;
   background-size: 12px 12px;
 }
-:root[data-theme="dark"] select {
+:root[data-theme="dark"] select,
+:root[data-scheme="dark"] select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23a9b5c4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 input[type="range"] {
@@ -5770,7 +5787,8 @@ input[type="checkbox"]:not(.switch-field input):not(.switch-btn input):checked {
   background-color: var(--accent);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
-:root[data-theme="dark"] input[type="checkbox"]:not(.switch-field input):not(.switch-btn input):checked {
+:root[data-theme="dark"] input[type="checkbox"]:not(.switch-field input):not(.switch-btn input):checked,
+:root[data-scheme="dark"] input[type="checkbox"]:not(.switch-field input):not(.switch-btn input):checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23082629' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 input[type="checkbox"]:not(.switch-field input):not(.switch-btn input):focus-visible {

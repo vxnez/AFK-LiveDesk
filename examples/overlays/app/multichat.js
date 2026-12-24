@@ -2492,7 +2492,15 @@
     setHomeInput("obs-url-input", settings.obs.url || "ws://127.0.0.1:4455");
     $("obs-autoconnect").checked = settings.obs.autoConnect === true;
     $("obs-password").placeholder = settings.obs.hasPassword ? "Contraseña guardada" : "Sin contraseña";
-    $("appearance-timestamps").checked = settings.chat.timestamps !== false;
+    let savedAppearance = null;
+    try {
+      savedAppearance = localStorage.getItem("multichat.appearance");
+    } catch {
+      savedAppearance = null;
+    }
+    if (savedAppearance == null) {
+      $("appearance-timestamps").checked = settings.chat.timestamps !== false;
+    }
     // Load overlay appearance from server settings
     const appearance = settings.obs?.appearance || {};
     state.overlayProfiles = hydrateOverlayProfiles(appearance, settings.obs?.overlayProfiles);
@@ -5394,7 +5402,9 @@
 
   // ---------- Appearance ----------
   const THEME_KEY = "afklivedesk.theme";
-  const THEMES = ["light", "dark"];
+  const THEMES = ["light", "dark", "paper", "midnight", "forest", "ember", "contrast"];
+  const ACCENTS = ["slate", "copper", "indigo", "moss", "rose"];
+  const APPEARANCE_KEY = "multichat.appearance";
 
   function normalizeTheme(value) {
     if (typeof value === "string") {
@@ -5408,12 +5418,31 @@
         }
       }
       const lower = trimmed.toLowerCase();
-      return lower === "light" || lower === "claro" ? "light" : "dark";
+      if (lower === "claro") return "light";
+      if (lower === "oscuro" || lower === "night") return "dark";
+      return THEMES.includes(lower) ? lower : "dark";
     }
     if (value && typeof value === "object") {
       return normalizeTheme(value.theme ?? value.mode ?? value.name);
     }
     return "dark";
+  }
+
+  function themeScheme(theme) {
+    return theme === "light" || theme === "paper" ? "light" : "dark";
+  }
+
+  function normalizeAccent(value) {
+    const accent = String(value || "slate").toLowerCase();
+    return ACCENTS.includes(accent) ? accent : "slate";
+  }
+
+  function readAppearance() {
+    try {
+      return JSON.parse(localStorage.getItem(APPEARANCE_KEY) || "{}") || {};
+    } catch {
+      return {};
+    }
   }
 
   function getTheme() {
@@ -5457,6 +5486,7 @@
   function applyTheme(theme) {
     const resolved = normalizeTheme(theme);
     document.documentElement.dataset.theme = resolved;
+    document.documentElement.dataset.scheme = themeScheme(resolved);
     window.dispatchEvent(new CustomEvent("afklivedesk:theme", { detail: resolved }));
     window.dispatchEvent(new CustomEvent("afklivedesk:theme-resolved", { detail: themeColors() }));
   }
@@ -5507,18 +5537,28 @@
   });
   syncThemeChoice();
 
+  function syncAccentChoice(accent) {
+    document.querySelectorAll("#accent-swatches [data-accent]").forEach((button) => {
+      button.classList.toggle("is-active", button.dataset.accent === accent);
+    });
+  }
+
   function applyAppearance() {
+    const accent = normalizeAccent(document.documentElement.dataset.accent);
+    document.documentElement.dataset.accent = accent;
     document.documentElement.dataset.compact = $("appearance-compact").checked ? "1" : "";
     document.documentElement.dataset.hidetimes = $("appearance-timestamps").checked ? "" : "1";
     const appearance = {
-      accent: "slate",
+      accent,
       compact: $("appearance-compact").checked,
+      timestamps: $("appearance-timestamps").checked,
     };
     try {
-      localStorage.setItem("multichat.appearance", JSON.stringify(appearance));
+      localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance));
     } catch {
       /* private mode */
     }
+    syncAccentChoice(accent);
     renderChat();
   }
 
@@ -5526,10 +5566,7 @@
   $("appearance-timestamps").addEventListener("change", applyAppearance);
   document.querySelectorAll("#accent-swatches [data-accent]").forEach((button) => {
     button.addEventListener("click", () => {
-      document.documentElement.dataset.accent = "slate";
-      document
-        .querySelectorAll("#accent-swatches [data-accent]")
-        .forEach((other) => other.classList.toggle("is-active", other === button));
+      document.documentElement.dataset.accent = normalizeAccent(button.dataset.accent);
       applyAppearance();
     });
   });
@@ -11385,19 +11422,19 @@
     syncThemeChoice();
     // Restore appearance toggles from localStorage.
     try {
-      const saved = JSON.parse(localStorage.getItem("multichat.appearance") || "{}");
+      const saved = readAppearance();
       $("appearance-compact").checked = saved.compact === true;
       $("appearance-timestamps").checked = saved.timestamps !== false;
-      document.documentElement.dataset.accent = "slate";
-      document.querySelectorAll("#accent-swatches [data-accent]").forEach((button) => {
-        button.classList.toggle("is-active", button.dataset.accent === "slate");
-      });
+      document.documentElement.dataset.accent = normalizeAccent(saved.accent);
+      document.documentElement.dataset.compact = saved.compact === true ? "1" : "";
+      document.documentElement.dataset.hidetimes = saved.timestamps === false ? "1" : "";
+      syncAccentChoice(document.documentElement.dataset.accent);
     } catch {
       /* ignore */
     }
-    applyAppearance();
     await loadStatus();
     await loadSettings();
+    applyAppearance();
     void window.AFKUpdateNotice?.init({ onDetails: () => showView("updates") });
     await loadHistory();
     await loadEventCatalog();

@@ -216,6 +216,239 @@
   --color-swatch-green: #94a3b8;
 }
 
+/* Additional dashboard themes. Claro and Oscuro stay the base palettes above. */
+:root[data-theme="paper"] {
+  color-scheme: light;
+  --color-action: #6b4f32;
+  --color-action-hover: #573f28;
+  --color-action-active: #463320;
+  --color-on-action: #fffaf3;
+  --color-bg: #f3efe6;
+  --color-bg-elevated: #ebe4d6;
+  --color-workspace: #ebe4d6;
+  --color-surface: #fbf8f2;
+  --color-surface-raised: #f7f1e6;
+  --color-surface-overlay: #fffdf8;
+  --color-surface-sunken: #e7dfd0;
+  --color-surface-field: #fffdf8;
+  --color-border: #d9cdb8;
+  --color-border-strong: #8a7a64;
+  --color-control-border: #8a7a64;
+  --color-text: #1c1915;
+  --color-text-muted: #4d453b;
+  --color-text-faint: #655c50;
+  --color-text-disabled: #7a7166;
+  --color-icon: #3d342b;
+  --color-icon-muted: #5c5348;
+  --color-focus-ring: #6b4f32;
+  --color-accent: #6b4f32;
+  --color-accent-strong: #573f28;
+  --color-accent-soft: #efe4d4;
+  --color-accent-contrast: #fffaf3;
+  --color-hover: rgba(28, 25, 21, 0.05);
+  --color-press: #e4d9c6;
+  --surface-glass: rgba(251, 248, 242, 0.9);
+  --surface-glass-strong: rgba(255, 253, 248, 0.96);
+  --border-glass: rgba(28, 25, 21, 0.1);
+  --color-swatch-slate: #6b4f32;
+}
+
+:root[data-theme="midnight"] {
+  color-scheme: dark;
+  --color-bg: #0b1020;
+  --color-bg-elevated: #10182c;
+  --color-workspace: #10182c;
+  --color-surface: #151d33;
+  --color-surface-raised: #1c2742;
+  --color-surface-overlay: #24304d;
+  --color-surface-sunken: #0d1426;
+  --color-surface-field: #0e1528;
+  --color-border: #2c3a5c;
+  --color-border-strong: #7d8db3;
+  --color-control-border: #7d8db3;
+  --color-text: #e8eefc;
+  --color-text-muted: #b7c3de;
+  --color-text-faint: #93a2c2;
+  --color-icon: #c5d0ea;
+  --color-icon-muted: #93a2c2;
+  --color-press: #24304d;
+  --surface-glass: rgba(21, 29, 51, 0.88);
+  --surface-glass-strong: rgba(28, 39, 66, 0.96);
+  --border-glass: rgba(232, 238, 252, 0.1);
+}
+
+:root[data-theme="forest"] {
+  color-scheme: dark;
+  --color-bg: #101612;
+  --color-bg-elevated: #151c17;
+  --color-workspace: #151c17;
+  --color-surface: #1a231c;
+  --color-surface-raised: #223028;
+  --color-surface-overlay: #2a3a30;
+  --color-surface-sunken: #121814;
+  --color-surface-field: #141b16;
+  --color-border: #314338;
+  --color-border-strong: #7f9788;
+  --color-control-border: #7f9788;
+  --color-text: #e7f0e8;
+  --color-text-muted: #b5c7ba;
+  --color-text-faint: #93a89a;
+  --color-icon: #c5d6ca;
+  --color-icon-muted: #93a89a;
+  --color-press: #2a3a30;
+  --surface-glass: rgba(26, 35, 28, 0.88);
+  --surface-glass-strong: rgba(34, 48, 40, 0.96);
+  --border-glass: rgba(231, 240, 232, 0.1);
+}
+
+:root[data-theme="ember"] {
+  color-scheme: dark;
+  --color-bg: #16110e;
+  --color-bg-elevated: #1d1612;
+  --color-workspace: #1d1612;
+  --color-surface: #241b16;
+  --color-surface-raised: #2e221c;
+  --color-surface-overlay: #3a2b23;
+  --color-surface-sunken: #181310;
+  --color-surface-field: #1a1411;
+  --color-border: #4a372c;
+  --color-border-strong: #a88b78;
+  --color-control-border: #a88b78;
+  --color-text: #f6efe8;
+  --color-text-muted: #d2c0b2;
+  --color-text-faint: #b39d8d;
+  --color-icon: #e4d3c6;
+  --color-icon-muted: #b39d8d;
+  --color-press: #3a2b23;
+  --surface-glass: rgba(36, 27, 22, 0.88);
+  --surface-glass-strong: rgba(46, 34, 28, 0.96);
+  --border-glass: rgba(246, 239, 232, 0.1);
+}
+
+:root[data-theme="contrast"] {
+  color-scheme: dark;
+  --color-bg: #000000;
+  --color-bg-elevated: #0a0a0a;
+  --color-workspace: #0a0a0a;
+  --color-surface: #111111;
+  --color-surface-raised: #1a1a1a;
+  --color-surface-overlay: #222222;
+  --color-surface-sunken: #050505;
+  --color-surface-field: #000000;
+  --color-border: #f5f5f5;
+  --color-border-strong: #ffffff;
+  --color-control-border: #ffffff;
+  --color-text: #ffffff;
+  --color-text-muted: #f0f0f0;
+  --color-text-faint: #d6d6d6;
+  --color-text-disabled: #a3a3a3;
+  --color-icon: #ffffff;
+  --color-icon-muted: #e5e5e5;
+  --color-press: #2a2a2a;
+  --color-hover: rgba(255, 255, 255, 0.12);
+  --surface-glass: #111111;
+  --surface-glass-strong: #161616;
+  --border-glass: #ffffff;
+}
+
+:root[data-scheme="light"][data-accent="copper"] {
+  --color-action: #8a4b12;
+  --color-action-hover: #733e0e;
+  --color-action-active: #5c320b;
+  --color-on-action: #fff8f0;
+  --color-focus-ring: #8a4b12;
+  --color-accent: #8a4b12;
+  --color-accent-strong: #733e0e;
+  --color-accent-soft: #f6eadc;
+  --color-accent-contrast: #fff8f0;
+  --color-swatch-slate: #8a4b12;
+}
+:root[data-scheme="light"][data-accent="indigo"] {
+  --color-action: #3d4f8a;
+  --color-action-hover: #334273;
+  --color-action-active: #2a365e;
+  --color-on-action: #f7f8ff;
+  --color-focus-ring: #3d4f8a;
+  --color-accent: #3d4f8a;
+  --color-accent-strong: #334273;
+  --color-accent-soft: #e6e9f6;
+  --color-accent-contrast: #f7f8ff;
+  --color-swatch-slate: #3d4f8a;
+}
+:root[data-scheme="light"][data-accent="moss"] {
+  --color-action: #2f6b45;
+  --color-action-hover: #275a3a;
+  --color-action-active: #1f4830;
+  --color-on-action: #f4fbf6;
+  --color-focus-ring: #2f6b45;
+  --color-accent: #2f6b45;
+  --color-accent-strong: #275a3a;
+  --color-accent-soft: #e3f0e8;
+  --color-accent-contrast: #f4fbf6;
+  --color-swatch-slate: #2f6b45;
+}
+:root[data-scheme="light"][data-accent="rose"] {
+  --color-action: #8d3d55;
+  --color-action-hover: #763247;
+  --color-action-active: #5f2839;
+  --color-on-action: #fff7f9;
+  --color-focus-ring: #8d3d55;
+  --color-accent: #8d3d55;
+  --color-accent-strong: #763247;
+  --color-accent-soft: #f6e6eb;
+  --color-accent-contrast: #fff7f9;
+  --color-swatch-slate: #8d3d55;
+}
+
+:root[data-scheme="dark"][data-accent="copper"] {
+  --color-action: #e0b07a;
+  --color-action-hover: #ebc49a;
+  --color-action-active: #c9965c;
+  --color-on-action: #2a1b0c;
+  --color-focus-ring: #e0b07a;
+  --color-accent: #e0b07a;
+  --color-accent-strong: #ebc49a;
+  --color-accent-soft: rgba(224, 176, 122, 0.16);
+  --color-accent-contrast: #2a1b0c;
+  --color-swatch-slate: #e0b07a;
+}
+:root[data-scheme="dark"][data-accent="indigo"] {
+  --color-action: #a8b4e0;
+  --color-action-hover: #c0c8ea;
+  --color-action-active: #8e9bd0;
+  --color-on-action: #14182c;
+  --color-focus-ring: #a8b4e0;
+  --color-accent: #a8b4e0;
+  --color-accent-strong: #c0c8ea;
+  --color-accent-soft: rgba(168, 180, 224, 0.16);
+  --color-accent-contrast: #14182c;
+  --color-swatch-slate: #a8b4e0;
+}
+:root[data-scheme="dark"][data-accent="moss"] {
+  --color-action: #9dceb0;
+  --color-action-hover: #b5dcc4;
+  --color-action-active: #84b898;
+  --color-on-action: #102016;
+  --color-focus-ring: #9dceb0;
+  --color-accent: #9dceb0;
+  --color-accent-strong: #b5dcc4;
+  --color-accent-soft: rgba(157, 206, 176, 0.16);
+  --color-accent-contrast: #102016;
+  --color-swatch-slate: #9dceb0;
+}
+:root[data-scheme="dark"][data-accent="rose"] {
+  --color-action: #e0a3b4;
+  --color-action-hover: #ebb8c5;
+  --color-action-active: #cc8b9e;
+  --color-on-action: #2a1218;
+  --color-focus-ring: #e0a3b4;
+  --color-accent: #e0a3b4;
+  --color-accent-strong: #ebb8c5;
+  --color-accent-soft: rgba(224, 163, 180, 0.16);
+  --color-accent-contrast: #2a1218;
+  --color-swatch-slate: #e0a3b4;
+}
+
 /* Solid fallback where backdrop blur is unsupported or transparency is reduced. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root,
@@ -223,7 +456,8 @@
     --surface-glass: #ffffff;
     --surface-glass-strong: #ffffff;
   }
-  :root[data-theme="dark"] {
+  :root[data-theme="dark"],
+  :root[data-scheme="dark"] {
     --surface-glass: #1a2028;
     --surface-glass-strong: #1e252e;
   }
@@ -234,7 +468,8 @@
     --surface-glass: #ffffff;
     --surface-glass-strong: #ffffff;
   }
-  :root[data-theme="dark"] {
+  :root[data-theme="dark"],
+  :root[data-scheme="dark"] {
     --surface-glass: #1a2028;
     --surface-glass-strong: #1e252e;
   }
@@ -1463,7 +1698,8 @@ a.profile-link:hover {
   background-position: right 10px center;
   cursor: pointer;
 }
-:root[data-theme="dark"] .select {
+:root[data-theme="dark"] .select,
+:root[data-scheme="dark"] .select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23aeb9c8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 .affix {
