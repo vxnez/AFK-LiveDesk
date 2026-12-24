@@ -265,7 +265,8 @@
 }
 .topbar-pills {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
   flex-wrap: wrap;
   justify-content: flex-end;
   min-width: 0;
@@ -274,23 +275,34 @@
 .status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
+  height: 26px;
+  min-height: 26px;
   border: 1px solid var(--border-glass);
-  border-radius: 999px;
-  padding: 6px 11px;
+  border-radius: 7px;
+  padding: 0 8px;
   background: var(--surface-glass);
   color: var(--muted);
   font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
 }
 .status-pill .pill-label {
   color: var(--text);
   font-weight: 600;
 }
+.status-pill .pill-state {
+  font-weight: 500;
+}
 .pill-icon {
-  width: 16px;
-  height: 16px;
+  width: 13px;
+  height: 13px;
   fill: currentColor;
   flex: none;
+}
+.status-pill .dot {
+  width: 6px;
+  height: 6px;
 }
 .status-pill[data-state="connected"] .dot {
   background: var(--success);
@@ -3742,8 +3754,15 @@ input[type="range"] {
     align-items: flex-start;
   }
   .topbar-pills {
-    justify-content: flex-start;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-content: stretch;
+    align-items: center;
     width: 100%;
+  }
+  .topbar-pills .status-pill {
+    width: 100%;
+    justify-content: flex-start;
   }
   .chat-shell {
     height: calc(100dvh - 190px);
@@ -5778,11 +5797,12 @@ input[type="range"].appearance-range:focus-visible {
   padding: 18px 28px 16px;
 }
 .topbar-pills {
-  gap: 8px;
+  gap: 6px;
 }
 .status-pill {
-  min-height: 30px;
-  padding: 0 12px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
   font-weight: 500;
   transition:
     border-color 0.15s ease,
@@ -6980,7 +7000,9 @@ label.check:has(input[type="checkbox"]:checked) {
     padding: 12px 12px 10px;
   }
   .status-pill {
-    padding: 6px 9px;
+    height: 26px;
+    min-height: 26px;
+    padding: 0 7px;
   }
   .config-layout {
     gap: 12px;
