@@ -2977,7 +2977,7 @@ input[type="range"].appearance-range::-moz-range-thumb {
   width: 30px;
   height: 30px;
   border-radius: var(--radius-sm);
-  border: 2px solid transparent;
+  border: 2px solid color-mix(in srgb, var(--color-text) 42%, transparent);
 }
 .swatch.slate {
   background: #165c63;
@@ -2993,6 +2993,21 @@ input[type="range"].appearance-range::-moz-range-thumb {
 }
 .swatch.rose {
   background: #8d3d55;
+}
+:root[data-scheme="dark"] .swatch.slate {
+  background: #85ced1;
+}
+:root[data-scheme="dark"] .swatch.copper {
+  background: #e0b07a;
+}
+:root[data-scheme="dark"] .swatch.indigo {
+  background: #a8b4e0;
+}
+:root[data-scheme="dark"] .swatch.moss {
+  background: #9dceb0;
+}
+:root[data-scheme="dark"] .swatch.rose {
+  background: #e0a3b4;
 }
 .swatch.violet {
   background: var(--color-swatch-violet);
@@ -5940,10 +5955,10 @@ label.check:has(input[type="checkbox"]:checked) {
   color: var(--text);
 }
 .config-tabs button.is-active {
-  background: var(--accent-soft);
-  color: var(--text);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
 }
 .config-tabs button:hover svg,
 .config-tabs button.is-active svg {

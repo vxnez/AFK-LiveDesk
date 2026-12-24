@@ -146,7 +146,8 @@
 /* ================================================================
  * L1 semantic tokens: dark (Nocturno, default)
  * ================================================================ */
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+:root[data-scheme="dark"] {
   color-scheme: dark;
   --color-action: #85ced1;
   --color-action-hover: #a5dde0;
@@ -1328,6 +1329,10 @@ a.profile-link:hover {
 @media (max-width: 860px) {
   .app {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* El dashboard usa .sidebar, no #sidebar: conserva un riel izquierdo en vez de apilar. */
+  .app:has(> .sidebar) {
+    grid-template-columns: var(--sidebar-rail-width) minmax(0, 1fr);
   }
   #sidebar {
     position: fixed;
