@@ -8411,8 +8411,29 @@
     stopUpdatesPoll();
     panel.replaceChildren();
 
-    // ---- fila de control: canal + buscar ----
+    const PUBLISHER = "vxnez";
+    const CHANNEL_LABEL = { stable: "Estable", canary: "Canary" };
     let lastDownload = null;
+    let installedVersion = state.serverVersion || "";
+    const lastChecks = { stable: null, canary: null };
+
+    const facts = el("dl", "update-facts");
+    const versionValue = el("dd", "", installedVersion ? labelInstalled(installedVersion) : "Consultando…");
+    const channelValue = el("dd", "", installedChannelText(installedVersion));
+    const publisherValue = el("dd");
+    const publisherLink = el("a", "", PUBLISHER);
+    publisherLink.href = `https://github.com/${PUBLISHER}`;
+    publisherLink.target = "_blank";
+    publisherLink.rel = "noreferrer";
+    publisherValue.append(publisherLink);
+    const followedValue = el("dd", "", followedChannel() === "canary" ? "Canary" : "Estable");
+    facts.append(
+      fact("Versión instalada", versionValue),
+      fact("Canal de la instalación", channelValue),
+      fact("Cuenta que publica", publisherValue),
+      fact("Canal que sigues", followedValue),
+    );
+
     const controls = el("div", "update-controls");
     const channelLabel = el("label", "field-label", "Canal de actualizaciones");
     const channel = document.createElement("select");
@@ -8428,36 +8449,147 @@
       option.textContent = label;
       channel.appendChild(option);
     }
-    channel.value = state.settings && state.settings.updateChannel === "canary" ? "canary" : "stable";
-    const channelBadge = el("span", "badge update-channel-badge", channel.value === "canary" ? "Canary" : "Estable");
+    channel.value = followedChannel();
+    const channelBadge = el("span", "badge update-channel-badge", CHANNEL_LABEL[channel.value] || "Estable");
     const checkMeta = el("p", "update-meta", `Última consulta: ${updateDateTime(state.lastUpdateCheckAt)}`);
-    const checkButton = el("button", "btn btn-small", "Buscar actualizaciones");
+    const checkButton = el("button", "btn btn-small", "Buscar en ambos canales");
     checkButton.type = "button";
     controls.append(channelLabel, channel, channelBadge, checkButton);
 
-    // ---- zona de progreso + resultado ----
+    const switchHost = el("div", "update-switch");
     const progress = el("div", "update-progress");
     progress.hidden = true;
     const progressFill = el("span", "update-progress-fill");
     const progressText = el("span", "update-progress-text", "");
     progress.append(progressFill, progressText);
     const result = el("div", "update-result");
-    panel.append(controls, checkMeta, progress, result);
+    panel.append(facts, controls, checkMeta, switchHost, progress, result);
+
+    function fact(label, value) {
+      const item = el("div");
+      item.append(el("dt", "", label), value);
+      return item;
+    }
+
+    function followedChannel() {
+      return state.settings && state.settings.updateChannel === "canary" ? "canary" : "stable";
+    }
+
+    function channelOfVersion(version) {
+      const text = String(version || "")
+        .trim()
+        .replace(/^v/i, "");
+      if (/^canary-/i.test(text)) return "canary";
+      if (/^stable-/i.test(text)) return "stable";
+      return "";
+    }
+
+    function labelInstalled(version) {
+      const text = String(version || "").trim();
+      if (!text) return "";
+      if (/^v\d/i.test(text) || /^canary-/i.test(text) || /^stable-/i.test(text)) return text;
+      return `v${text}`;
+    }
+
+    function installedChannelText(version) {
+      const text = String(version || "").trim();
+      if (!text) return "Consultando…";
+      const found = channelOfVersion(text);
+      if (found) return CHANNEL_LABEL[found];
+      return `La versión ${labelInstalled(text)} no indica un canal`;
+    }
+
+    function paintInstalled(version) {
+      if (!version) return;
+      installedVersion = version;
+      versionValue.textContent = labelInstalled(version);
+      channelValue.textContent = installedChannelText(version);
+    }
+
+    function channelHasRelease(check) {
+      return Boolean(check && check.latestTag && !(check.error && !check.latestTag));
+    }
+
+    function paintSwitch() {
+      switchHost.replaceChildren();
+      const installed = channelOfVersion(installedVersion);
+      const followed = followedChannel();
+      const notes = [];
+      const actions = el("div", "card-actions wrap");
+      if (!lastChecks.stable && !lastChecks.canary) return;
+
+      for (const target of ["stable", "canary"]) {
+        if (followed === target) continue;
+        const check = lastChecks[target];
+        const button = el("button", "btn btn-small", `Cambiar a ${CHANNEL_LABEL[target]}`);
+        button.type = "button";
+        if (!channelHasRelease(check)) {
+          button.disabled = true;
+          const reason =
+            check && check.error
+              ? check.error
+              : `El canal ${CHANNEL_LABEL[target]} no tiene una versión publicada.`;
+          notes.push(`No se puede cambiar a ${CHANNEL_LABEL[target]}: ${reason}`);
+        } else {
+          button.addEventListener("click", () => void saveFollowedChannel(target, true));
+        }
+        actions.append(button);
+      }
+
+      if (installed === "canary") {
+        notes.unshift(
+          channelHasRelease(lastChecks.stable)
+            ? "Esta instalación es Canary. Puedes cambiar a Estable " +
+              "porque ese canal tiene una versión publicada."
+            : "Esta instalación es Canary. El cambio a Estable queda bloqueado " +
+              "mientras ese canal no tenga una versión publicada.",
+        );
+      } else if (installed === "stable") {
+        notes.unshift(
+          channelHasRelease(lastChecks.canary)
+            ? "Esta instalación es Estable. Puedes cambiar a Canary " +
+              "porque ese canal tiene una versión publicada."
+            : "Esta instalación es Estable. El cambio a Canary queda bloqueado " +
+              "mientras ese canal no tenga una versión publicada.",
+        );
+      } else if (installedVersion) {
+        notes.unshift(
+          "La versión instalada no dice si pertenece a Estable o Canary. " +
+            "Puedes seguir un canal solo si ese canal tiene una versión publicada.",
+        );
+      }
+
+      for (const note of notes) switchHost.append(el("p", "card-note", note));
+      if (actions.childNodes.length) switchHost.append(actions);
+    }
+
+    async function saveFollowedChannel(next, announce) {
+      const data = await api("/api/updates/channel", { method: "PUT", body: { channel: next } });
+      const saved = data.updateChannel === "canary" ? "canary" : "stable";
+      if (state.settings) state.settings.updateChannel = saved;
+      channel.value = saved;
+      channelBadge.textContent = CHANNEL_LABEL[saved];
+      followedValue.textContent = CHANNEL_LABEL[saved];
+      paintSwitch();
+      if (announce) toast(`Canal de actualizaciones: ${CHANNEL_LABEL[saved]}.`, "ok");
+      return saved;
+    }
 
     channel.addEventListener("change", async () => {
-      try {
-        const data = await api("/api/updates/channel", { method: "PUT", body: { channel: channel.value } });
-        if (state.settings) state.settings.updateChannel = data.updateChannel ?? channel.value;
-        channelBadge.textContent = channel.value === "canary" ? "Canary" : "Estable";
-        result.replaceChildren(
-          el(
-            "p",
-            "card-note",
-            `Canal "${data.updateChannel ?? channel.value}" guardado. Pulsa Buscar actualizaciones.`,
-          ),
+      const requested = channel.value === "canary" ? "canary" : "stable";
+      const check = lastChecks[requested];
+      if (check && !channelHasRelease(check)) {
+        channel.value = followedChannel();
+        toast(
+          `No se puede seguir ${CHANNEL_LABEL[requested]}: ese canal no tiene una versión publicada.`,
+          "error",
         );
-        toast(`Canal de actualizaciones: ${data.updateChannel ?? channel.value}.`, "ok");
+        return;
+      }
+      try {
+        await saveFollowedChannel(requested, true);
       } catch (error) {
+        channel.value = followedChannel();
         toast(`No se pudo guardar el canal: ${errorMessage(error)}`, "error");
       }
     });
@@ -8563,7 +8695,8 @@
           el(
             "span",
             "card-note",
-            `Instalador descargado: ${lastDownload.filePath}. Ejecútalo manualmente para actualizar.`,
+            `Instalador descargado: ${lastDownload.filePath}. Ejecútalo manualmente para actualizar. ` +
+              "Instalar ahora solo está disponible en la app de escritorio.",
           ),
         );
         buttonHost.append(wrapper);
@@ -8649,27 +8782,22 @@
 
     /** Muestra una versión sin anteponer `v` cuando ya lleva prefijo (`v0.6.0`, `canary-...` o `stable-...`). */
     function labelVersion(value) {
-      const text = String(value ?? "").trim();
-      if (!text) return "";
-      if (/^v\d/i.test(text) || /^canary-/i.test(text) || /^stable-/i.test(text)) return text;
-      return `v${text}`;
+      return labelInstalled(value);
     }
 
-    function renderCheck(r) {
-      lastDownload = null;
-      setProgress(false);
+    function channelCard(r) {
+      const label = CHANNEL_LABEL[r.channel] || r.channel;
       if (r.error && (!r.latestTag || !r.available)) {
         const card = el("div", "update-card update-error");
-        card.append(el("strong", "", "No se pudo comprobar el canal"), el("p", "", r.error));
-        showCard(card);
-        return;
+        card.append(el("strong", "", `Canal ${label}`), el("p", "", r.error));
+        return card;
       }
       if (!r.available) {
         const card = el("div", "update-card update-latest");
         const head = el("div", "update-latest-head");
         head.append(
           el("span", "update-latest-icon", spriteIcon("mod-check", 12)),
-          el("strong", "", "Ya tienes la última versión disponible"),
+          el("strong", "", `${label}: al día con la versión publicada`),
         );
         card.append(
           head,
@@ -8678,16 +8806,15 @@
             "p",
             "card-note",
             r.latestTag
-              ? `Última versión del canal ${r.channel}: ${labelVersion(r.latestTag)}.`
-              : `El canal ${r.channel} aún no tiene versiones publicadas.`,
+              ? `Última versión del canal ${label}: ${labelVersion(r.latestTag)}.`
+              : `El canal ${label} aún no tiene versiones publicadas.`,
           ),
         );
-        showCard(card);
-        return;
+        return card;
       }
       const card = el("div", "update-card update-available");
       const title = el("div", "update-card-title");
-      title.append(el("strong", "", `Nueva versión: ${r.latestTag}`));
+      title.append(el("strong", "", `${label}: nueva versión ${r.latestTag}`));
       const published = updateDate(r.publishedAt);
       title.append(
         el(
@@ -8728,12 +8855,16 @@
       if (r.source)
         card.append(el("p", "update-meta", `Origen de la publicación: ${r.source === "gh" ? "GitHub CLI" : "GitHub API"}.`));
       const actions = el("div", "card-actions wrap");
-      const start = el("button", "btn btn-small btn-primary", "Descargar e instalar actualización");
+      const start = el("button", "btn btn-small btn-primary", `Descargar actualización de ${label}`);
       start.type = "button";
       start.addEventListener("click", async () => {
         start.disabled = true;
         try {
-          await withRetry(() => api("/api/updates/install", { method: "POST" }), 1, 800);
+          await withRetry(
+            () => api(`/api/updates/install?channel=${encodeURIComponent(r.channel)}`, { method: "POST" }),
+            1,
+            800,
+          );
           pollInstallStatus(start);
         } catch (error) {
           if (error.status === 409) {
@@ -8745,22 +8876,43 @@
         }
       });
       actions.append(start);
+      if (!window.afklivedeskDesktop) {
+        actions.append(
+          el(
+            "span",
+            "card-note",
+            "La descarga funciona en el navegador. Instalar ahora pide la app de escritorio.",
+          ),
+        );
+      }
       card.append(actions);
-      showCard(card);
+      return card;
     }
 
-    checkButton.addEventListener("click", async () => {
+    function renderBothChecks() {
+      lastDownload = null;
+      setProgress(false);
+      const host = el("div", "update-channel-results");
+      for (const name of ["stable", "canary"]) {
+        const check = lastChecks[name];
+        if (check) host.append(channelCard(check));
+      }
+      showCard(host);
+      paintSwitch();
+    }
+
+    async function checkBothChannels() {
       checkButton.disabled = true;
-      showCard(el("p", "card-note", "Consultando GitHub…"));
+      showCard(el("p", "card-note", "Consultando Estable y Canary en GitHub…"));
       try {
-        const result = await withRetry(() =>
-          api(`/api/updates/check?channel=${encodeURIComponent(channel.value)}`),
+        // El servidor rechaza una segunda comprobación mientras la primera sigue abierta.
+        lastChecks.stable = await withRetry(() => api("/api/updates/check?channel=stable"));
+        lastChecks.canary = await withRetry(() => api("/api/updates/check?channel=canary"));
+        paintInstalled(
+          lastChecks.stable.currentVersion || lastChecks.canary.currentVersion || installedVersion,
         );
         state.lastUpdateCheckAt = Date.now();
-        renderCheck(result);
-        if (result && !result.available && !result.error) {
-          toast(`Ya tienes la última versión disponible (${labelVersion(result.currentVersion)}).`, "ok");
-        }
+        renderBothChecks();
       } catch (error) {
         state.lastUpdateCheckAt = Date.now();
         showCard(
@@ -8770,15 +8922,12 @@
         checkMeta.textContent = `Última consulta: ${updateDateTime(state.lastUpdateCheckAt)}`;
         checkButton.disabled = false;
       }
-    });
+    }
+
+    checkButton.addEventListener("click", () => void checkBothChannels());
 
     // Al abrir el panel se retoma una descarga en curso: el servidor conserva el estado,
     // así que no hay que obligar al usuario a volver a pulsar nada.
-    const idleHint = el(
-      "p",
-      "card-note",
-      "Elige el canal y pulsa «Buscar actualizaciones» para comparar con GitHub.",
-    );
     try {
       const current = await api("/api/updates/status");
       if (current.status === "downloaded") {
@@ -8812,9 +8961,9 @@
         return;
       }
     } catch {
-      // Sin respuesta del estado: se muestra la pista normal; Buscar dará el error real.
+      // Sin respuesta del estado: la consulta de canales dará el error real.
     }
-    showCard(idleHint);
+    await checkBothChannels();
   }
 
   // ---------- Panel Interactividad: encuestas y ruleta ----------

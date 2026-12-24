@@ -50,12 +50,13 @@ medios subidos, reglas, credenciales de Twitch y ajustes del HUD.
 
 **Configuración → Actualizaciones** gestiona el ciclo completo sin abrir el navegador:
 
-1. Elige el canal: **Estable** (releases `stable-*` oficiales) o **Canary** (pre-releases
-   `canary-*` que salen de `bun run release:canary`). Los tags siguen
-   `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>`. La elección se guarda con el resto de ajustes.
-2. Pulsa **Buscar actualizaciones**. El panel muestra si estás al día o, si hay
-   novedad, la etiqueta, la fecha y las notas del release de GitHub.
-3. Con una actualización disponible, pulsa **Descargar e instalar actualización**:
+1. El panel muestra la versión instalada, el canal de esa versión cuando el tag lo
+   indica (`canary-*` o `stable-*`) y la cuenta de GitHub que publica, `vxnez`.
+2. **Buscar en ambos canales** consulta Estable y Canary. El canal que sigues se
+   guarda con el resto de ajustes y solo se puede cambiar a un canal que ya tenga
+   una versión publicada. Si la instalación es Canary, el cambio a Estable aparece
+   cuando existe un release estable, y al revés.
+3. Con una actualización disponible, pulsa **Descargar actualización** del canal:
    el servidor sidecar descarga el instalador de Windows (NSIS `*-setup.exe`, o MSI
    si no hay exe) a la carpeta temporal del sistema, con barra de progreso en
    porcentaje y MB. Si GitHub publica SHA-256, el servidor lo verifica antes de

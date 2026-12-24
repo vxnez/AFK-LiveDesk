@@ -35,8 +35,10 @@ error; free the port or change the variable.
 
 ## Stable or canary
 
-The app has an in-app updater under **Configuración → Actualizaciones**. Choose **Estable** for official stable
-releases or **Canary** for pre-releases; the app checks GitHub Releases, shows the release notes and verifies the
+The app has an in-app updater under **Configuración → Actualizaciones**. The panel shows the installed version,
+the install channel when the version tag names one, and the GitHub account `vxnez` that publishes the app. **Buscar
+en ambos canales** checks official stable releases and Canary pre-releases. Switching the followed channel is
+allowed only when that channel already has a published release. The app shows the release notes and verifies the
 published SHA-256 digest when available before installing. Release tags follow
 `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` (for example `stable-20261223-1-2-0-c315985-1100` or
 `canary-20261223-1-2-0-c315985-1045`); see [the release runbook](../operations/release.md) for the maintainer flow.
