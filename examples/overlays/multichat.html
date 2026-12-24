@@ -2643,7 +2643,22 @@
                 </article>
               </div>
               <div class="stack obs-studio-panel">
-                <article class="card">
+                <nav
+                  class="obs-panel-tabs"
+                  id="obs-panel-tabs"
+                  aria-label="Secciones del overlay"
+                  role="tablist"
+                  aria-orientation="horizontal"
+                >
+                  <button class="is-active" type="button" role="tab" id="obs-panel-tab-opciones" data-obs-panel-tab="opciones" aria-selected="true" aria-controls="obs-panel-opciones" tabindex="0">Opciones</button>
+                  <button type="button" role="tab" id="obs-panel-tab-colores" data-obs-panel-tab="colores" aria-selected="false" aria-controls="obs-panel-colores" tabindex="-1">Colores</button>
+                  <button type="button" role="tab" id="obs-panel-tab-cristal" data-obs-panel-tab="cristal" aria-selected="false" aria-controls="obs-panel-cristal" tabindex="-1">Cristal</button>
+                  <button type="button" role="tab" id="obs-panel-tab-tamano" data-obs-panel-tab="tamano" aria-selected="false" aria-controls="obs-panel-tamano" tabindex="-1">Tamaño</button>
+                  <button type="button" role="tab" id="obs-panel-tab-presets" data-obs-panel-tab="presets" aria-selected="false" aria-controls="obs-panel-presets" tabindex="-1">Presets</button>
+                  <button type="button" role="tab" id="obs-panel-tab-urls" data-obs-panel-tab="urls" aria-selected="false" aria-controls="obs-panel-urls" tabindex="-1">URLs</button>
+                  <button type="button" role="tab" id="obs-panel-tab-obs" data-obs-panel-tab="obs" aria-selected="false" aria-controls="obs-panel-obs" tabindex="-1">OBS</button>
+                </nav>
+                <article class="card obs-panel-section is-active" id="obs-panel-opciones" data-obs-panel="opciones" role="tabpanel" aria-labelledby="obs-panel-tab-opciones">
                   <div class="card-head">
                     <span class="module-badge tone-coral"
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-external"></use></svg
@@ -2652,8 +2667,8 @@
                     <span class="badge overlay-state-badge" id="obs-overlay-badge" data-customized-badge="chat"></span>
                   </div>
                   <p class="card-note" id="obs-overlay-note">
-                    Opciones y URL solo de este overlay. La apariencia se edita abajo y también queda guardada
-                    solo para él.
+                    Opciones y URL solo de este overlay. La apariencia está en las pestañas Colores, Cristal y
+                    Tamaño, y también queda guardada solo para él.
                   </p>
                   <div class="obs-overlay-url">
                     <code id="obs-overlay-url"></code>
@@ -2664,7 +2679,7 @@
                   </div>
                   <div class="overlay-params" id="overlay-params"></div>
                 </article>
-                <article class="card">
+                <article class="card obs-panel-section" id="obs-panel-colores" data-obs-panel="colores" role="tabpanel" aria-labelledby="obs-panel-tab-colores" hidden>
                   <div class="card-head">
                     <span class="module-badge tone-violet"
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-palette"></use></svg
@@ -2749,7 +2764,11 @@
                         </div>
                       </div>
                     </section>
+                  </div>
+                </article>
 
+                <article class="card obs-panel-section" id="obs-panel-cristal" data-obs-panel="cristal" role="tabpanel" aria-labelledby="obs-panel-tab-cristal" hidden>
+                  <div class="appearance-sections">
                     <section class="appearance-section" aria-labelledby="appearance-glass">
                       <div class="appearance-section-head"><h3 id="appearance-glass">Cristal y Fondo</h3></div>
                       <div class="appearance-range-grid">
@@ -2779,7 +2798,11 @@
                         </div>
                       </div>
                     </section>
+                  </div>
+                </article>
 
+                <article class="card obs-panel-section" id="obs-panel-tamano" data-obs-panel="tamano" role="tabpanel" aria-labelledby="obs-panel-tab-tamano" hidden>
+                  <div class="appearance-sections">
                     <section class="appearance-section" aria-labelledby="appearance-size">
                       <div class="appearance-section-head"><h3 id="appearance-size">Tamaño y Espaciado</h3></div>
                       <div class="appearance-range-grid">
@@ -2810,7 +2833,9 @@
                       </div>
                     </section>
                   </div>
+                </article>
 
+                <article class="card obs-panel-section" id="obs-panel-presets" data-obs-panel="presets" role="tabpanel" aria-labelledby="obs-panel-tab-presets" hidden>
                   <!-- Legacy compact appearance controls; replaced by appearance-sections above. -->
                   <!--
                   <div class="ov-group">Opacidad</div>
@@ -3283,7 +3308,7 @@
                   </div>
                 </article>
 
-                <article class="card">
+                <article class="card obs-panel-section" id="obs-panel-urls" data-obs-panel="urls" role="tabpanel" aria-labelledby="obs-panel-tab-urls" hidden>
                   <div class="card-head">
                     <span class="module-badge tone-coral"
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-external"></use></svg
@@ -3297,7 +3322,7 @@
                   <div class="url-list" id="overlay-urls"></div>
                 </article>
 
-                <details class="card obs-connection-details">
+                <details class="card obs-connection-details obs-panel-section" id="obs-panel-obs" data-obs-panel="obs" role="tabpanel" aria-labelledby="obs-panel-tab-obs" hidden open>
                   <summary class="card-head">
                     <span class="module-badge tone-azure"
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-link"></use></svg

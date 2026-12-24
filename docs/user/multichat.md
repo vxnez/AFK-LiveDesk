@@ -295,7 +295,9 @@ Además de las rutas de audio, hay dos integraciones independientes:
 
 1. **Overlays por navegador**: las URLs clásicas de chat, alertas, objetivo,
    ranking y acciones siguen funcionando como Browser Source. Están disponibles
-   en **OBS Studio**, eligiendo cada overlay, y en la documentación de overlays. El
+   en **OBS Studio**, eligiendo cada overlay, y en la documentación de overlays.
+   La columna derecha usa las pestañas **Opciones**, **Colores**, **Cristal**,
+   **Tamaño**, **Presets**, **URLs** y **OBS**; solo se muestra una a la vez. El
    overlay de alertas conecta solo al streamer real que el servidor está
    observando (los eventos falsos del demo solo llegan con `?demo=1` o
    `?username=demo`). Los botones **Saltar alerta** y **Saltar todas**, en la

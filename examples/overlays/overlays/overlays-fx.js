@@ -694,10 +694,16 @@ export function syncOverlayAppearanceFromServer(onAppearanceChange) {
         return;
       }
       // The server sends appearance in snapshots, status pushes and settings.update.
-      const statusAppearance =
+      const statusObs =
         msg && (msg.type === "snapshot" || msg.type === "status") && msg.status && msg.status.obs
-          ? msg.status.obs.appearance
+          ? msg.status.obs
           : undefined;
+      const statusAppearance = statusObs
+        ? {
+            ...statusObs.appearance,
+            ...(statusObs.overlayProfiles ? { overlayProfiles: statusObs.overlayProfiles } : {}),
+          }
+        : undefined;
       const settingsAppearance =
         msg && msg.type === "settings.update"
           ? msg.appearance ?? msg.settings?.obs?.appearance

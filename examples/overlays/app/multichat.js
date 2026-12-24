@@ -6170,6 +6170,26 @@
     setOverlayPreviewSrc(url);
   }
 
+  function selectObsPanelTab(tab, options = {}) {
+    const tabs = [...document.querySelectorAll("#obs-panel-tabs [data-obs-panel-tab]")];
+    const target = tabs.find((button) => button.dataset.obsPanelTab === tab) || tabs[0];
+    if (!target) return;
+    const name = target.dataset.obsPanelTab;
+    tabs.forEach((button) => {
+      const active = button === target;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+      button.tabIndex = active ? 0 : -1;
+    });
+    document.querySelectorAll("[data-obs-panel]").forEach((panel) => {
+      const active = panel.dataset.obsPanel === name;
+      panel.classList.toggle("is-active", active);
+      panel.hidden = !active;
+    });
+    if (options.focus) target.focus();
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
   function renderSelectedOverlayPanel() {
     const def = overlayDefinition(state.obsPreviewOverlay || "chat");
     if (!def) return;
@@ -6177,7 +6197,9 @@
     if (title) title.textContent = def.label;
     const note = $("obs-overlay-note");
     if (note) {
-      note.textContent = `${def.description} Estas opciones y la URL pertenecen solo a ${def.label}.`;
+      note.textContent =
+        `${def.description} Estas opciones y la URL pertenecen solo a ${def.label}.` +
+        " La apariencia está en Colores, Cristal y Tamaño.";
     }
     const previewName = $("obs-preview-name");
     if (previewName) previewName.textContent = def.label;
@@ -6384,6 +6406,22 @@
       $("obs-overlay-copy")?.addEventListener("click", copySelectedOverlayUrl);
       $("obs-open-url")?.addEventListener("click", openSelectedOverlayUrl);
       $("obs-overlay-open")?.addEventListener("click", openSelectedOverlayUrl);
+      document.querySelectorAll("#obs-panel-tabs [data-obs-panel-tab]").forEach((button) => {
+        button.addEventListener("click", () => selectObsPanelTab(button.dataset.obsPanelTab));
+        button.addEventListener("keydown", (event) => {
+          const tabs = [...document.querySelectorAll("#obs-panel-tabs [data-obs-panel-tab]")];
+          const index = tabs.indexOf(button);
+          let next = -1;
+          if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+          else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+          else if (event.key === "Home") next = 0;
+          else if (event.key === "End") next = tabs.length - 1;
+          if (next < 0) return;
+          event.preventDefault();
+          const nextTab = tabs[next];
+          if (nextTab) selectObsPanelTab(nextTab.dataset.obsPanelTab, { focus: true });
+        });
+      });
 
       // Per-property reset buttons on each dashboard card + the global "Restablecer todo".
       for (const config of APPEARANCE_RANGE_CONFIG) {
@@ -7147,6 +7185,7 @@
       customize.type = "button";
       customize.addEventListener("click", () => {
         setOverlayPreview(def.id);
+        selectObsPanelTab("opciones");
         $("obs-overlay-title")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
       actions.append(copy, open, customize);
