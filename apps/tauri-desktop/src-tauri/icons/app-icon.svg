@@ -1,19 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <!-- AfkLiveDesk Multichat — emblema: burbujas de chat multipunto + señal en vivo. Colores solidos, sin degradados. -->
-  <rect width="512" height="512" rx="112" fill="#0b0e13"/>
-  <!-- Senal de directo (esquina superior derecha) -->
-  <path d="M296 128A96 96 0 0 1 392 32" fill="none" stroke="#9146ff" stroke-width="28" stroke-linecap="round"/>
-  <path d="M322 128a70 70 0 0 1 70-70" fill="none" stroke="#53fc18" stroke-width="28" stroke-linecap="round"/>
-  <circle cx="388" cy="124" r="26" fill="#ff0050"/>
-  <!-- Burbuja principal de chat -->
-  <path d="M120 348v60l58-60z" fill="#00f2ea" stroke="#0b0e13" stroke-width="12"/>
-  <rect x="84" y="176" width="248" height="176" rx="44" fill="#00f2ea" stroke="#0b0e13" stroke-width="12"/>
-  <circle cx="148" cy="264" r="20" fill="#071011"/>
-  <circle cx="208" cy="264" r="20" fill="#071011"/>
-  <circle cx="268" cy="264" r="20" fill="#071011"/>
-  <!-- Burbuja secundaria (multichat) -->
-  <path d="M404 436v40l-44-40z" fill="#ff0050" stroke="#0b0e13" stroke-width="12"/>
-  <rect x="252" y="308" width="196" height="132" rx="38" fill="#ff0050" stroke="#0b0e13" stroke-width="12"/>
-  <circle cx="316" cy="374" r="18" fill="#ffffff"/>
-  <circle cx="384" cy="374" r="18" fill="#ffffff"/>
+  <!-- AFK LiveDesk — multichat mark: four platform chat bubbles, no single-platform palette. -->
+  <rect width="512" height="512" rx="112" fill="#12151c"/>
+  <path d="M118 168c0-42 38-74 92-74s92 32 92 74-38 74-92 74c-12 0-24-2-34-6l-42 28 12-40c-18-14-28-32-28-56z" fill="#9146ff"/>
+  <path d="M250 214c0-40 36-70 86-70s86 30 86 70-36 70-86 70c-11 0-22-2-32-5l-40 26 12-38c-16-13-26-30-26-53z" fill="#3dcc6e"/>
+  <path d="M78 292c0-38 34-68 82-68s82 30 82 68-34 68-82 68c-10 0-20-2-30-5l-38 26 11-36c-16-13-25-29-25-53z" fill="#e23b4a"/>
+  <path d="M214 338c0-32 30-56 72-56s72 24 72 56-30 56-72 56c-9 0-18-1-26-4l-34 22 10-32c-14-11-22-25-22-42z" fill="#f4f6f8"/>
 </svg>
