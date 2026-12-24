@@ -111,13 +111,34 @@
 .app[data-sidebar="closed"] .nav-cat {
   padding-top: 0;
   border-top: 0;
-  gap: 2px;
+  gap: 0;
+  margin: 0 0 var(--space-2);
 }
 .app[data-sidebar="closed"] .nav-cat-toggle,
 .app[data-sidebar="closed"] .nav-item-standalone {
   justify-content: center;
-  min-height: 40px;
+  align-items: center;
+  min-height: 44px;
   padding: 8px 6px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+}
+.app[data-sidebar="closed"] .nav-cat-toggle .nav-cat-icon,
+.app[data-sidebar="closed"] .nav-item-standalone .nav-badge {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+}
+.app[data-sidebar="closed"] .nav-cat.is-open .nav-cat-toggle,
+.app[data-sidebar="closed"] .nav-cat-toggle:hover {
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+  color: var(--muted);
+}
+.app[data-sidebar="closed"] .nav-cat.is-open .nav-cat-icon,
+.app[data-sidebar="closed"] .nav-cat-toggle:hover .nav-cat-icon {
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+  color: var(--muted);
 }
 .app[data-sidebar="closed"] .sidebar-foot {
   justify-content: center;
