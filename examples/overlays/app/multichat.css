@@ -25,43 +25,39 @@
   -webkit-app-region: no-drag;
 }
 .brand {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
   align-items: center;
-  gap: 10px;
+  justify-content: start;
+  column-gap: 7px;
+  row-gap: 0;
   padding: 4px 8px 6px;
 }
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius);
-  background: var(--panel-2);
-  border: 1px solid var(--border-strong);
-  color: var(--text);
+.brand-afk {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  font-size: 28px;
   font-weight: 800;
-  font-size: 13px;
   letter-spacing: -0.04em;
+  line-height: 0.86;
 }
-.brand-mark svg {
-  width: 20px;
-  height: 20px;
-  fill: currentColor;
-}
-.brand-text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.1;
-}
-.brand-text strong {
-  font-size: 15px;
-  letter-spacing: -0.02em;
-}
-.brand-text span {
-  font-size: 11px;
+.brand-live,
+.brand-desk {
+  grid-column: 2;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  line-height: 1.05;
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
+}
+.brand-live {
+  grid-row: 1;
+  align-self: end;
+}
+.brand-desk {
+  grid-row: 2;
+  align-self: start;
 }
 
 .nav {
@@ -3708,7 +3704,6 @@ input[type="range"] {
     gap: 10px;
     padding: 12px 8px 10px;
   }
-  .brand-text,
   .nav-item > span:not(.nav-badge),
   .sidebar-foot div {
     display: none;
@@ -3716,6 +3711,16 @@ input[type="range"] {
   .brand {
     justify-content: center;
     padding: 4px 0;
+    column-gap: 4px;
+  }
+  .brand-afk {
+    font-size: 18px;
+    line-height: 0.9;
+  }
+  .brand-live,
+  .brand-desk {
+    font-size: 8px;
+    line-height: 1.1;
   }
   .nav-item,
   .nav-item-standalone {
@@ -4125,15 +4130,6 @@ input[type="range"] {
   height: 13px;
   margin-right: 7px;
   vertical-align: -2px;
-}
-/* Marca: tile neutro con glifo de acento. */
-.brand-mark {
-  background: var(--panel-3);
-  border-color: var(--border-strong);
-  color: var(--accent);
-}
-.brand-mark svg {
-  fill: currentColor;
 }
 /* Panel de actualizaciones (Configuracion -> Actualizaciones). */
 .update-controls {
