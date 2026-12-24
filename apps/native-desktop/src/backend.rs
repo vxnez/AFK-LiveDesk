@@ -542,6 +542,8 @@ pub(crate) fn submit_stream_action(
                         topic_id: None,
                         region: None,
                         dual_layout,
+                        gen_replay: false,
+                        age_restricted: false,
                     };
                     match tiktok_rtmp::block_on(tiktok_rtmp::start_stream_shared(
                         &stream, &cookies, &config, None,

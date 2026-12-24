@@ -1492,7 +1492,7 @@ pub async fn tiktok_search_games(
     region: Option<String>,
 ) -> Result<catalog::GameSearchResponse, TikTokLiveError> {
     let trimmed = query.trim();
-    if trimmed.chars().count() < 2 {
+    if trimmed.chars().count() == 1 {
         return Ok(catalog::GameSearchResponse {
             games: Vec::new(),
             source: "idle".to_string(),
@@ -1522,8 +1522,13 @@ pub async fn tiktok_search_games(
         false,
     )
     .await?;
+    let games = if trimmed.is_empty() {
+        snapshot.games.iter().take(8).cloned().collect()
+    } else {
+        catalog::filter_games(&snapshot.games, trimmed, 30)
+    };
     Ok(catalog::GameSearchResponse {
-        games: catalog::filter_games(&snapshot.games, trimmed, 30),
+        games,
         source: snapshot.source.to_string(),
         message: if snapshot.source == "stale" {
             Some("No se pudo actualizar el catálogo; se buscó en la copia guardada.".to_string())
@@ -2061,6 +2066,8 @@ mod tests {
             topic_id: None,
             region: None,
             dual_layout: false,
+            gen_replay: false,
+            age_restricted: false,
         };
         let error = start_stream_impl(&state, "does-not-exist.json", &config, None)
             .await
@@ -2162,6 +2169,8 @@ mod tests {
             topic_id: None,
             region: None,
             dual_layout: false,
+            gen_replay: false,
+            age_restricted: false,
         };
         // Rejected before any ffmpeg probe, file read or network call: a nonexistent
         // cookie path proves nothing was touched.
@@ -2404,6 +2413,8 @@ mod tests {
             topic_id: None,
             region: None,
             dual_layout: false,
+            gen_replay: false,
+            age_restricted: false,
         };
         let start_error = runtime
             .block_on(start_stream_impl(

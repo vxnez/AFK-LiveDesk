@@ -20,7 +20,7 @@
       html,
       body {
         margin: 0;
-        background: transparent;
+        background: var(--ov-root-bg);
         font-family: var(--font-ui);
         color: var(--studio-text);
       }
@@ -142,7 +142,7 @@
         width: 42px;
         color: var(--studio-muted);
         font-family: var(--font-numeric);
-        font-size: clamp(14px, 1.05vw, 17px);
+        font-size: calc(clamp(14px, 1.05vw, 17px) * var(--ov-font-scale));
         font-weight: 700;
         font-variant-numeric: tabular-nums;
         line-height: 1;
@@ -172,7 +172,7 @@
         background: var(--studio-surface-soft);
         color: var(--studio-text);
         font-family: var(--font-ui);
-        font-size: 14px;
+        font-size: calc(14px * var(--ov-font-scale));
         font-weight: 700;
         line-height: 1;
       }
@@ -184,7 +184,7 @@
         flex: 1 1 auto;
         min-width: 0;
         color: color-mix(in srgb, var(--user-color, var(--glass-cyan)) 35%, var(--studio-text));
-        font-size: clamp(14px, 1.05vw, 17px);
+        font-size: calc(clamp(14px, 1.05vw, 17px) * var(--ov-font-scale));
         font-weight: 600;
         line-height: 1.2;
         white-space: nowrap;
@@ -459,6 +459,24 @@
         nextSeq = Math.max(0, ...[...users.values()].map((u) => finiteNumber(u.seq, 0) + 1));
       }
 
+      // Keep gifts tallied before the room id arrives, then attach them to that room.
+      function adoptRoom(roomId) {
+        const key = `room:${String(roomId || "manual")}`;
+        if (key === streamKey) return;
+        if (streamKey === "multichat:pending") {
+          const pendingKey = prefix + streamKey;
+          const pendingUsers = users;
+          streamKey = key;
+          const saved = load(key);
+          users = saved.size > 0 ? saved : pendingUsers;
+          nextSeq = Math.max(0, ...[...users.values()].map((u) => finiteNumber(u.seq, 0) + 1));
+          if (saved.size === 0 && users.size > 0) save();
+          removeKeys([pendingKey]);
+          return;
+        }
+        switchStream(key, true);
+      }
+
       function fresh(msgId) {
         if (!msgId) return true;
         if (seen.has(msgId)) return false;
@@ -716,7 +734,7 @@
       // this board's internal shapes. Totals persist across reloads (localStorage, key
       // per live room; no snapshot replay is tallied, matching session-mode behaviour.
       if (multichat && !pointsMode) {
-        switchStream("multichat:pending", true);
+        switchStream("multichat:pending");
         render();
         const multichatUser = (user) => ({
           userId: user ? `${user.platform}:${user.id ?? String(user.username ?? "").toLowerCase()}` : "unknown",
@@ -731,7 +749,6 @@
         }`;
         const tallyUnified = (event) => {
           if (!event) return;
-          if (event.simulated === true) return;
           const user = multichatUser(event.user);
           if (!fresh(event.id)) return;
           if (event.type === "gift") {
@@ -773,8 +790,7 @@
               const status = message.status;
               const roomId = status?.tiktok?.roomId;
               if (roomId) {
-                const key = `room:${String(roomId)}`;
-                if (key !== streamKey) switchStream(key, true);
+                adoptRoom(roomId);
                 render();
               }
             }

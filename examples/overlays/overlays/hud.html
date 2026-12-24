@@ -226,6 +226,14 @@
         color: var(--text);
       }
 
+      .viewer-item .like-count {
+        color: var(--muted);
+      }
+
+      .viewer-item .like-count::before {
+        content: "♥ ";
+      }
+
       .viewer-item.total {
         background: var(--accent-soft);
         border: 1px solid var(--accent);
@@ -681,6 +689,15 @@
             d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"
           />
         </symbol>
+        <symbol id="icon-likes" viewBox="0 0 24 24">
+          <path
+            d="M12 20s-7-4.4-7-9.2A3.8 3.8 0 0 1 12 8a3.8 3.8 0 0 1 7 2.8C19 15.6 12 20 12 20z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linejoin="round"
+          />
+        </symbol>
         <symbol id="icon-viewers" viewBox="0 0 24 24">
           <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
           <path d="M16 3.128a4 4 0 0 1 0 7.744" />
@@ -752,7 +769,7 @@
           id="viewerBar"
           role="status"
           aria-live="polite"
-          aria-label="Plataformas conectadas y espectadores"
+          aria-label="Plataformas en vivo, espectadores y likes"
         ></div>
 
         <!-- Zone 2: micro event strip; hidden while there are no recent events -->
@@ -870,6 +887,8 @@
 
       const state = {
         viewers: { tiktok: 0, twitch: 0, kick: 0, youtube: 0, total: 0 },
+        likes: { tiktok: 0, twitch: 0, kick: 0, youtube: 0, total: 0 },
+        likeSeen: { tiktok: false, twitch: false, kick: false, youtube: false },
         // Real per-platform connection flags, fed by the hub status pushed over the socket.
         connected: { tiktok: false, twitch: false, kick: false, youtube: false },
         feed: [],
@@ -1082,7 +1101,11 @@
             state.connected[platform] = connected;
             changed = true;
           }
-          if (!connected) state.viewers[platform] = 0;
+          if (!connected) {
+            state.viewers[platform] = 0;
+            state.likes[platform] = 0;
+            state.likeSeen[platform] = false;
+          }
         }
         updateViewerBar();
         return changed;
@@ -1092,9 +1115,78 @@
         return PLATFORM_ORDER.filter((platform) => state.connected[platform]);
       }
 
+      function headerFilters() {
+        const filters = currentFilters();
+        return {
+          platforms: filters.platforms !== false,
+          viewers: filters.viewers !== false,
+          likes: filters.likes !== false,
+        };
+      }
+
+      function metricIcon(href) {
+        const icon = document.createElementNS(SVG_NS, "svg");
+        icon.setAttribute("class", "platform-icon");
+        icon.setAttribute("viewBox", "0 0 24 24");
+        icon.setAttribute("fill", "none");
+        icon.setAttribute("stroke", "currentColor");
+        icon.setAttribute("stroke-width", "1.85");
+        icon.setAttribute("aria-hidden", "true");
+        const use = document.createElementNS(SVG_NS, "use");
+        use.setAttribute("href", href);
+        icon.appendChild(use);
+        return icon;
+      }
+
+      function metricChip(id, label, count, href) {
+        const chip = document.createElement("div");
+        chip.className = "viewer-item total";
+        if (id) chip.id = id;
+        chip.appendChild(metricIcon(href));
+        chip.appendChild(spanEl("label", label));
+        chip.appendChild(spanEl("count", count.toLocaleString()));
+        return chip;
+      }
+
+      function dividerEl() {
+        const divider = document.createElement("div");
+        divider.className = "viewer-divider";
+        divider.setAttribute("aria-hidden", "true");
+        return divider;
+      }
+
+      function platformChip(platform, viewers, likes) {
+        const chip = document.createElement("div");
+        chip.className = "viewer-item";
+        chip.dataset.platform = platform;
+        chip.style.setProperty("--plat-color", PLATFORM_COLOR[platform]);
+        chip.style.borderInlineStart = "3px solid var(--plat-color)";
+        const icon = platformIconEl(platform, 14);
+        if (icon) {
+          icon.setAttribute("class", "platform-icon");
+          icon.style.fill = PLATFORM_COLOR[platform];
+          chip.appendChild(icon);
+        }
+        chip.appendChild(spanEl("label", PLATFORM_LABEL[platform]));
+        if (viewers !== null) chip.appendChild(spanEl("count", viewers.toLocaleString()));
+        if (likes !== null) {
+          const likeCount = spanEl("count like-count", likes.toLocaleString());
+          likeCount.title = "Likes";
+          chip.appendChild(likeCount);
+        }
+        return chip;
+      }
+
+      function likePlatforms() {
+        // TikTok reports likes. Any other network joins this list as soon as it sends a like.
+        return connectedPlatforms().filter((platform) => platform === "tiktok" || state.likeSeen[platform]);
+      }
+
       function updateViewerBar() {
-        // Total always mirrors the sum of really connected platforms.
+        const shown = headerFilters();
         state.viewers.total = connectedPlatforms().reduce((sum, p) => sum + (state.viewers[p] || 0), 0);
+        const likeActive = likePlatforms();
+        state.likes.total = likeActive.reduce((sum, p) => sum + (state.likes[p] || 0), 0);
 
         const active = connectedPlatforms();
         if (active.length === 0) {
@@ -1108,43 +1200,24 @@
           return;
         }
 
-        const total = document.createElement("div");
-        total.className = "viewer-item total";
-        total.id = "viewerTotal";
-        const totalIcon = document.createElementNS(SVG_NS, "svg");
-        totalIcon.setAttribute("class", "platform-icon");
-        totalIcon.setAttribute("viewBox", "0 0 24 24");
-        totalIcon.setAttribute("fill", "none");
-        totalIcon.setAttribute("stroke", "currentColor");
-        totalIcon.setAttribute("stroke-width", "1.85");
-        totalIcon.setAttribute("aria-hidden", "true");
-        const totalUse = document.createElementNS(SVG_NS, "use");
-        totalUse.setAttribute("href", "#icon-viewers");
-        totalIcon.appendChild(totalUse);
-        total.appendChild(totalIcon);
-        total.appendChild(spanEl("label", "Total"));
-        total.appendChild(spanEl("count", state.viewers.total.toLocaleString()));
-
-        const divider = document.createElement("div");
-        divider.className = "viewer-divider";
-        divider.setAttribute("aria-hidden", "true");
-
-        const chips = [total, divider];
-        for (const platform of active) {
-          const chip = document.createElement("div");
-          chip.className = "viewer-item";
-          chip.dataset.platform = platform;
-          chip.style.setProperty("--plat-color", PLATFORM_COLOR[platform]);
-          chip.style.borderInlineStart = "3px solid var(--plat-color)";
-          const icon = platformIconEl(platform, 14);
-          if (icon) {
-            icon.setAttribute("class", "platform-icon");
-            icon.style.fill = PLATFORM_COLOR[platform];
-            chip.appendChild(icon);
+        const chips = [];
+        if (shown.viewers) {
+          chips.push(metricChip("viewerTotal", "Total", state.viewers.total, "#icon-viewers"));
+        }
+        if (shown.likes && likeActive.length > 0) {
+          chips.push(metricChip("likeTotal", "Likes", state.likes.total, "#icon-likes"));
+        }
+        const showPlatforms = shown.platforms || shown.viewers || (shown.likes && likeActive.length > 0);
+        if (showPlatforms) {
+          if (chips.length > 0) chips.push(dividerEl());
+          for (const platform of active) {
+            const likes =
+              shown.likes && likeActive.includes(platform) ? state.likes[platform] || 0 : null;
+            if (!shown.platforms && !shown.viewers && likes === null) continue;
+            chips.push(
+              platformChip(platform, shown.viewers ? state.viewers[platform] || 0 : null, likes),
+            );
           }
-          chip.appendChild(spanEl("label", PLATFORM_LABEL[platform]));
-          chip.appendChild(spanEl("count", (state.viewers[platform] || 0).toLocaleString()));
-          chips.push(chip);
         }
         viewerBar.replaceChildren(...chips);
       }
@@ -1160,6 +1233,18 @@
         // Only connected platforms contribute; disconnected ones stay out of the header.
         if (!state.connected[platform]) return;
         state.viewers[platform] = Number(count) || 0;
+        updateViewerBar();
+      }
+
+      function handleLikeUpdate(event) {
+        if (event.type !== "like") return;
+        const platform = event.platform;
+        if (!platform || !Object.hasOwn(state.likes, platform) || platform === "total") return;
+        if (!state.connected[platform]) return;
+        const total = Number(event.total ?? event.totalLikeCount);
+        const batch = Number(event.count ?? event.likeCount) || 0;
+        state.likes[platform] = Number.isFinite(total) && total >= 0 ? total : (state.likes[platform] || 0) + batch;
+        state.likeSeen[platform] = true;
         updateViewerBar();
       }
 
@@ -1363,7 +1448,9 @@
           }
           case "like": {
             textEl.append(document.createTextNode("envió "));
-            textEl.append(spanEl("amount", `${Number(event.count || 0).toLocaleString()} likes`));
+            textEl.append(
+              spanEl("amount", `${Number(event.count ?? event.likeCount ?? 0).toLocaleString()} likes`),
+            );
             break;
           }
           case "join":
@@ -1447,7 +1534,7 @@
       // Keeps the event in memory so the feed can be re-rendered when the filters change.
       // Viewer-count events only drive the header counters: they never enter the feed.
       function pushFeedEvent(event) {
-        if (isViewerCountType(event.type)) {
+        if (isViewerCountType(event.type) || event.type === "like") {
           notifyCustomHandlers(event);
           return;
         }
@@ -1473,7 +1560,9 @@
 
       // ---- Configuration (owned by the desktop shell) ----
       const DEFAULT_FILTERS = {
+        platforms: true,
         viewers: true,
+        likes: true,
         chat: true,
         gifts: true,
         follows: true,
@@ -1496,7 +1585,7 @@
             return !isViewerCountType(type);
           }
         }
-        if (isViewerCountType(type)) return false;
+        if (isViewerCountType(type) || type === "like") return false;
         if (!hudHelpers.allowed) return true;
         try {
           return hudHelpers.allowed(currentFilters(), type);
@@ -1572,6 +1661,9 @@
         get viewers() {
           return state.viewers;
         },
+        get likes() {
+          return state.likes;
+        },
         get feed() {
           return state.feed;
         },
@@ -1608,7 +1700,11 @@
         // Click-through: the value already comes from the shell, so it is not sent back.
         setClickThrough(config?.clickThrough === true, false);
 
-        if (viewerBar) viewerBar.hidden = state.filters.viewers === false;
+        if (viewerBar) {
+          const shown = headerFilters();
+          viewerBar.hidden = !shown.platforms && !shown.viewers && !shown.likes;
+        }
+        updateViewerBar();
 
         applyCustomCss(config?.customCss ?? "");
         applyCustomHtml(config?.customHtml ?? "");
@@ -1687,6 +1783,7 @@
                 continue;
 
               handleViewerUpdate(event);
+              handleLikeUpdate(event);
               pushFeedEvent(event);
             }
           }

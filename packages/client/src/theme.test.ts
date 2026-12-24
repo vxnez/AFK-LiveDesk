@@ -15,7 +15,7 @@ const LEGACY_SHIMS: [string, string][] = [
   ["examples/overlays/index.html", "inicio"],
   ["examples/overlays/actions.html", "alertas"],
   ["examples/overlays/media.html", "media"],
-  ["examples/overlays/viewers.html", "points"],
+  ["examples/overlays/viewers.html", "inicio"],
   ["examples/overlays/overlays.html", "obs"],
   ["examples/overlays/settings.html", "config"],
 ];
@@ -603,19 +603,23 @@ describe("Shared overlay theme and standalone overlays", () => {
     const poll = await readRepoFile("examples/overlays/overlays/poll.html");
     expect(poll).toContain("fixed neutral glass surface");
     expect(poll).toContain("&accent=#334155 bar color");
+    expect(poll).toContain("&scale=100");
+    expect(poll).toContain("&place=bottom");
     expect(poll).toContain("import { parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from");
     expect(poll).toContain("const appearance = parseOverlayAppearanceFromUrl(params);");
     expect(poll).toContain("applyOverlayAppearance(document.documentElement, appearance);");
     expect(poll).toContain("syncOverlayAppearanceFromServer((newAppearance)");
     expect(poll).toContain("listenForAppearancePostMessage((newAppearance)");
-    expect(poll).toContain("--accent: #cbd5e1;");
+    expect(poll).toContain("--accent: var(--ov-accent-tone);");
     expect(poll).toContain("--success: #86c9a4;");
     expect(poll).toContain("--danger: #e69a9a;");
-    expect(poll).toContain("--card: rgba(15, 17, 21, 0.82);");
-    expect(poll).toContain("--text: #e5e9f0;");
-    expect(poll).toContain("--muted: #c3cad6;");
+    expect(poll).toContain("--card: var(--studio-surface);");
+    expect(poll).toContain("--text: var(--studio-text);");
+    expect(poll).toContain("--muted: var(--studio-muted);");
     expect(poll).toContain("--track: rgba(226, 232, 240, 0.16);");
-    expect(poll).not.toContain("--accent: #334155;");
+    expect(poll).toContain("background: transparent !important;");
+    expect(poll).toContain('data-place="center"');
+    expect(poll).not.toContain("color-scheme: dark;");
     expect(poll).not.toContain("--success: #166534;");
     expect(poll).not.toContain("--danger: #991b1b;");
     expect(poll).not.toContain("&theme=dark");
@@ -644,9 +648,13 @@ describe("Shared overlay theme and standalone overlays", () => {
     expect(timer).toContain("text-shadow: none;");
 
     const wheel = await readRepoFile("examples/overlays/overlays/wheel.html");
-    expect(wheel).toContain("--accent: #cbd5e1;");
-    expect(wheel).toContain("--text: #e5e9f0;");
-    expect(wheel).toContain("--segment-stroke: rgba(226, 232, 240, 0.22);");
+    expect(wheel).toContain("--accent: var(--ov-accent-tone);");
+    expect(wheel).toContain("--text: var(--studio-text);");
+    expect(wheel).toContain("--segment-stroke: var(--studio-border-strong);");
+    expect(wheel).toContain("background: transparent !important;");
+    expect(wheel).toContain("transform: translate(-50%, -50%);");
+    expect(wheel).not.toContain("color-scheme: dark;");
+    expect(wheel).not.toContain("inset: 16px auto auto 16px;");
     expect(wheel).not.toContain("data-theme");
     expect(wheel).not.toContain("--text: #0f172a;");
     expect(wheel).not.toContain("--segment-stroke: rgba(15, 23, 42, 0.22);");
@@ -706,6 +714,7 @@ describe("2026 glass UI upgrade", () => {
     expect(html).not.toContain("data-cat-view");
     expect(html).toContain('class="nav-item nav-item-standalone is-active"');
     expect(html.indexOf('data-view="inicio"')).toBeLessThan(html.indexOf('data-cat="escena"'));
+    expect(html.indexOf('data-view="inicio"')).toBeLessThan(html.indexOf('data-cat="'));
     expect(html.indexOf('data-view="config"')).toBeLessThan(html.indexOf('data-view="updates"'));
     const categories = [...html.matchAll(/data-cat="([^"]+)"/g)].map((match) => match[1]);
     expect(categories).toEqual(["escena", "audiencia", "estudio", "ajustes"]);

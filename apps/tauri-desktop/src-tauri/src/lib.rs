@@ -63,11 +63,21 @@ pub struct DesktopState {
     shortcut_tx: Mutex<Option<mpsc::Sender<(u16, String)>>>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Content filters for what event types appear in the HUD.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HudFilters {
+    /// Platforms connected right now. Missing in older configs, so it defaults to on.
+    #[serde(default = "default_true")]
+    pub platforms: bool,
     pub viewers: bool,
+    /// Like totals. Missing in older configs, so it defaults to on.
+    #[serde(default = "default_true")]
+    pub likes: bool,
     pub chat: bool,
     pub gifts: bool,
     pub follows: bool,
@@ -79,7 +89,9 @@ pub struct HudFilters {
 impl Default for HudFilters {
     fn default() -> Self {
         Self {
+            platforms: true,
             viewers: true,
+            likes: true,
             chat: true,
             gifts: true,
             follows: true,
@@ -1268,7 +1280,9 @@ mod tests {
         assert!(settings.always_on_top);
         assert!(!settings.click_through);
         assert_eq!(settings.opacity, 0.85);
+        assert!(settings.filters.platforms);
         assert!(settings.filters.viewers);
+        assert!(settings.filters.likes);
         assert!(settings.filters.chat);
         assert!(settings.filters.gifts);
         assert!(settings.filters.follows);

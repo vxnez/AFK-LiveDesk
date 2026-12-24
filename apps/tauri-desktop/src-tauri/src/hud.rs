@@ -719,6 +719,44 @@ mod tests {
         assert_eq!(loaded.height, 600.0);
         assert!(loaded.always_on_top);
         assert!(loaded.filters.viewers);
+        assert!(loaded.filters.platforms);
+        assert!(loaded.filters.likes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn older_config_without_new_filters_keeps_them_on() {
+        let dir = temp_dir("legacy-filters");
+        let path = dir.join(HUD_SETTINGS_FILE);
+        let body = r#"{
+          "autoShowOnMinimize": true,
+          "visible": false,
+          "x": 100.0,
+          "y": 100.0,
+          "width": 420.0,
+          "height": 600.0,
+          "clickThrough": false,
+          "opacity": 0.85,
+          "alwaysOnTop": true,
+          "filters": {
+            "viewers": true,
+            "chat": false,
+            "gifts": true,
+            "follows": true,
+            "subscriptions": true,
+            "shares": true,
+            "special": true
+          },
+          "customHtml": "",
+          "customCss": "",
+          "customJs": "",
+          "positionPreset": null
+        }"#;
+        std::fs::write(&path, body).expect("write legacy config");
+        let loaded = load_settings_from(&path).expect("load legacy config");
+        assert!(!loaded.filters.chat);
+        assert!(loaded.filters.platforms);
+        assert!(loaded.filters.likes);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -22,7 +22,7 @@ To check an overlay without going live, use `username=demo`. It shows fake event
 
 ## Overlay appearance
 
-The **OBS Studio** page of the dashboard has an **Overlay appearance** panel that styles every overlay at once.
+The **OBS Studio** page of the dashboard has an **Overlay appearance** panel. Pick Chat, Alerts, Goal, Ranking, Poll or Wheel, and the controls edit only that overlay. The live preview stays visible while you edit.
 Overlay URLs stay fixed and canonical: copying or displaying an OBS URL never appends or rewrites `ov_*` appearance
 parameters when you edit a control, so Browser Sources already added to OBS do not need a new URL. On load, every overlay
 hydrates the persisted `obs.appearance` from `GET /api/multichat/status` (the same appearance is included in
@@ -78,19 +78,19 @@ exports/imports all presets as JSON. Presets are stored in `localStorage` and in
 current 10-parameter configuration as JSON (with `version`, `type: "appearance"` and `timestamp` metadata). Letting
 one streamer share a look with another is just that file.
 
-**Per-overlay parameters:** the **Overlays in OBS** card below keeps each overlay's own options (see the tables
-further down). Drag the `⋮⋮` handle to reorder the cards; the order is saved in this browser (`localStorage`).
+**Per-overlay parameters:** the selected overlay's card keeps that overlay's own options (see the tables
+further down). Switching overlays changes both the preview and the options shown beside it.
 
 ## OBS Studio page
 
-Open **OBS Studio** in the sidebar (`/multichat.html#obs`). Each overlay has a card with a live preview (the
-overlay at its real size, scaled down):
+Open **OBS Studio** in the sidebar (`/multichat.html#obs`). The live preview stays on screen while you edit the
+selected overlay (the overlay at its real size, scaled down):
 
-- **Copy URL** copies the OBS URL for that overlay.
-- **Customize** opens the overlay's options. Changing one updates the preview and the URL. The URL includes only the
+- **Copy URL** copies the OBS URL for that overlay. **Open in browser** opens the same URL.
+- **Customize** on a URL card selects that overlay. Changing an option updates the preview and the URL. The URL includes only the
   options you've changed from the defaults below, plus `username` and `token`.
-- **Send test event** (top right) sends a fake chat message, gift, follow, share, subscribe or like to your
-  username, so you can see the previews react without going live.
+- **Send test event** sends a fake chat message, gift, follow, share, subscribe or like to your
+  username, so you can see the preview react without going live.
 
 Your options are saved in this browser, so they're still there after a reload. The previews are always silent.
 
@@ -104,6 +104,8 @@ Your options are saved in this browser, so they're still there after a reload. T
 | `joins`    | off     | `1` shows viewers joining                          |
 | `gifts`    | off     | `1` shows finished gifts                           |
 | `follows`  | off     | `1` shows follows                                  |
+| `shares`   | off     | `1` shows shares                                   |
+| `subs`     | off     | `1` shows subscriptions                            |
 
 Example: `/overlays/chat.html?username=yourname&max=8&fade=0`
 
@@ -204,28 +206,34 @@ Gifts and likes sent while the page is closed aren't counted, because the overla
 
 Example: `/overlays/leaderboard.html?username=yourname&metric=both&limit=3`
 
+## Poll: `/overlays/poll.html`
+
+Shows the active chat poll. The canvas stays transparent; only the poll card is painted.
+
+| Param       | Default  | Meaning                                                         |
+| ----------- | -------- | --------------------------------------------------------------- |
+| `width`     | `420`    | Card width in px, `280` to `960`                                |
+| `scale`     | `100`    | Card size in percent, `60` to `180`                             |
+| `place`     | `bottom` | `bottom` keeps the card at the lower edge; `center` centers it  |
+| `accent`    | appearance | Bar color as `#rrggbb`. Leave it empty to use the overlay accent |
+| `hideAfter` | `15`     | Seconds the result stays after closing. `0` keeps it on screen  |
+
+Example: `/overlays/poll.html?width=560&scale=120&place=center`
+
 ## Spin the wheel: `/overlays/wheel.html`
 
-A wheel that spins when a gift or a chat command comes in, then lands on a random option. A result banner shows
-`nickname: option` for six seconds. Spins queue up, up to 10 waiting, and run one after another.
+The canvas stays transparent and the wheel sits in the center of the 1920×1080 frame. It spins when the
+server reports a `wheel.spin`, then shows the winner. Segment lists, gifts and chat commands are configured
+in the dashboard, not in the overlay URL.
 
-A spin starts when a finished gift matches `gift` (by name, not case-sensitive), or when a finished gift is worth
-at least `minCoins`. It also starts when a chat message starts with `command`. Set `commandFrom=moderators` (the
-default) to accept the command from moderators and the streamer only. Replayed events never spin the wheel.
+| Param   | Default  | Meaning                                              |
+| ------- | -------- | ---------------------------------------------------- |
+| `size`  | `360`    | Wheel diameter in px, `200` to `560`                 |
+| `turns` | `4`      | Full rotations before landing, `1` to `9`            |
+| `hold`  | `5`      | Seconds the winner banner stays. `0` keeps it        |
+| `label` | `Ruleta` | Caption above the wheel. Empty hides the caption     |
 
-| Param         | Default                                              | Meaning                                                                            |
-| ------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `username`    | `demo`                                               | Streamer to follow                                                                 |
-| `options`     | `Dance,Sing,Push-ups,Shout out,Spin again,Free pick` | Comma-separated segments, 2 to 20                                                  |
-| `gift`        | none                                                 | Gift name that spins the wheel                                                     |
-| `minCoins`    | `0`                                                  | Finished gifts worth this many coins or more spin it. `0` is off                   |
-| `command`     | none                                                 | Chat command that spins it, for example `!spin`                                    |
-| `commandFrom` | `moderators`                                         | `moderators` or `everyone`                                                         |
-| `speak`       | off                                                  | `1` reads each result aloud                                                        |
-| `hideIdle`    | off                                                  | `1` hides the wheel when it isn't spinning. Otherwise it stays faded in the corner |
-| `title`       | `Spin the wheel`                                     | Heading above the wheel                                                            |
-
-Example: `/overlays/wheel.html?username=yourname&gift=Rose&minCoins=100&command=!spin&hideIdle=1`
+Example: `/overlays/wheel.html?size=420&turns=5&hold=6&label=Premio`
 
 ## Actions player: `/overlays/actions.html`
 
@@ -286,21 +294,23 @@ request as fallback on connect); viewer counts of disconnected platforms never s
 the connected ones only. When nothing is connected, the header shows a neutral idle state instead of a list of
 platforms at zero.
 
-You configure it from the dashboard, in the sidebar section **HUD Flotante** (between **Inicio** and **Multichat**):
+You configure it from the dashboard, in the sidebar section **HUD Flotante** (categoría **Escena**, después de **OBS Studio**). The panel keeps the everyday controls on one screen: activation, corner placement, size, opacity and visible content. Advanced HTML, CSS and JavaScript stay folded until you open them.
 
 - **Switches:** activate the floating HUD, show it automatically when the main window is minimized, keep it always
   on top, and turn on click-through mode (the window stops catching the mouse, so you can click the apps behind it).
 - **Position and size:** pick a corner (top left, top right, bottom left, bottom right) or type the `X`, `Y`, `Width`
   and `Height` values, and set the background opacity (the Smoked Water Glass look).
-- **Content filters:** choose what the HUD shows: viewers per platform, chat messages, gifts, follows,
-  subscriptions, shares and special events.
+- **Content filters:** choose what the HUD shows: platforms that are live, viewer counts, like totals,
+  chat messages, gifts, follows, subscriptions, shares and special events. Likes come from TikTok today.
+  If another connected network starts sending likes, the same switch shows that total too. Like bursts
+  update the header and stay out of the chat feed.
 - **Custom HTML, CSS and JavaScript:** three editors for the HUD's structure, styles and logic. The custom HTML is
   injected into the HUD, the custom CSS is added as a stylesheet, and the custom JavaScript runs isolated, so a
   mistake can't break the live connection or the viewer counters. The code can use `window.hudApi` (`config`,
   `viewers`, `feed` and `onEvent(handler)`). **Restaurar plantilla base** puts the starter template back in the
   three editors.
 
-The buttons at the bottom of the section keep the window healthy:
+The action buttons at the top of the section keep the window healthy:
 
 - **Actualizar configuración** saves the configuration to disk (`hud-config.json`, in the app's config folder) and
   applies it to the open HUD right away.

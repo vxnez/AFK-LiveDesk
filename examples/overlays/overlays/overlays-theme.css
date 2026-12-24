@@ -141,6 +141,15 @@
   --ov-root-opacity: var(--ov-opacity);
 }
 
+html {
+  opacity: var(--ov-root-opacity);
+}
+
+html,
+body {
+  background-color: var(--ov-root-bg);
+}
+
 /* Transparent background for OBS Browser Source — canvas has no bg */
 :root[data-ov-transparent="true"] {
   --ov-root-bg: transparent;

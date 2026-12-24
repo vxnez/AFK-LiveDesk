@@ -64,6 +64,8 @@ async fn run() -> Result<(), String> {
         topic_id: None,
         region: None,
         dual_layout: true,
+        gen_replay: false,
+        age_restricted: false,
     };
     let credentials = room::create_live_room(&client, room::DEFAULT_USER_AGENT, &config)
         .await

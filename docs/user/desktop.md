@@ -85,13 +85,12 @@ finishing your own room; it never uses third-party signing services.
 2. **Signing SDK.** The app keeps a local copy of TikTok's own `webmssdk.js` (used to sign its API calls). The
    **Actualizar SDK** button refreshes it automatically; the guided setup card shows each prerequisite (session,
    SDK, ffmpeg, account eligibility) with its state.
-3. **Stream setup.** Title and category are required. The Category / Topic select is populated from TikTok's own
-   LIVE catalog with readable labels mapped to the exact `hashtag_id` LIVE Studio sends (a local fallback catalog is
-   used if the lookup fails). The Game field is a typeahead search over TikTok's game tags: type at least two letters
-   and pick a suggestion with the keyboard or mouse, or type a numeric `game_tag_id` manually if search is
-   unavailable. The chosen id is sent as `game_tag_id` together with `hashtag_id`, improving discoverability outside
-   your profile. A region select sends `priority_region`, and the room is created with the studio-shaped request body
-   (with an automatic fallback to the legacy request if TikTok rejects it).
+3. **Stream setup.** Title and category are required. The Category field lists TikTok's own LIVE catalog and sends the exact `hashtag_id` LIVE Studio uses. A local
+   fallback catalog appears only when that lookup fails. The Game field shows TikTok recommendations as soon as it
+   is focused, then searches the same catalog; a numeric `game_tag_id` can still be typed manually. Region sends
+   `priority_region`. Age restriction and replay are sent on room create. The room uses the studio-shaped request
+   body (with an automatic fallback to the legacy request if TikTok rejects it). The setup guide stays at the top of
+   the panel.
 4. **Dual layout (horizontal + vertical).** When you check eligibility, the app also reads the studio probe
    `game/basic/create_info?scene=1`. If TikTok reports `allow_multi_stream` for your account the switch is
    announced as enabled; when it explicitly reports it off, the switch is disabled before starting so you never
@@ -121,13 +120,13 @@ to `%LOCALAPPDATA%\AFK LiveDesk\quarantine\` (never deleted) and the search cont
 the sanitized path and state, with a one-click copy of an `AFKLIVEDESK_FFMPEG_PATH` example; set the variable to the
 full `ffmpeg.exe` path and restart the app if no valid build is found automatically.
 
-Client modes Mobile and TV (XArgus/Ladon signers) are intentionally unavailable: those signers are third-party
-signing services, prohibited by this project's rules. Everything runs on the anonymous web client only.
+The panel does not offer Mobile or TV client modes. Those modes need third-party signing services, which this
+project does not use. Room requests run on the web client only.
 
 ## Floating HUD
 
 The app can open a small transparent window that stays on top while you work in another app. It shows the viewer
-count per platform and the live feed, and it can appear automatically when you minimize the main window. You set
+platforms that are live, viewer counts, like totals and the live feed, and it can appear automatically when you minimize the main window. You set
 it up in the dashboard, in the sidebar section **HUD Flotante**, and the section also has the buttons to refresh
 or restart the window. See [overlays.md](./overlays.md#floating-hud-overlayshudhtml) for the options.
 

@@ -17,7 +17,7 @@
       html,
       body {
         margin: 0;
-        background: transparent;
+        background: var(--ov-root-bg);
         font-family: var(--font-ui);
       }
       .goal,
@@ -121,7 +121,7 @@
         background: color-mix(in srgb, var(--goal-color) 10%, transparent);
         color: var(--studio-text);
         font-family: var(--font-numeric);
-        font-size: 12px;
+        font-size: calc(12px * var(--ov-font-scale));
         font-weight: 700;
         line-height: 1.2;
         letter-spacing: 0.04em;

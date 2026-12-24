@@ -24,33 +24,36 @@
       html,
       body {
         margin: 0;
-        background: transparent;
+        background: transparent !important;
+        background-color: transparent !important;
         font-family:
           system-ui,
           -apple-system,
           "Segoe UI",
           sans-serif;
-        color: var(--text);
+        color: var(--studio-text);
       }
       :root {
-        color-scheme: dark;
-        --text: #e5e9f0;
-        --accent: #cbd5e1;
-        --ring: rgba(15, 17, 21, 0.85);
-        --ring-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
-        --hub: #1e2530;
-        --hub-ring: rgba(226, 232, 240, 0.2);
-        --banner: rgba(15, 17, 21, 0.86);
-        --banner-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+        color-scheme: only light;
+        --text: var(--studio-text);
+        --accent: var(--ov-accent-tone);
+        --ring: var(--studio-border);
+        --ring-shadow: 0 14px 40px rgba(0, 0, 0, calc(2.2 * var(--ov-shadow-intensity)));
+        --hub: var(--ov-surface-color);
+        --hub-ring: var(--studio-border-strong);
+        --banner: var(--studio-surface);
+        --banner-shadow: 0 8px 30px rgba(0, 0, 0, calc(1.8 * var(--ov-shadow-intensity)));
         --caption-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
-        --segment-stroke: rgba(226, 232, 240, 0.22);
+        --segment-stroke: var(--studio-border-strong);
       }
       .wheel {
         position: fixed;
-        inset: 16px auto auto 16px;
+        top: 50%;
+        left: 50%;
         width: min(var(--w, 360px), var(--ov-max-width));
         max-height: var(--ov-max-height);
         text-align: center;
+        transform: translate(-50%, -50%);
         transition: opacity 0.35s ease;
       }
       .wheel.hidden {
@@ -61,6 +64,7 @@
         display: none;
       }
       .caption {
+        color: var(--studio-text);
         font-weight: 800;
         font-size: calc(20px * var(--ov-font-scale));
         letter-spacing: 0.04em;
@@ -111,13 +115,17 @@
         z-index: 1;
       }
       .banner {
-        margin: 14px auto 0;
+        margin: calc(14px * var(--ov-density)) auto 0;
         max-width: calc(var(--w, 360px) + 60px);
-        padding: 10px 16px;
-        border-radius: 14px;
+        padding: calc(10px * var(--ov-density)) calc(16px * var(--ov-density));
+        border-radius: var(--ov-border-radius);
+        border: 1px solid var(--studio-border);
         background: var(--banner);
+        color: var(--studio-text);
         font-weight: 800;
-        font-size: 20px;
+        font-size: calc(20px * var(--ov-font-scale));
+        -webkit-backdrop-filter: blur(var(--glass-blur));
+        backdrop-filter: blur(var(--glass-blur));
         box-shadow: var(--banner-shadow);
         opacity: 0;
         transform: translateY(8px) scale(0.96);
@@ -134,7 +142,8 @@
       }
       .banner small {
         display: block;
-        font-size: 12px;
+        font-size: calc(12px * var(--ov-font-scale));
+        color: var(--studio-muted);
         font-weight: 600;
         opacity: 0.7;
         letter-spacing: 0.06em;

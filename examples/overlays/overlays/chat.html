@@ -4,6 +4,7 @@
     http://localhost:8080/overlays/chat.html?username=YOURNAME
   Options: &max=12 (messages shown)  &fade=30 (seconds before fading, 0 = never)
            &joins=1 (show joins)  &gifts=1 (show finished gifts)  &follows=1 (show follows)
+           &shares=1 (show shares)  &subs=1 (show subscriptions)
            &multichat=1 (read the shared /ws/multichat feed instead of one TikTok session)
            &token=… if the server requires one
 -->
@@ -19,7 +20,7 @@
         margin: 0;
         height: 100%;
         overflow: hidden;
-        background: transparent;
+        background: var(--ov-root-bg);
         font-family: var(--font-ui);
       }
       #chat {
@@ -545,6 +546,8 @@
       if (flag("joins")) events.push("join");
       if (flag("gifts")) events.push("gift");
       if (flag("follows")) events.push("follow");
+      if (flag("shares")) events.push("share");
+      if (flag("subs")) events.push("subscribe");
 
       // Unified chat user shape, so `add()` below works with both /ws and /ws/multichat events.
       // It accepts both the UnifiedUser fields and the older chat-event names, and never
@@ -640,10 +643,10 @@
               if (flag("follows")) add(user, ["te siguió"], "system follow");
               break;
             case "share":
-              if (flag("follows")) add(user, ["compartió el stream"], "system share");
+              if (flag("shares")) add(user, ["compartió el stream"], "system share");
               break;
             case "subscribe":
-              if (flag("follows")) add(user, ["se suscribió"], "system sub");
+              if (flag("subs")) add(user, ["se suscribió"], "system sub");
               break;
             case "gift": {
               const gift = event.gift ?? {};
@@ -707,6 +710,8 @@
         );
         live.on("join", (e) => add(e.user, ["entró al chat"], "system join"));
         live.on("follow", (e) => add(e.user, ["te siguió"], "system follow"));
+        live.on("share", (e) => add(e.user, ["compartió el stream"], "system share"));
+        live.on("subscribe", (e) => add(e.user, ["se suscribió"], "system sub"));
         live.on("gift", (e) => {
           if (e.streaking) return;
           const name = giftNameEs(e.giftName) || "Regalo";

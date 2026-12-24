@@ -8,7 +8,9 @@
   Options:
     &demo=1         loop a sample poll locally (no server needed)
     &accent=#334155 bar color                     (default #334155)
-    &width=420      card width in px, 280-720   (default 420)
+    &width=420      card width in px, 280-960   (default 420)
+    &scale=100      card size in percent, 60-180 (default 100)
+    &place=bottom   bottom or center             (default bottom)
     &hideAfter=15   seconds the result stays on screen after closing, 0 = keep (default 15)
     &token=…        if the server requires one
 -->
@@ -20,20 +22,21 @@
     <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
       :root {
-        color-scheme: dark;
-        --accent: #cbd5e1;
+        color-scheme: only light;
+        --accent: var(--ov-accent-tone);
         --success: #86c9a4;
         --danger: #e69a9a;
-        --card: rgba(15, 17, 21, 0.82);
-        --text: #e5e9f0;
-        --muted: #c3cad6;
+        --card: var(--studio-surface);
+        --text: var(--studio-text);
+        --muted: var(--studio-muted);
         --track: rgba(226, 232, 240, 0.16);
         --shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
       }
       html,
       body {
         margin: 0;
-        background: transparent;
+        background: transparent !important;
+        background-color: transparent !important;
         font-family:
           system-ui,
           -apple-system,
@@ -42,6 +45,7 @@
         color: var(--text);
       }
       .poll {
+        --scale: 1;
         position: fixed;
         inset: auto 16px 16px 16px;
         width: min(var(--w, 420px), var(--ov-max-width));
@@ -55,15 +59,31 @@
         box-shadow: var(--glass-shadow);
         backdrop-filter: blur(var(--glass-blur));
         box-sizing: border-box;
+        transform: scale(var(--scale));
+        transform-origin: bottom center;
         transition:
           opacity 0.35s ease,
           transform 0.35s ease;
       }
+      .poll[data-place="center"] {
+        inset: auto;
+        top: 50%;
+        left: 50%;
+        right: auto;
+        bottom: auto;
+        margin: 0;
+        transform: translate(-50%, -50%) scale(var(--scale));
+        transform-origin: center center;
+      }
       .poll.hidden,
       .poll.gone {
         opacity: 0;
-        transform: translateY(12px);
+        transform: scale(var(--scale)) translateY(12px);
         pointer-events: none;
+      }
+      .poll[data-place="center"].hidden,
+      .poll[data-place="center"].gone {
+        transform: translate(-50%, calc(-50% + 12px)) scale(var(--scale));
       }
       .poll.gone {
         display: none;
@@ -83,7 +103,7 @@
       .timer {
         font-variant-numeric: tabular-nums;
         font-weight: 700;
-        font-size: 15px;
+        font-size: calc(15px * var(--ov-font-scale));
         color: var(--muted);
         white-space: nowrap;
       }
@@ -96,7 +116,7 @@
       .meta {
         display: flex;
         justify-content: space-between;
-        font-size: 14px;
+        font-size: calc(14px * var(--ov-font-scale));
         font-weight: 600;
         margin-bottom: 3px;
       }
@@ -132,7 +152,7 @@
       }
       .foot {
         margin-top: 9px;
-        font-size: 12.5px;
+        font-size: calc(12.5px * var(--ov-font-scale));
         color: var(--muted);
         display: flex;
         justify-content: space-between;
@@ -160,7 +180,9 @@
 
       const params = new URLSearchParams(location.search);
       const demo = params.get("demo") === "1";
-      const width = Math.min(720, Math.max(280, Number(params.get("width")) || 420));
+      const width = Math.min(960, Math.max(280, Number(params.get("width")) || 420));
+      const scale = Math.min(180, Math.max(60, Number(params.get("scale")) || 100)) / 100;
+      const place = params.get("place") === "center" ? "center" : "bottom";
       const hideAfter = Math.min(600, Math.max(0, Number(params.get("hideAfter") ?? 15) || 0));
 
       // Parse and apply parametric overlay appearance from URL params.
@@ -175,9 +197,11 @@
       const totalEl = document.getElementById("total");
       const hintEl = document.getElementById("hint");
       card.style.setProperty("--w", `${width}px`);
+      card.style.setProperty("--scale", String(scale));
+      card.dataset.place = place;
       // Use accent from appearance if no explicit accent param provided
       const explicitAccent = /^#[0-9a-fA-F]{6}$/.test(params.get("accent") ?? "") ? params.get("accent") : "";
-      if (explicitAccent) card.style.setProperty("--accent", explicitAccent);
+      card.style.setProperty("--accent", explicitAccent || appearance.accentTone || "#334155");
 
       // Listen for live appearance updates from the dashboard (via /ws/multichat).
       const cleanupAppearanceSync = syncOverlayAppearanceFromServer((newAppearance) => {

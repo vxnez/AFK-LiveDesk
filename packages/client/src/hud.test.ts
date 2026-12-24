@@ -10,13 +10,14 @@ import {
   hudEventBucket,
   hudFeedAllowed,
   hudPositionForPreset,
+  isLikeEvent,
   isViewerCountEvent,
   normalizeHudConfig,
 } from "./hud.ts";
 
 describe("HUD defaults", () => {
   it("describes every filter", () => {
-    expect(HUD_FILTER_KEYS.length).toBe(7);
+    expect(HUD_FILTER_KEYS.length).toBe(9);
     for (const key of HUD_FILTER_KEYS) {
       expect(HUD_FILTER_LABELS[key]).toBeTypeOf("string");
       expect(HUD_FILTER_LABELS[key].length).toBeGreaterThan(0);
@@ -80,7 +81,9 @@ describe("normalizeHudConfig", () => {
       opacity: 0.4,
       alwaysOnTop: false,
       filters: {
+        platforms: false,
         viewers: false,
+        likes: false,
         chat: false,
         gifts: true,
         follows: true,
@@ -114,6 +117,8 @@ describe("normalizeHudConfig", () => {
     expect(config.opacity).toBe(1);
     expect(config.positionPreset).toBeNull();
     expect(config.filters.chat).toBe(true);
+    expect(config.filters.platforms).toBe(true);
+    expect(config.filters.likes).toBe(true);
   });
 });
 
@@ -129,6 +134,7 @@ describe("hudEventBucket", () => {
     expect(hudEventBucket("share")).toBe("shares");
     expect(hudEventBucket("viewers")).toBe("viewers");
     expect(hudEventBucket("viewerCount")).toBe("viewers");
+    expect(hudEventBucket("like")).toBe("likes");
   });
 
   it("treats unknown types as special events", () => {
@@ -169,6 +175,12 @@ describe("hudFeedAllowed", () => {
     expect(hudFeedAllowed(filters, "viewers")).toBe(false);
     expect(hudFeedAllowed(filters, "viewerCount")).toBe(false);
     expect(hudFeedAllowed(filters, "viewersUpdate")).toBe(false);
+  });
+
+  it("never lets like events into the feed, even with the likes filter on", () => {
+    expect(isLikeEvent("like")).toBe(true);
+    expect(hudFeedAllowed({ ...HUD_DEFAULT_CONFIG.filters, likes: true }, "like")).toBe(false);
+    expect(hudFeedAllowed({ ...HUD_DEFAULT_CONFIG.filters, likes: false }, "like")).toBe(false);
   });
 
   it("keeps applying the configured filters to user events", () => {
@@ -267,10 +279,13 @@ describe("HUD contract with the overlay pages", () => {
     expect(updatesNav).toBeGreaterThan(config);
     // Inicio is a standalone top-level entry; Actualizaciones lives inside Ajustes, after Configuración.
     expect(html).toContain('class="nav-item nav-item-standalone is-active"');
-    expect(html).toContain('data-cat="ajustes"');
+    expect(html).toContain('data-cat="estudio"');
     expect(html).toContain('data-panel="updates"');
     expect(html).toContain("HUD Flotante");
     expect(html).toContain('data-panel="hud"');
+    expect(html).toContain('class="hud-studio"');
+    expect(html).toContain('id="hud-position-preset"');
+    expect(html).toContain('class="card hud-advanced"');
     expect(html).not.toContain('data-cat="updates"');
     expect(html).not.toContain("data-cat-view");
   });
@@ -281,14 +296,18 @@ describe("HUD contract with the overlay pages", () => {
     expect(html).toContain("hudHelpers.feedAllowed");
     expect(html).toContain("hudHelpers.isViewerCount");
     // Viewer events are skipped before entering the in-memory feed.
-    const skipAt = html.indexOf("if (isViewerCountType(event.type)) {");
+    const skipAt = html.indexOf('if (isViewerCountType(event.type) || event.type === "like") {');
     const pushAt = html.indexOf("state.feed.push(event);");
     expect(skipAt).toBeGreaterThan(-1);
     expect(pushAt).toBeGreaterThan(skipAt);
-    expect(html).toContain("if (isViewerCountType(type)) return false;");
+    expect(html).toContain('if (isViewerCountType(type) || type === "like") return false;');
     // The header counter reducer still receives every viewer event.
     expect(html).toContain("handleViewerUpdate(event);");
     expect(html).toContain('if (event.type === "viewers") count = event.viewers ?? 0;');
+    expect(html).toContain("handleLikeUpdate(event);");
+    const dashboard = await readRepoFile("examples/overlays/multichat.html");
+    expect(dashboard).toContain('id="hud-filter-platforms"');
+    expect(dashboard).toContain('id="hud-filter-likes"');
   });
 
   it("resolves HUD display names through the shared fallback chain", async () => {

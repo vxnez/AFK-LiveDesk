@@ -146,6 +146,12 @@ pub struct RoomConfig {
     pub region: Option<String>,
     #[serde(default)]
     pub dual_layout: bool,
+    /// Ask TikTok to keep a replay of the room (`gen_replay`).
+    #[serde(default)]
+    pub gen_replay: bool,
+    /// Mark the room as age restricted (`age_restricted`).
+    #[serde(default)]
+    pub age_restricted: bool,
 }
 
 /// Fields accepted when updating an active room in place.
@@ -1242,8 +1248,14 @@ fn create_fields(config: &RoomConfig, title: String) -> Vec<(&'static str, Strin
     fields.push(("live_studio", "1".to_string()));
     fields.push(("game_bitrate_type", "high".to_string()));
     fields.push(("screenshot_cover_status", "1".to_string()));
-    fields.push(("gen_replay", "false".to_string()));
-    fields.push(("age_restricted", "0".to_string()));
+    fields.push((
+        "gen_replay",
+        if config.gen_replay { "true" } else { "false" }.to_string(),
+    ));
+    fields.push((
+        "age_restricted",
+        if config.age_restricted { "1" } else { "0" }.to_string(),
+    ));
     fields.push(("close_room_when_close_stream", "true".to_string()));
     if config.dual_layout {
         fields.push(("multi_stream_source", "1".to_string()));
@@ -1693,6 +1705,8 @@ mod tests {
             topic_id: None,
             region: None,
             dual_layout: dual,
+            gen_replay: false,
+            age_restricted: false,
         }
     }
 
@@ -1717,8 +1731,26 @@ mod tests {
         assert_eq!(get("game_bitrate_type").as_deref(), Some("high"));
         assert_eq!(get("category_id").as_deref(), Some("103"));
         assert_eq!(get("game_tag_id").as_deref(), Some("1234"));
+        assert_eq!(get("gen_replay").as_deref(), Some("false"));
+        assert_eq!(get("age_restricted").as_deref(), Some("0"));
         // Nothing secret-shaped can appear here: the builder takes no URLs or cookies.
         assert!(fields.iter().all(|(_, value)| !value.contains("rtmp")));
+    }
+
+    #[test]
+    fn create_fields_sends_age_and_replay_when_enabled() {
+        let mut selected = config("Hola", false);
+        selected.gen_replay = true;
+        selected.age_restricted = true;
+        let fields = create_fields(&selected, "Hola".to_string());
+        let get = |name: &str| {
+            fields
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.clone())
+        };
+        assert_eq!(get("gen_replay").as_deref(), Some("true"));
+        assert_eq!(get("age_restricted").as_deref(), Some("1"));
     }
 
     #[test]
