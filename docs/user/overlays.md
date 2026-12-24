@@ -107,13 +107,13 @@ Your options are saved in this browser, so they're still there after a reload. T
 | `shares`   | off     | `1` shows shares                                   |
 | `subs`     | off     | `1` shows subscriptions                            |
 
-The chat overlay keeps the glass cards and marks each kind it can show: a normal message, a TikTok question (`type: "question"`), an emote, a join, a follow, a share, a subscription and a gift. Questions use an amber accent and a `?` mark. The overlay does not guess a question from punctuation in a normal chat line.
+The chat overlay marks each kind it can show: a normal message, a TikTok question (`type: "question"`), an emote, a join, a follow, a share, a subscription and a gift. Round avatars sit on the stream without a card or square frame. Questions use an amber accent and a `?` mark. The overlay does not guess a question from punctuation in a normal chat line.
 
 Example: `/overlays/chat.html?username=yourname&max=8&fade=0`
 
 ## Alerts: `/overlays/alerts.html`
 
-Shows gift, follow, subscribe and share alerts one at a time, in a queue. Gift, share and follow alerts use different entrance and exit animations. Chat, goal, ranking, poll and wheel also enter and leave with their own motion. Avatars and alert art sit without a frame.
+Shows gift, follow, subscribe and share alerts one at a time, in a queue. Gift, share and follow alerts use different entrance and exit animations. Chat, goal, ranking, poll and wheel also enter and leave with their own motion. The round avatar and the small status badge sit without a square frame or an outer alert border.
 
 | Param      | Default | Meaning                                |
 | ---------- | ------- | -------------------------------------- |

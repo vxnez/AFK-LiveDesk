@@ -51,19 +51,28 @@
         height: min(calc(var(--layout-alerts-height) * var(--ov-font-scale)), var(--ov-max-height));
         max-height: min(calc(88px * var(--ov-font-scale)), var(--ov-max-height));
         padding: calc(8px * var(--ov-density)) calc(12px * var(--ov-density));
-        border-radius: var(--ov-border-radius);
+        border-radius: 0;
         /* Keep the card from clipping the gift art or the round status badge. */
         overflow: visible;
         isolation: isolate;
         box-sizing: border-box;
         color: var(--studio-text);
         text-align: left;
-        background: var(--studio-surface);
+        /* No rounded panel behind the avatar: the circle and badge sit on the stream. */
+        background: transparent;
         border: 0;
-        box-shadow: var(--glass-shadow);
-        -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-        backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+        box-shadow: none;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        text-shadow: var(--glass-text-shadow);
         animation: tl-alert-gift-in 0.4s var(--ease-out) both;
+      }
+      .alert.glass-surface {
+        background: transparent;
+        border: 0;
+        box-shadow: none;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
       }
       .alert.type-follow {
         --studio-alert-accent: var(--glass-cyan);
@@ -162,6 +171,7 @@
         height: 52px;
         margin: 0;
         overflow: visible;
+        border-radius: 0;
         background: transparent;
         border: 0;
         box-shadow: none;
