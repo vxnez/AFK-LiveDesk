@@ -138,10 +138,18 @@
 }
 .app[data-sidebar="closed"] .sidebar-foot {
   justify-content: center;
+  min-height: 52px;
   padding: 10px 6px;
 }
 .app[data-sidebar="closed"] .sidebar-github {
-  margin-left: 0;
+  right: -10px;
+  bottom: -12px;
+  width: 44px;
+  height: 44px;
+}
+.app[data-sidebar="closed"] .sidebar-github svg {
+  width: 44px;
+  height: 44px;
 }
 .brand {
   display: grid;
@@ -344,20 +352,29 @@
 }
 
 .sidebar-foot {
+  position: relative;
   margin-top: auto;
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 12px 10px;
+  min-height: 68px;
+  padding: 12px 52px 12px 10px;
+  overflow: hidden;
   border: 1px solid var(--border-glass);
   border-radius: var(--radius);
   background: var(--surface-glass);
   box-shadow: var(--glass-shadow);
 }
 .sidebar-foot div {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+.sidebar-foot .dot {
+  position: relative;
+  z-index: 1;
 }
 .sidebar-foot small {
   color: var(--subtle);
@@ -366,27 +383,31 @@
   white-space: nowrap;
 }
 .sidebar-github {
-  margin-left: auto;
+  position: absolute;
+  right: -8px;
+  bottom: -14px;
+  z-index: 0;
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 72px;
+  height: 72px;
+  margin: 0;
   padding: 0;
-  border: 1px solid var(--border-glass);
-  border-radius: 8px;
+  border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--text);
+  opacity: 0.16;
   cursor: pointer;
-  flex: none;
 }
 .sidebar-github svg {
-  width: 15px;
-  height: 15px;
+  width: 72px;
+  height: 72px;
   fill: currentColor;
 }
-.sidebar-github:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-glass-strong);
+.sidebar-github:hover,
+.sidebar-github:focus-visible {
+  opacity: 0.34;
 }
 .dot {
   width: 8px;
@@ -3917,8 +3938,8 @@ input[type="range"] {
     gap: 10px;
     padding: 12px 8px 10px;
   }
-  .sidebar-github {
-    margin-left: 0;
+  .app[data-sidebar="closed"] .sidebar-github {
+    right: -10px;
   }
   .brand {
     justify-content: center;
