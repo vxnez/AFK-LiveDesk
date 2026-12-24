@@ -2246,21 +2246,30 @@ html[data-compact="1"] .chat-line {
   align-items: center;
   flex-wrap: wrap;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 8px;
   margin: 0 0 10px;
+}
+.obs-test-actions .menu-wrap,
+.obs-test-actions .btn-small {
+  height: 32px;
+  min-height: 32px;
 }
 .obs-continuous-rate {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   flex: none;
-  gap: 6px;
+  gap: 8px;
+  height: 32px;
   white-space: nowrap;
   font-size: 12px;
   color: var(--muted);
 }
 .obs-continuous-rate select {
-  min-width: 148px;
-  width: 148px;
+  width: auto;
+  min-width: 8.75rem;
+  height: 32px;
+  min-height: 32px;
   border: 1px solid var(--border);
   background-color: var(--color-bg-elevated);
   background-repeat: no-repeat;
@@ -2268,7 +2277,7 @@ html[data-compact="1"] .chat-line {
   background-size: 12px 12px;
   color: var(--text);
   border-radius: var(--radius-sm);
-  padding: 5px 28px 5px 8px;
+  padding: 0 28px 0 8px;
   font-size: 12px;
 }
 .obs-overlay-url {
