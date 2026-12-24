@@ -8,6 +8,29 @@ AFK LiveDesk es un proyecto independiente bajo licencia MIT. El núcleo de conex
 lectura: usa HTTPS directo a `tiktok.com` con una cookie anónima `ttwid`, sin servicios de firma de terceros,
 sin inicio de sesión de TikTok y sin navegador headless.
 
+## Panel
+
+El panel vive en `/multichat.html`. La barra lateral se puede anclar, abrir o cerrar. Cerrada, muestra Inicio y
+un botón por categoría; al elegir una categoría abre solo su primera sección y deja la barra cerrada. El pie
+muestra si el servidor está activo, la versión con su canal, y abre el repositorio oficial.
+
+- **Inicio** reúne el estado de TikTok, Twitch, Kick, YouTube y OBS, los contadores de la sesión y la actividad reciente.
+- **Alertas y eventos** concentra la cola de lectura, las reglas unificadas y el soundboard. El TTS normaliza nombres
+  decorativos, lee un emoji normal como palabra, omite rachas y patrones repetidos, y no pronuncia palabras restringidas.
+  El chat sigue mostrando el mensaje original.
+- **OBS Studio** deja la vista previa del overlay seleccionado junto a su URL y sus opciones.
+- **Configuración** agrupa cuentas, conexiones, apariencia, chat, audio y almacenamiento.
+
+![Inicio](docs/images/inicio.png)
+
+![Barra lateral cerrada](docs/images/sidebar-closed.png)
+
+![Alertas y eventos](docs/images/alertas.png)
+
+![OBS Studio](docs/images/obs.png)
+
+![Configuración](docs/images/configuracion.png)
+
 ## Arquitectura
 
 ```text
