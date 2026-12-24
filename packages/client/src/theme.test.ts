@@ -681,11 +681,11 @@ describe("Shared overlay theme and standalone overlays", () => {
 describe("2026 glass UI upgrade", () => {
   it("organizes the dashboard sidebar around live-streaming workflows", async () => {
     const html = await readRepoFile("examples/overlays/multichat.html");
-    for (const category of ["envivo", "comunidad", "contenido", "sistema"]) {
+    for (const category of ["escena", "audiencia", "estudio", "ajustes"]) {
       expect(html).toContain(`data-cat="${category}"`);
       expect(html).toContain(`aria-controls="nav-cat-${category}"`);
     }
-    for (const label of ["En vivo", "Comunidad", "Contenido", "Sistema"]) {
+    for (const label of ["Escena", "Audiencia", "Estudio", "Ajustes"]) {
       expect(html).toContain(`<span class="nav-cat-label">${label}</span>`);
     }
     expect(html).not.toContain("Escena y contenido");
@@ -693,10 +693,10 @@ describe("2026 glass UI upgrade", () => {
     expect(html).not.toContain('data-cat="updates"');
     expect(html).not.toContain("data-cat-view");
     expect(html).toContain('class="nav-item nav-item-standalone is-active"');
-    expect(html.indexOf('data-view="inicio"')).toBeLessThan(html.indexOf('data-cat="envivo"'));
+    expect(html.indexOf('data-view="inicio"')).toBeLessThan(html.indexOf('data-cat="escena"'));
     expect(html.indexOf('data-view="config"')).toBeLessThan(html.indexOf('data-view="updates"'));
     const categories = [...html.matchAll(/data-cat="([^"]+)"/g)].map((match) => match[1]);
-    expect(categories).toEqual(["envivo", "comunidad", "contenido", "sistema"]);
+    expect(categories).toEqual(["escena", "audiencia", "estudio", "ajustes"]);
   });
 
   it("keeps card stacks stretched and checkbox switches isolated from button switches", async () => {
