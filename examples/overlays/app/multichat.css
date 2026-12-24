@@ -2789,6 +2789,12 @@ input[type="range"].appearance-range::-moz-range-thumb {
 .menu[hidden] {
   display: none;
 }
+#obs-test-menu {
+  left: 0;
+  right: auto;
+  z-index: 40;
+  max-width: min(190px, calc(100vw - 16px));
+}
 .menu-item {
   border: 0;
   background: transparent;
