@@ -536,6 +536,31 @@
         <path d="M20 6 9 17l-5-5" />
       </symbol>
       <symbol
+        id="mod-menu"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.85"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M4 7h16" />
+        <path d="M4 12h16" />
+        <path d="M4 17h16" />
+      </symbol>
+      <symbol
+        id="mod-pin"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.85"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M12 17v5" />
+        <path d="M9 3h6l-1 7 3 3H7l3-3-1-7z" />
+      </symbol>
+      <symbol
         id="mod-close"
         viewBox="0 0 24 24"
         fill="none"
@@ -573,12 +598,25 @@
         <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
       </symbol>
     </svg>
-    <div class="app">
+    <div class="app" data-sidebar="docked">
       <aside class="sidebar">
-        <div class="brand" aria-label="AFK LiveDesk">
-          <strong class="brand-afk">AFK</strong>
-          <span class="brand-live">Live</span>
-          <span class="brand-desk">Desk</span>
+        <div class="sidebar-top">
+          <div class="brand" aria-label="AFK LiveDesk">
+            <strong class="brand-afk">AFK</strong>
+            <span class="brand-live">Live</span>
+            <span class="brand-desk">Desk</span>
+          </div>
+          <div class="sidebar-tools">
+            <button class="sidebar-tool" id="sidebar-open" type="button" aria-label="Abrir el menú" title="Abrir">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-menu"></use></svg>
+            </button>
+            <button class="sidebar-tool" id="sidebar-dock" type="button" aria-label="Anclar el menú" title="Anclar">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-pin"></use></svg>
+            </button>
+            <button class="sidebar-tool" id="sidebar-close" type="button" aria-label="Cerrar el menú" title="Cerrar">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-close"></use></svg>
+            </button>
+          </div>
         </div>
         <nav class="nav" id="nav" aria-label="Secciones">
           <button
@@ -595,7 +633,10 @@
             <span>Inicio</span>
           </button>
           <div class="nav-cat is-open" data-cat="escena">
-            <button class="nav-cat-toggle" type="button" aria-expanded="true" aria-controls="nav-cat-escena">
+            <button class="nav-cat-toggle" type="button" aria-expanded="true" aria-controls="nav-cat-escena" aria-label="Escena" title="Escena">
+              <span class="nav-badge nav-cat-icon" aria-hidden="true"
+                ><svg viewBox="0 0 24 24"><use href="#mod-video"></use></svg
+              ></span>
               <span class="nav-cat-label">Escena</span>
               <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#mod-chevron-down"></use>
@@ -634,7 +675,12 @@
               type="button"
               aria-expanded="false"
               aria-controls="nav-cat-audiencia"
+              aria-label="Audiencia"
+              title="Audiencia"
             >
+              <span class="nav-badge nav-cat-icon" aria-hidden="true"
+                ><svg viewBox="0 0 24 24"><use href="#mod-user"></use></svg
+              ></span>
               <span class="nav-cat-label">Audiencia</span>
               <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#mod-chevron-down"></use>
@@ -662,7 +708,10 @@
             </div>
           </div>
           <div class="nav-cat" data-cat="estudio">
-            <button class="nav-cat-toggle" type="button" aria-expanded="false" aria-controls="nav-cat-estudio">
+            <button class="nav-cat-toggle" type="button" aria-expanded="false" aria-controls="nav-cat-estudio" aria-label="Estudio" title="Estudio">
+              <span class="nav-badge nav-cat-icon" aria-hidden="true"
+                ><svg viewBox="0 0 24 24"><use href="#mod-palette"></use></svg
+              ></span>
               <span class="nav-cat-label">Estudio</span>
               <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#mod-chevron-down"></use>
@@ -689,7 +738,12 @@
               type="button"
               aria-expanded="false"
               aria-controls="nav-cat-ajustes"
+              aria-label="Ajustes"
+              title="Ajustes"
             >
+              <span class="nav-badge nav-cat-icon" aria-hidden="true"
+                ><svg viewBox="0 0 24 24"><use href="#mod-settings"></use></svg
+              ></span>
               <span class="nav-cat-label">Ajustes</span>
               <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
                 <use href="#mod-chevron-down"></use>
@@ -727,6 +781,7 @@
           </button>
         </div>
       </aside>
+      <button class="sidebar-scrim" id="sidebar-scrim" type="button" hidden aria-label="Cerrar el menú"></button>
 
       <div class="workspace">
         <header class="topbar">

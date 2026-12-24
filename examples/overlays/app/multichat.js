@@ -698,17 +698,72 @@
   window.addEventListener("hashchange", syncViewFromLocation);
 
   document.querySelectorAll("#nav [data-view]").forEach((button) => {
-    button.addEventListener("click", () => showView(button.dataset.view));
+    button.addEventListener("click", () => {
+      showView(button.dataset.view);
+      if (sidebarApp.dataset.sidebar === "open") setSidebarMode("closed", true);
+    });
   });
+  const SIDEBAR_KEY = "multichat.sidebar";
+  const sidebarApp = document.querySelector(".app");
+  const sidebarNarrow = window.matchMedia("(max-width: 860px)");
+
+  function readSidebarPref() {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) === "closed" ? "closed" : "docked";
+    } catch {
+      return "docked";
+    }
+  }
+
+  function writeSidebarPref(mode) {
+    try {
+      localStorage.setItem(SIDEBAR_KEY, mode === "closed" ? "closed" : "docked");
+    } catch {
+      /* preference is optional */
+    }
+  }
+
+  function setSidebarMode(mode, persist) {
+    const next = mode === "open" || mode === "closed" ? mode : "docked";
+    sidebarApp.dataset.sidebar = next;
+    const scrim = $("sidebar-scrim");
+    if (scrim) scrim.hidden = next !== "open";
+    if (persist && next !== "open") writeSidebarPref(next);
+  }
+
+  function syncSidebarMode() {
+    const pref = readSidebarPref();
+    if (sidebarNarrow.matches) setSidebarMode(pref === "docked" ? "closed" : pref, false);
+    else setSidebarMode(pref, false);
+  }
+
   document.querySelectorAll("#nav .nav-cat-toggle").forEach((toggle) => {
     toggle.addEventListener("click", () => {
       const cat = toggle.closest(".nav-cat");
       if (!cat) return;
+      if (sidebarApp.dataset.sidebar === "closed") {
+        setSidebarMode("open", false);
+        document.querySelectorAll("#nav .nav-cat").forEach((other) => setCategory(other, other === cat));
+        return;
+      }
       const opening = !cat.classList.contains("is-open");
       document.querySelectorAll("#nav .nav-cat").forEach((other) => setCategory(other, false));
       if (opening) setCategory(cat, true);
     });
   });
+  $("sidebar-open").addEventListener("click", () => setSidebarMode("open", false));
+  $("sidebar-close").addEventListener("click", () => setSidebarMode("closed", true));
+  $("sidebar-dock").addEventListener("click", () => {
+    writeSidebarPref("docked");
+    if (sidebarNarrow.matches) setSidebarMode("open", false);
+    else setSidebarMode("docked", true);
+  });
+  $("sidebar-scrim").addEventListener("click", () => setSidebarMode("closed", true));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && sidebarApp.dataset.sidebar === "open") setSidebarMode("closed", true);
+  });
+  sidebarNarrow.addEventListener("change", syncSidebarMode);
+  syncSidebarMode();
   document.querySelectorAll("[data-goto]").forEach((button) => {
     button.addEventListener("click", () => showView(button.dataset.goto));
   });
