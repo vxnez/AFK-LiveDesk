@@ -656,6 +656,14 @@
       if (active) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
+    document.querySelectorAll("#nav .nav-cat").forEach((cat) => {
+      const toggle = cat.querySelector(".nav-cat-toggle");
+      if (!toggle) return;
+      const active = Boolean(cat.querySelector(`[data-view="${view}"]`));
+      toggle.classList.toggle("is-active", active);
+      if (active) toggle.setAttribute("aria-current", "true");
+      else toggle.removeAttribute("aria-current");
+    });
     syncNavCats(view);
     const meta = VIEW_META[view];
     $("view-title").textContent = meta[0];

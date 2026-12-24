@@ -140,6 +140,18 @@
   background: color-mix(in srgb, var(--color-text) 8%, transparent);
   color: var(--muted);
 }
+.app[data-sidebar="closed"] .nav-item-standalone.is-active,
+.app[data-sidebar="closed"] .nav-cat-toggle.is-active,
+.app[data-sidebar="closed"] .nav-cat-toggle.is-active:hover {
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.app[data-sidebar="closed"] .nav-item-standalone.is-active .nav-badge,
+.app[data-sidebar="closed"] .nav-cat-toggle.is-active .nav-cat-icon,
+.app[data-sidebar="closed"] .nav-cat-toggle.is-active:hover .nav-cat-icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 .app[data-sidebar="closed"] .sidebar-foot {
   justify-content: center;
   min-height: 52px;
