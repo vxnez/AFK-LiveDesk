@@ -594,7 +594,7 @@ function mergeOverlayAppearance(base, patch) {
 
 export function currentOverlayKey() {
   try {
-    const name = location.pathname.match(/\/overlays\/(chat|alerts|goal|leaderboard|poll|wheel)\.html$/i)?.[1];
+    const name = location.pathname.match(/\/overlays\/(chat|alerts|goal|leaderboard|poll|wheel|social)\.html$/i)?.[1];
     return name ? name.toLowerCase() : "";
   } catch {
     return "";

@@ -78,8 +78,8 @@ describe("parseSource / assembleSource", () => {
 });
 
 describe("name whitelist", () => {
-  it("accepts only the six customizable overlays", () => {
-    for (const name of ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"])
+  it("accepts only the customizable overlays", () => {
+    for (const name of ["chat", "alerts", "goal", "leaderboard", "poll", "wheel", "social"])
       expect(isOverlayName(name)).toBe(true);
     for (const name of ["timer", "../chat", "chat.html", "CHAT", ""]) expect(isOverlayName(name)).toBe(false);
   });
@@ -89,6 +89,7 @@ describe("name whitelist", () => {
     expect(overlayNameForPath("/overlays/goal.html")).toBe("goal");
     expect(overlayNameForPath("/overlays/poll.html")).toBe("poll");
     expect(overlayNameForPath("/overlays/wheel.html")).toBe("wheel");
+    expect(overlayNameForPath("/overlays/social.html")).toBe("social");
     expect(overlayNameForPath("/overlays/timer.html")).toBeUndefined();
     expect(overlayNameForPath("/overlays/../../etc/passwd.html")).toBeUndefined();
     expect(overlayNameForPath("/multichat.html")).toBeUndefined();

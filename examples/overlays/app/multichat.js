@@ -58,7 +58,7 @@
     maxHeight: null,
   };
 
-  const OVERLAY_APPEARANCE_KEYS = ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"];
+  const OVERLAY_APPEARANCE_KEYS = ["chat", "alerts", "goal", "leaderboard", "poll", "wheel", "social"];
 
   function hydrateOverlayProfiles(legacyAppearance, savedProfiles) {
     const legacy = { ...DEFAULT_OVERLAY_APPEARANCE, ...sanitizeOverlayAppearancePatch(legacyAppearance) };
@@ -6101,6 +6101,19 @@
         { key: "label", label: "Etiqueta", kind: "text", def: "", max: 60, placeholder: "Ruleta" },
       ],
     },
+    {
+      id: "social",
+      label: "Redes sociales",
+      description: "Muestra las redes configuradas, una por una, con el intervalo entre apariciones.",
+      path: "/overlays/social.html",
+      needsUsername: false,
+      fields: [
+        { key: "interval", label: "Intervalo (s)", kind: "number", def: 30, min: 3, max: 600 },
+        { key: "hold", label: "Visible (s)", kind: "number", def: 6, min: 2, max: 30 },
+        { key: "instagram", label: "Instagram", kind: "text", def: "", max: 80, placeholder: "@usuario" },
+        { key: "discord", label: "Discord", kind: "text", def: "", max: 80, placeholder: "discord.gg/…" },
+      ],
+    },
   ];
   // Test events now use the multichat simulator (POST /api/multichat/simulate, live pipeline):
   // no open TikTok session required, and every event runs unified rules, sounds/TTS,
@@ -6235,10 +6248,24 @@
 
   // The preview shows realistic demo data when there is no real poll or wheel yet.
   // Copy/open links keep using overlayUrl(), so OBS never receives ?demo=1.
+  function socialOverlayHasNetworks() {
+    const settings = state.settings || {};
+    const params = overlayParams.social || {};
+    return Boolean(
+      String(params.instagram || "").trim() ||
+        String(params.discord || "").trim() ||
+        String(settings.tiktok?.username || "").trim() ||
+        String(settings.twitch?.channel || "").trim() ||
+        String(settings.kick?.channel || "").trim() ||
+        String(settings.youtube?.source || "").trim(),
+    );
+  }
+
   function overlayPreviewUrl(id) {
     const url = new URL(overlayUrl(id));
     if (id === "poll" && pollLive === null) url.searchParams.set("demo", "1");
     if (id === "wheel" && wheelRows.length === 0) url.searchParams.set("demo", "1");
+    if (id === "social" && !socialOverlayHasNetworks()) url.searchParams.set("demo", "1");
     return url.toString();
   }
 

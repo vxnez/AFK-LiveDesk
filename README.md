@@ -68,7 +68,7 @@ probar sin un directo real y un `&token=` opcional cuando el servidor exige toke
 
 - Panel: `/multichat.html?username=NAME` (vistas `#inicio`, `#chat`, `#alertas`, `#golive`, `#hud`, `#obs`, `#media`, `#interactividad`, `#stats`, `#config`, `#updates`). Las rutas legadas (`/index.html`, `/actions.html`, `/media.html`, `/viewers.html`, `/overlays.html`, `/settings.html`) redirigen a su vista conservando la query. `/viewers.html` abre Inicio.
 - Overlays OBS: `/overlays/chat.html`, `/overlays/alerts.html`, `/overlays/goal.html?username=NAME&metric=likes&target=10000`,
-  `/overlays/leaderboard.html`, `/overlays/poll.html`, `/overlays/wheel.html`, `/overlays/timer.html`,
+  `/overlays/leaderboard.html`, `/overlays/poll.html`, `/overlays/wheel.html`, `/overlays/social.html`, `/overlays/timer.html`,
   `/overlays/actions.html` y `/overlays/hud.html`
 
 Los overlays conservan la estética neutra de vidrio (un solo `backdrop-filter` por nivel y animaciones de

@@ -1,5 +1,5 @@
 /**
- * User customizations of the factory overlays (chat, alerts, goal, leaderboard, poll, wheel).
+ * User customizations of the factory overlays (chat, alerts, goal, leaderboard, poll, wheel, social).
  *
  * Edited sources live under `<dataDir>/custom-overlays/<name>/` as three files
  * (`template.html`, `style.css`, `script.js`) and never touch the bundled assets in
@@ -14,7 +14,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 /** The only overlays the editor may touch. Whitelist, so paths can never traverse. */
-export const OVERLAY_NAMES = ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"] as const;
+export const OVERLAY_NAMES = ["chat", "alerts", "goal", "leaderboard", "poll", "wheel", "social"] as const;
 export type OverlayName = (typeof OVERLAY_NAMES)[number];
 
 export const isOverlayName = (value: string): value is OverlayName =>

@@ -22,7 +22,7 @@ To check an overlay without going live, use `username=demo`. It shows fake event
 
 ## Overlay appearance
 
-The **OBS Studio** page of the dashboard has an **Overlay appearance** panel. Pick Chat, Alerts, Goal, Ranking, Poll or Wheel, and the controls edit only that overlay. The live preview stays visible while you edit.
+The **OBS Studio** page of the dashboard has an **Overlay appearance** panel. Pick Chat, Alerts, Goal, Ranking, Poll, Wheel or Redes sociales, and the controls edit only that overlay. The live preview stays visible while you edit.
 Overlay URLs stay fixed and canonical: copying or displaying an OBS URL never appends or rewrites `ov_*` appearance
 parameters when you edit a control, so Browser Sources already added to OBS do not need a new URL. On load, every overlay
 hydrates the persisted `obs.appearance` from `GET /api/multichat/status` (the same appearance is included in
@@ -67,7 +67,7 @@ Example: `/overlays/chat.html?username=yourname&max=8&ov_opacity=0.9&ov_accent=%
 translucency, background transparency, glass blur, radius, border opacity, shadow, density, font scale, accent)
 with a slider, an editable numeric stepper with its bounds printed, and a `↺` button that resets that single
 property to its default; **Reset all** in the panel header restores every default at once. The **Overlay preview**
-card above is the single live preview: its tabs (Chat, Alerts, Goal, Leaderboard, Poll, Wheel) switch one iframe
+card above is the single live preview: its tabs (Chat, Alerts, Goal, Leaderboard, Poll, Wheel, Redes sociales) switch one iframe
 that receives every test event, the continuous test and all live appearance updates.
 
 **Presets:** the preset row saves the current 10 parameters under a name, applies a saved preset, deletes it, or
@@ -237,6 +237,22 @@ in the dashboard, not in the overlay URL.
 | `label` | `Ruleta` | Caption above the wheel. Empty hides the caption     |
 
 Example: `/overlays/wheel.html?size=420&turns=5&hold=6&label=Premio`
+
+## Redes sociales: `/overlays/social.html`
+
+Shows the configured social networks one at a time. Each appearance brings in the network SVG with an entrance animation, holds, then leaves with an exit animation. TikTok, Twitch, Kick and YouTube use the accounts saved in the app. Instagram and Discord use the overlay options. Empty networks are skipped. `demo=1` shows a sample cycle when nothing is configured.
+
+| Param       | Default | Meaning                                                                 |
+| ----------- | ------- | ----------------------------------------------------------------------- |
+| `interval`  | `30`    | Seconds between appearances, `3` to `600`                               |
+| `hold`      | `6`     | Seconds each network stays on screen, `2` to `30`                       |
+| `instagram` | empty   | Instagram handle                                                        |
+| `discord`   | empty   | Discord invite or name                                                  |
+| `demo`      | off     | `1` shows sample networks when none are configured                      |
+
+The interval is saved with the other overlay options in this browser and written into the overlay URL when it differs from the default.
+
+Example: `/overlays/social.html?interval=20&instagram=afklivedesk&discord=afk-livedesk`
 
 ## Actions player: `/overlays/actions.html`
 
