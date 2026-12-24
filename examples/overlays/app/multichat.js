@@ -305,10 +305,14 @@
   };
 
   const $ = (id) => document.getElementById(id);
-  const el = (tag, className, text) => {
+  const el = (tag, className, ...children) => {
     const node = document.createElement(tag);
     if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
+    for (const child of children) {
+      if (child === undefined || child === null) continue;
+      if (child instanceof Node) node.appendChild(child);
+      else node.appendChild(document.createTextNode(String(child)));
+    }
     return node;
   };
   const dialogReturnFocus = new WeakMap();

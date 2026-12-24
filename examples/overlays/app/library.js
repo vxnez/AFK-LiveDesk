@@ -34,10 +34,14 @@ if (shell) {
     return path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN);
   }
 
-  function el(tag, className, text) {
+  function el(tag, className, ...children) {
     const node = document.createElement(tag);
     if (className) node.className = className;
-    if (text !== undefined && text !== null) node.textContent = text;
+    for (const child of children) {
+      if (child === undefined || child === null) continue;
+      if (child instanceof Node) node.appendChild(child);
+      else node.appendChild(document.createTextNode(String(child)));
+    }
     return node;
   }
 
