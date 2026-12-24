@@ -39,10 +39,12 @@
         max-width: none;
         padding: calc(12px * var(--ov-density)) calc(16px * var(--ov-density)) calc(14px * var(--ov-density));
         border-radius: var(--ov-border-radius);
+        border: 0;
         overflow: visible;
         isolation: isolate;
         font-family: var(--font-ui);
         color: var(--studio-text);
+        animation: tl-goal-in 0.42s var(--ease-out) both;
         transition:
           border-color 0.4s var(--ease-soft),
           box-shadow 0.4s var(--ease-soft);
@@ -75,10 +77,9 @@
         place-items: center;
         width: 28px;
         height: 28px;
-        border-radius: 9px;
+        border: 0;
+        background: transparent;
         color: var(--goal-color);
-        background: color-mix(in srgb, var(--goal-color) 12%, transparent);
-        border: 1px solid color-mix(in srgb, var(--goal-color) 30%, var(--studio-border));
         transition:
           color 0.4s var(--ease-soft),
           background-color 0.4s var(--ease-soft),
@@ -115,10 +116,9 @@
       }
       .goal-pct {
         display: inline-block;
-        padding: 3px 8px;
-        border-radius: 6px;
-        border: 1px solid color-mix(in srgb, var(--goal-color) 30%, var(--studio-border));
-        background: color-mix(in srgb, var(--goal-color) 10%, transparent);
+        padding: 0;
+        border: 0;
+        background: transparent;
         color: var(--studio-text);
         font-family: var(--font-numeric);
         font-size: calc(12px * var(--ov-font-scale));
@@ -184,10 +184,8 @@
           background-color 0.4s var(--ease-soft);
       }
       .goal.done {
-        border-color: color-mix(in srgb, var(--glass-green) 55%, var(--studio-border));
-        box-shadow:
-          var(--glass-shadow),
-          0 0 0 1px color-mix(in srgb, var(--glass-green) 24%, transparent);
+        border-color: transparent;
+        box-shadow: var(--glass-shadow);
       }
       .goal.just-done {
         animation: tl-goal-complete 0.5s var(--ease-out);
@@ -200,6 +198,29 @@
       }
       #count.pulse {
         animation: tl-count-pulse 0.5s var(--ease-out);
+      }
+      @keyframes tl-goal-in {
+        from {
+          opacity: 0;
+          transform: translateX(-50%) translateY(-10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateX(-50%) translateY(0);
+        }
+      }
+      @keyframes tl-goal-out {
+        from {
+          opacity: 1;
+          transform: translateX(-50%) translateY(0);
+        }
+        to {
+          opacity: 0;
+          transform: translateX(-50%) translateY(-8px);
+        }
+      }
+      .goal.leave {
+        animation: tl-goal-out 0.32s var(--ease-soft) forwards;
       }
       @keyframes tl-goal-complete {
         0%,
@@ -266,6 +287,8 @@
         .goal * {
           transition-duration: 0.01s !important;
         }
+        .goal,
+        .goal.leave,
         .goal.just-done,
         .goal.follow-pulse,
         .goal.viewers-pulse,

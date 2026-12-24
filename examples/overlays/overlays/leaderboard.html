@@ -39,8 +39,9 @@
         overflow: hidden;
         box-sizing: border-box;
         background: var(--studio-surface);
-        border: 1px solid var(--studio-border);
+        border: 0;
         box-shadow: var(--glass-shadow);
+        animation: tl-lb-board-in 0.42s var(--ease-out) both;
         -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
         backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
       }
@@ -144,8 +145,8 @@
         min-width: 0;
         padding: 7px 10px 8px 8px;
         border-radius: 12px;
-        border: 1px solid var(--studio-border-soft);
-        background: var(--studio-surface-soft);
+        border: 0;
+        background: transparent;
         box-sizing: border-box;
       }
       .row .rank { grid-column: 1; grid-row: 1 / span 2; }
@@ -236,7 +237,7 @@
         width: 34px;
         height: 34px;
         border-radius: 50%;
-        border: 1px solid var(--studio-border);
+        border: 0;
         object-fit: cover;
         background: var(--studio-surface-soft);
         color: var(--studio-text);
@@ -276,9 +277,7 @@
       }
       .row.rank-1 {
         min-height: 64px;
-        border-color: color-mix(in srgb, var(--glass-gold) 42%, transparent);
-        background: color-mix(in srgb, var(--glass-gold) 12%, var(--studio-surface-soft));
-        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--glass-gold) 18%, transparent);
+        background: color-mix(in srgb, var(--glass-gold) 10%, transparent);
       }
       .row.rank-1 .rank {
         color: var(--glass-gold);
@@ -286,27 +285,22 @@
       .row.rank-1 .avatar {
         width: 38px;
         height: 38px;
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--glass-gold) 62%, transparent);
       }
       .row.rank-2 {
-        border-color: color-mix(in srgb, var(--studio-muted) 36%, transparent);
-        background: color-mix(in srgb, var(--studio-muted) 8%, var(--studio-surface-soft));
+        background: transparent;
       }
       .row.rank-2 .rank {
         color: var(--studio-text);
       }
-      .row.rank-2 .avatar {
-        box-shadow: 0 0 0 1px color-mix(in srgb, var(--studio-muted) 58%, transparent);
-      }
       .row.rank-3 {
-        border-color: color-mix(in srgb, var(--glass-amber) 28%, transparent);
-        background: color-mix(in srgb, var(--glass-amber) 7%, var(--studio-surface-soft));
+        background: transparent;
       }
       .row.rank-3 .rank {
         color: var(--glass-amber);
       }
-      .row.rank-3 .avatar {
-        box-shadow: 0 0 0 1px color-mix(in srgb, var(--glass-amber) 48%, transparent);
+      .row.leave {
+        animation: tl-lb-row-leave 0.32s var(--ease-soft) forwards;
+        pointer-events: none;
       }
       .empty {
         display: flex;
@@ -314,8 +308,8 @@
         height: 56px;
         padding: 0 12px;
         border-radius: 12px;
-        border: 1px dashed var(--studio-border);
-        background: var(--studio-surface-soft);
+        border: 0;
+        background: transparent;
         color: var(--studio-faint);
         font-size: 15px;
         font-weight: 500;
@@ -363,6 +357,16 @@
       .board[data-cols="2"] .unit {
         font-size: 9px;
       }
+      @keyframes tl-lb-board-in {
+        from {
+          opacity: 0;
+          transform: translateY(calc(var(--layout-board-translate) + 10px));
+        }
+        to {
+          opacity: 1;
+          transform: translateY(var(--layout-board-translate));
+        }
+      }
       @keyframes tl-lb-row-enter {
         0% {
           opacity: 0;
@@ -371,6 +375,16 @@
         100% {
           opacity: 1;
           transform: translateX(0);
+        }
+      }
+      @keyframes tl-lb-row-leave {
+        from {
+          opacity: 1;
+          transform: translateX(0);
+        }
+        to {
+          opacity: 0;
+          transform: translateX(12px);
         }
       }
       @keyframes tl-lb-empty-in {
@@ -382,7 +396,9 @@
         }
       }
       @media (prefers-reduced-motion: reduce) {
+        .board,
         .row.enter,
+        .row.leave,
         .empty.enter {
           animation: none;
         }
@@ -797,8 +813,14 @@
         });
         for (const [id, li] of rows) {
           if (!keep.has(id)) {
-            li.remove();
             rows.delete(id);
+            if (!motion) {
+              li.remove();
+              continue;
+            }
+            li.classList.remove("enter");
+            li.classList.add("leave");
+            setTimeout(() => li.remove(), 340);
           }
         }
 

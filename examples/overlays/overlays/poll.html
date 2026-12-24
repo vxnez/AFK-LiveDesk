@@ -55,7 +55,7 @@
         padding: calc(16px * var(--ov-density)) calc(18px * var(--ov-density)) calc(14px * var(--ov-density));
         border-radius: var(--ov-border-radius);
         background: var(--studio-surface);
-        border: 1px solid var(--studio-border);
+        border: 0;
         box-shadow: var(--glass-shadow);
         -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
         backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
@@ -64,9 +64,7 @@
         transform-origin: bottom center;
         color: var(--studio-text);
         text-shadow: var(--glass-text-shadow);
-        transition:
-          opacity 0.35s ease,
-          transform 0.35s ease;
+        animation: tl-poll-in 0.4s var(--ease-out, ease) both;
       }
       .poll::before {
         content: "";
@@ -91,7 +89,7 @@
       .poll.hidden,
       .poll.gone {
         opacity: 0;
-        transform: scale(var(--scale)) translateY(12px);
+        animation: tl-poll-out 0.32s ease forwards;
         pointer-events: none;
       }
       .poll[data-place="center"].hidden,
@@ -106,10 +104,9 @@
         align-items: center;
         gap: 6px;
         margin: 0 0 8px;
-        padding: 2px 8px;
-        border-radius: 999px;
-        border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
-        background: color-mix(in srgb, var(--accent) 12%, transparent);
+        padding: 0;
+        border: 0;
+        background: transparent;
         color: var(--studio-text);
         font-size: 10px;
         font-weight: 800;
@@ -130,10 +127,9 @@
       }
       .timer {
         flex: none;
-        padding: 4px 8px;
-        border-radius: 8px;
-        border: 1px solid var(--studio-border);
-        background: var(--studio-surface-soft);
+        padding: 0;
+        border: 0;
+        background: transparent;
         font-variant-numeric: tabular-nums;
         font-weight: 700;
         font-size: calc(14px * var(--ov-font-scale));
@@ -142,18 +138,15 @@
       }
       .closed .timer {
         color: var(--success);
-        border-color: color-mix(in srgb, var(--success) 40%, var(--studio-border));
       }
       .opt {
         margin: 10px 0;
-        padding: 8px 10px 9px;
-        border-radius: 12px;
-        border: 1px solid var(--studio-border-soft);
-        background: var(--studio-surface-soft);
+        padding: 6px 0 8px;
+        border: 0;
+        background: transparent;
       }
       .opt.winner {
-        border-color: color-mix(in srgb, var(--success) 46%, var(--studio-border));
-        background: color-mix(in srgb, var(--success) 10%, var(--studio-surface-soft));
+        background: transparent;
       }
       .meta {
         display: flex;
@@ -178,10 +171,9 @@
         place-items: center;
         width: 20px;
         height: 20px;
-        border-radius: 6px;
-        border: 1px solid var(--studio-border);
-        background: var(--studio-surface);
-        color: var(--studio-text);
+        border: 0;
+        background: transparent;
+        color: var(--studio-muted);
         font-family: var(--font-numeric);
         font-size: 11px;
         font-weight: 800;
@@ -223,6 +215,60 @@
       .hint {
         font-size: 12px;
         opacity: 0.85;
+      }
+      @keyframes tl-poll-in {
+        from {
+          opacity: 0;
+          transform: scale(var(--scale)) translateY(14px);
+        }
+        to {
+          opacity: 1;
+          transform: scale(var(--scale)) translateY(0);
+        }
+      }
+      @keyframes tl-poll-out {
+        from {
+          opacity: 1;
+          transform: scale(var(--scale)) translateY(0);
+        }
+        to {
+          opacity: 0;
+          transform: scale(var(--scale)) translateY(12px);
+        }
+      }
+      .poll[data-place="center"] {
+        animation-name: tl-poll-in-center;
+      }
+      .poll[data-place="center"].hidden,
+      .poll[data-place="center"].gone {
+        animation-name: tl-poll-out-center;
+      }
+      @keyframes tl-poll-in-center {
+        from {
+          opacity: 0;
+          transform: translate(-50%, calc(-50% + 14px)) scale(var(--scale));
+        }
+        to {
+          opacity: 1;
+          transform: translate(-50%, -50%) scale(var(--scale));
+        }
+      }
+      @keyframes tl-poll-out-center {
+        from {
+          opacity: 1;
+          transform: translate(-50%, -50%) scale(var(--scale));
+        }
+        to {
+          opacity: 0;
+          transform: translate(-50%, calc(-50% + 12px)) scale(var(--scale));
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .poll,
+        .poll.hidden,
+        .poll.gone {
+          animation: none;
+        }
       }
     </style>
   </head>

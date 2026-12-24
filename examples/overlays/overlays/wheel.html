@@ -54,10 +54,11 @@
         max-height: var(--ov-max-height);
         text-align: center;
         transform: translate(-50%, -50%);
-        transition: opacity 0.35s ease;
+        animation: tl-wheel-in 0.42s ease both;
       }
       .wheel.hidden {
         opacity: 0;
+        animation: tl-wheel-out 0.32s ease forwards;
         pointer-events: none;
       }
       .wheel.gone {
@@ -68,19 +69,16 @@
         align-items: center;
         justify-content: center;
         margin: 0 auto 14px;
-        padding: 6px 14px;
-        border-radius: 999px;
-        border: 1px solid var(--studio-border);
-        background: var(--studio-surface);
+        padding: 0;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
         color: var(--studio-text);
         font-weight: 800;
         font-size: calc(16px * var(--ov-font-scale));
         letter-spacing: 0.12em;
         text-transform: uppercase;
         text-shadow: var(--caption-shadow);
-        -webkit-backdrop-filter: blur(var(--glass-blur));
-        backdrop-filter: blur(var(--glass-blur));
-        box-shadow: var(--glass-shadow-soft);
       }
       .caption.gone {
         display: none;
@@ -91,24 +89,12 @@
         aspect-ratio: 1;
         margin: 0 auto;
       }
-      .stage::before {
-        content: "";
-        position: absolute;
-        inset: -14px;
-        border-radius: 50%;
-        border: 1px solid var(--studio-border);
-        box-shadow: inset 0 0 0 8px color-mix(in srgb, var(--studio-surface) 70%, transparent);
-        pointer-events: none;
-      }
       canvas {
         width: 100%;
         height: 100%;
         display: block;
         border-radius: 50%;
-        box-shadow:
-          0 0 0 10px var(--ring),
-          0 0 0 12px color-mix(in srgb, var(--accent) 28%, transparent),
-          var(--ring-shadow);
+        box-shadow: var(--ring-shadow);
       }
       .pointer {
         position: absolute;
@@ -152,9 +138,7 @@
         height: 16%;
         border-radius: 50%;
         background: var(--hub);
-        box-shadow:
-          0 0 0 4px var(--hub-ring),
-          0 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent);
+        box-shadow: none;
         z-index: 1;
       }
       .hub::after {
@@ -169,7 +153,7 @@
         max-width: calc(var(--w, 360px) + 60px);
         padding: calc(12px * var(--ov-density)) calc(18px * var(--ov-density));
         border-radius: var(--ov-border-radius);
-        border: 1px solid var(--studio-border);
+        border: 0;
         background: var(--banner);
         color: var(--studio-text);
         font-weight: 800;
@@ -184,11 +168,14 @@
           transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
       }
       .banner.show {
-        border-color: color-mix(in srgb, var(--accent) 40%, var(--studio-border));
-      }
-      .banner.show {
         opacity: 1;
         transform: none;
+        animation: tl-wheel-banner-in 0.32s ease both;
+      }
+      .banner.leaving {
+        opacity: 0;
+        transform: translateY(8px);
+        animation: tl-wheel-banner-out 0.28s ease forwards;
       }
       .banner.gone {
         display: none;
@@ -202,6 +189,54 @@
         opacity: 0.9;
         letter-spacing: 0.14em;
         text-transform: uppercase;
+      }
+      @keyframes tl-wheel-in {
+        from {
+          opacity: 0;
+          transform: translate(-50%, calc(-50% + 16px)) scale(0.96);
+        }
+        to {
+          opacity: 1;
+          transform: translate(-50%, -50%) scale(1);
+        }
+      }
+      @keyframes tl-wheel-out {
+        from {
+          opacity: 1;
+          transform: translate(-50%, -50%) scale(1);
+        }
+        to {
+          opacity: 0;
+          transform: translate(-50%, calc(-50% + 12px)) scale(0.98);
+        }
+      }
+      @keyframes tl-wheel-banner-in {
+        from {
+          opacity: 0;
+          transform: translateY(8px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      @keyframes tl-wheel-banner-out {
+        from {
+          opacity: 1;
+          transform: none;
+        }
+        to {
+          opacity: 0;
+          transform: translateY(8px);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .wheel,
+        .wheel.hidden,
+        .banner.show,
+        .banner.leaving {
+          animation: none;
+        }
       }
     </style>
   </head>
@@ -357,7 +392,7 @@
         const from = rotation;
         const to = rotation + delta + 360 * turns;
         const start = performance.now();
-        banner.classList.remove("show");
+        banner.classList.remove("show", "leaving");
         animating = true;
         const frame = (now) => {
           const t = Math.min(1, (now - start) / duration);
@@ -378,12 +413,13 @@
       function showResult(label) {
         clearTimeout(bannerTimer);
         winnerEl.textContent = label;
-        banner.classList.remove("gone");
+        banner.classList.remove("gone", "leaving");
         requestAnimationFrame(() => banner.classList.add("show"));
         if (hold > 0) {
           bannerTimer = setTimeout(() => {
             banner.classList.remove("show");
-            banner.classList.add("gone");
+            banner.classList.add("leaving");
+            bannerTimer = setTimeout(() => banner.classList.add("gone"), 300);
           }, hold * 1000);
         }
       }
