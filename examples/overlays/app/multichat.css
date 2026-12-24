@@ -2956,9 +2956,10 @@ input[type="range"].appearance-range::-moz-range-thumb {
   border-radius: var(--radius-sm);
   padding: 10px 12px;
 }
-.connection div {
+.connection-info {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 .connection small {
   color: var(--subtle);
@@ -6656,6 +6657,128 @@ label.check:has(input[type="checkbox"]:checked) {
   .view[data-panel="inicio"] .home-platforms,
   .view[data-panel="inicio"] .home-counters {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Configuración: pestañas compactas ---------- */
+.config-panel {
+  padding: 16px 18px 18px;
+}
+.config-accounts,
+.config-storage,
+.config-audio {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.config-account,
+.config-storage > div,
+.config-audio > div {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-surface-raised) 70%, transparent);
+}
+.config-account h3,
+.config-panel .config-audio h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.config-split,
+.config-switch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+.config-panel label.config-switch,
+.config-panel .form label.config-switch {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  background: var(--color-surface-field);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.config-switch > span:first-child {
+  min-width: 0;
+}
+.config-switch .switch-field {
+  flex: 0 0 auto;
+}
+.config-panel .form input:not([type="checkbox"]):not([type="file"]),
+.config-panel .form select,
+.config-panel select {
+  max-width: none;
+}
+.config-account .form-row > label {
+  justify-self: stretch;
+  width: 100%;
+}
+.connection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+.connection-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.connection .badge {
+  justify-self: end;
+  align-self: center;
+}
+#twitch-logout {
+  margin-left: 0;
+  border-left: 0;
+}
+#config-panel-chat #chat-history {
+  max-width: 180px;
+}
+
+@media (max-width: 980px) {
+  .config-accounts,
+  .config-storage,
+  .config-audio,
+  .config-split,
+  .config-switch-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .connection {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .connection-info {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .connection .badge {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .connection-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+  .config-account .form-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .config-account .form-row > label {
+    justify-self: stretch;
+    width: 100%;
   }
 }
 

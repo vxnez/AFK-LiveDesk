@@ -3572,119 +3572,153 @@
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-user"></use></svg></span
                     >Cuentas
                   </h2>
-                  <form id="tiktok-form" class="form">
-                    <label
-                      >Canal de TikTok<input
-                        id="tiktok-username"
-                        placeholder="@usuario o URL de LIVE"
-                        autocomplete="off"
-                    /></label>
-                    <div class="card-actions">
-                      <button class="btn btn-primary" type="submit">Conectar TikTok</button>
-                      <button class="btn" type="button" data-action="tiktok-disconnect">Desconectar</button>
-                    </div>
-                    <p class="form-note">
-                      TikTok LIVE es de solo lectura en esta aplicación: recibe eventos, no envía chat.
-                    </p>
-                  </form>
-                  <hr />
-                  <h2>
-                    <span class="platform-badge pb-twitch"
-                      ><svg class="pb-icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <use href="#icon-twitch"></use></svg></span
-                    >Twitch
-                  </h2>
-                  <form id="twitch-form" class="form">
-                    <label
-                      >Client ID (aplicación pública)<input
-                        id="twitch-client-id"
-                        maxlength="64"
-                        placeholder="Client ID de dev.twitch.tv"
-                        autocomplete="off"
-                    /></label>
-                    <label
-                      >Canal a leer<input
-                        id="twitch-channel"
-                        maxlength="64"
-                        placeholder="tu canal; vacío = cuenta autorizada"
-                        autocomplete="off"
-                    /></label>
-                    <label class="check"
-                      ><input id="twitch-enabled" type="checkbox" /> Activar integración de Twitch</label
-                    >
-                    <label class="check"
-                      ><input id="twitch-autoconnect" type="checkbox" /> Conectar al iniciar</label
-                    >
-                    <div class="card-actions wrap">
-                      <button class="btn btn-primary" type="submit">Guardar</button>
-                      <button class="btn" type="button" id="twitch-authorize">Autorizar cuenta</button>
-                      <button class="btn" type="button" data-action="twitch-connect">Conectar</button>
-                      <button class="btn" type="button" data-action="twitch-disconnect">Desconectar</button>
-                      <button class="btn btn-danger" type="button" id="twitch-logout">Cerrar sesión</button>
-                    </div>
-                    <p class="form-note" id="twitch-account-note">Sin cuenta autorizada.</p>
-                  </form>
-                  <hr />
-                  <h2>
-                    <span class="platform-badge pb-kick"
-                      ><svg class="pb-icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <use href="#icon-kick"></use></svg></span
-                    >Kick
-                  </h2>
-                  <form id="kick-form" class="form">
-                    <label
-                      >Canal / Slug<input
-                        id="kick-channel"
-                        maxlength="64"
-                        placeholder="nombre del canal en kick.com"
-                        autocomplete="off"
-                    /></label>
-                    <label class="check"
-                      ><input id="kick-enabled" type="checkbox" /> Activar conector de Kick</label
-                    >
-                    <label class="check"
-                      ><input id="kick-autoconnect" type="checkbox" /> Conectar al iniciar</label
-                    >
-                    <div class="card-actions wrap">
-                      <button class="btn btn-primary" type="submit">Guardar</button>
-                      <button class="btn" type="button" data-action="kick-connect">Conectar</button>
-                      <button class="btn" type="button" data-action="kick-disconnect">Desconectar</button>
-                    </div>
-                    <p class="form-note">
-                      Kick es de solo lectura: se usa su API pública y el canal Pusher del chat.
-                    </p>
-                  </form>
-                  <hr />
-                  <h2>
-                    <span class="platform-badge pb-youtube"
-                      ><svg class="pb-icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <use href="#icon-youtube"></use></svg></span
-                    >YouTube Live
-                  </h2>
-                  <form id="youtube-form" class="form">
-                    <label
-                      >URL o ID del directo<input
-                        id="youtube-source"
-                        maxlength="300"
-                        placeholder="youtube.com/watch?v=…, youtu.be/… o @handle/live"
-                        autocomplete="off"
-                    /></label>
-                    <label class="check"
-                      ><input id="youtube-enabled" type="checkbox" /> Activar conector de YouTube</label
-                    >
-                    <label class="check"
-                      ><input id="youtube-autoconnect" type="checkbox" /> Conectar al iniciar</label
-                    >
-                    <div class="card-actions wrap">
-                      <button class="btn btn-primary" type="submit">Guardar</button>
-                      <button class="btn" type="button" data-action="youtube-connect">Conectar</button>
-                      <button class="btn" type="button" data-action="youtube-disconnect">Desconectar</button>
-                    </div>
-                    <p class="form-note">
-                      Se consulta el chat público del directo (InnerTube) con sondeo ligero. No requiere
-                      cuenta de Google.
-                    </p>
-                  </form>
+                  <div class="config-accounts">
+                    <section class="config-account">
+                      <h3>TikTok</h3>
+                      <form id="tiktok-form" class="form">
+                        <label
+                          >Canal de TikTok<input
+                            id="tiktok-username"
+                            placeholder="@usuario o URL de LIVE"
+                            autocomplete="off"
+                        /></label>
+                        <div class="card-actions">
+                          <button class="btn btn-primary" type="submit">Conectar TikTok</button>
+                          <button class="btn" type="button" data-action="tiktok-disconnect">Desconectar</button>
+                        </div>
+                        <p class="form-note">
+                          TikTok LIVE es de solo lectura en esta aplicación: recibe eventos, no envía chat.
+                        </p>
+                      </form>
+                    </section>
+                    <section class="config-account">
+                      <h3>
+                        <span class="platform-badge pb-twitch"
+                          ><svg class="pb-icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <use href="#icon-twitch"></use></svg></span
+                        >Twitch
+                      </h3>
+                      <form id="twitch-form" class="form">
+                        <div class="form-row">
+                          <label
+                            >Client ID (aplicación pública)<input
+                              id="twitch-client-id"
+                              maxlength="64"
+                              placeholder="Client ID de dev.twitch.tv"
+                              autocomplete="off"
+                          /></label>
+                          <label
+                            >Canal a leer<input
+                              id="twitch-channel"
+                              maxlength="64"
+                              placeholder="tu canal; vacío = cuenta autorizada"
+                              autocomplete="off"
+                          /></label>
+                        </div>
+                        <div class="config-switch-grid">
+                          <label class="config-switch">
+                            <span>Activar integración de Twitch</span>
+                            <span class="switch-field"
+                              ><input id="twitch-enabled" type="checkbox" /><span aria-hidden="true"></span
+                            ></span>
+                          </label>
+                          <label class="config-switch">
+                            <span>Conectar al iniciar</span>
+                            <span class="switch-field"
+                              ><input id="twitch-autoconnect" type="checkbox" /><span aria-hidden="true"></span
+                            ></span>
+                          </label>
+                        </div>
+                        <div class="card-actions wrap">
+                          <button class="btn btn-primary" type="submit">Guardar</button>
+                          <button class="btn" type="button" id="twitch-authorize">Autorizar cuenta</button>
+                          <button class="btn" type="button" data-action="twitch-connect">Conectar</button>
+                          <button class="btn" type="button" data-action="twitch-disconnect">Desconectar</button>
+                          <button class="btn btn-danger" type="button" id="twitch-logout">Cerrar sesión</button>
+                        </div>
+                        <p class="form-note" id="twitch-account-note">Sin cuenta autorizada.</p>
+                      </form>
+                    </section>
+                    <section class="config-account">
+                      <h3>
+                        <span class="platform-badge pb-kick"
+                          ><svg class="pb-icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <use href="#icon-kick"></use></svg></span
+                        >Kick
+                      </h3>
+                      <form id="kick-form" class="form">
+                        <label
+                          >Canal / Slug<input
+                            id="kick-channel"
+                            maxlength="64"
+                            placeholder="nombre del canal en kick.com"
+                            autocomplete="off"
+                        /></label>
+                        <div class="config-switch-grid">
+                          <label class="config-switch">
+                            <span>Activar conector de Kick</span>
+                            <span class="switch-field"
+                              ><input id="kick-enabled" type="checkbox" /><span aria-hidden="true"></span
+                            ></span>
+                          </label>
+                          <label class="config-switch">
+                            <span>Conectar al iniciar</span>
+                            <span class="switch-field"
+                              ><input id="kick-autoconnect" type="checkbox" /><span aria-hidden="true"></span
+                            ></span>
+                          </label>
+                        </div>
+                        <div class="card-actions wrap">
+                          <button class="btn btn-primary" type="submit">Guardar</button>
+                          <button class="btn" type="button" data-action="kick-connect">Conectar</button>
+                          <button class="btn" type="button" data-action="kick-disconnect">Desconectar</button>
+                        </div>
+                        <p class="form-note">
+                          Kick es de solo lectura: se usa su API pública y el canal Pusher del chat.
+                        </p>
+                      </form>
+                    </section>
+                    <section class="config-account">
+                      <h3>
+                        <span class="platform-badge pb-youtube"
+                          ><svg class="pb-icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <use href="#icon-youtube"></use></svg></span
+                        >YouTube Live
+                      </h3>
+                      <form id="youtube-form" class="form">
+                        <label
+                          >URL o ID del directo<input
+                            id="youtube-source"
+                            maxlength="300"
+                            placeholder="youtube.com/watch?v=…, youtu.be/… o @handle/live"
+                            autocomplete="off"
+                        /></label>
+                        <div class="config-switch-grid">
+                          <label class="config-switch">
+                            <span>Activar conector de YouTube</span>
+                            <span class="switch-field"
+                              ><input id="youtube-enabled" type="checkbox" /><span aria-hidden="true"></span
+                            ></span>
+                          </label>
+                          <label class="config-switch">
+                            <span>Conectar al iniciar</span>
+                            <span class="switch-field"
+                              ><input id="youtube-autoconnect" type="checkbox" /><span aria-hidden="true"></span
+                            ></span>
+                          </label>
+                        </div>
+                        <div class="card-actions wrap">
+                          <button class="btn btn-primary" type="submit">Guardar</button>
+                          <button class="btn" type="button" data-action="youtube-connect">Conectar</button>
+                          <button class="btn" type="button" data-action="youtube-disconnect">Desconectar</button>
+                        </div>
+                        <p class="form-note">
+                          Se consulta el chat público del directo (InnerTube) con sondeo ligero. No requiere
+                          cuenta de Google.
+                        </p>
+                      </form>
+                    </section>
+                  </div>
                 </article>
 
                 <article
@@ -3719,32 +3753,43 @@
                   </h2>
                   <p class="card-note">Se guarda en este equipo y no afecta a los overlays de OBS.</p>
                   <div class="form">
-                    <span class="label">Tema</span>
-                    <div
-                      class="segmented appearance-theme"
-                      id="theme-segmented"
-                      role="group"
-                      aria-label="Tema"
-                    >
-                      <button type="button" data-theme-choice="light" aria-pressed="false">Claro</button>
-                      <button type="button" data-theme-choice="dark" aria-pressed="true">Oscuro</button>
+                    <div class="config-split">
+                      <div>
+                        <span class="label">Tema</span>
+                        <div
+                          class="segmented appearance-theme"
+                          id="theme-segmented"
+                          role="group"
+                          aria-label="Tema"
+                        >
+                          <button type="button" data-theme-choice="light" aria-pressed="false">Claro</button>
+                          <button type="button" data-theme-choice="dark" aria-pressed="true">Oscuro</button>
+                        </div>
+                      </div>
+                      <div>
+                        <span class="label">Acento (pizarra)</span>
+                        <div class="swatches" id="accent-swatches">
+                          <button
+                            class="swatch slate is-active"
+                            data-accent="slate"
+                            type="button"
+                            aria-label="Pizarra"
+                          ></button>
+                        </div>
+                      </div>
                     </div>
-                    <span class="label">Acento (pizarra)</span>
-                    <div class="swatches" id="accent-swatches">
-                      <button
-                        class="swatch slate is-active"
-                        data-accent="slate"
-                        type="button"
-                        aria-label="Pizarra"
-                      ></button>
-                    </div>
-                    <label class="check"
-                      ><input id="appearance-compact" type="checkbox" /> Modo compacto del chat</label
-                    >
-                    <label class="check"
-                      ><input id="appearance-timestamps" type="checkbox" /> Mostrar hora en los
-                      mensajes</label
-                    >
+                    <label class="config-switch">
+                      <span>Modo compacto del chat</span>
+                      <span class="switch-field"
+                        ><input id="appearance-compact" type="checkbox" /><span aria-hidden="true"></span
+                      ></span>
+                    </label>
+                    <label class="config-switch">
+                      <span>Mostrar hora en los mensajes</span>
+                      <span class="switch-field"
+                        ><input id="appearance-timestamps" type="checkbox" /><span aria-hidden="true"></span
+                      ></span>
+                    </label>
                   </div>
                 </article>
 
@@ -3769,18 +3814,38 @@
                         max="5000"
                         step="100"
                     /></label>
-                    <label class="check"
-                      ><input id="chat-autoscroll" type="checkbox" /> Desplazamiento automático</label
-                    >
-                    <label class="check"
-                      ><input id="chat-show-joins" type="checkbox" /> Mostrar entradas al canal</label
-                    >
-                    <label class="check"
-                      ><input id="chat-show-viewers" type="checkbox" /> Mostrar recuento de
-                      espectadores</label
-                    >
-                    <label class="check"><input id="chat-timestamps" type="checkbox" /> Mostrar hora</label>
-                    <label class="check"><input id="chat-compact" type="checkbox" /> Modo compacto</label>
+                    <div class="config-switch-grid">
+                      <label class="config-switch">
+                        <span>Desplazamiento automático</span>
+                        <span class="switch-field"
+                          ><input id="chat-autoscroll" type="checkbox" /><span aria-hidden="true"></span
+                        ></span>
+                      </label>
+                      <label class="config-switch">
+                        <span>Mostrar entradas al canal</span>
+                        <span class="switch-field"
+                          ><input id="chat-show-joins" type="checkbox" /><span aria-hidden="true"></span
+                        ></span>
+                      </label>
+                      <label class="config-switch">
+                        <span>Mostrar recuento de espectadores</span>
+                        <span class="switch-field"
+                          ><input id="chat-show-viewers" type="checkbox" /><span aria-hidden="true"></span
+                        ></span>
+                      </label>
+                      <label class="config-switch">
+                        <span>Mostrar hora</span>
+                        <span class="switch-field"
+                          ><input id="chat-timestamps" type="checkbox" /><span aria-hidden="true"></span
+                        ></span>
+                      </label>
+                      <label class="config-switch">
+                        <span>Modo compacto</span>
+                        <span class="switch-field"
+                          ><input id="chat-compact" type="checkbox" /><span aria-hidden="true"></span
+                        ></span>
+                      </label>
+                    </div>
                     <button class="btn btn-primary" type="submit">Guardar chat</button>
                   </form>
                 </article>
@@ -3797,48 +3862,60 @@
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-volume"></use></svg></span
                     >Audio
                   </h2>
-                  <p class="card-note">
-                    El reproductor oculto del escritorio ejecuta sonidos y TTS de las reglas. Los navegadores
-                    de OBS también pueden reproducir alertas.
-                  </p>
-                  <div class="url-list" id="audio-links"></div>
-                  <div class="card-actions wrap">
-                    <a class="btn" href="/overlays/alerts.html" target="_blank" rel="noopener"
-                      >Overlay de alertas</a
-                    >
-                    <button class="btn" type="button" data-goto="media">Sonidos y medios</button>
-                  </div>
-                  <hr />
-                  <h3>Reproducción de audio</h3>
-                  <p class="card-note">
-                    Elige por dónde suena el audio. En la app de escritorio la salida nativa (WASAPI) y esta
-                    pestaña nunca suenan a la vez: una sola ruta reproduce, así que no hay duplicados.
-                  </p>
-                  <label class="check"
-                    ><input type="checkbox" id="audio-local-enabled" checked /> Reproducir el audio en esta
-                    pestaña (navegador / OBS)</label
-                  >
-                  <p class="form-note">
-                    Marcado: esta pestaña reproduce el audio (útil en OBS o en el navegador). Desmarcado en la
-                    app de escritorio: el audio sale solo por la salida WASAPI de la app nativa, capturable
-                    por OBS como entrada de audio.
-                  </p>
-                  <hr />
-                  <h3>Dispositivo de salida de audio (App nativa)</h3>
-                  <p class="card-note" id="audio-device-note">
-                    Elige por dónde sale el audio del reproductor nativo (WASAPI). Así puedes mandarlo directo
-                    a OBS Studio con una entrada de audio, sin capturar la ventana de Windows.
-                  </p>
-                  <div class="form">
-                    <label>Dispositivo de salida<select id="audio-device-select"></select></label>
-                    <div class="card-actions wrap">
-                      <button class="btn" id="audio-device-refresh" type="button">
-                        Actualizar dispositivos
-                      </button>
-                      <button class="btn" id="audio-device-test" type="button">Probar salida</button>
+                  <div class="config-audio">
+                    <div>
+                      <p class="card-note">
+                        El reproductor oculto del escritorio ejecuta sonidos y TTS de las reglas. Los
+                        navegadores de OBS también pueden reproducir alertas.
+                      </p>
+                      <div class="url-list" id="audio-links"></div>
+                      <div class="card-actions wrap">
+                        <a class="btn" href="/overlays/alerts.html" target="_blank" rel="noopener"
+                          >Overlay de alertas</a
+                        >
+                        <button class="btn" type="button" data-goto="media">Sonidos y medios</button>
+                      </div>
+                      <h3>Reproducción de audio</h3>
+                      <p class="card-note">
+                        En la app de escritorio la salida nativa y esta pestaña no suenan a la vez.
+                      </p>
+                      <label class="config-switch">
+                        <span>Reproducir el audio en esta pestaña (navegador / OBS)</span>
+                        <span class="switch-field"
+                          ><input type="checkbox" id="audio-local-enabled" checked /><span
+                            aria-hidden="true"
+                          ></span
+                        ></span>
+                      </label>
+                      <p class="form-note">
+                        Activado: esta pestaña reproduce el audio. Desactivado en la app de escritorio: el
+                        audio sale solo por la salida WASAPI, capturable por OBS.
+                      </p>
+                    </div>
+                    <div>
+                      <h3>Dispositivo de salida de audio (App nativa)</h3>
+                      <p class="card-note" id="audio-device-note">
+                        Elige por dónde sale el audio del reproductor nativo (WASAPI), para mandarlo a OBS
+                        sin capturar la ventana de Windows.
+                      </p>
+                      <div class="form">
+                        <label>Dispositivo de salida<select id="audio-device-select"></select></label>
+                        <div class="card-actions wrap">
+                          <button class="btn" id="audio-device-refresh" type="button">
+                            Actualizar dispositivos
+                          </button>
+                          <button class="btn" id="audio-device-test" type="button">Probar salida</button>
+                        </div>
+                      </div>
+                      <p
+                        class="save-state"
+                        id="audio-device-status"
+                        role="status"
+                        aria-live="polite"
+                        hidden
+                      ></p>
                     </div>
                   </div>
-                  <p class="save-state" id="audio-device-status" role="status" aria-live="polite" hidden></p>
                 </article>
 
                 <article
@@ -3854,37 +3931,44 @@
                         <use href="#mod-hard-drive"></use></svg></span
                     >Almacenamiento
                   </h2>
-                  <p class="card-note">
-                    Reglas, medios, puntos y ajustes viven en la carpeta de datos de la aplicación. Los tokens
-                    de Twitch se guardan cifrados y nunca se muestran.
-                  </p>
-                  <div class="card-actions wrap">
-                    <button class="btn" id="download-settings" type="button">Descargar ajustes (JSON)</button>
+                  <div class="config-storage">
+                    <div>
+                      <p class="card-note">
+                        Reglas, medios, puntos y ajustes viven en la carpeta de datos de la aplicación. Los
+                        tokens de Twitch se guardan cifrados y nunca se muestran.
+                      </p>
+                      <div class="card-actions wrap">
+                        <button class="btn" id="download-settings" type="button">
+                          Descargar ajustes (JSON)
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <h2>
+                        <span class="module-badge tone-coral"
+                          ><svg viewBox="0 0 24 24" aria-hidden="true">
+                            <use href="#mod-cloud-download"></use></svg></span
+                        >Respaldo y restauración
+                      </h2>
+                      <p class="card-note">
+                        Exporta un <code>.zip</code> portable con ajustes, reglas, contadores, soundboard,
+                        ruleta, puntos, audios y overlays personalizados. Al importar se crea una copia de
+                        seguridad previa en el servidor.
+                      </p>
+                      <div class="card-actions wrap">
+                        <button class="btn btn-primary" id="backup-export" type="button">
+                          Exportar respaldo (.zip)
+                        </button>
+                        <button class="btn" id="backup-import" type="button">Importar respaldo (.zip)</button>
+                        <input id="backup-file" type="file" accept=".zip,application/zip" hidden />
+                      </div>
+                      <p class="form-note" id="backup-location-hint">
+                        Último respaldo: ninguno. La ruta absoluta se oculta por privacidad; revisa la
+                        carpeta Descargas del navegador.
+                      </p>
+                      <p class="save-state" id="backup-note" role="status" aria-live="polite" hidden></p>
+                    </div>
                   </div>
-                  <hr />
-                  <h2>
-                    <span class="module-badge tone-coral"
-                      ><svg viewBox="0 0 24 24" aria-hidden="true">
-                        <use href="#mod-cloud-download"></use></svg></span
-                    >Respaldo y restauración
-                  </h2>
-                  <p class="card-note">
-                    Exporta un <code>.zip</code> portable con ajustes, reglas, contadores, soundboard, ruleta,
-                    puntos, audios y overlays personalizados. Al importar se crea automáticamente
-                    una copia de seguridad previa en el servidor.
-                  </p>
-                  <div class="card-actions wrap">
-                    <button class="btn btn-primary" id="backup-export" type="button">
-                      Exportar respaldo (.zip)
-                    </button>
-                    <button class="btn" id="backup-import" type="button">Importar respaldo (.zip)</button>
-                    <input id="backup-file" type="file" accept=".zip,application/zip" hidden />
-                  </div>
-                  <p class="form-note" id="backup-location-hint">
-                    Último respaldo: ninguno. La ruta absoluta se oculta por privacidad; revisa la carpeta
-                    Descargas del navegador.
-                  </p>
-                  <p class="save-state" id="backup-note" role="status" aria-live="polite" hidden></p>
                 </article>
               </div>
             </div>

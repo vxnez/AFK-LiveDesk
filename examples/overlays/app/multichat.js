@@ -1043,7 +1043,7 @@
     for (const [key, name, platform] of rows) {
       const value = effectiveState(key, platform);
       const row = el("div", "connection");
-      const info = el("div");
+      const info = el("div", "connection-info");
       info.appendChild(el("strong", "", name));
       const detail =
         value === "connected"
@@ -1058,7 +1058,22 @@
       }
       const badge = el("span", "badge", STATE_LABEL[value] || value);
       badge.dataset.state = value;
-      row.append(info, badge);
+      const actions = el("div", "connection-actions");
+      if (key === "obs") {
+        const open = el("button", "btn btn-small", "Abrir OBS");
+        open.type = "button";
+        open.addEventListener("click", () => showView("obs"));
+        actions.appendChild(open);
+      } else {
+        const connect = el("button", "btn btn-small", "Conectar");
+        connect.type = "button";
+        connect.dataset.action = `${key}-connect`;
+        const disconnect = el("button", "btn btn-small", "Desconectar");
+        disconnect.type = "button";
+        disconnect.dataset.action = `${key}-disconnect`;
+        actions.append(connect, disconnect);
+      }
+      row.append(info, actions, badge);
       list.appendChild(row);
     }
   }

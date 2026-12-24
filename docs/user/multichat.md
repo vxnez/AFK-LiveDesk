@@ -77,7 +77,7 @@ hasta la próxima sesión. Si no hay novedad o la comprobación falla, no se mue
 ## 3. TikTok LIVE
 
 En **Inicio**, escribe el usuario o la URL del LIVE en la tarjeta de TikTok y pulsa
-**Conectar**. El mismo dato sigue disponible en **Configuración → Cuentas**. La conexión es de solo lectura: se
+**Conectar**. El mismo dato sigue disponible en **Configuración → Cuentas**. **Configuración → Conexiones** muestra el estado y permite conectar o desconectar cada plataforma. La conexión es de solo lectura: se
 reciben chat, regalos, likes, follows, shares, entradas, suscripciones,
 preguntas, espectadores y fin de stream.
 
