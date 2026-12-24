@@ -327,4 +327,14 @@ describe("HUD contract with the overlay pages", () => {
     expect(html).toContain("flex: 0 0 auto;");
     expect(html).toContain("max-width: 100%;");
   });
+
+  it("keeps one combined likes total and updates the header without rebuilding it", async () => {
+    const html = await readRepoFile("examples/overlays/overlays/hud.html");
+    expect(html).toContain('metricChip("likeTotal", "Likes"');
+    expect(html).not.toContain("like-count");
+    expect(html).toContain("function setChipCount");
+    expect(html).toContain("scheduleViewerBar");
+    expect(html).toContain('id="sessionBar"');
+    expect(html).toContain('id="feedJump"');
+  });
 });

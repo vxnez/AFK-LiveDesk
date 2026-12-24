@@ -107,13 +107,13 @@ Your options are saved in this browser, so they're still there after a reload. T
 | `shares`   | off     | `1` shows shares                                   |
 | `subs`     | off     | `1` shows subscriptions                            |
 
-The chat overlay marks each kind it can show: a normal message, a TikTok question (`type: "question"`), an emote, a join, a follow, a share, a subscription and a gift. Round avatars sit on the stream without a card or square frame. Questions use an amber accent and a `?` mark. The overlay does not guess a question from punctuation in a normal chat line.
+The chat overlay marks each kind it can show: a normal message, a TikTok question (`type: "question"`), an emote, a join, a follow, a share, a subscription and a gift. Each row uses the same translucent glass surface as the goal, ranking and poll overlays, and the Colores, Cristal and Tamaño properties change that surface. Round avatars stay circular, without a square frame. Questions use an amber accent and a `?` mark. The overlay does not guess a question from punctuation in a normal chat line.
 
 Example: `/overlays/chat.html?username=yourname&max=8&fade=0`
 
 ## Alerts: `/overlays/alerts.html`
 
-Shows gift, follow, subscribe and share alerts one at a time, in a queue. Gift, share and follow alerts use different entrance and exit animations. Chat, goal, ranking, poll and wheel also enter and leave with their own motion. The round avatar and the small status badge sit without a square frame or an outer alert border.
+Shows gift, follow, subscribe and share alerts one at a time, in a queue. Each trigger has its own motion and a short thank-you: a gift bursts in with sparks, a follow slides in with rising hearts, a share whooshes out with streaks, and a subscription drops in with stars. Bits crackle in and raids charge across with their own rings. The art keeps a small living motion while the alert stays on screen. Chat, goal, ranking, poll and wheel also enter and leave with their own motion. The alert sits on the same translucent glass card as the other overlays, and the Colores, Cristal and Tamaño properties change that card. The round avatar and the small status badge stay circular, without a square frame.
 
 | Param      | Default | Meaning                                |
 | ---------- | ------- | -------------------------------------- |
@@ -240,19 +240,20 @@ Example: `/overlays/wheel.html?size=420&turns=5&hold=6&label=Premio`
 
 ## Redes sociales: `/overlays/social.html`
 
-Shows the configured social networks one at a time. Each appearance brings in the network SVG with an entrance animation, holds, then leaves with an exit animation. TikTok, Twitch, Kick and YouTube use the accounts saved in the app. Instagram and Discord use the overlay options. Empty networks are skipped. `demo=1` shows a sample cycle when nothing is configured.
+Shows one configured social network, then hides it until the next interval. The entrance scales and settles onto the glass card. The exit flashes, expands and fades. TikTok, Instagram, Kick, YouTube, Twitch and Discord can each set a handle and a title in the overlay options. An empty TikTok, Twitch, Kick or YouTube handle falls back to the account saved in the app. Empty networks are skipped. `demo=1` shows a sample cycle when nothing is configured. Colores, Cristal and Tamaño change this card the same way they change the other overlays.
 
-| Param       | Default | Meaning                                                                 |
+| Param | Default | Meaning |
 | ----------- | ------- | ----------------------------------------------------------------------- |
-| `interval`  | `30`    | Seconds between appearances, `3` to `600`                               |
-| `hold`      | `6`     | Seconds each network stays on screen, `2` to `30`                       |
-| `instagram` | empty   | Instagram handle                                                        |
-| `discord`   | empty   | Discord invite or name                                                  |
-| `demo`      | off     | `1` shows sample networks when none are configured                      |
+| `interval` | `30` | Seconds between appearances, `3` to `600` |
+| `hold` | `6` | Seconds each network stays on screen, `2` to `30` |
+| `tiktok`, `instagram`, `kick`, `youtube`, `twitch`, `discord` | empty | Handle shown for that network |
+| `tiktokTitle`, `instagramTitle`, `kickTitle`, `youtubeTitle`, `twitchTitle`, `discordTitle` | network name | Title above the handle |
+| `position` | `bottom-left` | One of the nine screen quadrants: `top-left`, `top-center`, `top-right`, `middle-left`, `center`, `middle-right`, `bottom-left`, `bottom-center`, `bottom-right`. The Tamaño panel shows this 3×3 picker for Redes sociales |
+| `demo` | off | `1` shows sample networks when none are configured |
 
-The interval is saved with the other overlay options in this browser and written into the overlay URL when it differs from the default.
+The interval is saved with the other overlay options in this browser and written into the overlay URL when it differs from the default. A save that stored the interval in minutes is converted back to seconds.
 
-Example: `/overlays/social.html?interval=20&instagram=afklivedesk&discord=afk-livedesk`
+Example: `/overlays/social.html?interval=45&hold=8&position=top-right&instagram=afklivedesk&instagramTitle=Sígueme&discord=afk-livedesk`
 
 ## Actions player: `/overlays/actions.html`
 
@@ -306,12 +307,16 @@ A small, transparent, always-on-top window that shows the viewer count per platf
 multitask. It only runs in the desktop app: the app opens it as the `hud-overlay` window, and the tray menu can
 show or hide it.
 
-The overlay is organised in three zones: a minimal header with the active platforms, a micro-strip for the last
-gift, follow, subscription and share events, and the chat feed as the dominant area. The header only lists
-platforms whose hub status is connected (from the status the server pushes on the same websocket, with one HTTP
-request as fallback on connect); viewer counts of disconnected platforms never show, and the total is the sum of
-the connected ones only. When nothing is connected, the header shows a neutral idle state instead of a list of
-platforms at zero.
+The overlay keeps the chat feed as the dominant area. The header lists platforms that are connected right now
+and their viewer counts, plus one combined likes total. Like counts are not repeated on each platform chip.
+Viewer and like numbers update in place, so a gift, follow or share does not rebuild the header. A session row
+shows gifts, follows, shares, subscriptions and the top gifter. The micro-strip keeps the latest gift, follow,
+subscription and share, and a new event only animates the chip that just arrived. Repeating gifts from the same
+person update the existing feed row. If you scroll up to read, a button returns to the latest message and counts
+what arrived meanwhile. The header only lists platforms whose hub status is connected (from the status the
+server pushes on the same websocket, with one HTTP request as fallback on connect); viewer counts of
+disconnected platforms never show, and the total is the sum of the connected ones only. When nothing is
+connected, the header shows a neutral idle state instead of a list of platforms at zero.
 
 You configure it from the dashboard, in the sidebar section **HUD Flotante** (categoría **Escena**, después de **OBS Studio**). The panel keeps the everyday controls on one screen: activation, corner placement, size, opacity and visible content. Advanced HTML, CSS and JavaScript stay folded until you open them.
 
@@ -321,8 +326,8 @@ You configure it from the dashboard, in the sidebar section **HUD Flotante** (ca
   and `Height` values, and set the background opacity (the Smoked Water Glass look).
 - **Content filters:** choose what the HUD shows: platforms that are live, viewer counts, like totals,
   chat messages, gifts, follows, subscriptions, shares and special events. Likes come from TikTok today.
-  If another connected network starts sending likes, the same switch shows that total too. Like bursts
-  update the header and stay out of the chat feed.
+  If another connected network starts sending likes, those likes join the same total. Like bursts
+  update that one header total and stay out of the chat feed.
 - **Custom HTML, CSS and JavaScript:** three editors for the HUD's structure, styles and logic. The custom HTML is
   injected into the HUD, the custom CSS is added as a stylesheet, and the custom JavaScript runs isolated, so a
   mistake can't break the live connection or the viewer counters. The code can use `window.hudApi` (`config`,
