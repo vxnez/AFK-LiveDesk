@@ -29,8 +29,8 @@ const PAGE_SIZE = 20;
 const IMAGE_MAX_PAGE = 50;
 const VIDEO_MAX_PAGE = 25;
 
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36";
+/** Wikimedia Commons rejects browser spoofing with HTTP 429; a descriptive agent is accepted. */
+const USER_AGENT = "AFKLiveDesk/1.2 (https://github.com/vxnez/AFK-LiveDesk; media library)";
 const HEADERS = { "User-Agent": USER_AGENT, "Accept-Language": "es-MX,es;q=0.9,en;q=0.8" };
 
 type Fetch = typeof globalThis.fetch;
@@ -104,6 +104,9 @@ export const parseCommons = (data: unknown): ReadonlyArray<MediaSearchResult> =>
     if (!info) continue;
     const url = nonEmptyString(info.url);
     if (!url || !url.startsWith("https://")) continue;
+    const mime = nonEmptyString(info.mime)?.toLowerCase();
+    const playable = mime === "video/webm" || mime === "video/mp4" || (!mime && /\.(webm|mp4)(\?|$)/i.test(url));
+    if (!playable) continue;
     const rawTitle = nonEmptyString(row.title) ?? "";
     results.push({
       title: rawTitle.replace(/^File:\s*/i, "") || "Video",
@@ -205,6 +208,20 @@ const make = (fetchFn: Fetch) => {
         }),
       );
 
+      if (
+        kind === "video" &&
+        data !== null &&
+        typeof data === "object" &&
+        "error" in data &&
+        data.error !== null &&
+        typeof data.error === "object"
+      ) {
+        const info =
+          "info" in data.error && typeof data.error.info === "string"
+            ? data.error.info
+            : "Wikimedia Commons search failed";
+        return yield* Effect.fail(failure(info));
+      }
       const results = kind === "image" ? parseOpenverse(data) : parseCommons(data);
       const response: MediaSearchResponse = {
         results,

@@ -1864,7 +1864,7 @@ describe("media library", () => {
     });
   });
 
-  it.live("renames a file, keeping its URL", () =>
+  it.live("renames a file on disk and serves it under the new name", () =>
     serve({ dataDir: newDataDir() }, async (base) => {
       const item = (await (await upload(base, PNG, "image/png")).json()) as Msg;
       const rename = (id: string, body: unknown) =>
@@ -1876,9 +1876,12 @@ describe("media library", () => {
 
       const renamed = await rename(item.id as string, { name: "Logo" });
       expect(renamed.status).toBe(200);
-      expect(await renamed.json()).toEqual({ ...item, name: "Logo" });
+      expect(await renamed.json()).toEqual({ ...item, name: "Logo", url: "/media/Logo.png" });
       const list = (await (await fetch(`${base.http}/api/media`)).json()) as { media: Array<Msg> };
-      expect(list.media).toEqual([{ ...item, name: "Logo" }]);
+      expect(list.media).toEqual([{ ...item, name: "Logo", url: "/media/Logo.png" }]);
+      expect((await fetch(`${base.http}/media/Logo.png`)).status).toBe(200);
+      expect((await fetch(`${base.http}${item.url}`)).status).toBe(404);
+      expect((await fetch(`${base.http}/api/media/missing/reveal`, { method: "POST" })).status).toBe(404);
 
       expect((await rename(item.id as string, { name: "" })).status).toBe(400);
       expect((await rename(item.id as string, { title: "Logo" })).status).toBe(400);

@@ -46,6 +46,8 @@ export class RulesStore extends Context.Service<
      * The in-memory backend just returns the current rules.
      */
     readonly reload: Effect.Effect<RuleSet>;
+    /** Points every rule step that used `from` at `to`, after a library file was renamed. */
+    readonly rewriteMediaUrl: (from: string, to: string) => Effect.Effect<void, RulesWriteError>;
   }
 >()("@afklivedesk/server/RulesStore") {}
 
@@ -137,6 +139,25 @@ const makeStore = (
             yield* persist(next);
             yield* Ref.set(current, next);
             return next;
+          }),
+        ),
+      rewriteMediaUrl: (from, to) =>
+        lock.withPermit(
+          Effect.gen(function* () {
+            const before = yield* Ref.get(current);
+            let changed = false;
+            const rules = before.rules.map((rule) => ({
+              ...rule,
+              steps: rule.steps.map((step) => {
+                if (!("url" in step) || step.url !== from) return step;
+                changed = true;
+                return { ...step, url: to };
+              }),
+            }));
+            if (!changed) return;
+            const next: RuleSet = { revision: before.revision + 1, rules };
+            yield* persist(next);
+            yield* Ref.set(current, next);
           }),
         ),
     });

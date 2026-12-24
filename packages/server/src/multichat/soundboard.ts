@@ -46,6 +46,17 @@ export class SoundboardStore {
     return this.#pads;
   }
 
+  /** Points pads that played `from` at the renamed file `to`. */
+  async rewriteUrl(from: string, to: string): Promise<void> {
+    let changed = false;
+    this.#pads = this.#pads.map((pad) => {
+      if (pad.url !== from) return pad;
+      changed = true;
+      return { ...pad, url: to };
+    });
+    if (changed) await this.#persist();
+  }
+
   /** Re-reads the file after a backup import replaced it on disk. */
   async reload(): Promise<void> {
     if (this.#path === undefined) return;

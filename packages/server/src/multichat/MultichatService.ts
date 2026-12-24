@@ -108,6 +108,8 @@ export interface MultichatServiceShape {
   readonly getSoundboard: Effect.Effect<ReadonlyArray<SoundboardPad>>;
   readonly saveSoundboardPad: (request: SaveSoundboardPadRequest) => Effect.Effect<SoundboardPad, Error>;
   readonly removeSoundboardPad: (id: string) => Effect.Effect<boolean, Error>;
+  /** Updates unified rules and soundboard pads after a library file URL changed. */
+  readonly rewriteMediaUrl: (from: string, to: string) => Effect.Effect<void, Error>;
   /** Current poll state (open or last closed), or null when cleared. */
   readonly getPoll: Effect.Effect<PollState | null>;
   /** Creates and opens a poll, replacing any running one. Auto-closes after durationSec when set. */
@@ -1444,6 +1446,11 @@ export const make = (options: MultichatOptions = {}) =>
       getSoundboard: Effect.sync(() => soundboardStore.pads),
       saveSoundboardPad: (request) => attempt(() => soundboardStore.upsert(request)),
       removeSoundboardPad: (id) => attempt(() => soundboardStore.remove(id)),
+      rewriteMediaUrl: (from, to) =>
+        attempt(async () => {
+          await rulesStore.rewriteMediaUrl(from, to);
+          await soundboardStore.rewriteUrl(from, to);
+        }),
       getPoll: Effect.sync(() => pollManager.state),
       createPoll: (request) => attemptSync(() => pollManager.create(request)),
       closePoll: Effect.sync(() => pollManager.close()),

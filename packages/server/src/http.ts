@@ -47,8 +47,9 @@ import {
   type LiveEventType as LiveEventTypeT,
   type ServerMessage,
 } from "@afklivedesk/contracts";
+import { spawn } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import * as Effect from "effect/Effect";
@@ -728,12 +729,26 @@ export const routes = (options: HttpOptions = {}) => {
             const body = Schema.decodeUnknownExit(RenameMediaRequest)(parsed.value);
             if (body._tag === "Failure")
               return jsonError(400, 'Body must be {"name": "<1 to 200 characters>"}');
+            const before = (yield* media.list).find((item) => item.id === id);
             return yield* media.rename(id, body.value.name).pipe(
-              Effect.map((item) =>
-                Option.isSome(item) ? json(item.value) : jsonError(404, `No media with id ${id}`),
+              Effect.flatMap((item) =>
+                Option.isNone(item)
+                  ? Effect.succeed(jsonError(404, `No media with id ${id}`))
+                  : Effect.gen(function* () {
+                      if (before && before.url !== item.value.url) {
+                        const rules = yield* RulesStore;
+                        yield* rules.rewriteMediaUrl(before.url, item.value.url);
+                        const multichat = yield* MultichatService;
+                        yield* multichat.rewriteMediaUrl(before.url, item.value.url);
+                      }
+                      return json(item.value);
+                    }),
               ),
               Effect.catchTag("MediaError", (error) =>
                 Effect.succeed(jsonError(MEDIA_STATUS[error.reason], error.message)),
+              ),
+              Effect.catch((error) =>
+                Effect.succeed(jsonError(500, error instanceof Error ? error.message : "Could not rename")),
               ),
             );
           }
@@ -743,6 +758,68 @@ export const routes = (options: HttpOptions = {}) => {
           default:
             return jsonError(405, "Method not allowed");
         }
+      }),
+    ),
+  );
+
+  const openMediaFolder = (target: string, selectFile: boolean) =>
+    Effect.try({
+      try: () => {
+        if (process.platform === "win32") {
+          const child = spawn("explorer.exe", selectFile ? [`/select,${target}`] : [target], {
+            detached: true,
+            stdio: "ignore",
+          });
+          child.unref();
+          return;
+        }
+        const child = spawn(
+          process.platform === "darwin" ? "open" : "xdg-open",
+          process.platform === "darwin" && selectFile
+            ? ["-R", target]
+            : [selectFile ? target.replace(/[\\/][^\\/]+$/, "") : target],
+          { detached: true, stdio: "ignore" },
+        );
+        child.unref();
+      },
+      catch: (cause) => cause,
+    });
+
+  const mediaRevealRoute = HttpRouter.add(
+    "POST",
+    "/api/media/reveal",
+    guarded(() =>
+      Effect.gen(function* () {
+        const media = yield* MediaStore;
+        const found = yield* media.locate();
+        if (Option.isNone(found)) return jsonError(503, "Media folder is not available");
+        const ready = yield* Effect.try({
+          try: () => mkdirSync(found.value.directory, { recursive: true }),
+          catch: (cause) => cause,
+        }).pipe(Effect.result);
+        if (ready._tag === "Failure") return jsonError(500, "Could not open the media folder");
+        return yield* openMediaFolder(found.value.directory, false).pipe(
+          Effect.map(() => json({ ok: true, directory: found.value.directory })),
+          Effect.catch(() => Effect.succeed(jsonError(500, "Could not open the media folder"))),
+        );
+      }),
+    ),
+  );
+
+  const mediaItemRevealRoute = HttpRouter.add(
+    "POST",
+    "/api/media/:id/reveal",
+    guarded(() =>
+      Effect.gen(function* () {
+        const media = yield* MediaStore;
+        const params = yield* HttpRouter.params;
+        const id = params.id ?? "";
+        const found = yield* media.locate(id);
+        if (Option.isNone(found)) return jsonError(404, `No media with id ${id}`);
+        return yield* openMediaFolder(found.value.path, true).pipe(
+          Effect.map(() => json({ ok: true, directory: found.value.directory, path: found.value.path })),
+          Effect.catch(() => Effect.succeed(jsonError(500, "Could not open the media folder"))),
+        );
       }),
     ),
   );
@@ -2271,6 +2348,8 @@ export const routes = (options: HttpOptions = {}) => {
     rulesRoute,
     ruleTestRoute,
     mediaRoute,
+    mediaRevealRoute,
+    mediaItemRevealRoute,
     mediaItemRoute,
     pointsRoute,
     pointsSettingsRoute,

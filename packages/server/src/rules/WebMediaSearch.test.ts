@@ -81,13 +81,11 @@ describe("parseCommons", () => {
         thumb: "https://upload.wikimedia.org/b/city.webm",
         pageUrl: "https://upload.wikimedia.org/b/city.webm",
       },
-      {
-        title: "Cat nap.ogv",
-        url: "https://upload.wikimedia.org/a/Cat_nap.ogv",
-        thumb: "https://upload.wikimedia.org/thumb/a.jpg",
-        pageUrl: "https://commons.wikimedia.org/wiki/File:Cat_nap.ogv",
-      },
     ]);
+  });
+
+  it("drops Commons clips the library cannot play or import", () => {
+    expect(parseCommons(COMMONS_FIXTURE).map((row) => row.title)).toEqual(["Busy city.webm"]);
   });
 
   it("returns nothing for malformed payloads", () => {
@@ -195,6 +193,27 @@ describe("layer with a fake fetch", () => {
       expect(urls[0]).toContain("commons.wikimedia.org");
       expect(urls[0]).toContain("filetype%3Avideo+city");
       expect(urls[0]).toContain("gsroffset=20");
+    }));
+
+  it.effect("surfaces a Commons search error instead of an empty cached page", () =>
+    Effect.gen(function* () {
+      const result = yield* Effect.gen(function* () {
+        const web = yield* WebMediaSearch;
+        return yield* web.search("video", "gato", 1);
+      }).pipe(
+        Effect.provide(
+          layer({
+            fetch: fakeFetch(() =>
+              Promise.resolve(
+                jsonResponse({ error: { code: "cirrussearch-too-busy-error", info: "Search is currently too busy." } }),
+              ),
+            ),
+          }),
+        ),
+        Effect.result,
+      );
+      expect(result._tag).toBe("Failure");
+      if (result._tag === "Failure") expect(result.failure.message).toBe("Search is currently too busy.");
     }));
 
   it.effect("refuses a private download target without fetching", () =>

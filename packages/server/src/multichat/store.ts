@@ -279,6 +279,33 @@ export class UnifiedRulesStore {
     return write;
   }
 
+  /** Points rule steps and intro sounds that used `from` at `to`. */
+  async rewriteMediaUrl(from: string, to: string): Promise<void> {
+    const write = this.#write.catch(() => undefined).then(async () => {
+      let changed = false;
+      const rules = this.#value.rules.map((rule) => {
+        const steps = rule.steps.map((step) => {
+          if (!("url" in step) || step.url !== from) return step;
+          changed = true;
+          return { ...step, url: to };
+        });
+        const intro =
+          rule.introSound && rule.introSound.url === from ? { ...rule.introSound, url: to } : rule.introSound;
+        if (intro !== rule.introSound) changed = true;
+        return { ...rule, steps, ...(intro ? { introSound: intro } : {}) };
+      });
+      if (!changed) return;
+      const next: UnifiedRuleSet = { revision: this.#value.revision + 1, rules };
+      if (this.#path) await writeJson(this.#path, next);
+      this.#value = next;
+    });
+    this.#write = write.then(
+      () => undefined,
+      () => undefined,
+    );
+    await write;
+  }
+
   /** Re-reads the unified rules file into memory (used by backup import). */
   async reload(): Promise<UnifiedRuleSet> {
     if (this.#path === undefined) return this.#value;

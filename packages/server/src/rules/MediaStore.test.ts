@@ -202,23 +202,34 @@ describe("MediaStore on disk", () => {
     ),
   );
 
-  it.effect("renames an item without changing its file, and keeps the name across a restart", () =>
+  it.effect("renames the file on disk and keeps the new name across a restart", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const dir = yield* tempDir;
-        const item = yield* withFileStore(dir, (store) =>
+        const renamedItem = yield* withFileStore(dir, (store) =>
           Effect.gen(function* () {
             const added = yield* store.add("Recording 1.wav", "audio/wav", PNG);
             const renamed = yield* store.rename(added.id, "  Big\u0007 laugh  ");
-            expect(Option.getOrUndefined(renamed)).toEqual({ ...added, name: "Big laugh" });
+            expect(Option.getOrUndefined(renamed)).toEqual({
+              ...added,
+              name: "Big laugh",
+              url: "/media/Big-laugh.wav",
+            });
+            expect(yield* fileExists(join(dir, "media", `${added.id}.wav`))).toBe(false);
+            expect(yield* fileExists(join(dir, "media", "Big-laugh.wav"))).toBe(true);
+            expect(Option.isNone(yield* store.resolve(`${added.id}.wav`))).toBe(true);
+            expect(Option.isSome(yield* store.resolve("Big-laugh.wav"))).toBe(true);
+            const located = Option.getOrUndefined(yield* store.locate(added.id));
+            expect(located?.path).toBe(join(dir, "media", "Big-laugh.wav"));
+            expect(located?.directory).toBe(join(dir, "media"));
             expect(Option.isNone(yield* store.rename("0123456789abcdef", "x"))).toBe(true);
-            return added;
+            return Option.getOrThrow(renamed);
           }),
         );
         yield* withFileStore(dir, (store) =>
           Effect.gen(function* () {
-            expect(yield* store.list).toEqual([{ ...item, name: "Big laugh" }]);
-            expect(Option.isSome(yield* store.resolve(item.url.slice("/media/".length)))).toBe(true);
+            expect(yield* store.list).toEqual([renamedItem]);
+            expect(Option.isSome(yield* store.resolve("Big-laugh.wav"))).toBe(true);
           }),
         );
       }),

@@ -451,7 +451,7 @@ export type ImportMediaRequest = typeof ImportMediaRequest.Type;
 
 /** Body of `PATCH /api/media/:id`. */
 export const RenameMediaRequest = Schema.Struct({
-  /** New display name. The file and its URL don't change, so rules that use it keep working. */
+  /** New display name. The stored file is renamed to match, and rules that used the old URL are updated. */
   name: NonEmptyText(200),
 });
 export type RenameMediaRequest = typeof RenameMediaRequest.Type;

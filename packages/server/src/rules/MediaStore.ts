@@ -39,9 +39,14 @@ export class MediaStore extends Context.Service<
       bytes: Uint8Array,
     ) => Effect.Effect<MediaItem, MediaError>;
     /**
-     * Changes the display name. The file and its URL stay the same. None when no item has this id.
+     * Changes the display name and renames the file on disk to match. The URL changes with the
+     * file name. None when no item has this id.
      */
     readonly rename: (id: string, name: string) => Effect.Effect<Option.Option<MediaItem>, MediaError>;
+    /** Absolute path of one stored file, or of the media folder when `id` is omitted. */
+    readonly locate: (
+      id?: string,
+    ) => Effect.Effect<Option.Option<{ readonly path: string; readonly directory: string }>>;
     /** Deletes the file. Returns false when no item has this id. */
     readonly remove: (id: string) => Effect.Effect<boolean>;
     /**
@@ -83,6 +88,40 @@ const fileOf = (url: string): string | undefined => {
   if (!url.startsWith(URL_PREFIX)) return undefined;
   const file = url.slice(URL_PREFIX.length);
   return FILE_NAME.test(file) ? file : undefined;
+};
+
+const RESERVED_STEM = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+/**
+ * File stem kept inside the `/media/<file>` URL alphabet, so rules can keep pointing at the
+ * renamed file. Accents are folded and anything else becomes a hyphen.
+ */
+export const mediaFileStem = (name: string): string => {
+  const folded = name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^[^A-Za-z0-9]+/, "")
+    .replace(/-+/g, "-")
+    .replace(/^[.-]+|[.-]+$/g, "")
+    .slice(0, 80);
+  const stem = folded || "file";
+  return RESERVED_STEM.test(stem) ? `${stem}-file` : stem;
+};
+
+const extensionOf = (file: string): string => {
+  const dot = file.lastIndexOf(".");
+  return dot > 0 ? file.slice(dot) : "";
+};
+
+const uniqueFileName = (stem: string, ext: string, taken: ReadonlySet<string>, current: string): string => {
+  let candidate = `${stem}${ext}`;
+  let n = 2;
+  while (taken.has(candidate.toLowerCase()) && candidate.toLowerCase() !== current.toLowerCase()) {
+    candidate = `${stem}-${n}${ext}`;
+    n += 1;
+  }
+  return candidate;
 };
 
 /** Reads the index. Missing means empty. A corrupt one is moved aside, and the server starts empty. */
@@ -129,6 +168,7 @@ export const layerDisabled: Layer.Layer<MediaStore> = Layer.succeed(MediaStore)(
         }),
       ),
     rename: () => Effect.succeed(Option.none()),
+    locate: () => Effect.succeed(Option.none()),
     remove: () => Effect.succeed(false),
     resolve: () => Effect.succeed(Option.none()),
     reload: Effect.void,
@@ -232,9 +272,42 @@ export const layerFile = (dir: string): Layer.Layer<MediaStore> => {
             const current = yield* Ref.get(items);
             const item = current.find((candidate) => candidate.id === id);
             if (!item) return Option.none<MediaItem>();
-            const renamed: MediaItem = { ...item, name: cleanName(name) };
+            const display = cleanName(name);
+            const currentFile = fileOf(item.url);
+            if (!currentFile) {
+              return yield* Effect.fail(new MediaError({ reason: "io", message: "Could not rename the file." }));
+            }
+            const taken = new Set(
+              current.flatMap((candidate) => {
+                const file = fileOf(candidate.url);
+                return file && candidate.id !== id ? [file.toLowerCase()] : [];
+              }),
+            );
+            const nextFile = uniqueFileName(mediaFileStem(display), extensionOf(currentFile), taken, currentFile);
+            const from = join(mediaDir, currentFile);
+            const to = join(mediaDir, nextFile);
+            if (nextFile !== currentFile) {
+              yield* Effect.tryPromise({
+                try: () => rename(from, to),
+                catch: (cause) => cause,
+              }).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new MediaError({ reason: "io", message: `Could not rename the file: ${describe(cause)}` }),
+                ),
+              );
+            }
+            const renamed: MediaItem = { ...item, name: display, url: `${URL_PREFIX}${nextFile}` };
             const next = current.map((candidate) => (candidate.id === id ? renamed : candidate));
-            yield* writeIndex(next);
+            const saved = yield* Effect.result(writeIndex(next));
+            if (saved._tag === "Failure") {
+              if (nextFile !== currentFile) {
+                yield* Effect.tryPromise({ try: () => rename(to, from), catch: (cause) => cause }).pipe(
+                  Effect.catch((cause) => Effect.logWarning(`Could not restore ${from}`, cause)),
+                );
+              }
+              return yield* Effect.fail(saved.failure);
+            }
             yield* Ref.set(items, next);
             return Option.some(renamed);
           }),
@@ -265,6 +338,15 @@ export const layerFile = (dir: string): Layer.Layer<MediaStore> => {
         ),
         add,
         rename: renameItem,
+        locate: (id) =>
+          Effect.map(Ref.get(items), (current) => {
+            if (id === undefined) return Option.some({ path: mediaDir, directory: mediaDir });
+            const item = current.find((candidate) => candidate.id === id);
+            const file = item ? fileOf(item.url) : undefined;
+            return item && file
+              ? Option.some({ path: join(mediaDir, file), directory: mediaDir })
+              : Option.none();
+          }),
         remove,
         resolve: (file) =>
           Effect.map(Ref.get(items), (current) => {

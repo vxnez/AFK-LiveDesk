@@ -444,7 +444,7 @@ carpeta. La UI corre en el WebView2 del shell, sin acceso directo al sistema de
 archivos. Las rutas `/api` y `/ws` validan Host/Origin y el token opcional. Los
 tokens no se registran en logs ni se devuelven por la API.
 
-Los medios importados se guardan en `%APPDATA%\app.afklivedesk.desktop\media`. La vista **Biblioteca** muestra esa carpeta de destino bajo la barra de herramientas; cuando el servidor corre sin `--data-dir` indica que no hay carpeta disponible. El botón **Ver** de los resultados web abre el enlace en el navegador predeterminado del sistema mediante el comando nativo `open_external` en escritorio (o una pestaña nueva en navegador web).
+Los medios importados se guardan en la carpeta `media` del directorio de datos (`~/.afklivedesk/media` en el servidor de desarrollo, `%APPDATA%\app.afklivedesk.desktop\media` en la app de escritorio). La vista **Biblioteca** muestra esa carpeta bajo la barra de herramientas y el botón **Abrir carpeta** la abre en el explorador. **Ver** muestra la imagen o el vídeo en la misma página; **Fuente** abre la página de origen. Renombrar un elemento también renombra el archivo en esa carpeta. Cuando el servidor corre sin `--data-dir` indica que no hay carpeta disponible.
 
 ## 10. Desarrollo, pruebas y compilación
 
