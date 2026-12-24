@@ -380,6 +380,7 @@
   border-radius: var(--radius);
   background: var(--surface-glass);
   box-shadow: var(--glass-shadow);
+  cursor: pointer;
 }
 .sidebar-foot div {
   position: relative;

@@ -780,7 +780,7 @@
   document.querySelectorAll("[data-goto]").forEach((button) => {
     button.addEventListener("click", () => showView(button.dataset.goto));
   });
-  $("sidebar-github").addEventListener("click", () => {
+  document.querySelector(".sidebar-foot").addEventListener("click", () => {
     window.open("https://github.com/vxnez/AFK-LiveDesk", "_blank", "noopener,noreferrer");
   });
   function selectConfigTab(tab, options = {}) {
