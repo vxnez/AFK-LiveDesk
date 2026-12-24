@@ -1042,7 +1042,7 @@
     ];
     for (const [key, name, platform] of rows) {
       const value = effectiveState(key, platform);
-      const row = el("div", "connection");
+      const row = el("div", key === "obs" ? "connection is-obs" : "connection");
       const info = el("div", "connection-info");
       info.appendChild(el("strong", "", name));
       const detail =

@@ -6726,21 +6726,41 @@ label.check:has(input[type="checkbox"]:checked) {
   justify-self: stretch;
   width: 100%;
 }
-.connection {
+#config-panel-conexiones .connection {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) 11.25rem 8.75rem;
   align-items: center;
+  column-gap: 12px;
 }
-.connection-actions {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-}
-.connection .badge {
-  justify-self: end;
+#config-panel-conexiones .connection-info,
+#config-panel-conexiones .connection-actions,
+#config-panel-conexiones .connection .badge {
   align-self: center;
+}
+#config-panel-conexiones .connection-actions {
+  display: grid;
+  grid-template-columns: 4.7rem 6.15rem;
+  justify-content: stretch;
+  gap: 6px;
+  width: 11.25rem;
+}
+#config-panel-conexiones .connection-actions .btn {
+  width: 100%;
+  justify-content: center;
+}
+#config-panel-conexiones .connection.is-obs .connection-actions {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: end;
+}
+#config-panel-conexiones .connection.is-obs .connection-actions .btn {
+  width: auto;
+  min-width: 6.15rem;
+}
+#config-panel-conexiones .connection .badge {
+  justify-self: stretch;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: center;
 }
 #twitch-logout {
   margin-left: 0;
@@ -6758,20 +6778,28 @@ label.check:has(input[type="checkbox"]:checked) {
   .config-switch-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .connection {
-    grid-template-columns: minmax(0, 1fr) auto;
+  #config-panel-conexiones .connection {
+    grid-template-columns: minmax(0, 1fr) 8.75rem;
   }
-  .connection-info {
+  #config-panel-conexiones .connection-info {
     grid-column: 1;
     grid-row: 1;
   }
-  .connection .badge {
+  #config-panel-conexiones .connection .badge {
     grid-column: 2;
     grid-row: 1;
   }
-  .connection-actions {
+  #config-panel-conexiones .connection-actions,
+  #config-panel-conexiones .connection.is-obs .connection-actions {
     grid-column: 1 / -1;
-    justify-content: flex-start;
+    grid-row: 2;
+    width: auto;
+    grid-template-columns: 4.7rem 6.15rem;
+    justify-content: start;
+    justify-items: stretch;
+  }
+  #config-panel-conexiones .connection.is-obs .connection-actions {
+    grid-template-columns: 6.15rem;
   }
   .config-account .form-row {
     grid-template-columns: minmax(0, 1fr);
