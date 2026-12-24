@@ -182,7 +182,9 @@ La sección **Alertas y eventos** permite crear reglas unificadas con:
 - Palabra clave, cantidad mínima, enfriamiento global y por usuario.
 - Acción: sonido, TTS, imagen/GIF, cambio de escena OBS o webhook.
 - Sonido de entrada opcional por regla, reproducido completo antes de las
-  acciones y del TTS.
+  acciones y del TTS. **Seleccionar archivo** abre la Biblioteca para elegir un
+  sonido guardado; también se puede escribir una ruta o URL, subir un archivo o
+  pulsar **Escuchar sonido**.
 
 La app de escritorio abre, junto al panel, un reproductor oculto (WebView2) que
 recibe los eventos y las acciones; el panel solo muestra el estado de la cola.
@@ -444,7 +446,7 @@ carpeta. La UI corre en el WebView2 del shell, sin acceso directo al sistema de
 archivos. Las rutas `/api` y `/ws` validan Host/Origin y el token opcional. Los
 tokens no se registran en logs ni se devuelven por la API.
 
-Los medios importados se guardan en la carpeta `media` del directorio de datos (`~/.afklivedesk/media` en el servidor de desarrollo, `%APPDATA%\app.afklivedesk.desktop\media` en la app de escritorio). La vista **Biblioteca** separa **Sonidos**, **Imágenes** y **Videos**: cada sección indica de dónde obtenerlos (MyInstants, Openverse o Wikimedia Commons), permite buscarlos y muestra lo ya guardado. La carpeta de destino aparece bajo la barra de herramientas y **Abrir carpeta** la abre en el explorador. **Ver** muestra la imagen o el vídeo en la misma página; **Fuente** abre la página de origen. Renombrar un elemento también renombra el archivo en esa carpeta. Cuando el servidor corre sin `--data-dir` indica que no hay carpeta disponible.
+Los medios importados se guardan en la carpeta `media` del directorio de datos (`~/.afklivedesk/media` en el servidor de desarrollo, `%APPDATA%\app.afklivedesk.desktop\media` en la app de escritorio). La vista **Biblioteca** separa **Sonidos**, **Imágenes** y **Videos**: cada sección indica de dónde obtenerlos (MyInstants, Openverse o Wikimedia Commons), permite buscarlos y muestra lo ya guardado. La carpeta de destino aparece bajo la barra de herramientas y **Abrir carpeta** la abre en el explorador. **Ver** muestra la imagen o el vídeo en la misma página; **Fuente** abre la página de origen. Renombrar un elemento también renombra el archivo en esa carpeta. En una regla, **Seleccionar archivo** del sonido de entrada abre la Biblioteca para elegir un sonido guardado y rellena el campo. Sigue siendo posible escribir una ruta o URL, subir un archivo y pulsar **Escuchar sonido**. Cuando el servidor corre sin `--data-dir` indica que no hay carpeta disponible.
 
 ## 10. Desarrollo, pruebas y compilación
 

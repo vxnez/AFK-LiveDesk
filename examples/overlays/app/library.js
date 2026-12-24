@@ -102,7 +102,33 @@ if (shell) {
     view: "inicio",
     directory: "",
     lastSavedId: "",
+    pick: null,
   };
+
+  const PICK_KEY = "afklivedesk.mediaPick";
+
+  function readPick() {
+    try {
+      const raw = sessionStorage.getItem(PICK_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (!parsed || parsed.kind !== "audio" || parsed.target !== "rule-intro-url") return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function clearPick() {
+    state.pick = null;
+    sessionStorage.removeItem(PICK_KEY);
+  }
+
+  function chooseForRule(item) {
+    if (!state.pick || item.kind !== "audio") return;
+    const detail = { target: state.pick.target, url: item.url, name: item.name };
+    clearPick();
+    document.dispatchEvent(new CustomEvent("afklivedesk:media-picked", { detail }));
+  }
 
   const WEB_SUGGESTIONS = ["airhorn", "applause", "bruh", "drumroll", "wow", "sad trombone"];
 
@@ -627,6 +653,12 @@ if (shell) {
       if (next !== null) void renameItem(item, next);
     });
     actions.appendChild(rename);
+    if (state.pick) {
+      const use = el("button", "btn btn-small btn-primary", "Usar en la regla");
+      use.type = "button";
+      use.addEventListener("click", () => chooseForRule(item));
+      actions.appendChild(use);
+    }
     const folder = el("button", "media-icon-btn", "Abrir carpeta");
     folder.type = "button";
     folder.title = "Abrir la carpeta donde está guardado";
@@ -886,11 +918,30 @@ if (shell) {
     renderLocation();
     content.textContent = "";
 
+    if (state.pick) {
+      const banner = el("div", "media-saved");
+      banner.appendChild(el("span", null, "Elige un sonido de la biblioteca para la regla."));
+      const cancel = el("button", "btn btn-small", "Volver a la regla");
+      cancel.type = "button";
+      cancel.addEventListener("click", () => {
+        clearPick();
+        document.dispatchEvent(new CustomEvent("afklivedesk:media-pick-cancel"));
+      });
+      banner.appendChild(cancel);
+      content.appendChild(banner);
+    }
+
     if (state.lastSavedId) {
       const saved = state.items.find((item) => item.id === state.lastSavedId);
       if (saved) {
         const banner = el("div", "media-saved");
         banner.appendChild(el("span", null, `Guardado: ${saved.name}`));
+        if (state.pick && saved.kind === "audio") {
+          const use = el("button", "btn btn-small btn-primary", "Usar en la regla");
+          use.type = "button";
+          use.addEventListener("click", () => chooseForRule(saved));
+          banner.appendChild(use);
+        }
         const open = el("button", "btn btn-small", "Abrir carpeta");
         open.type = "button";
         open.addEventListener("click", () => void revealItem(saved));
@@ -1345,8 +1396,17 @@ if (shell) {
   document.addEventListener("multichat:view", (event) => {
     state.view = event.detail && event.detail.view ? event.detail.view : "";
     if (state.view === "media") {
+      state.pick = readPick();
+      if (state.pick) {
+        state.filter = "sounds";
+        state.query = "";
+        const searchInput = $("media-search");
+        if (searchInput) searchInput.value = "";
+        syncFilterButtons();
+      }
       void loadLibrary();
     } else {
+      if (state.pick) clearPick();
       stopPlayback();
       stopWebPreview();
       setDropVisual(false);

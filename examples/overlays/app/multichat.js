@@ -4276,7 +4276,7 @@
 
   async function uploadIntroSound(file) {
     const status = $("rule-intro-status");
-    const button = $("rule-intro-upload");
+    const button = $("rule-intro-local-upload");
     const urlInput = $("rule-intro-url");
     if (!file || !urlInput) return;
     const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() ?? "";
@@ -5256,10 +5256,35 @@
     if (!$("rule-intro-enabled").checked) $("rule-intro-status").textContent = "";
   });
   $("rule-intro-preview").addEventListener("click", previewIntroSound);
-  $("rule-intro-upload")?.addEventListener("click", () => $("rule-intro-file")?.click());
+  $("rule-intro-upload")?.addEventListener("click", () => {
+    sessionStorage.setItem(
+      "afklivedesk.mediaPick",
+      JSON.stringify({ target: "rule-intro-url", kind: "audio", returnView: "alertas" }),
+    );
+    showView("media");
+  });
+  $("rule-intro-local-upload")?.addEventListener("click", () => $("rule-intro-file")?.click());
   $("rule-intro-file")?.addEventListener("change", (event) => {
     const file = event.target.files?.[0];
     if (file) void uploadIntroSound(file);
+  });
+  document.addEventListener("afklivedesk:media-picked", (event) => {
+    const detail = event.detail || {};
+    if (detail.target !== "rule-intro-url" || typeof detail.url !== "string") return;
+    const input = $("rule-intro-url");
+    if (!input) return;
+    input.value = detail.url;
+    clearFieldError(input);
+    refreshRuleErrorSummary();
+    $("rule-intro-enabled").checked = true;
+    $("rule-intro-options").hidden = false;
+    $("rule-intro-status").textContent = detail.name ? `Elegido: ${detail.name}` : "Sonido elegido de la biblioteca.";
+    showView("alertas");
+    $("rule-intro-options").scrollIntoView({ block: "nearest" });
+  });
+  document.addEventListener("afklivedesk:media-pick-cancel", () => {
+    showView("alertas");
+    $("rule-intro-options")?.scrollIntoView({ block: "nearest" });
   });
   $("rule-tts-chips")?.addEventListener("click", (event) => {
     const chip = event.target.closest("[data-var]");
