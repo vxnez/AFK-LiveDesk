@@ -110,9 +110,171 @@ const capDigitRuns = (text: string): string => text.replace(LONG_DIGIT_RUN, (run
 const LETTER_SPAM = new RegExp(`([${LETTERS}])\\1{2,}`, "giu");
 const collapseLetterSpam = (text: string): string => text.replace(LETTER_SPAM, "$1$1");
 
+/**
+ * Short Spanish readings for a normal emoji. Piper cannot pronounce the glyph, so a lone emoji
+ * is spoken as a word. Unknown sequences stay silent instead of being read as code points.
+ */
+const SPOKEN_EMOJI: Readonly<Record<string, string>> = {
+  "❤": "corazón",
+  "❤️": "corazón",
+  "😂": "risa",
+  "🤣": "risa",
+  "😊": "sonrisa",
+  "😁": "sonrisa",
+  "😍": "enamorado",
+  "👍": "bien",
+  "👎": "mal",
+  "🔥": "fuego",
+  "🎉": "fiesta",
+  "👏": "aplausos",
+  "🙏": "gracias",
+  "😭": "llanto",
+  "😢": "triste",
+  "😡": "enojo",
+  "😎": "genial",
+  "💀": "calavera",
+  "✨": "brillo",
+  "💯": "cien",
+  "🎵": "música",
+  "🎮": "juego",
+  "🌹": "rosa",
+  "🎁": "regalo",
+  "🥰": "cariño",
+  "😘": "beso",
+  "😉": "guiño",
+  "🤔": "pensando",
+  "🙌": "celebración",
+  "💪": "fuerza",
+  "👀": "ojos",
+  "🤝": "saludo",
+};
+
+const emojiKey = (sequence: string): string =>
+  sequence.replace(/[\uFE0E\uFE0F]|\p{Emoji_Modifier}/gu, "");
+
+const spokenEmoji = (sequence: string): string =>
+  SPOKEN_EMOJI[sequence] ?? SPOKEN_EMOJI[emojiKey(sequence)] ?? "";
+
+/** Words that must not be spoken, even when the chat message itself stays visible. */
+const RESTRICTED_SPEECH = new Set(
+  [
+    "puta",
+    "puto",
+    "putas",
+    "putos",
+    "mierda",
+    "pendejo",
+    "pendeja",
+    "pendejos",
+    "cabron",
+    "cabrona",
+    "cabrones",
+    "verga",
+    "vergas",
+    "pito",
+    "coño",
+    "joder",
+    "jodido",
+    "jodida",
+    "chingar",
+    "chinga",
+    "chingada",
+    "chingado",
+    "mamada",
+    "mamadas",
+    "culero",
+    "culera",
+    "culo",
+    "pinche",
+    "pendeja",
+    "maricon",
+    "maricón",
+    "marica",
+    "fuck",
+    "fucking",
+    "shit",
+    "bitch",
+    "asshole",
+    "dick",
+    "pussy",
+    "slut",
+    "whore",
+    "nigger",
+    "nigga",
+    "faggot",
+  ].map((word) => foldSpeechToken(word)),
+);
+
+const LEET: Readonly<Record<string, string>> = {
+  "0": "o",
+  "1": "i",
+  "3": "e",
+  "4": "a",
+  "5": "s",
+  "7": "t",
+  "@": "a",
+  $: "s",
+};
+
+/** Fold a token for restricted-word checks. Doubled letters collapse so `puuuta` still matches. */
+function foldSpeechToken(token: string): string {
+  return token
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replace(/[013457@$]/gu, (char) => LEET[char] ?? char)
+    .replace(/[^a-zñ]/gu, "")
+    .replace(/(.)\1+/gu, "$1");
+}
+
+const isRestrictedToken = (token: string): boolean => {
+  const folded = foldSpeechToken(token);
+  return folded.length > 0 && RESTRICTED_SPEECH.has(folded);
+};
+
+/** Drop restricted words from speech and keep the rest of the sentence. */
+export const stripRestrictedSpeech = (text: string): string =>
+  collapse(
+    text
+      .split(" ")
+      .filter((token) => token.length > 0 && !isRestrictedToken(token))
+      .join(" "),
+  );
+
+/**
+ * Spam is a long emoji run, a message that is mostly emoji, or the same short pattern repeated.
+ * A sentence with one or two emoji is normal use and is not spam.
+ */
+export const isTtsSpeechSpam = (text: string): boolean => {
+  const matches = text.match(EMOJI_SEQUENCE) ?? [];
+  if (matches.length >= 5) return true;
+  let run = 1;
+  for (let index = 1; index < matches.length; index += 1) {
+    run = emojiKey(matches[index] ?? "") === emojiKey(matches[index - 1] ?? "") ? run + 1 : 1;
+    if (run >= 4) return true;
+  }
+  const letters = text.replace(EMOJI_SEQUENCE, "").match(/\p{L}/gu)?.length ?? 0;
+  if (matches.length >= 3 && letters < 4) return true;
+  const compact = text.replace(/\s+/gu, "").toLowerCase();
+  if (/^(.{1,8})\1{3,}$/u.test(compact)) return true;
+  const tokens = text
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter((token) => token.length > 0);
+  return tokens.length >= 4 && tokens.every((token) => token === tokens[0]);
+};
+
+const replaceSpokenEmoji = (text: string): string =>
+  text.replace(EMOJI_SEQUENCE, (sequence) => {
+    const word = spokenEmoji(sequence);
+    return word === "" ? " " : ` ${word} `;
+  });
+
 /** Only the readable characters of a name, with single spaces. Empty when nothing is left. */
 const speakableNickname = (text: string): string =>
-  collapseLetterSpam(capDigitRuns(collapse((normalizeSpoken(text).match(NICKNAME_CHARS) ?? []).join(""))));
+  stripRestrictedSpeech(
+    collapseLetterSpam(capDigitRuns(collapse((normalizeSpoken(text).match(NICKNAME_CHARS) ?? []).join("")))),
+  );
 
 /** A name that never leaves the synthesizer without anything to say. */
 const mentioned = (token: string): string => {
@@ -145,11 +307,13 @@ export const sanitizeTtsNickname = (nickname: string, fallbackUsername = ""): st
  * `@꧁_K1ng_★꧂` is spoken as `K1ng` rather than as decorative symbols or code points. Mentions
  * that clean down to nothing become "alguien".
  */
+const replaceMentions = (text: string): string =>
+  text.replace(MENTION, (_whole, token: string) => mentioned(token));
+
 export const sanitizeTtsMentions = (text: string): string => {
   // Mentions are replaced on the raw text, before emoji removal, so a mention made only of emoji
   // (`@👻🔥`) is still seen as a mention and becomes "alguien" instead of a bare "@".
-  const withNames = text.replace(MENTION, (_whole, token: string) => mentioned(token));
-  return normalizeSpoken(withNames);
+  return normalizeSpoken(replaceMentions(text));
 };
 
 /**
@@ -158,9 +322,15 @@ export const sanitizeTtsMentions = (text: string): string => {
  * (`!!!` → `!`) and letter spam (`holaaaaaaa` → `holaa`). The result is deterministic so a rule's
  * `{comment}` is read exactly like the sender's nickname and any `@mention` inside it.
  */
-export const sanitizeTtsMessage = (text: string): string =>
-  collapse((sanitizeTtsMentions(text).replace(DECORATIVE_ASCII, " ").match(MESSAGE_CHARS) ?? []).join(""))
-    .replace(LETTER_SPAM, "$1$1")
-    .replace(/([.,!?;:])\1+/gu, "$1")
-    .replace(/¿{2,}/gu, "¿")
-    .replace(/¡{2,}/gu, "¡");
+export const sanitizeTtsMessage = (text: string): string => {
+  if (isTtsSpeechSpam(text)) return "";
+  // Mentions first, then a normal emoji becomes a spoken word. Spam never reaches this point.
+  const prepared = normalizeSpoken(replaceSpokenEmoji(replaceMentions(text)));
+  return stripRestrictedSpeech(
+    collapse((prepared.replace(DECORATIVE_ASCII, " ").match(MESSAGE_CHARS) ?? []).join(""))
+      .replace(LETTER_SPAM, "$1$1")
+      .replace(/([.,!?;:])\1+/gu, "$1")
+      .replace(/¿{2,}/gu, "¿")
+      .replace(/¡{2,}/gu, "¡"),
+  );
+};
