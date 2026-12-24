@@ -608,6 +608,18 @@
           <div class="brand-text"><strong>AFK</strong><span>LiveDesk</span></div>
         </div>
         <nav class="nav" id="nav" aria-label="Secciones">
+          <button
+            class="nav-item nav-item-standalone is-active"
+            data-view="inicio"
+            type="button"
+            aria-label="Inicio"
+            title="Inicio"
+          >
+            <span class="nav-badge tone-azure"
+              ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-home"></use></svg
+            ></span>
+            <span>Inicio</span>
+          </button>
           <div class="nav-cat is-open" data-cat="envivo">
             <button class="nav-cat-toggle" type="button" aria-expanded="true" aria-controls="nav-cat-envivo">
               <span class="nav-cat-label">En vivo</span>
@@ -616,34 +628,12 @@
               </svg>
             </button>
             <div class="nav-cat-items" id="nav-cat-envivo">
-              <button class="nav-item is-active" data-view="inicio" type="button" aria-label="Inicio" title="Inicio">
-                <span class="nav-badge tone-azure"
-                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-home"></use></svg
-                ></span>
-                <span>Inicio</span>
-              </button>
               <button class="nav-item" data-view="chat" type="button" aria-label="Multichat" title="Multichat">
                 <span class="nav-badge tone-azure"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-chat"></use></svg
                 ></span>
                 <span>Multichat</span>
               </button>
-              <button class="nav-item" data-view="golive" type="button" aria-label="RTMP TikTok" title="RTMP TikTok">
-                <span class="nav-badge tone-azure"
-                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-golive"></use></svg
-                ></span>
-                <span>RTMP TikTok</span>
-              </button>
-            </div>
-          </div>
-          <div class="nav-cat" data-cat="escena">
-            <button class="nav-cat-toggle" type="button" aria-expanded="false" aria-controls="nav-cat-escena">
-              <span class="nav-cat-label">Escena y contenido</span>
-              <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#mod-chevron-down"></use>
-              </svg>
-            </button>
-            <div class="nav-cat-items" id="nav-cat-escena" hidden>
               <button class="nav-item" data-view="hud" type="button" aria-label="HUD Flotante" title="HUD Flotante">
                 <span class="nav-badge tone-violet"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-monitor"></use></svg
@@ -656,11 +646,11 @@
                 ></span>
                 <span>OBS Studio</span>
               </button>
-              <button class="nav-item" data-view="media" type="button" aria-label="Biblioteca" title="Biblioteca">
-                <span class="nav-badge tone-indigo"
-                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-film"></use></svg
+              <button class="nav-item" data-view="golive" type="button" aria-label="RTMP TikTok" title="RTMP TikTok">
+                <span class="nav-badge tone-azure"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-golive"></use></svg
                 ></span>
-                <span>Biblioteca</span>
+                <span>RTMP TikTok</span>
               </button>
             </div>
           </div>
@@ -703,6 +693,22 @@
               </button>
             </div>
           </div>
+          <div class="nav-cat" data-cat="contenido">
+            <button class="nav-cat-toggle" type="button" aria-expanded="false" aria-controls="nav-cat-contenido">
+              <span class="nav-cat-label">Contenido</span>
+              <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#mod-chevron-down"></use>
+              </svg>
+            </button>
+            <div class="nav-cat-items" id="nav-cat-contenido" hidden>
+              <button class="nav-item" data-view="media" type="button" aria-label="Biblioteca" title="Biblioteca">
+                <span class="nav-badge tone-indigo"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-film"></use></svg
+                ></span>
+                <span>Biblioteca</span>
+              </button>
+            </div>
+          </div>
           <div class="nav-cat" data-cat="sistema">
             <button
               class="nav-cat-toggle"
@@ -722,22 +728,6 @@
                 ></span>
                 <span>Configuración</span>
               </button>
-            </div>
-          </div>
-          <div class="nav-cat" data-cat="updates">
-            <button
-              class="nav-cat-toggle"
-              type="button"
-              data-cat-view="updates"
-              aria-expanded="false"
-              aria-controls="nav-cat-updates"
-            >
-              <span class="nav-cat-label">Actualizaciones</span>
-              <svg class="nav-cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#mod-chevron-down"></use>
-              </svg>
-            </button>
-            <div class="nav-cat-items" id="nav-cat-updates" hidden>
               <button class="nav-item" data-view="updates" type="button" aria-label="Actualizaciones" title="Actualizaciones">
                 <span class="nav-badge tone-slate"
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-refresh"></use></svg
@@ -1016,21 +1006,21 @@
                   </p>
                   <div class="form">
                     <label class="check">
-                      <span class="switch"><input type="checkbox" id="hud-visible" /><span></span></span>
+                      <span class="switch-field"><input type="checkbox" id="hud-visible" /><span></span></span>
                       <span>Activar HUD flotante</span>
                     </label>
                     <label class="check">
-                      <span class="switch"><input type="checkbox" id="hud-auto-show" /><span></span></span>
+                      <span class="switch-field"><input type="checkbox" id="hud-auto-show" /><span></span></span>
                       <span>Mostrar automáticamente al minimizar</span>
                     </label>
                     <label class="check">
-                      <span class="switch"
+                      <span class="switch-field"
                         ><input type="checkbox" id="hud-always-on-top" /><span></span
                       ></span>
                       <span>Siempre encima (<code>always-on-top</code>)</span>
                     </label>
                     <label class="check">
-                      <span class="switch"
+                      <span class="switch-field"
                         ><input type="checkbox" id="hud-click-through" /><span></span
                       ></span>
                       <span>Modo transparente sin clics (<code>click-through</code>)</span>
@@ -1097,39 +1087,39 @@
                   </div>
                   <div class="form">
                     <label class="check">
-                      <span class="switch"
+                      <span class="switch-field"
                         ><input type="checkbox" id="hud-filter-viewers" /><span></span
                       ></span>
                       <span>Espectadores por plataforma</span>
                     </label>
                     <label class="check">
-                      <span class="switch"><input type="checkbox" id="hud-filter-chat" /><span></span></span>
+                      <span class="switch-field"><input type="checkbox" id="hud-filter-chat" /><span></span></span>
                       <span>Mensajes de chat</span>
                     </label>
                     <label class="check">
-                      <span class="switch"><input type="checkbox" id="hud-filter-gifts" /><span></span></span>
+                      <span class="switch-field"><input type="checkbox" id="hud-filter-gifts" /><span></span></span>
                       <span>Regalos</span>
                     </label>
                     <label class="check">
-                      <span class="switch"
+                      <span class="switch-field"
                         ><input type="checkbox" id="hud-filter-follows" /><span></span
                       ></span>
                       <span>Follows</span>
                     </label>
                     <label class="check">
-                      <span class="switch"
+                      <span class="switch-field"
                         ><input type="checkbox" id="hud-filter-subscriptions" /><span></span
                       ></span>
                       <span>Suscripciones</span>
                     </label>
                     <label class="check">
-                      <span class="switch"
+                      <span class="switch-field"
                         ><input type="checkbox" id="hud-filter-shares" /><span></span
                       ></span>
                       <span>Compartidos</span>
                     </label>
                     <label class="check">
-                      <span class="switch"
+                      <span class="switch-field"
                         ><input type="checkbox" id="hud-filter-special" /><span></span
                       ></span>
                       <span>Eventos especiales</span>

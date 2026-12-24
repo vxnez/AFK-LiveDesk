@@ -637,8 +637,9 @@
 
   function syncNavCats(view) {
     const active = document.querySelector(`#nav [data-view="${view}"]`);
+    const activeCat = active ? active.closest(".nav-cat") : null;
     document.querySelectorAll("#nav .nav-cat").forEach((cat) => {
-      const owns = Boolean(active && active.closest(".nav-cat") === cat);
+      const owns = activeCat ? activeCat === cat : cat.dataset.cat === "envivo";
       setCategory(cat, owns);
     });
   }
@@ -706,11 +707,6 @@
   });
   document.querySelectorAll("#nav .nav-cat-toggle").forEach((toggle) => {
     toggle.addEventListener("click", () => {
-      // The updates category doubles as a section link: opening it shows the panel.
-      if (toggle.dataset.catView) {
-        showView(toggle.dataset.catView);
-        return;
-      }
       const cat = toggle.closest(".nav-cat");
       if (!cat) return;
       const opening = !cat.classList.contains("is-open");

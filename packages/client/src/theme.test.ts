@@ -679,20 +679,34 @@ describe("Shared overlay theme and standalone overlays", () => {
 });
 
 describe("2026 glass UI upgrade", () => {
-  it("reorganizes the dashboard sidebar around live-streaming workflows", async () => {
+  it("organizes the dashboard sidebar around live-streaming workflows", async () => {
     const html = await readRepoFile("examples/overlays/multichat.html");
-    for (const category of ["envivo", "escena", "comunidad", "sistema", "updates"]) {
+    for (const category of ["envivo", "comunidad", "contenido", "sistema"]) {
       expect(html).toContain(`data-cat="${category}"`);
       expect(html).toContain(`aria-controls="nav-cat-${category}"`);
     }
-    for (const label of ["En vivo", "Escena y contenido", "Comunidad", "Sistema", "Actualizaciones"]) {
+    for (const label of ["En vivo", "Comunidad", "Contenido", "Sistema"]) {
       expect(html).toContain(`<span class="nav-cat-label">${label}</span>`);
     }
-    expect(html).not.toContain('<span class="nav-cat-label">General</span>');
-    expect(html).not.toContain('<span class="nav-cat-label">Herramientas</span>');
-    expect(html.indexOf('data-view="updates"')).toBeGreaterThan(html.indexOf('data-view="config"'));
+    expect(html).not.toContain("Escena y contenido");
+    expect(html).not.toContain('<span class="nav-cat-label">Actualizaciones</span>');
+    expect(html).not.toContain('data-cat="updates"');
+    expect(html).not.toContain("data-cat-view");
+    expect(html).toContain('class="nav-item nav-item-standalone is-active"');
+    expect(html.indexOf('data-view="inicio"')).toBeLessThan(html.indexOf('data-cat="envivo"'));
+    expect(html.indexOf('data-view="config"')).toBeLessThan(html.indexOf('data-view="updates"'));
     const categories = [...html.matchAll(/data-cat="([^"]+)"/g)].map((match) => match[1]);
-    expect(categories).toEqual(["envivo", "escena", "comunidad", "sistema", "updates"]);
+    expect(categories).toEqual(["envivo", "comunidad", "contenido", "sistema"]);
+  });
+
+  it("keeps card stacks stretched and checkbox switches isolated from button switches", async () => {
+    const html = await readRepoFile("examples/overlays/multichat.html");
+    const css = await readRepoFile("examples/overlays/app/multichat.css");
+    expect(html).not.toContain('<span class="switch">');
+    expect(css).toContain(".switch-field");
+    expect(css).not.toMatch(/(^|\n)\.switch\s*\{/);
+    expect(css).toMatch(/\.stack\s*\{[^}]*align-items:\s*stretch;/s);
+    expect(css).toContain("input:not([type])");
   });
 
   it("removes redirect-only configuration stubs from the dashboard", async () => {

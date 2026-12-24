@@ -253,22 +253,26 @@ describe("HUD contract with the overlay pages", () => {
     }
   });
 
-  it("groups the sidebar in accordion categories with Actualizaciones last", async () => {
+  it("groups the sidebar in accordion categories with Actualizaciones under Sistema", async () => {
     const html = await readRepoFile("examples/overlays/multichat.html");
     const inicio = html.indexOf('data-view="inicio"');
     const chat = html.indexOf('data-view="chat"');
     const hud = html.indexOf('data-view="hud"');
+    const config = html.indexOf('data-view="config"');
     const updatesNav = html.indexOf('data-view="updates"');
     expect(inicio).toBeGreaterThan(-1);
     expect(chat).toBeGreaterThan(inicio);
     expect(hud).toBeGreaterThan(chat);
-    expect(updatesNav).toBeGreaterThan(hud);
-    // The last main category is the direct access to updates, outside Configuración.
-    expect(html).toContain('data-cat="updates"');
-    expect(html).toContain('data-cat-view="updates"');
+    expect(config).toBeGreaterThan(hud);
+    expect(updatesNav).toBeGreaterThan(config);
+    // Inicio is a standalone top-level entry; Actualizaciones lives inside Sistema, after Configuración.
+    expect(html).toContain('class="nav-item nav-item-standalone is-active"');
+    expect(html).toContain('data-cat="contenido"');
     expect(html).toContain('data-panel="updates"');
     expect(html).toContain("HUD Flotante");
     expect(html).toContain('data-panel="hud"');
+    expect(html).not.toContain('data-cat="updates"');
+    expect(html).not.toContain("data-cat-view");
   });
 
   it("keeps viewer-count events out of the feed while the counters still read them", async () => {
