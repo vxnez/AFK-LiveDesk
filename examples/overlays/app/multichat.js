@@ -812,6 +812,8 @@
     if (!status) return;
     renderStats();
     renderTtsPanel(status);
+    renderAccountIdentity();
+    renderChatHistoryStatus();
     const tiktok = status.tiktok || {};
     const twitch = status.twitch || {};
     const kick = status.kick || {};
@@ -2480,6 +2482,8 @@
     setHomeInput("youtube-source-input", settings.youtube?.source || "");
     $("youtube-enabled").checked = settings.youtube?.enabled !== false;
     $("youtube-autoconnect").checked = settings.youtube?.autoConnect === true;
+    renderAccountIdentity();
+    renderChatHistoryStatus();
     $("chat-history").value = String(settings.chat.historyLimit);
     $("chat-autoscroll").checked = settings.chat.autoScroll !== false;
     state.autoscroll = settings.chat.autoScroll !== false;
@@ -2518,6 +2522,106 @@
       fillTtsSettings();
     } catch (error) {
       toast(`No se pudieron cargar los ajustes: ${error.message}`, "error");
+    }
+  }
+
+  function accountIdentityLines() {
+    const settings = state.settings || {};
+    const status = state.status || {};
+    const line = (label, value, platform) => {
+      const stateLabel = STATE_LABEL[effectiveState(platform, status[platform])] || "Sin conexión";
+      return `${label}: ${value || "sin configurar"} (${stateLabel})`;
+    };
+    return [
+      line("TikTok", settings.tiktok?.username || status.tiktok?.channel, "tiktok"),
+      line("Twitch", settings.twitch?.channel || status.twitch?.channel, "twitch"),
+      line("Kick", settings.kick?.channel || status.kick?.channel, "kick"),
+      line("YouTube", settings.youtube?.source || status.youtube?.channel, "youtube"),
+    ];
+  }
+
+  function renderAccountIdentity() {
+    const node = $("account-identity-text");
+    if (!node) return;
+    node.textContent = accountIdentityLines().join(" · ");
+  }
+
+  function renderChatHistoryStatus() {
+    const node = $("chat-history-status");
+    if (!node) return;
+    const limit = Math.max(100, Math.min(5000, Number(state.settings?.chat?.historyLimit) || 1000));
+    const count = Array.isArray(state.events) ? state.events.length : 0;
+    node.textContent = `Esta vista tiene ${count} evento${count === 1 ? "" : "s"}. El historial guarda hasta ${limit}.`;
+  }
+
+  function formatBytes(bytes) {
+    const value = Math.max(0, Number(bytes) || 0);
+    if (value < 1024) return `${value} B`;
+    if (value < 1048576) return `${(value / 1024).toFixed(1)} KB`;
+    return `${(value / 1048576).toFixed(1)} MB`;
+  }
+
+  async function refreshStorageSummary() {
+    const node = $("storage-media-summary");
+    if (!node) return;
+    try {
+      const data = await api("/api/media");
+      const items = Array.isArray(data?.media) ? data.media : [];
+      const bytes = items.reduce((sum, item) => sum + (Number(item.size) || 0), 0);
+      node.textContent = `Biblioteca: ${items.length} archivo${items.length === 1 ? "" : "s"} · ${formatBytes(bytes)}.`;
+    } catch (error) {
+      node.textContent = `No se pudo leer la biblioteca: ${errorMessage(error)}`;
+    }
+  }
+
+  async function retryDisconnectedPlatforms() {
+    const button = $("connections-retry");
+    const note = $("connections-retry-note");
+    if (button) button.disabled = true;
+    const settings = state.settings || {};
+    const status = state.status || {};
+    const jobs = [];
+    const retryable = (platform) => {
+      const value = effectiveState(platform, status[platform]);
+      return value === "disconnected" || value === "error";
+    };
+    try {
+      if (retryable("tiktok") && settings.tiktok?.username) {
+        jobs.push(api("/api/multichat/tiktok", { method: "POST", body: { username: settings.tiktok.username } }));
+      }
+      if (retryable("twitch") && settings.twitch?.channel) {
+        jobs.push(api("/api/multichat/twitch", { method: "POST" }));
+      }
+      if (retryable("kick") && settings.kick?.channel) {
+        jobs.push(
+          api("/api/multichat/connectors/kick/connect", {
+            method: "POST",
+            body: { channel: settings.kick.channel },
+          }),
+        );
+      }
+      if (retryable("youtube") && settings.youtube?.source) {
+        jobs.push(
+          api("/api/multichat/connectors/youtube/connect", {
+            method: "POST",
+            body: { source: settings.youtube.source },
+          }),
+        );
+      }
+      if (!jobs.length) {
+        if (note) note.textContent = "No hay plataformas desconectadas con canal guardado.";
+        toast("No hay conexiones pendientes que reintentar.", "ok");
+        return;
+      }
+      await Promise.all(jobs);
+      await loadStatus();
+      if (note) note.textContent = `Se pidió reconectar ${jobs.length} plataforma${jobs.length === 1 ? "" : "s"}.`;
+      toast("Reconexión solicitada.", "ok");
+    } catch (error) {
+      if (note) note.textContent = errorMessage(error);
+      toast(`No se pudo reconectar: ${errorMessage(error)}`, "error");
+    } finally {
+      if (button) button.disabled = false;
     }
   }
 
@@ -5564,6 +5668,66 @@
 
   $("appearance-compact").addEventListener("change", applyAppearance);
   $("appearance-timestamps").addEventListener("change", applyAppearance);
+  $("appearance-reset")?.addEventListener("click", () => {
+    setTheme("dark");
+    document.documentElement.dataset.accent = "slate";
+    $("appearance-compact").checked = false;
+    $("appearance-timestamps").checked = true;
+    applyAppearance();
+    toast("Apariencia restablecida.", "ok");
+  });
+  $("account-identity-copy")?.addEventListener("click", async () => {
+    const text = accountIdentityLines().join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Identidades copiadas.", "ok");
+    } catch {
+      toast("No se pudieron copiar las identidades.", "error");
+    }
+  });
+  $("connections-retry")?.addEventListener("click", () => {
+    void retryDisconnectedPlatforms();
+  });
+  $("chat-settings-clear")?.addEventListener("click", () => {
+    $("chat-clear")?.click();
+    renderChatHistoryStatus();
+  });
+  $("audio-tab-test")?.addEventListener("click", async () => {
+    const status = $("audio-tab-test-status");
+    if (!getLocalPlaybackEnabled()) {
+      if (status) {
+        status.textContent =
+          "Esta pestaña no reproduce audio ahora. Activa la reproducción local o usa Probar salida en la app de escritorio.";
+      }
+      return;
+    }
+    try {
+      const context = new AudioContext();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      gain.gain.value = 0.05;
+      oscillator.frequency.value = 880;
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.28);
+      oscillator.addEventListener("ended", () => {
+        void context.close();
+      });
+      if (status) status.textContent = "Tono de prueba reproducido en esta pestaña.";
+    } catch (error) {
+      if (status) status.textContent = `No se pudo reproducir el tono: ${errorMessage(error)}`;
+    }
+  });
+  $("storage-open-media")?.addEventListener("click", async () => {
+    try {
+      const data = await api("/api/media/reveal", { method: "POST" });
+      toast(data?.directory ? "Carpeta de medios abierta." : "Carpeta de medios abierta.", "ok");
+      await refreshStorageSummary();
+    } catch (error) {
+      toast(`No se pudo abrir la carpeta de medios: ${errorMessage(error)}`, "error");
+    }
+  });
   document.querySelectorAll("#accent-swatches [data-accent]").forEach((button) => {
     button.addEventListener("click", () => {
       document.documentElement.dataset.accent = normalizeAccent(button.dataset.accent);
@@ -11435,6 +11599,9 @@
     await loadStatus();
     await loadSettings();
     applyAppearance();
+    renderAccountIdentity();
+    renderChatHistoryStatus();
+    void refreshStorageSummary();
     void window.AFKUpdateNotice?.init({ onDetails: () => showView("updates") });
     await loadHistory();
     await loadEventCatalog();

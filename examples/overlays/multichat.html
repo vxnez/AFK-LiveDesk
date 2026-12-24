@@ -3581,6 +3581,10 @@
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-user"></use></svg></span
                     >Cuentas
                   </h2>
+                  <div class="config-tool-row">
+                    <p class="card-note" id="account-identity-text">Cargando identidades guardadas…</p>
+                    <button class="btn btn-small" id="account-identity-copy" type="button">Copiar identidades</button>
+                  </div>
                   <div class="config-accounts">
                     <section class="config-account">
                       <h3>TikTok</h3>
@@ -3743,6 +3747,12 @@
                     >Estado de conexiones
                   </h2>
                   <div class="connection-list" id="connection-list"></div>
+                  <div class="config-tool-row">
+                    <button class="btn" id="connections-retry" type="button">Reconectar desconectadas</button>
+                    <p class="form-note" id="connections-retry-note">
+                      Vuelve a conectar las plataformas activas que estén sin sesión o en error.
+                    </p>
+                  </div>
                   <p class="form-note">
                     Cada plataforma se reconecta por separado. Un fallo de Twitch no detiene TikTok.
                   </p>
@@ -3808,6 +3818,10 @@
                         ><input id="appearance-timestamps" type="checkbox" /><span aria-hidden="true"></span
                       ></span>
                     </label>
+                    <div class="config-tool-row">
+                      <button class="btn" id="appearance-reset" type="button">Restablecer apariencia</button>
+                      <p class="form-note">Vuelve a Oscuro, acento Pizarra, chat normal y hora visible.</p>
+                    </div>
                   </div>
                 </article>
 
@@ -3864,7 +3878,11 @@
                         ></span>
                       </label>
                     </div>
-                    <button class="btn btn-primary" type="submit">Guardar chat</button>
+                    <p class="form-note" id="chat-history-status">Contando mensajes de esta vista…</p>
+                    <div class="card-actions wrap">
+                      <button class="btn btn-primary" type="submit">Guardar chat</button>
+                      <button class="btn" id="chat-settings-clear" type="button">Limpiar vista del chat</button>
+                    </div>
                   </form>
                 </article>
 
@@ -3909,6 +3927,10 @@
                         Activado: esta pestaña reproduce el audio. Desactivado en la app de escritorio: el
                         audio sale solo por la salida WASAPI, capturable por OBS.
                       </p>
+                      <div class="card-actions wrap">
+                        <button class="btn" id="audio-tab-test" type="button">Probar sonido en esta pestaña</button>
+                      </div>
+                      <p class="form-note" id="audio-tab-test-status" role="status"></p>
                     </div>
                     <div>
                       <h3>Dispositivo de salida de audio (App nativa)</h3>
@@ -3955,10 +3977,12 @@
                         Reglas, medios, puntos y ajustes viven en la carpeta de datos de la aplicación. Los
                         tokens de Twitch se guardan cifrados y nunca se muestran.
                       </p>
+                      <p class="form-note" id="storage-media-summary">Calculando el tamaño de la biblioteca…</p>
                       <div class="card-actions wrap">
                         <button class="btn" id="download-settings" type="button">
                           Descargar ajustes (JSON)
                         </button>
+                        <button class="btn" id="storage-open-media" type="button">Abrir carpeta de medios</button>
                       </div>
                     </div>
                     <div>

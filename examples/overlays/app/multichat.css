@@ -6682,6 +6682,18 @@ label.check:has(input[type="checkbox"]:checked) {
 .config-panel {
   padding: 16px 18px 18px;
 }
+.config-tool-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+}
+.config-tool-row .card-note,
+.config-tool-row .form-note {
+  margin: 0;
+  flex: 1 1 220px;
+}
 .config-accounts,
 .config-storage,
 .config-audio {
