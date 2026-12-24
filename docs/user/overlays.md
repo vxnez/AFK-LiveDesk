@@ -107,11 +107,13 @@ Your options are saved in this browser, so they're still there after a reload. T
 | `shares`   | off     | `1` shows shares                                   |
 | `subs`     | off     | `1` shows subscriptions                            |
 
+The chat overlay keeps the glass cards and marks each kind it can show: a normal message, a TikTok question (`type: "question"`), an emote, a join, a follow, a share, a subscription and a gift. Questions use an inner frame and a `?` mark. The overlay does not guess a question from punctuation in a normal chat line.
+
 Example: `/overlays/chat.html?username=yourname&max=8&fade=0`
 
 ## Alerts: `/overlays/alerts.html`
 
-Shows gift, follow, subscribe and share alerts one at a time, in a queue.
+Shows gift, follow, subscribe and share alerts one at a time, in a queue. Gift, share and follow alerts use different entrance and exit animations.
 
 | Param      | Default | Meaning                                |
 | ---------- | ------- | -------------------------------------- |
@@ -148,7 +150,7 @@ Example: `/overlays/alerts.html?username=yourname&min=100&duration=4`
 
 ## Goal bar: `/overlays/goal.html`
 
-A progress bar driven by the streamer's running totals.
+A progress bar driven by the streamer's running totals. The fill grows with a short bubble animation. For a likes goal, the bar and the falling likes and hearts use the platform colour of the latest like (`tiktok`, `youtube`, `twitch` or `kick`). A single TikTok session is treated as TikTok.
 
 | Param      | Default    | Meaning                                                       |
 | ---------- | ---------- | ------------------------------------------------------------- |
@@ -188,7 +190,8 @@ Example: `/overlays/timer.html?username=yourname&start=120&perSub=600&max=240&la
 ## Leaderboard: `/overlays/leaderboard.html`
 
 Top gifters and likers for the current stream. Coins come from finished gift combos, and likes come from the
-like count. Rows reorder with a short animation, and the top three get a crown and medal colours.
+like count. Rows reorder with a short animation. Each row shows the rank, avatar, name, score, unit, share of the
+visible total, and a bar relative to the leader. The top three keep medal colours, and first place uses a crown.
 With `metric=points`, the board shows viewer points instead, from the server, so chat and follows count too.
 See [viewer points](./points.md).
 

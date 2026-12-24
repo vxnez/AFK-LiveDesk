@@ -52,18 +52,31 @@
         max-width: calc(100vw - 32px);
         max-height: var(--ov-max-height);
         margin: 0 auto;
-        padding: calc(14px * var(--ov-density)) calc(16px * var(--ov-density)) calc(12px * var(--ov-density));
+        padding: calc(16px * var(--ov-density)) calc(18px * var(--ov-density)) calc(14px * var(--ov-density));
         border-radius: var(--ov-border-radius);
         background: var(--studio-surface);
         border: 1px solid var(--studio-border);
         box-shadow: var(--glass-shadow);
-        backdrop-filter: blur(var(--glass-blur));
+        -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+        backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
         box-sizing: border-box;
         transform: scale(var(--scale));
         transform-origin: bottom center;
+        color: var(--studio-text);
+        text-shadow: var(--glass-text-shadow);
         transition:
           opacity 0.35s ease,
           transform 0.35s ease;
+      }
+      .poll::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 14px;
+        bottom: 14px;
+        width: 3px;
+        border-radius: 0 3px 3px 0;
+        background: var(--accent);
       }
       .poll[data-place="center"] {
         inset: auto;
@@ -88,42 +101,90 @@
       .poll.gone {
         display: none;
       }
+      .kicker {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin: 0 0 8px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+        color: var(--studio-text);
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
       .head {
         display: flex;
-        align-items: baseline;
+        align-items: flex-start;
         justify-content: space-between;
         gap: 12px;
-        margin-bottom: 10px;
+        margin-bottom: 12px;
       }
       .title {
         font-weight: 700;
-        font-size: calc(18px * var(--ov-font-scale));
+        font-size: calc(19px * var(--ov-font-scale));
         line-height: 1.25;
       }
       .timer {
+        flex: none;
+        padding: 4px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--studio-border);
+        background: var(--studio-surface-soft);
         font-variant-numeric: tabular-nums;
         font-weight: 700;
-        font-size: calc(15px * var(--ov-font-scale));
+        font-size: calc(14px * var(--ov-font-scale));
         color: var(--muted);
         white-space: nowrap;
       }
       .closed .timer {
         color: var(--success);
+        border-color: color-mix(in srgb, var(--success) 40%, var(--studio-border));
       }
       .opt {
-        margin: 8px 0;
+        margin: 10px 0;
+        padding: 8px 10px 9px;
+        border-radius: 12px;
+        border: 1px solid var(--studio-border-soft);
+        background: var(--studio-surface-soft);
+      }
+      .opt.winner {
+        border-color: color-mix(in srgb, var(--success) 46%, var(--studio-border));
+        background: color-mix(in srgb, var(--success) 10%, var(--studio-surface-soft));
       }
       .meta {
         display: flex;
         justify-content: space-between;
+        align-items: baseline;
         font-size: calc(14px * var(--ov-font-scale));
         font-weight: 600;
-        margin-bottom: 3px;
+        margin-bottom: 6px;
       }
       .meta .label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      .meta .idx {
+        flex: none;
+        display: inline-grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+        border: 1px solid var(--studio-border);
+        background: var(--studio-surface);
+        color: var(--studio-text);
+        font-family: var(--font-numeric);
+        font-size: 11px;
+        font-weight: 800;
       }
       .meta .pct {
         font-variant-numeric: tabular-nums;
@@ -135,15 +196,16 @@
         content: " 🏆";
       }
       .track {
-        height: 14px;
-        border-radius: 7px;
+        height: 12px;
+        border-radius: 999px;
         background: var(--track);
         overflow: hidden;
+        box-shadow: inset 0 0 0 1px var(--studio-border-soft);
       }
       .fill {
         height: 100%;
         width: 0;
-        border-radius: 7px;
+        border-radius: 999px;
         background: var(--accent);
         transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
       }
@@ -151,11 +213,12 @@
         background: var(--success);
       }
       .foot {
-        margin-top: 9px;
+        margin-top: 10px;
         font-size: calc(12.5px * var(--ov-font-scale));
         color: var(--muted);
         display: flex;
         justify-content: space-between;
+        gap: 10px;
       }
       .hint {
         font-size: 12px;
@@ -165,6 +228,7 @@
   </head>
   <body>
     <div class="poll hidden gone" id="poll">
+      <div class="kicker">Encuesta en vivo</div>
       <div class="head">
         <div class="title" id="title"></div>
         <div class="timer" id="timer"></div>
@@ -230,14 +294,19 @@
 
       function build(p) {
         optionsEl.textContent = "";
-        rows = p.options.map((option) => {
+        rows = p.options.map((option, index) => {
           const opt = document.createElement("div");
           opt.className = "opt";
           const meta = document.createElement("div");
           meta.className = "meta";
           const label = document.createElement("span");
           label.className = "label";
-          label.textContent = option.label;
+          const idx = document.createElement("span");
+          idx.className = "idx";
+          idx.textContent = String(index + 1);
+          const text = document.createElement("span");
+          text.textContent = option.label;
+          label.append(idx, text);
           const pct = document.createElement("span");
           pct.className = "pct";
           meta.append(label, pct);
@@ -266,7 +335,7 @@
         totalEl.textContent = `${total} vote${total === 1 ? "" : "s"}`;
         card.classList.toggle("closed", poll.status === "closed");
         timerEl.textContent = poll.status === "open" ? "…" : "closed";
-        hintEl.textContent = poll.status === "open" ? `vote in chat: type the number` : "";
+        hintEl.textContent = poll.status === "open" ? "Vota en el chat: escribe el número" : "Resultado final";
         tick();
       }
 

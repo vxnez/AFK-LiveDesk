@@ -88,8 +88,26 @@
         animation-name: tl-alert-follow-in;
       }
       .alert.leaving {
-        animation: tl-alert-leave 0.32s var(--ease-soft) forwards;
+        animation: tl-alert-leave 0.38s var(--ease-soft) forwards;
         pointer-events: none;
+      }
+      .alert.leaving.type-gift,
+      .alert.leaving.type-bits {
+        animation-name: tl-alert-gift-out;
+        animation-duration: 0.42s;
+      }
+      .alert.leaving.type-share {
+        animation-name: tl-alert-share-out;
+        animation-duration: 0.4s;
+      }
+      .alert.leaving.type-follow,
+      .alert.leaving.type-raid {
+        animation-name: tl-alert-follow-out;
+        animation-duration: 0.4s;
+      }
+      .alert.leaving.type-subscribe {
+        animation-name: tl-alert-sub-out;
+        animation-duration: 0.4s;
       }
       .alert.leaving .timer-ring {
         opacity: 0;
@@ -406,7 +424,11 @@
       @keyframes tl-alert-gift-in {
         0% {
           opacity: 0;
-          transform: translateY(10px) scale(0.97);
+          transform: translateY(28px) scale(0.86);
+        }
+        62% {
+          opacity: 1;
+          transform: translateY(-6px) scale(1.04);
         }
         100% {
           opacity: 1;
@@ -416,21 +438,25 @@
       @keyframes tl-alert-follow-in {
         0% {
           opacity: 0;
-          transform: translateX(-26px);
+          transform: translateX(-42px) scale(0.96);
+        }
+        70% {
+          opacity: 1;
+          transform: translateX(6px) scale(1.01);
         }
         100% {
           opacity: 1;
-          transform: translateX(0);
+          transform: translateX(0) scale(1);
         }
       }
       @keyframes tl-alert-share-in {
         0% {
           opacity: 0;
-          transform: translateX(18px) rotate(1.6deg) scale(0.98);
+          transform: translateX(36px) rotate(4deg) scale(0.94);
         }
-        60% {
+        58% {
           opacity: 1;
-          transform: translateX(-3px) rotate(-0.6deg) scale(1);
+          transform: translateX(-8px) rotate(-1.4deg) scale(1.02);
         }
         100% {
           opacity: 1;
@@ -440,7 +466,7 @@
       @keyframes tl-alert-sub-in {
         0% {
           opacity: 0;
-          transform: translateY(8px) scale(0.96);
+          transform: translateY(-18px) scale(0.92);
         }
         100% {
           opacity: 1;
@@ -457,6 +483,46 @@
           transform: translateY(-8px);
         }
       }
+      @keyframes tl-alert-gift-out {
+        0% {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+        }
+        100% {
+          opacity: 0;
+          transform: translateY(-22px) scale(0.9);
+        }
+      }
+      @keyframes tl-alert-follow-out {
+        0% {
+          opacity: 1;
+          transform: translateX(0) scale(1);
+        }
+        100% {
+          opacity: 0;
+          transform: translateX(36px) scale(0.96);
+        }
+      }
+      @keyframes tl-alert-share-out {
+        0% {
+          opacity: 1;
+          transform: translateX(0) rotate(0deg);
+        }
+        100% {
+          opacity: 0;
+          transform: translateX(-40px) rotate(-3deg) scale(0.96);
+        }
+      }
+      @keyframes tl-alert-sub-out {
+        0% {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+        }
+        100% {
+          opacity: 0;
+          transform: translateY(16px) scale(0.94);
+        }
+      }
       @media (prefers-reduced-motion: reduce) {
         .alert,
         .alert.type-follow,
@@ -467,7 +533,13 @@
         .alert.type-raid {
           animation: tl-fade-in 0.2s ease-out both;
         }
-        .alert.leaving {
+        .alert.leaving,
+        .alert.leaving.type-gift,
+        .alert.leaving.type-bits,
+        .alert.leaving.type-share,
+        .alert.leaving.type-follow,
+        .alert.leaving.type-raid,
+        .alert.leaving.type-subscribe {
           animation: tl-fade-out 0.2s linear forwards;
         }
         .alert[data-type="gift"] .alert-art,
@@ -786,7 +858,7 @@
             timerResize?.disconnect();
             el.remove();
             next();
-          }, 400);
+          }, 480);
         }, duration);
       }
 
@@ -905,7 +977,7 @@
           leaveTimer = undefined;
           el.remove();
           next();
-        }, 400);
+        }, 480);
       }
 
       // Clear drops everything instantly: the streamer asked for silence now.
