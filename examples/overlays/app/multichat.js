@@ -727,8 +727,13 @@
     const next = mode === "open" || mode === "closed" ? mode : "docked";
     sidebarApp.dataset.sidebar = next;
     const scrim = $("sidebar-scrim");
-    if (scrim) scrim.hidden = next !== "open";
+    if (scrim) scrim.hidden = true;
     if (persist && next !== "open") writeSidebarPref(next);
+  }
+
+  function expandSidebar() {
+    if (sidebarNarrow.matches) setSidebarMode("open", false);
+    else setSidebarMode("docked", true);
   }
 
   function syncSidebarMode() {
@@ -742,7 +747,7 @@
       const cat = toggle.closest(".nav-cat");
       if (!cat) return;
       if (sidebarApp.dataset.sidebar === "closed") {
-        setSidebarMode("open", false);
+        expandSidebar();
         document.querySelectorAll("#nav .nav-cat").forEach((other) => setCategory(other, other === cat));
         return;
       }
@@ -751,7 +756,7 @@
       if (opening) setCategory(cat, true);
     });
   });
-  $("sidebar-open").addEventListener("click", () => setSidebarMode("open", false));
+  $("sidebar-open").addEventListener("click", () => expandSidebar());
   $("sidebar-close").addEventListener("click", () => setSidebarMode("closed", true));
   $("sidebar-dock").addEventListener("click", () => {
     writeSidebarPref("docked");

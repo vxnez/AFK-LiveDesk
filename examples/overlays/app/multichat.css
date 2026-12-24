@@ -66,13 +66,7 @@
   display: inline-grid;
 }
 .sidebar-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  border: 0;
-  padding: 0;
-  background: var(--color-scrim);
-  cursor: pointer;
+  display: none;
 }
 .sidebar-scrim[hidden] {
   display: none;
@@ -102,18 +96,7 @@
   align-items: center;
 }
 .app[data-sidebar="closed"] .brand {
-  justify-content: center;
-  padding: 4px 0;
-  column-gap: 4px;
-}
-.app[data-sidebar="closed"] .brand-afk {
-  font-size: 18px;
-  line-height: 0.9;
-}
-.app[data-sidebar="closed"] .brand-live,
-.app[data-sidebar="closed"] .brand-desk {
-  font-size: 8px;
-  line-height: 1.1;
+  display: none;
 }
 .app[data-sidebar="closed"] .nav-cat-label,
 .app[data-sidebar="closed"] .nav-cat-chevron,
