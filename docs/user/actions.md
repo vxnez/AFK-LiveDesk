@@ -239,14 +239,15 @@ Uploads need a data folder. Without one, the server turns uploads off and the li
 
 Uploads, pasted links and imported sounds are listed in the **Media library** at the bottom of the Alertas y eventos
 page. It's collapsed until you open it. The **Biblioteca** page in the sidebar (`/multichat.html#media`) shows the
-whole library: play a sound, view an image, play a video, rename and delete
-files, upload by dropping them on the page, and see how many actions use each one. Renaming also renames the file
-in the media folder, and **Abrir carpeta** opens that folder. On **All** and **Sounds**, its
-search box works like the sound picker's: typing filters your files, and Enter also searches MyInstants. **Add**
-copies a result into your library. **Images** queries Openverse and **Videos** queries Wikimedia Commons.
-Thumbnails and **Ver** preview the file in the page, and **Seleccionar** copies it into the library. Sound results
-have a **▶** button to preview them before importing. Commons clips are often larger than the 25 MB library limit,
-which the import then reports clearly.
+whole library in three sections: **Sonidos**, **Imágenes** and **Videos**. Each section says where to get that
+kind, shows quick searches, and lists what is already saved. You can play a sound, view an image, play a video,
+rename and delete files, upload by dropping them on the page, and see how many actions use each one. Renaming also
+renames the file in the media folder, and **Abrir carpeta** opens that folder. Typing filters your files. Enter
+searches the source of the current filter: MyInstants for sounds, Openverse for images and Wikimedia Commons for
+videos. On **All**, Enter searches MyInstants, and the image and video chips search those sources directly.
+**Importar** or **Seleccionar** copies a result into the library. Sound results have a **▶** button to preview
+them before importing. Commons clips are often larger than the 25 MB library limit, which the import then reports
+clearly.
 
 ### Record a sound
 

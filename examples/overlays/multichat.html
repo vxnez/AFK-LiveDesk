@@ -2459,14 +2459,16 @@
                   class="input media-search"
                   id="media-search"
                   type="search"
-                  placeholder="Buscar en tu biblioteca (Enter: según el filtro actual)"
+                  placeholder="Filtrar por nombre"
                   aria-label="Buscar medios"
                   autocomplete="off"
                 />
-                <button class="btn btn-small" id="media-record" type="button">Grabar sonido</button>
-                <button class="btn btn-small btn-primary" id="media-upload" type="button">
-                  Subir archivos
-                </button>
+                <div class="media-toolbar-actions">
+                  <button class="btn btn-small" id="media-record" type="button">Grabar sonido</button>
+                  <button class="btn btn-small btn-primary" id="media-upload" type="button">
+                    Subir archivos
+                  </button>
+                </div>
                 <input id="media-file-input" type="file" multiple hidden />
               </div>
               <p class="media-location" id="media-location" role="status">Cargando carpeta de destino…</p>

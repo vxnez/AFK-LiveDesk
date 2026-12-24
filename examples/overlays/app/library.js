@@ -395,11 +395,37 @@ if (shell) {
   }
 
   // ---------- Búsqueda web (MyInstants · Openverse · Wikimedia Commons) ----------
-  const WEB_TITLES = { audio: "MyInstants", image: "Openverse (imágenes)", video: "Wikimedia Commons (vídeos)" };
+  const WEB_TITLES = { audio: "MyInstants", image: "Openverse", video: "Wikimedia Commons" };
   const WEB_NOTES = {
-    audio: "Sonidos públicos de MyInstants. Pulsa ▶ para escucharlos e Impórtalos: la biblioteca guarda tu propia copia.",
-    image: "Imágenes libres de Openverse. Pulsa Ver para verlas aquí y Seleccionar para copiarlas a tu biblioteca.",
-    video: "Vídeos libres de Wikimedia Commons. Pulsa Ver para reproducirlos aquí; los clips de más de 25 MB no se pueden importar.",
+    audio: "Escucha un sonido de MyInstants con ▶ e impórtalo. La biblioteca guarda tu propia copia.",
+    image: "Mira una imagen de Openverse con Ver y pulsa Seleccionar para guardarla.",
+    video: "Reproduce un video de Wikimedia Commons con Ver y pulsa Seleccionar para guardarlo. Los clips de más de 25 MB no caben.",
+  };
+  const KIND_SECTIONS = {
+    audio: {
+      title: "Sonidos",
+      obtain: "Graba uno con el micrófono, súbelo o búscalo en MyInstants. Al importarlo queda guardado en tu carpeta.",
+      empty: "Aún no hay sonidos guardados.",
+      saved: "Sonidos guardados",
+    },
+    image: {
+      title: "Imágenes",
+      obtain: "Súbela o búscala en Openverse. Seleccionar la copia a tu carpeta.",
+      empty: "Aún no hay imágenes guardadas.",
+      saved: "Imágenes guardadas",
+    },
+    video: {
+      title: "Videos",
+      obtain: "Súbelo o búscalo en Wikimedia Commons. Seleccionar lo copia a tu carpeta.",
+      empty: "Aún no hay videos guardados.",
+      saved: "Videos guardados",
+    },
+  };
+  const SEARCH_PLACEHOLDERS = {
+    all: "Filtrar por nombre. Enter busca sonidos",
+    sounds: "Filtrar sonidos. Enter busca en MyInstants",
+    images: "Filtrar imágenes. Enter busca en Openverse",
+    videos: "Filtrar videos. Enter busca en Commons",
   };
   const WEB_SUGGESTIONS_BY_KIND = {
     audio: WEB_SUGGESTIONS,
@@ -413,8 +439,11 @@ if (shell) {
     return "audio";
   }
 
-  function webActive() {
-    return Boolean(state.web && (state.web.query || state.web.results.length));
+  function kindsForFilter() {
+    if (state.filter === "sounds") return ["audio"];
+    if (state.filter === "images") return ["image"];
+    if (state.filter === "videos") return ["video"];
+    return ["audio", "image", "video"];
   }
 
   function resetWebSearch(kind) {
@@ -682,13 +711,13 @@ if (shell) {
     return card;
   }
 
-  function webSection() {
+  function webSection(kind) {
     const block = el("div", "media-web");
     const s = state.web;
-    const kind = s ? s.kind : "audio";
+    const searching = Boolean(s && s.kind === kind && s.query);
     const head = el("div", "media-web-head");
-    head.appendChild(el("h3", null, WEB_TITLES[kind] || WEB_TITLES.audio));
-    if (s && s.query) {
+    head.appendChild(el("h3", null, `Obtener de ${WEB_TITLES[kind] || WEB_TITLES.audio}`));
+    if (searching) {
       const clear = el("button", "btn btn-small", "Cerrar búsqueda");
       clear.type = "button";
       clear.addEventListener("click", () => {
@@ -700,7 +729,7 @@ if (shell) {
     }
     block.appendChild(head);
     block.appendChild(el("p", "media-note", WEB_NOTES[kind] || WEB_NOTES.audio));
-    if (!s || !s.query) {
+    if (!searching) {
       const chips = el("div", "media-chips");
       (WEB_SUGGESTIONS_BY_KIND[kind] || WEB_SUGGESTIONS).forEach((suggestion) => {
         const chip = el("button", "btn btn-small", suggestion);
@@ -709,9 +738,16 @@ if (shell) {
         chips.appendChild(chip);
       });
       block.appendChild(chips);
-      if (kind !== "audio") {
-        block.appendChild(el("p", "media-note", `También puedes escribir algo y pulsar Enter para buscar en ${WEB_TITLES[kind]}.`));
-      }
+      const canEnter = state.filter !== "all" || kind === "audio";
+      block.appendChild(
+        el(
+          "p",
+          "media-note",
+          canEnter
+            ? `También puedes escribir una búsqueda y pulsar Enter para buscar en ${WEB_TITLES[kind]}.`
+            : `Para buscar otra cosa en ${WEB_TITLES[kind]}, abre ${KIND_SECTIONS[kind].title} y pulsa Enter.`,
+        ),
+      );
       return block;
     }
     if (s.loading) {
@@ -864,31 +900,37 @@ if (shell) {
     }
 
     const visible = filterItems(state.items, { filter: state.filter, query: state.query });
-    const sounds = visible.filter((item) => item.kind === "audio");
-    const visuals = visible.filter((item) => item.kind !== "audio");
 
-    if (state.loaded && visible.length === 0 && !webActive()) {
-      const empty = el("div", "media-empty");
-      empty.appendChild(el("p", "empty", "No hay elementos que coincidan."));
-      content.appendChild(empty);
-    }
+    kindsForFilter().forEach((kind) => {
+      const copy = KIND_SECTIONS[kind];
+      const section = el("section", "media-kind");
+      section.dataset.mediaKind = kind;
+      const head = el("div", "media-kind-head");
+      head.appendChild(el("h3", null, copy.title));
+      head.appendChild(el("p", null, copy.obtain));
+      section.appendChild(head);
+      section.appendChild(webSection(kind));
 
-    if (sounds.length > 0) {
-      content.appendChild(el("h3", "media-section-title", "Sonidos"));
-      const list = el("div", "media-rows");
-      list.setAttribute("role", "list");
-      sounds.forEach((item) => list.appendChild(soundRow(item)));
-      content.appendChild(list);
-    }
-
-    if (visuals.length > 0) {
-      content.appendChild(el("h3", "media-section-title", "Imágenes y vídeos"));
-      const grid = el("div", "media-grid");
-      visuals.forEach((item) => grid.appendChild(mediaCard(item)));
-      content.appendChild(grid);
-    }
-
-    content.appendChild(webSection());
+      const saved = visible.filter((item) => item.kind === kind);
+      const savedBlock = el("div", "media-kind-saved");
+      savedBlock.appendChild(el("h4", null, copy.saved));
+      if (!state.loaded) {
+        savedBlock.appendChild(el("p", "media-note", "Cargando..."));
+      } else if (saved.length === 0) {
+        savedBlock.appendChild(el("p", "media-note", state.query ? "Nada guardado coincide con ese nombre." : copy.empty));
+      } else if (kind === "audio") {
+        const list = el("div", "media-rows");
+        list.setAttribute("role", "list");
+        saved.forEach((item) => list.appendChild(soundRow(item)));
+        savedBlock.appendChild(list);
+      } else {
+        const grid = el("div", "media-grid");
+        saved.forEach((item) => grid.appendChild(mediaCard(item)));
+        savedBlock.appendChild(grid);
+      }
+      section.appendChild(savedBlock);
+      content.appendChild(section);
+    });
   }
 
   // ---------- Recorder ----------
@@ -1229,16 +1271,18 @@ if (shell) {
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-checked", active ? "true" : "false");
     });
+    const search = $("media-search");
+    if (search) search.placeholder = SEARCH_PLACEHOLDERS[state.filter] || SEARCH_PLACEHOLDERS.all;
   }
 
   function wireToolbar() {
     document.querySelectorAll("[data-media-filter]").forEach((button) => {
       button.addEventListener("click", () => {
         state.filter = button.dataset.mediaFilter;
-        const kind = kindForFilter();
-        if (state.web && state.web.kind !== kind) {
+        const visibleKinds = kindsForFilter();
+        if (state.web && state.web.query && !visibleKinds.includes(state.web.kind)) {
           stopWebPreview();
-          resetWebSearch(kind);
+          resetWebSearch(kindForFilter());
         }
         syncFilterButtons();
         render();
@@ -1297,6 +1341,7 @@ if (shell) {
   // ---------- Vista ----------
   resetWebSearch();
   wireToolbar();
+  syncFilterButtons();
   document.addEventListener("multichat:view", (event) => {
     state.view = event.detail && event.detail.view ? event.detail.view : "";
     if (state.view === "media") {

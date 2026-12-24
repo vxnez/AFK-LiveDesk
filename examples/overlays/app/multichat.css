@@ -4705,15 +4705,57 @@ input[type="range"] {
   min-height: 0;
 }
 .media-toolbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
 }
 .media-search {
-  flex: 1;
-  min-width: 180px;
-  max-width: 360px;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+.media-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.media-kind {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
+}
+.media-kind-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.media-kind-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+.media-kind-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.media-kind-saved {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.media-kind-saved h4 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
 }
 .media-location {
   margin: 0;
@@ -4814,6 +4856,7 @@ input[type="range"] {
   display: flex;
   gap: 6px;
   flex: none;
+  flex-wrap: wrap;
 }
 .media-icon-btn {
   border: 1px solid var(--border);
@@ -4918,8 +4961,7 @@ input[type="range"] {
   text-align: center;
 }
 .media-web {
-  border-top: 1px solid var(--border);
-  padding-top: 16px;
+  padding: 0;
 }
 .media-web-head {
   display: flex;
@@ -5102,6 +5144,36 @@ body.media-dragging .media-content {
   }
   .media-grid {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+}
+@media (max-width: 860px) {
+  .media-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #media-tools {
+    width: 100%;
+  }
+  #media-tools button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 6px;
+  }
+  .media-toolbar-actions {
+    width: 100%;
+  }
+  .media-toolbar-actions .btn {
+    flex: 1 1 0;
+  }
+  .media-saved,
+  .media-location {
+    align-items: flex-start;
+  }
+  .media-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .media-actions {
+    width: 100%;
   }
 }
 
