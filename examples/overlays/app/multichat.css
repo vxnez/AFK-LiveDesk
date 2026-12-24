@@ -223,6 +223,29 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.sidebar-github {
+  margin-left: auto;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-glass);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  flex: none;
+}
+.sidebar-github svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+.sidebar-github:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-glass-strong);
+}
 .dot {
   width: 8px;
   height: 8px;
@@ -3755,6 +3778,9 @@ input[type="range"] {
   .nav-item > span:not(.nav-badge),
   .sidebar-foot div {
     display: none;
+  }
+  .sidebar-github {
+    margin-left: 0;
   }
   .brand {
     justify-content: center;

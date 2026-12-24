@@ -278,6 +278,8 @@
     ws: null,
     wsAttempts: 0,
     serverOnline: false,
+    installedVersion: "",
+    installedChannel: "",
     editingRule: null,
     simulation: { active: false, count: 0 },
     voices: [],
@@ -710,6 +712,9 @@
   document.querySelectorAll("[data-goto]").forEach((button) => {
     button.addEventListener("click", () => showView(button.dataset.goto));
   });
+  $("sidebar-github").addEventListener("click", () => {
+    window.open("https://github.com/vxnez/AFK-LiveDesk", "_blank", "noopener,noreferrer");
+  });
   function selectConfigTab(tab, options = {}) {
     const tabs = [...document.querySelectorAll("#config-tabs [data-config-tab]")];
     const target = tabs.find((button) => button.dataset.configTab === tab) || tabs[0];
@@ -1080,12 +1085,50 @@
     }
   }
 
+  function buildChannelOf(version) {
+    const text = String(version || "")
+      .trim()
+      .replace(/^v/i, "");
+    if (/^canary-/i.test(text)) return "canary";
+    if (/^stable-/i.test(text)) return "stable";
+    return "";
+  }
+
+  function formatBuildVersion(version) {
+    const text = String(version || "").trim();
+    if (!text) return "";
+    if (/^v\d/i.test(text) || /^canary-/i.test(text) || /^stable-/i.test(text)) return text;
+    return `v${text}`;
+  }
+
+  function buildChannelLabel(channel) {
+    if (channel === "canary") return "Canary";
+    if (channel === "stable") return "Estable";
+    return "";
+  }
+
   function updateServerBadge() {
     $("server-dot").classList.toggle("is-live", state.serverOnline);
-    $("server-label").textContent = state.serverOnline
-      ? "Servidor local activo"
-      : "Servidor local sin conexión";
-    $("server-version").textContent = state.serverVersion ? `v${state.serverVersion}` : location.host;
+    $("server-label").textContent = state.serverOnline ? "Servidor activo" : "Servidor sin conexión";
+    const version = state.installedVersion || state.serverVersion || "";
+    const followed = state.settings?.updateChannel === "canary" ? "canary" : state.settings ? "stable" : "";
+    const channel = buildChannelOf(version) || state.installedChannel || followed;
+    const parts = [];
+    if (version) parts.push(formatBuildVersion(version));
+    const channelText = buildChannelLabel(channel);
+    if (channelText) parts.push(channelText);
+    $("server-version").textContent = parts.join(" · ") || "conectando…";
+  }
+
+  async function loadInstalledBuild() {
+    try {
+      const check = await api("/api/updates/check");
+      if (check?.currentVersion) state.installedVersion = String(check.currentVersion);
+      if (check?.channel === "canary" || check?.channel === "stable") state.installedChannel = check.channel;
+    } catch {
+      // Keep the hello version and the saved channel when GitHub cannot be reached.
+    }
+    updateServerBadge();
   }
 
   // ---------- Compose ----------
@@ -2520,6 +2563,7 @@
       state.settings = await api("/api/multichat/settings");
       fillSettings();
       fillTtsSettings();
+      updateServerBadge();
     } catch (error) {
       toast(`No se pudieron cargar los ajustes: ${error.message}`, "error");
     }
@@ -11786,6 +11830,7 @@
     }
     await loadStatus();
     await loadSettings();
+    void loadInstalledBuild();
     applyAppearance();
     renderAccountIdentity();
     renderChatHistoryStatus();
