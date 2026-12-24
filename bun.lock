@@ -14,7 +14,7 @@
     },
     "apps/tauri-desktop": {
       "name": "@afklivedesk/tauri-desktop",
-      "version": "1.2.0",
+      "version": "2.0.0",
       "devDependencies": {
         "@tauri-apps/cli": "^2.0.0",
       },
@@ -60,7 +60,7 @@
     },
     "packages/server": {
       "name": "afklivedesk",
-      "version": "0.6.0",
+      "version": "2.0.0",
       "bin": {
         "afklivedesk": "./dist/bin.mjs",
       },
