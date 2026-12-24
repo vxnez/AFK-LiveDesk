@@ -1748,6 +1748,19 @@
                               required
                               placeholder="URL, texto o nombre de escena"
                           /></label>
+                          <div class="rule-sound-pick" id="rule-sound-pick" hidden>
+                            <p class="rule-subhead">Sonido</p>
+                            <p class="muted" id="rule-sound-pick-status">Ningún sonido elegido.</p>
+                            <div class="card-actions wrap">
+                              <button class="btn btn-small" id="rule-sound-pick-btn" type="button">
+                                Seleccionar archivo
+                              </button>
+                            </div>
+                            <p class="form-note">
+                              Abre la Biblioteca para elegir un sonido guardado. El archivo queda asociado a
+                              esta regla.
+                            </p>
+                          </div>
                           <div class="counter-options" id="rule-counter-options" hidden>
                             <p class="rule-subhead">Contador persistente</p>
                             <div class="form-row">
@@ -1848,7 +1861,7 @@
                         </div>
                       </section>
 
-                      <section class="rule-block" aria-labelledby="rule-block-audio-title">
+                      <section class="rule-block" id="rule-block-audio" aria-labelledby="rule-block-audio-title">
                         <div class="rule-block-head">
                           <span class="rule-block-index" aria-hidden="true">C</span>
                           <div class="rule-block-heading">

@@ -3780,16 +3780,41 @@
     if (valueInput) valueInput.placeholder = op === "set" ? "valor" : "1";
   }
 
+  const soundLibraryNames = new Map();
+
+  function refreshSoundPick() {
+    const status = $("rule-sound-pick-status");
+    if (!status) return;
+    const url = ($("rule-step-value")?.value || "").trim();
+    if (!url) {
+      status.textContent = "Ningún sonido elegido.";
+      return;
+    }
+    status.textContent = soundLibraryNames.get(url) ? `Elegido: ${soundLibraryNames.get(url)}` : `Elegido: ${url}`;
+  }
+
   function syncRuleActionFields() {
     const kind = $("rule-step-kind").value;
     const usesValue = kind !== "counter" && kind !== "obs";
+    const soundAction = kind === "sound";
     $("rule-speak-options").hidden = kind !== "speak";
     const ttsVars = $("rule-tts-vars");
     if (ttsVars) ttsVars.hidden = kind !== "speak";
     const valueLabel = $("rule-step-value-label");
     const valueInput = $("rule-step-value");
-    if (valueLabel) valueLabel.hidden = !usesValue;
-    if (valueInput) valueInput.required = usesValue;
+    if (valueLabel) valueLabel.hidden = !usesValue || soundAction;
+    if (valueInput) {
+      valueInput.required = usesValue && !soundAction;
+      valueInput.hidden = soundAction;
+    }
+    const soundPick = $("rule-sound-pick");
+    if (soundPick) soundPick.hidden = !soundAction;
+    const audioBlock = $("rule-block-audio");
+    if (audioBlock) audioBlock.classList.toggle("is-skipped", soundAction);
+    if (soundAction) {
+      refreshSoundPick();
+      clearFieldError($("rule-intro-url"));
+    }
     const counterBox = $("rule-counter-options");
     if (counterBox) counterBox.hidden = kind !== "counter";
     const obsBox = $("rule-obs-options");
@@ -3806,6 +3831,7 @@
         : kind === "obsScene"
           ? "Nombre exacto de la escena"
           : "URL http(s) o archivo /media/…";
+    $("rule-value-help").hidden = soundAction;
     $("rule-value-help").textContent =
       kind === "speak"
         ? VARIABLE_HELP
@@ -4265,7 +4291,10 @@
     try {
       const data = await api("/api/media");
       const audio = (Array.isArray(data?.media) ? data.media : []).filter((item) => item.kind === "audio");
+      soundLibraryNames.clear();
+      for (const item of audio) soundLibraryNames.set(item.url, item.name);
       list.replaceChildren(...audio.map((item) => new Option(item.name, item.url)));
+      refreshSoundPick();
     } catch {
       /* optional suggestions only */
     }
@@ -4988,6 +5017,7 @@
     $("rule-test-result").hidden = true;
     $("rule-test-result").textContent = "";
     $("rule-test-result").className = "rule-test-result";
+    syncRuleActionFields();
     $("rule-name").focus();
   }
 
@@ -5095,8 +5125,12 @@
         addInvalid($("rule-obs-source"), "Escribe el nombre de la fuente en OBS.");
     } else if (!value) {
       addInvalid(
-        valueInput,
-        kind === "speak" ? "Escribe el texto que se leerá con TTS." : "La acción necesita un valor.",
+        kind === "sound" ? $("rule-sound-pick-btn") : valueInput,
+        kind === "speak"
+          ? "Escribe el texto que se leerá con TTS."
+          : kind === "sound"
+            ? "Selecciona un sonido de la biblioteca."
+            : "La acción necesita un valor.",
       );
     } else if (kind === "speak" && value.length > 300) {
       addInvalid(valueInput, `El texto de voz admite como máximo 300 caracteres (actual: ${value.length}).`);
@@ -5104,10 +5138,13 @@
       (kind === "sound" || kind === "media" || kind === "webhook") &&
       !/^(https?:\/\/|\/media\/)/.test(value)
     ) {
-      addInvalid(valueInput, "Usa una URL http(s) o un archivo /media/…");
+      addInvalid(
+        kind === "sound" ? $("rule-sound-pick-btn") : valueInput,
+        kind === "sound" ? "Selecciona un sonido de la biblioteca." : "Usa una URL http(s) o un archivo /media/…",
+      );
     }
 
-    const introEnabled = $("rule-intro-enabled").checked;
+    const introEnabled = kind !== "sound" && $("rule-intro-enabled").checked;
     const introInput = $("rule-intro-url");
     const introUrl = introInput.value.trim();
     if (introEnabled) {
@@ -5247,7 +5284,20 @@
     renderRuleCompatibility();
     renderRuleActions();
   });
-  $("rule-step-kind").addEventListener("change", syncRuleActionFields);
+  $("rule-step-kind").addEventListener("change", () => {
+    if ($("rule-step-kind").value === "sound") {
+      const current = $("rule-step-value").value.trim();
+      if (current && !/^(https?:\/\/|\/media\/)/.test(current)) $("rule-step-value").value = "";
+    }
+    syncRuleActionFields();
+  });
+  $("rule-sound-pick-btn")?.addEventListener("click", () => {
+    sessionStorage.setItem(
+      "afklivedesk.mediaPick",
+      JSON.stringify({ target: "rule-step-value", kind: "audio", returnView: "alertas" }),
+    );
+    showView("media");
+  });
   $("rule-counter-op")?.addEventListener("change", syncCounterStepFields);
   $("rule-obs-action")?.addEventListener("change", syncObsStepFields);
   $("rule-preview").addEventListener("click", previewRuleVoice);
@@ -5270,7 +5320,21 @@
   });
   document.addEventListener("afklivedesk:media-picked", (event) => {
     const detail = event.detail || {};
-    if (detail.target !== "rule-intro-url" || typeof detail.url !== "string") return;
+    if (typeof detail.url !== "string") return;
+    if (detail.target === "rule-step-value") {
+      const input = $("rule-step-value");
+      if (!input) return;
+      input.value = detail.url;
+      if (typeof detail.name === "string" && detail.name) soundLibraryNames.set(detail.url, detail.name);
+      clearFieldError(input);
+      clearFieldError($("rule-sound-pick-btn"));
+      refreshSoundPick();
+      refreshRuleErrorSummary();
+      showView("alertas");
+      $("rule-sound-pick")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (detail.target !== "rule-intro-url") return;
     const input = $("rule-intro-url");
     if (!input) return;
     input.value = detail.url;
@@ -5284,7 +5348,8 @@
   });
   document.addEventListener("afklivedesk:media-pick-cancel", () => {
     showView("alertas");
-    $("rule-intro-options")?.scrollIntoView({ block: "nearest" });
+    if ($("rule-step-kind")?.value === "sound") $("rule-sound-pick")?.scrollIntoView({ block: "nearest" });
+    else $("rule-intro-options")?.scrollIntoView({ block: "nearest" });
   });
   $("rule-tts-chips")?.addEventListener("click", (event) => {
     const chip = event.target.closest("[data-var]");

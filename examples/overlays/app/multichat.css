@@ -1007,6 +1007,27 @@ textarea[aria-invalid="true"]:focus {
   gap: 8px;
   margin-top: 2px;
 }
+.rule-sound-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rule-sound-pick[hidden] {
+  display: none;
+}
+.rule-block.is-skipped {
+  border: none;
+  background: transparent;
+}
+.rule-block.is-skipped > .rule-block-head,
+.rule-block.is-skipped > .rule-block-body > .check,
+.rule-block.is-skipped > .rule-block-body > .intro-sound,
+.rule-block.is-skipped > .rule-block-body > .speak-options {
+  display: none;
+}
+.rule-block.is-skipped > .rule-block-body {
+  padding: 0;
+}
 .rule-form-actions .btn {
   width: 100%;
 }

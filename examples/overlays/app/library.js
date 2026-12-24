@@ -111,7 +111,8 @@ if (shell) {
     try {
       const raw = sessionStorage.getItem(PICK_KEY);
       const parsed = raw ? JSON.parse(raw) : null;
-      if (!parsed || parsed.kind !== "audio" || parsed.target !== "rule-intro-url") return null;
+      if (!parsed || parsed.kind !== "audio") return null;
+      if (parsed.target !== "rule-intro-url" && parsed.target !== "rule-step-value") return null;
       return parsed;
     } catch {
       return null;
