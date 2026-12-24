@@ -85,11 +85,7 @@ TikTok no ofrece en este proyecto un transporte autorizado para escribir chat,
 así que **no se envían mensajes a TikTok**. El compositor del Multichat muestra
 TikTok deshabilitado y solo permite enviar cuando el destino es Twitch.
 
-Las reglas TikTok clásicas se gestionan desde la pestaña **Reglas clásicas** de
-la sección **Alertas y eventos** de Multichat (listar, activar, probar, eliminar
-y recargar sobre `/api/rules`). Para crear reglas nuevas se usa la pestaña **Reglas
-unificadas**; el motor original solo ejecuta las clásicas, de modo que no se
-duplican acciones.
+La sección **Alertas y eventos** de Multichat usa solo **Reglas unificadas**: listar, crear, activar, editar, probar y eliminar sobre `/api/multichat/rules`; el botón **Probar** simula un evento local con `/api/multichat/simulate` y muestra el resultado en la propia tarjeta. La API legacy `/api/rules` se conserva por compatibilidad para integraciones existentes.
 
 ## 4. Twitch
 
@@ -414,6 +410,8 @@ carpeta. La UI corre en el WebView2 del shell, sin acceso directo al sistema de
 archivos. Las rutas `/api` y `/ws` validan Host/Origin y el token opcional. Los
 tokens no se registran en logs ni se devuelven por la API.
 
+Los medios importados se guardan en `%APPDATA%\app.afklivedesk.desktop\media`. La vista **Biblioteca** muestra esa carpeta de destino bajo la barra de herramientas; cuando el servidor corre sin `--data-dir` indica que no hay carpeta disponible. El botón **Ver** de los resultados web abre el enlace en el navegador predeterminado del sistema mediante el comando nativo `open_external` en escritorio (o una pestaña nueva en navegador web).
+
 ## 10. Desarrollo, pruebas y compilación
 
 Desde la raíz del repositorio, con Bun instalado:
@@ -445,8 +443,8 @@ requiere firma para probarla. `tauri:sidecars` compila el servidor con
 - **OBS WebSocket** está probado con un servidor simulado; no se ha conectado a
   una instalación real de OBS en este entorno.
 - **TikTok es de solo lectura.** No hay envío de chat a TikTok.
-- **Las reglas unificadas solo evalúan Twitch** en esta versión. Las reglas
-  TikTok siguen en el editor clásico y su motor original.
+- **Las reglas unificadas evalúan eventos compatibles de las plataformas conectadas.**
+  La API legacy `/api/rules` sigue disponible para integraciones existentes.
 - **Twitch no acumula puntos** ni se mezcla con el ranking de TikTok.
 - El historial del Multichat vive en memoria y se limita al tamaño configurado;
   al cerrar la app se pierde (los puntos y reglas sí persisten).

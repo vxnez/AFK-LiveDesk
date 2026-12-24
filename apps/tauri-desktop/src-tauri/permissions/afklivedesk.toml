@@ -13,6 +13,7 @@ commands.allow = [
   # Auto-updater
   "install_update_package",
   "open_installer_folder",
+  "open_external",
   # Native WASAPI audio
   "audio_play",
   "audio_skip",
@@ -87,6 +88,7 @@ description = "Same as allow-afklivedesk-app: the app has a single permission se
 commands.allow = [
   "install_update_package",
   "open_installer_folder",
+  "open_external",
   "audio_play",
   "audio_skip",
   "audio_clear",

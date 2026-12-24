@@ -243,6 +243,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             updates::install_update_package,
             updates::open_installer_folder,
+            updates::open_external,
             audio::audio_play,
             audio::audio_skip,
             audio::audio_clear,
@@ -1123,7 +1124,11 @@ mod tests {
 
     #[test]
     fn update_commands_are_registered_and_allowed() {
-        for command in ["install_update_package", "open_installer_folder"] {
+        for command in [
+            "install_update_package",
+            "open_installer_folder",
+            "open_external",
+        ] {
             assert!(
                 PERMISSIONS.contains(&format!("\"{command}\"")),
                 "the update command {command} is not authorized in permissions/afklivedesk.toml"

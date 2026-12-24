@@ -1832,16 +1832,21 @@ describe("media library", () => {
       body: bytes,
     });
 
-  it.live("uploads, lists, serves, and deletes a file", () =>
-    serve({ dataDir: newDataDir() }, async (base) => {
+  it.live("uploads, lists, serves, and deletes a file", () => {
+    const dataDir = newDataDir();
+    return serve({ dataDir }, async (base) => {
       const created = await upload(base, PNG, "image/png");
       expect(created.status).toBe(201);
       const item = (await created.json()) as Msg;
       expect(item).toMatchObject({ name: "my pic.png", kind: "image", contentType: "image/png" });
       expect(item.url).toMatch(/^\/media\/[A-Za-z0-9._-]+\.png$/);
 
-      const list = (await (await fetch(`${base.http}/api/media`)).json()) as { media: Array<Msg> };
+      const list = (await (await fetch(`${base.http}/api/media`)).json()) as {
+        media: Array<Msg>;
+        directory?: string;
+      };
       expect(list.media.map((m) => m.id)).toEqual([item.id]);
+      expect(list.directory).toBe(join(dataDir, "media"));
 
       const served = await fetch(`${base.http}${item.url}`);
       expect(served.status).toBe(200);
@@ -1856,8 +1861,8 @@ describe("media library", () => {
       expect(await removed.json()).toEqual({ ok: true });
       expect((await fetch(`${base.http}${item.url}`)).status).toBe(404);
       expect((await fetch(`${base.http}/api/media/${item.id}`, { method: "DELETE" })).status).toBe(404);
-    }),
-  );
+    });
+  });
 
   it.live("renames a file, keeping its URL", () =>
     serve({ dataDir: newDataDir() }, async (base) => {

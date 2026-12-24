@@ -205,9 +205,7 @@ function installDesktopBridge() {
   const tauri = window.__afklivedeskTauri;
   window.afklivedeskDesktop = {
     platform: tauri.platform ?? "win32",
-    openExternal: (url) => {
-      window.open(url, "_blank", "noopener");
-    },
+    openExternal: (url) => tauri.invoke("open_external", { url }),
     installUpdatePackage: (path) => tauri.invoke("install_update_package", { path }),
     openInstallerFolder: (path) => tauri.invoke("open_installer_folder", { path }),
     updates: makeUpdatesShim(),

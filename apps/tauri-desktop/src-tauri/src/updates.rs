@@ -200,6 +200,35 @@ pub fn open_installer_folder(path: String) -> Result<String, String> {
     Ok(format!("Carpeta del instalador abierta: {folder}"))
 }
 
+/// Pure planner: open an http(s) URL in the user's default browser.
+pub fn external_open_command(url: &str) -> Result<(String, Vec<String>), String> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| "El enlace no es una URL válida".to_string())?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err("Solo se admiten enlaces http o https".to_string());
+    }
+    let target = parsed.to_string();
+    #[cfg(windows)]
+    {
+        Ok(("explorer".to_string(), vec![target]))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Ok(("open".to_string(), vec![target]))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Ok(("xdg-open".to_string(), vec![target]))
+    }
+}
+
+/// Opens an http(s) URL in the user's default browser. Never runs shell scripts or files.
+#[tauri::command]
+pub fn open_external(url: String) -> Result<String, String> {
+    let (program, args) = external_open_command(&url)?;
+    spawn_detached(&program, &args, "el navegador")?;
+    Ok(url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -317,5 +346,22 @@ mod tests {
         assert!(script.contains("window.__afklivedeskTauri"));
         assert!(!script.contains("__AFKLIVEDESK_PLATFORM__"));
         assert!(script.contains(platform_label()));
+    }
+
+    #[test]
+    fn external_open_accepts_only_http_and_https_urls() {
+        for url in ["https://example.com/clip", "http://example.com/path?q=1"] {
+            let (program, args) = external_open_command(url).expect("allowed URL");
+            assert_eq!(args, vec![url.to_string()]);
+            #[cfg(windows)]
+            assert_eq!(program, "explorer");
+            #[cfg(target_os = "macos")]
+            assert_eq!(program, "open");
+            #[cfg(not(any(windows, target_os = "macos")))]
+            assert_eq!(program, "xdg-open");
+        }
+        for url in ["file:///C:/Windows/calc.exe", "javascript:alert(1)", "not a url", ""] {
+            assert!(external_open_command(url).is_err(), "{url}");
+        }
     }
 }

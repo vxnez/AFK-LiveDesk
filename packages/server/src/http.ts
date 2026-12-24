@@ -692,8 +692,10 @@ export const routes = (options: HttpOptions = {}) => {
       Effect.gen(function* () {
         const media = yield* MediaStore;
         switch (request.method) {
-          case "GET":
-            return json({ media: yield* media.list });
+          case "GET": {
+            const items = yield* media.list;
+            return json({ media: items, ...(dataDir ? { directory: join(dataDir, "media") } : {}) });
+          }
           case "POST": {
             const bytes = yield* readBytes(request, MAX_MEDIA_BYTES);
             if (bytes === "tooLarge") return jsonError(413, "File is over 25 MB.");

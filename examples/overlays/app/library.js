@@ -3,7 +3,7 @@
  * Modulo ES: reutiliza los helpers puros de media.js y record.js y pinta su UI dentro de
  * #media-shell. multichat.js emite "multichat:view" al abrir una vista; la biblioteca solo
  * se carga cuando se abre "media".
- * Endpointes: GET/PATCH/DELETE /api/media, POST /api/media (subida raw), POST /api/media/import,
+ * Endpointes: GET/PATCH/DELETE /api/media (GET incluye directory), POST /api/media (subida raw), POST /api/media/import,
  * GET /api/sounds/search (MyInstants), GET /api/rules (uso en acciones, para avisos de borrado).
  */
 import { ACCEPT, cleanName, filterItems, formatDate, formatSize, usageByUrl } from "/app/media.js";
@@ -100,6 +100,7 @@ if (shell) {
     loading: false,
     web: null,
     view: "inicio",
+    directory: "",
   };
 
   const WEB_SUGGESTIONS = ["airhorn", "applause", "bruh", "drumroll", "wow", "sad trombone"];
@@ -181,6 +182,41 @@ if (shell) {
     if (document.visibilityState === "hidden") stopPlayback();
   });
 
+  function renderLocation() {
+    const node = $("media-location");
+    if (!node) return;
+    node.textContent = "";
+    if (state.directory) {
+      node.append("Carpeta de destino: ", el("code", null, state.directory));
+    } else {
+      node.textContent = "Carpeta de destino: no disponible (el servidor no usa una carpeta de datos).";
+    }
+  }
+
+  function openExternal(url) {
+    if (!url) return;
+    let target;
+    try {
+      const parsed = new URL(url, location.href);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        toast("Solo se pueden abrir enlaces http o https.", "error");
+        return;
+      }
+      target = parsed.href;
+    } catch {
+      toast("Enlace no válido.", "error");
+      return;
+    }
+    if (window.afklivedeskDesktop && typeof window.afklivedeskDesktop.openExternal === "function") {
+      const pending = window.afklivedeskDesktop.openExternal(target);
+      if (pending && typeof pending.catch === "function") {
+        pending.catch(() => toast("No se pudo abrir el enlace.", "error"));
+      }
+      return;
+    }
+    window.open(target, "_blank", "noopener");
+  }
+
   // ---------- Carga ----------
   async function loadUsage() {
     try {
@@ -199,11 +235,15 @@ if (shell) {
       if (status && !state.loaded) status.textContent = "Cargando biblioteca...";
       const data = await api("/api/media");
       state.items = Array.isArray(data && data.media) ? data.media : [];
+      state.directory = data && typeof data.directory === "string" ? data.directory : "";
+      renderLocation();
       await loadUsage();
       state.loaded = true;
       render();
       if (options && options.highlight) highlight(options.highlight);
     } catch (error) {
+      state.directory = "";
+      renderLocation();
       if (status) status.textContent = `Error al cargar: ${error.message}`;
     } finally {
       state.loading = false;
@@ -616,11 +656,11 @@ if (shell) {
         row.appendChild(main);
         const actions = el("div", "media-actions");
         if (page) {
-          const link = el("a", "btn btn-small", "Ver");
-          link.href = page;
-          link.target = "_blank";
-          link.rel = "noopener";
-          actions.appendChild(link);
+          const view = el("button", "btn btn-small", "Ver");
+          view.type = "button";
+          view.title = "Abrir en el navegador";
+          view.addEventListener("click", () => openExternal(page));
+          actions.appendChild(view);
         }
         if (s.added && s.added.get(result.url)) {
           actions.appendChild(el("span", "media-added", "En tu biblioteca"));
@@ -668,11 +708,11 @@ if (shell) {
         card.appendChild(info);
         const actions = el("div", "media-actions");
         if (result.pageUrl) {
-          const link = el("a", "btn btn-small", "Ver");
-          link.href = result.pageUrl;
-          link.target = "_blank";
-          link.rel = "noopener";
-          actions.appendChild(link);
+          const view = el("button", "btn btn-small", "Ver");
+          view.type = "button";
+          view.title = "Abrir en el navegador";
+          view.addEventListener("click", () => openExternal(result.pageUrl));
+          actions.appendChild(view);
         }
         if (s.added && s.added.get(result.url)) {
           actions.appendChild(el("span", "media-added", "En tu biblioteca"));
@@ -705,6 +745,7 @@ if (shell) {
     const content = $("media-content");
     if (!content) return;
     renderStatus();
+    renderLocation();
     content.textContent = "";
 
     const visible = filterItems(state.items, { filter: state.filter, query: state.query });

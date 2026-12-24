@@ -1368,29 +1368,7 @@
 
           <!-- ============ ALERTAS ============ -->
           <section class="view" data-panel="alertas">
-            <div class="ruleset-tabs" role="tablist" aria-label="Motor de reglas">
-              <button
-                class="ruleset-tab is-active"
-                type="button"
-                role="tab"
-                aria-selected="true"
-                aria-controls="ruleset-panel-unificadas"
-                data-ruleset-tab="unificadas"
-              >
-                Reglas unificadas
-              </button>
-              <button
-                class="ruleset-tab"
-                type="button"
-                role="tab"
-                aria-selected="false"
-                aria-controls="ruleset-panel-clasicas"
-                data-ruleset-tab="clasicas"
-              >
-                Reglas clásicas
-              </button>
-            </div>
-            <div data-ruleset-panel="unificadas" id="ruleset-panel-unificadas" role="tabpanel">
+            <div id="ruleset-panel-unificadas">
               <div class="grid grid-2 wide-left">
                 <article class="card">
                   <div class="card-head">
@@ -1403,8 +1381,7 @@
                   <p class="card-note">
                     El catálogo de eventos decide qué condiciones admite cada plataforma. «Todas las
                     plataformas» permite los eventos compartidos; los eventos con semántica distinta (como las
-                    suscripciones) se limitan a una plataforma concreta. Las reglas clásicas de TikTok se
-                    conservan aparte en la pestaña Reglas clásicas.
+                    suscripciones) se limitan a una plataforma concreta.
                   </p>
                   <div class="template-row" id="rule-templates">
                     <span class="label">Plantillas:</span>
@@ -1417,7 +1394,7 @@
                     <button class="btn btn-small" data-template="gift" type="button">Alerta de regalo</button>
                     <button class="btn btn-small" data-template="bits" type="button">Agradecer bits</button>
                   </div>
-                  <div class="rule-list" id="rule-list"><p class="empty">Sin reglas todavía.</p></div>
+                  <div class="rule-list" id="rule-list"><p class="empty is-loading" role="status">Cargando reglas...</p></div>
                 </article>
                 <div class="stack">
                   <article class="card">
@@ -1993,35 +1970,6 @@
                 </form>
               </article>
             </div>
-            <div
-              class="ruleset-classic"
-              data-ruleset-panel="clasicas"
-              id="ruleset-panel-clasicas"
-              role="tabpanel"
-              hidden
-            >
-              <article class="card">
-                <div class="card-head">
-                  <span class="module-badge tone-slate"
-                    ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-history"></use></svg
-                  ></span>
-                  <h2>Reglas clásicas</h2>
-                  <button class="btn btn-small btn-primary" id="classic-rule-new" type="button">
-                    Nueva regla
-                  </button>
-                </div>
-                <p class="card-note">
-                  Reglas del motor de acciones de TikTok. Se ejecutan en el reproductor oculto del escritorio
-                  y en el overlay de acciones para OBS. Para pasos avanzados (escenas, webhooks, contadores)
-                  usa el editor de Reglas unificadas.
-                </p>
-                <div class="rule-list" id="classic-rule-list"><p class="empty is-loading" role="status">Cargando reglas...</p></div>
-                <div class="card-actions wrap">
-                  <button class="btn btn-small" id="classic-rule-reload" type="button">Recargar</button>
-                  <span class="form-status" id="classic-rule-status"></span>
-                </div>
-              </article>
-            </div>
           </section>
 
           <!-- ============ RTMP TIKTOK ============ -->
@@ -2322,6 +2270,15 @@
                     Edita el título o la categoría y pulsa este botón sin detener el directo.
                   </p>
                 </article>
+                <article class="card">
+                  <div class="card-head">
+                    <span class="module-badge tone-emerald"
+                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-link"></use></svg
+                    ></span>
+                    <h2>Guía de configuración</h2>
+                  </div>
+                  <ol class="golive-guide" id="golive-guide"></ol>
+                </article>
               </div>
               <div class="stack">
                 <article class="card">
@@ -2441,15 +2398,6 @@
                 </article>
                 <article class="card">
                   <div class="card-head">
-                    <span class="module-badge tone-emerald"
-                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-link"></use></svg
-                    ></span>
-                    <h2>Guía de configuración</h2>
-                  </div>
-                  <ol class="golive-guide" id="golive-guide"></ol>
-                </article>
-                <article class="card">
-                  <div class="card-head">
                     <span class="module-badge tone-violet"
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-key"></use></svg
                     ></span>
@@ -2505,6 +2453,7 @@
                 </button>
                 <input id="media-file-input" type="file" multiple hidden />
               </div>
+              <p class="media-location" id="media-location" role="status">Cargando carpeta de destino…</p>
               <p class="media-status" id="media-status" role="status"></p>
               <div class="media-content" id="media-content">
                 <p class="empty is-loading" role="status">Cargando biblioteca...</p>

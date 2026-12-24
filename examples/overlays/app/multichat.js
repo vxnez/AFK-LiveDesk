@@ -717,21 +717,6 @@
   document.querySelectorAll("[data-goto]").forEach((button) => {
     button.addEventListener("click", () => showView(button.dataset.goto));
   });
-  // Alertas switches between the unified engine and the classic actions rules.
-  function setRulesetTab(tab) {
-    document.querySelectorAll("[data-ruleset-tab]").forEach((button) => {
-      const active = button.dataset.rulesetTab === tab;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-selected", active ? "true" : "false");
-    });
-    document.querySelectorAll("[data-ruleset-panel]").forEach((panel) => {
-      panel.hidden = panel.dataset.rulesetPanel !== tab;
-    });
-    if (tab === "clasicas") void loadClassicRules();
-  }
-  document.querySelectorAll("[data-ruleset-tab]").forEach((button) => {
-    button.addEventListener("click", () => setRulesetTab(button.dataset.rulesetTab));
-  });
   function selectConfigTab(tab, options = {}) {
     const tabs = [...document.querySelectorAll("#config-tabs [data-config-tab]")];
     const target = tabs.find((button) => button.dataset.configTab === tab) || tabs[0];
@@ -4343,7 +4328,8 @@
     try {
       const outcome = await api("/api/multichat/simulate", { method: "POST", body: ruleTestPayload(rule) });
       addEvents(outcome.event ? [outcome.event] : []);
-      recordRuleActions(outcome.actions, true);
+      const actions = Array.isArray(outcome.actions) ? outcome.actions : [];
+      recordRuleActions(actions, true);
       const conflictNote =
         Array.isArray(outcome.conflicts) && outcome.conflicts.length
           ? ` Aviso de solapamiento: ${outcome.conflicts
@@ -4353,18 +4339,24 @@
               )
               .join("; ")}.`
           : "";
-      if (outcome.matched > 0) {
+      const matched = Number(outcome.matched) || 0;
+      if (matched > 0) {
         result.classList.add("state-success");
-        const steps = (outcome.actions[0]?.steps || []).map((step) => step.kind).join(", ");
-        result.textContent = `La regla se ejecutó con ${outcome.matched} coincidencia(s). Acciones: ${steps || "sin acciones visibles"}. El evento de prueba está marcado en el chat.${conflictNote}`;
+        const steps = (actions[0]?.steps || []).map((step) => step.kind).join(", ");
+        result.textContent = `La regla se ejecutó con ${matched} coincidencia(s). Acciones: ${steps || "sin acciones visibles"}. El evento de prueba está marcado en el chat.${conflictNote}`;
+        toast("Regla probada correctamente.", "ok");
       } else {
         result.classList.add("state-warning");
         result.textContent =
-          "La regla no se ejecutó con este evento de prueba. Revisa la plataforma, el tipo de evento y las condiciones. Las reglas del editor clásico son independientes de este motor unificado.";
+          "La regla no se ejecutó con este evento de prueba. Revisa la plataforma, el tipo de evento y las condiciones.";
+        toast("La regla no coincidió con el evento de prueba.", "error");
       }
+      result.scrollIntoView({ block: "nearest" });
     } catch (error) {
       result.classList.add("state-error");
       result.textContent = `No se pudo probar la regla: ${error.message}`;
+      toast(`No se pudo probar la regla: ${error.message}`, "error");
+      result.scrollIntoView({ block: "nearest" });
     }
   }
 
@@ -4373,8 +4365,12 @@
     try {
       state.rules = await api("/api/multichat/rules");
       renderRules();
-    } catch (error) {
-      toast(`No se pudieron cargar las reglas: ${error.message}`, "error");
+    } catch (err) {
+      const list = $("rule-list");
+      if (list) {
+        list.replaceChildren(emptyState(`No se pudieron leer las reglas: ${errorMessage(err)}`, "error"));
+      }
+      toast(`No se pudieron leer las reglas: ${errorMessage(err)}`, "error");
     }
   }
 
@@ -4432,15 +4428,17 @@
     for (const rule of state.rules.rules) {
       const row = el("div", "rule");
       row.dataset.enabled = String(rule.enabled);
-      const toggle = el("label", "switch");
+      const toggle = el("label", "switch-field");
       const input = document.createElement("input");
       input.type = "checkbox";
       input.checked = rule.enabled;
+      input.setAttribute("aria-label", `Activar regla ${rule.name}`);
       input.addEventListener("change", () =>
-        saveRuleList(
+        void saveRuleList(
           state.rules.rules.map((item) => (item.id === rule.id ? { ...item, enabled: input.checked } : item)),
         ),
       );
+      toggle.title = rule.enabled ? "Regla activada" : "Regla desactivada";
       toggle.append(input, el("span"));
       const body = el("div", "rule-body");
       body.appendChild(el("div", "rule-name", rule.name));
@@ -11258,203 +11256,6 @@
     goliveRefresh();
   }
 
-  // ---------- Reglas clasicas (motor de acciones de TikTok) ----------
-  const CLASSIC_TRIGGER_LABELS = {
-    gift: "Regalo",
-    follow: "Follow",
-    share: "Share",
-    subscribe: "Suscripción",
-    chat: "Chat",
-    join: "Entrada",
-    likes: "Likes",
-  };
-  const CLASSIC_STEP_LABELS = {
-    sound: "Sonido",
-    media: "Media",
-    speak: "Voz",
-    obsScene: "Escena OBS",
-    webhook: "Webhook",
-    counter: "Contador",
-    obs: "Acción OBS",
-  };
-  const CLASSIC_ROLE_LABELS = {
-    everyone: "todos",
-    followers: "seguidores",
-    friends: "amigos",
-    subscribers: "suscriptores",
-    moderators: "moderadores",
-  };
-
-  const classicState = { revision: 0, rules: [], loading: false };
-
-  function classicTriggerSummary(trigger) {
-    const kind = trigger && trigger.kind ? String(trigger.kind) : "";
-    const label = CLASSIC_TRIGGER_LABELS[kind] || "Evento";
-    const parts = [label];
-    if (kind === "gift") {
-      if (trigger.giftName) parts.push(clipText(trigger.giftName, 24));
-      if (trigger.minCoins) parts.push(`mín. ${trigger.minCoins} coins`);
-    } else if (kind === "chat") {
-      if (trigger.match === "command" && trigger.text) parts.push(`comando ${trigger.text}`);
-      else if (trigger.match === "contains" && trigger.text)
-        parts.push(`contiene "${clipText(trigger.text, 24)}"`);
-      else if (trigger.match === "any") parts.push("cualquier mensaje");
-      if (trigger.from && trigger.from !== "everyone")
-        parts.push(CLASSIC_ROLE_LABELS[trigger.from] || trigger.from);
-    } else if (kind === "subscribe" && trigger.tier) {
-      parts.push(String(trigger.tier));
-    } else if (kind === "likes" && trigger.every) {
-      parts.push(`cada ${trigger.every}`);
-    }
-    return parts.join(" · ");
-  }
-
-  function classicStepsSummary(steps) {
-    if (!Array.isArray(steps) || steps.length === 0) return "Sin acciones";
-    return steps
-      .map((step) => {
-        const label = CLASSIC_STEP_LABELS[step && step.kind] || "Acción";
-        if (step.kind === "speak" && step.text) return `${label} "${clipText(step.text, 30)}"`;
-        if (step.kind === "obsScene" && step.scene) return `${label} ${clipText(step.scene, 24)}`;
-        if (step.kind === "counter" && step.key) return `${label} ${clipText(step.key, 24)}`;
-        return label;
-      })
-      .join(", ");
-  }
-
-  async function loadClassicRules() {
-    if (classicState.loading) return;
-    classicState.loading = true;
-    const list = $("classic-rule-list");
-    try {
-      const data = await api("/api/rules");
-      classicState.revision = Number(data && data.revision) || 0;
-      classicState.rules = Array.isArray(data && data.rules) ? data.rules : [];
-      renderClassicRules();
-    } catch (err) {
-      classicState.rules = [];
-      if (list) {
-        list.textContent = "";
-        list.appendChild(emptyState(`No se pudieron leer las reglas: ${errorMessage(err)}`, "error"));
-      }
-    } finally {
-      classicState.loading = false;
-    }
-  }
-
-  function renderClassicRules() {
-    const list = $("classic-rule-list");
-    if (!list) return;
-    list.textContent = "";
-    if (classicState.rules.length === 0) {
-      list.appendChild(el("p", "empty", "No hay reglas clásicas. Crea reglas nuevas en Reglas unificadas."));
-      return;
-    }
-    classicState.rules.forEach((rule) => {
-      const row = el("div", "classic-rule");
-      if (rule.enabled) row.classList.add("is-enabled");
-      const head = el("div", "classic-rule-head");
-      head.appendChild(el("span", "classic-rule-name", clipText(rule.name || rule.id, 60)));
-      head.appendChild(el("span", "chat-tag", classicTriggerSummary(rule.trigger)));
-      const toggle = el("button", "switch-btn");
-      if (rule.enabled) toggle.classList.add("is-on");
-      toggle.type = "button";
-      toggle.setAttribute("role", "switch");
-      toggle.setAttribute("aria-checked", rule.enabled ? "true" : "false");
-      toggle.setAttribute("aria-label", `Activar o desactivar la regla ${rule.name || rule.id}`);
-      toggle.addEventListener("click", () => {
-        void saveClassicRules(
-          classicState.rules.map((other) => {
-            if (other.id !== rule.id) return other;
-            const next = Object.assign({}, other);
-            next.enabled = !other.enabled;
-            return next;
-          }),
-        );
-      });
-      head.appendChild(toggle);
-      row.appendChild(head);
-      row.appendChild(el("p", "classic-rule-steps", classicStepsSummary(rule.steps)));
-      const actions = el("div", "card-actions wrap");
-      const test = el("button", "btn btn-small", "Probar");
-      test.type = "button";
-      test.addEventListener("click", () => {
-        const username = overlayUsername() || "usuario_prueba";
-        test.textContent = "Enviando...";
-        test.disabled = true;
-        api(`/api/rules/${encodeURIComponent(rule.id)}/test`, {
-          method: "POST",
-          body: { username: username },
-        })
-          .then(() => toast(`Prueba enviada: ${clipText(rule.name || rule.id, 40)}`, "ok"))
-          .catch((err) => toast(errorMessage(err), "error"))
-          .finally(() => {
-            test.textContent = "Probar";
-            test.disabled = false;
-          });
-      });
-      actions.appendChild(test);
-      const remove = el("button", "btn btn-small", "Eliminar");
-      remove.type = "button";
-      remove.addEventListener("click", async () => {
-        const confirmed = await window.afkConfirm({
-          title: "Eliminar regla",
-          message: `¿Eliminar la regla «${rule.name || rule.id}»? Esta acción no se puede deshacer.`,
-          confirmLabel: "Eliminar regla",
-          danger: true,
-        });
-        if (!confirmed) return;
-        await saveClassicRules(classicState.rules.filter((other) => other.id !== rule.id));
-      });
-      actions.appendChild(remove);
-      row.appendChild(actions);
-      list.appendChild(row);
-    });
-  }
-
-  async function putClassicRules(rules) {
-    try {
-      return await api("/api/rules", {
-        method: "PUT",
-        body: { revision: classicState.revision, rules: rules },
-      });
-    } catch (err) {
-      if (err && err.status === 409) {
-        // Conflict: another writer advanced the revision. Refresh and retry once.
-        const fresh = await api("/api/rules");
-        classicState.revision = Number(fresh && fresh.revision) || 0;
-        return api("/api/rules", { method: "PUT", body: { revision: classicState.revision, rules: rules } });
-      }
-      throw err;
-    }
-  }
-
-  async function saveClassicRules(rules) {
-    const status = $("classic-rule-status");
-    try {
-      if (status) status.textContent = "Guardando...";
-      await putClassicRules(rules);
-      await loadClassicRules();
-      if (status) status.textContent = "Guardado.";
-    } catch (err) {
-      if (status) status.textContent = `Error: ${errorMessage(err)}`;
-      await loadClassicRules();
-    }
-  }
-
-  function wireClassicRules() {
-    const reload = $("classic-rule-reload");
-    if (reload) reload.addEventListener("click", () => void loadClassicRules());
-    const nuevo = $("classic-rule-new");
-    if (nuevo) {
-      nuevo.addEventListener("click", () => {
-        setRulesetTab("unificadas");
-        resetRuleForm();
-        $("rule-name").focus();
-      });
-    }
-  }
-
   // ---------- Boot ----------
   async function boot() {
     applyTheme(getTheme());
@@ -11494,7 +11295,6 @@
     renderOverlayLinks();
     void refreshOverlayCustomizations();
     mountGoLive();
-    wireClassicRules();
     // Reflect the deep-linked view (or Inicio) in the header, sidebar and document title.
     showView(state.view, { history: location.hash ? "replace" : "none" });
     setInterval(() => {
