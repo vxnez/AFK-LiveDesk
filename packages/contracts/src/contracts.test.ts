@@ -7,6 +7,7 @@ import {
   GiftInfo,
   MultichatOverlayControl,
   MultichatServerMessage,
+  MultichatStatus,
   OverlayAppearance,
   OverlayBaseTheme,
   ObsSettings,
@@ -477,6 +478,65 @@ describe("multichat tts queue and soundboard", () => {
     });
     expect(() => decode({ type: "overlay.control", target: "tts", action: "restart" })).toThrow();
     expect(() => decode({ type: "overlay.control", target: "chat", action: "skip" })).toThrow();
+  });
+
+  it("session stats stay optional on multichat status", () => {
+    const status = {
+      tiktok: {
+        platform: "tiktok",
+        state: "disconnected",
+        scopes: [],
+        subscriptions: [],
+        warnings: [],
+      },
+      twitch: {
+        platform: "twitch",
+        state: "disconnected",
+        scopes: [],
+        subscriptions: [],
+        warnings: [],
+      },
+      kick: {
+        platform: "kick",
+        state: "disconnected",
+        scopes: [],
+        subscriptions: [],
+        warnings: [],
+      },
+      youtube: {
+        platform: "youtube",
+        state: "disconnected",
+        scopes: [],
+        subscriptions: [],
+        warnings: [],
+      },
+      obs: { state: "disconnected", scenes: [] },
+      serverTime: 1,
+      stats: {
+        platforms: [
+          {
+            platform: "tiktok",
+            live: true,
+            events: 2,
+            chat: 1,
+            gifts: 0,
+            coins: 0,
+            likes: 12,
+            follows: 0,
+            shares: 0,
+            joins: 0,
+            subs: 0,
+            giftSubs: 0,
+            bits: 0,
+            raids: 0,
+            raidViewers: 0,
+            questions: 0,
+            peakViewers: 40,
+          },
+        ],
+      },
+    };
+    expect(Schema.decodeUnknownSync(MultichatStatus)(status).stats?.platforms[0]?.likes).toBe(12);
   });
 
   it("room reset messages identify the fresh live room", () => {

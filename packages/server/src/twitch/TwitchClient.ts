@@ -16,6 +16,7 @@ import type {
 import {
   createEventSubSubscription,
   fetchCurrentTwitchUser,
+  fetchTwitchStream,
   fetchTwitchUser,
   pollDeviceToken,
   refreshTwitchToken,
@@ -434,7 +435,7 @@ export class TwitchClient {
           warnings: this.#status.warnings,
           reconnectAttempts: 0,
         });
-        void this.#subscribeAll(id);
+        void this.#subscribeAll(id).then(() => this.#refreshLive());
         return;
       }
       if (type === "session_keepalive") {
@@ -477,6 +478,22 @@ export class TwitchClient {
         );
         const event = (parsed.payload as Record<string, unknown> | undefined)?.event;
         const subscriptionType = notification.readString("type") ?? "unknown";
+        if (subscriptionType === "stream.online" || subscriptionType === "stream.offline") {
+          const live = subscriptionType === "stream.online";
+          this.#setStatus({ live, ...(live ? {} : { viewerCount: undefined }) });
+          if (live) void this.#refreshLive();
+          if (!live) {
+            const normalizedEnd = normalizeTwitchNotification(
+              (parsed.payload as Record<string, unknown> | undefined)?.subscription as Record<string, unknown>,
+              (event ?? {}) as Record<string, unknown>,
+              (parsed.metadata as Record<string, unknown> | undefined) ?? {},
+              this.#tokens?.account,
+              this.#now(),
+            );
+            if (normalizedEnd) this.#options.onEvent(normalizedEnd);
+          }
+          return;
+        }
         const normalized = normalizeTwitchNotification(
           (parsed.payload as Record<string, unknown> | undefined)?.subscription as Record<string, unknown>,
           (event ?? {}) as Record<string, unknown>,
@@ -579,6 +596,16 @@ export class TwitchClient {
           ]
         : []),
       { type: "channel.raid", version: "1", condition: { to_broadcaster_user_id: broadcaster.id } },
+      {
+        type: "stream.online",
+        version: "1",
+        condition: { broadcaster_user_id: broadcaster.id },
+      },
+      {
+        type: "stream.offline",
+        version: "1",
+        condition: { broadcaster_user_id: broadcaster.id },
+      },
     ];
 
     for (const definition of definitions) {
@@ -647,6 +674,26 @@ export class TwitchClient {
     this.#keepaliveTimer = undefined;
     this.#reconnectTimer = undefined;
     this.#openTimer = undefined;
+  }
+
+  async #refreshLive(): Promise<void> {
+    const tokens = this.#tokens;
+    const broadcaster = this.#broadcaster;
+    if (!tokens || !broadcaster) return;
+    try {
+      const stream = await fetchTwitchStream(
+        this.#options.clientId,
+        tokens.accessToken,
+        broadcaster.id,
+        this.#fetch,
+      );
+      this.#setStatus({
+        live: stream.live,
+        ...(stream.viewerCount !== undefined ? { viewerCount: stream.viewerCount } : { viewerCount: undefined }),
+      });
+    } catch {
+      // A failed live lookup leaves the previous live flag untouched.
+    }
   }
 
   #setStatus(patch: { readonly [K in keyof PlatformStatus]?: PlatformStatus[K] | undefined }): void {

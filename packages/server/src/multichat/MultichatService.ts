@@ -14,7 +14,6 @@ import {
   SaveChatSettingsRequest,
   SaveKickSettingsRequest,
   SaveObsSettingsRequest,
-  SaveRewardRequest,
   SaveSoundboardPadRequest,
   SaveTtsSettingsRequest,
   SaveTwitchSettingsRequest,
@@ -28,12 +27,10 @@ import {
   UnifiedEvent,
   UnifiedRule,
   Username,
-  type ChannelReward,
   type DeviceAuthStart,
   type ObsStep,
   type Platform,
   type PollState,
-  type RewardShopState,
   type RuleGiftOverlap,
   type RuleStep,
   type SoundboardPad,
@@ -57,13 +54,11 @@ import { SessionManager } from "../SessionManager.ts";
 import { TtsQueue } from "../tts/TtsQueue.ts";
 import { isMostlySpanish } from "../tts/languageFilter.ts";
 import { CounterStore, scratchDriver } from "../rules/counters.ts";
-import { MediaStore } from "../rules/MediaStore.ts";
 import { PointsStore } from "../points/PointsStore.ts";
 import type { CounterDriver } from "../rules/evaluate.ts";
 import { MultichatHub, type MultichatAction } from "./MultichatHub.ts";
 import { normalizeTikTokEvent } from "./normalizeTikTok.ts";
 import { PollManager } from "./poll.ts";
-import { RewardManager, RewardStore, type RedeemOutcome } from "./rewards.ts";
 import { SoundboardStore } from "./soundboard.ts";
 import { WheelManager, WheelStore } from "./wheel.ts";
 import {
@@ -125,15 +120,6 @@ export interface MultichatServiceShape {
   readonly saveWheel: (request: SaveWheelRequest) => Effect.Effect<ReadonlyArray<WheelSegment>, Error>;
   /** Draws a weighted winner, broadcasts the spin and runs the winning action afterwards. */
   readonly spinWheel: (platform?: Platform) => Effect.Effect<WheelSpin, Error>;
-  readonly getRewardShop: Effect.Effect<RewardShopState>;
-  readonly saveReward: (request: SaveRewardRequest) => Effect.Effect<ChannelReward, Error>;
-  readonly deleteReward: (id: string) => Effect.Effect<boolean, Error>;
-  readonly redeemReward: (
-    id: string,
-    user: { id: string; nickname: string },
-    source: "chat" | "manual",
-    platform?: Platform,
-  ) => Effect.Effect<RedeemOutcome, Error>;
   readonly connectTikTok: (
     input: string,
   ) => Effect.Effect<import("@afklivedesk/contracts").MultichatStatus, Error>;
@@ -374,7 +360,8 @@ const renderRule = (rule: UnifiedRule, event: UnifiedEvent, counters?: CounterDr
           ...values,
           nickname: sanitizeTtsNickname(values.nickname ?? "", values.username),
         };
-        steps.push({ ...step, text: sanitizeTtsMessage(fill(step.text, spoken)) });
+        const text = sanitizeTtsMessage(fill(step.text, spoken));
+        if (text !== "") steps.push({ ...step, text });
         break;
       }
       case "obsScene":
@@ -548,11 +535,9 @@ export const make = (options: MultichatOptions = {}) =>
       for (const step of speakSteps) ttsQueue.submit({ platform: event.platform, userKey, step, context });
     };
 
-    // ---- live interactivity: chat polls, prize wheel, points shop ----
+    // ---- live interactivity: chat polls and prize wheel ----
     const wheelStore = yield* attempt(() => WheelStore.load(options.dataDir));
-    const rewardStore = yield* attempt(() => RewardStore.load(options.dataDir));
     const pointsOption = yield* Effect.serviceOption(PointsStore);
-    const mediaOption = yield* Effect.serviceOption(MediaStore);
 
     /** Adds a system event to the activity log and returns it, so announcements can reuse it. */
     const addSystemEvent = (
@@ -579,7 +564,7 @@ export const make = (options: MultichatOptions = {}) =>
 
     /** Speaks a line through the normal TTS pipeline (queue when enabled). */
     const speakNow = (step: SpeakStep, event: UnifiedEvent): void => {
-      // Poll, wheel and shop lines don't go through the rule renderer, so they get the same
+      // Poll and wheel lines don't go through the rule renderer, so they get the same
       // mention/symbol cleanup here before reaching the queue.
       const text = sanitizeTtsMessage(step.text);
       if (text === "") return;
@@ -627,119 +612,14 @@ export const make = (options: MultichatOptions = {}) =>
       },
     });
 
-    const rewardManager = new RewardManager({
-      store: rewardStore,
-      ...(options.now ? { now: options.now } : {}),
-      streamer: () => settings.tiktok.username,
-      ...(Option.isSome(pointsOption)
-        ? {
-            debit: (username: string, userId: string, amount: number) =>
-              Effect.runPromise(pointsOption.value.debit(username, userId, amount)),
-          }
-        : {}),
-    });
-
-    /** Plays a soundboard pad on redemption; mediaId pads need MediaStore. */
-    const playRewardSound = (padId: string): void => {
-      const pad = soundboardStore.pads.find((candidate) => candidate.id === padId);
-      if (pad === undefined) return;
-      if (pad.mediaId !== undefined && Option.isSome(mediaOption)) {
-        Effect.runFork(
-          Effect.map(mediaOption.value.list, (items) => {
-            const media = items.find((candidate) => candidate.id === pad.mediaId);
-            if (media === undefined) return;
-            hub.emitSoundboard({
-              type: "soundboard.play",
-              padId: pad.id,
-              label: pad.label,
-              url: media.url,
-              volume: pad.volume,
-            });
-          }),
-        );
-        return;
-      }
-      const url = pad.url ?? "";
-      if (url === "") return;
-      hub.emitSoundboard({
-        type: "soundboard.play",
-        padId: pad.id,
-        label: pad.label,
-        url,
-        volume: pad.volume,
-      });
-    };
-
-    /** Redeems a reward and applies its effects and announcements. Returns the outcome. */
-    const redeemAndAnnounce = (
-      reward: ChannelReward,
-      user: { id: string; nickname: string },
-      source: "chat" | "manual",
-      platform: Platform,
-    ): Effect.Effect<RedeemOutcome, Error> =>
-      Effect.gen(function* () {
-        const outcome = yield* attempt(() => rewardManager.redeem(reward, user, source));
-        if (!outcome.ok) {
-          const reply =
-            outcome.reason === "cooldown"
-              ? `${user.nickname}: "${reward.title}" está en descanso ${outcome.retrySec}s`
-              : outcome.reason === "insufficient"
-                ? `${user.nickname}: te faltan ${reward.cost - outcome.balance} puntos para "${reward.title}"`
-                : outcome.reason === "unknown-user"
-                  ? `${user.nickname}: aún no tienes puntos en este canal`
-                  : undefined;
-          if (reply !== undefined) {
-            const stamp = options.now?.() ?? Date.now();
-            addSystemEvent(
-              `redeem-fail:${reward.id}:${user.id}:${stamp}`,
-              platform,
-              "redeem-result",
-              reply,
-              "rewards",
-              "Tienda",
-            );
-          }
-          return outcome;
-        }
-        const redemption = outcome.redemption;
-        const event = addSystemEvent(
-          `redeem:${redemption.id}`,
-          platform,
-          "redeem-result",
-          `${redemption.nickname} canjeó "${redemption.rewardTitle}" por ${redemption.cost} puntos`,
-          "rewards",
-          "Tienda",
-        );
-        if (reward.ttsTemplate !== undefined) {
-          const text = fill(reward.ttsTemplate, {
-            nickname: redemption.nickname,
-            title: redemption.rewardTitle,
-            cost: String(redemption.cost),
-            points: String(outcome.remaining),
-          }).slice(0, 300);
-          if (text !== "") speakNow({ kind: "speak", text }, event);
-        }
-        if (reward.soundboardId !== undefined) playRewardSound(reward.soundboardId);
-        if (reward.spinWheel === true) wheelManager.spin(platform);
-        return outcome;
-      });
-
-    /** Chat hooks: poll votes (any platform) and shop redemptions (points are TikTok-keyed). */
+    /** Chat hooks: poll votes on any platform. */
     const handleInteractivity = (event: UnifiedEvent): Effect.Effect<void> => {
       if (event.type !== "chat") return Effect.void;
       const user = event.user;
       const userId = user.id ?? user.username.toLowerCase();
       if (userId === "") return Effect.void;
-      if (pollManager.handleEvent(event)) return Effect.void;
-      if (event.platform !== "tiktok") return Effect.void;
-      const reward = rewardManager.matchChat(event.message.text);
-      if (reward === undefined) return Effect.void;
-      return redeemAndAnnounce(
-        reward,
-        { id: userId, nickname: user.displayName },
-        "chat",
-        event.platform,
-      ).pipe(Effect.ignore);
+      pollManager.handleEvent(event);
+      return Effect.void;
     };
 
     const evaluateRules = (
@@ -1193,6 +1073,7 @@ export const make = (options: MultichatOptions = {}) =>
       ...(status.liveSince ? { connectedSince: status.liveSince } : {}),
       ...(status.error ? { error: status.error } : {}),
       subscriptions: status.state === "live" ? ["tiktok-live"] : [],
+      live: status.state === "live",
     });
 
     let tiktokRoomId: string | undefined;
@@ -1570,18 +1451,6 @@ export const make = (options: MultichatOptions = {}) =>
       getWheel: Effect.sync(() => wheelManager.segments),
       saveWheel: (request) => attempt(() => wheelManager.save(request)),
       spinWheel: (platform) => attemptSync(() => wheelManager.spin(platform)),
-      getRewardShop: Effect.sync(() => ({
-        rewards: [...rewardStore.rewards],
-        history: [...rewardStore.history],
-      })),
-      saveReward: (request) => attempt(() => rewardStore.upsert(request)),
-      deleteReward: (id) => attempt(() => rewardStore.remove(id)),
-      redeemReward: (id, user, source, platform) =>
-        Effect.gen(function* () {
-          const reward = rewardManager.find(id);
-          if (reward === undefined) return yield* Effect.fail(new Error("Recompensa no encontrada"));
-          return yield* redeemAndAnnounce(reward, user, source, platform ?? "tiktok");
-        }),
       connectTikTok,
       disconnectTikTok: stopTikTok,
       resetRanking: Effect.sync(() => {
@@ -1704,7 +1573,6 @@ export const make = (options: MultichatOptions = {}) =>
         await counters.reload();
         await soundboardStore.reload();
         await wheelStore.reload();
-        await rewardStore.reload();
       }),
       get status() {
         return hub.status;

@@ -38,13 +38,6 @@ export interface LeaderboardPage {
 /** Exactly one of: add `delta` (negative takes points away), or set the total to `set`. */
 export type PointsChange = { readonly delta: number } | { readonly set: number };
 
-/** Outcome of `PointsStore.debit`. A tagged result, not an Effect error: running out of
- *  points is an expected answer to a redemption, not a failure. */
-export type DebitResult =
-  | { readonly _tag: "debited"; readonly viewer: ViewerPoints }
-  | { readonly _tag: "unknown-user" }
-  | { readonly _tag: "insufficient"; readonly balance: number };
-
 export class PointsStore extends Context.Service<
   PointsStore,
   {
@@ -81,17 +74,6 @@ export class PointsStore extends Context.Service<
       change: PointsChange,
       platform?: import("@afklivedesk/contracts").Platform,
     ) => Effect.Effect<Option.Option<ViewerPoints>, PointsWriteError>;
-    /**
-     * Atomically debits `amount` from one viewer (points-shop redemptions): the balance is
-     * checked and subtracted under the board lock, never going below 0 and never touching
-     * the board when the balance is too small. Written to disk before it returns.
-     */
-    readonly debit: (
-      username: string,
-      userId: string,
-      amount: number,
-      platform?: import("@afklivedesk/contracts").Platform,
-    ) => Effect.Effect<DebitResult, PointsWriteError>;
     /** Clears every viewer's points for this streamer. Settings stay. Written to disk before it returns. */
     readonly reset: (
       username: string,

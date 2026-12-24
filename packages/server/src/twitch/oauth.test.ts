@@ -5,6 +5,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   createEventSubSubscription,
+  fetchTwitchStream,
   pollDeviceToken,
   refreshTwitchToken,
   sendTwitchChat,
@@ -157,5 +158,17 @@ describe("Twitch Helix helpers", () => {
       transport: { method: string; session_id: string };
     };
     expect(body.transport).toEqual({ method: "websocket", session_id: "session-1" });
+  });
+
+  it("reads whether a Twitch channel is live and its viewer count", async () => {
+    const live = await fetchTwitchStream(
+      "client-1",
+      "access-1",
+      "42",
+      fetchQueue(json({ data: [{ user_id: "42", viewer_count: 17, type: "live" }] })),
+    );
+    expect(live).toEqual({ live: true, viewerCount: 17 });
+    const offline = await fetchTwitchStream("client-1", "access-1", "42", fetchQueue(json({ data: [] })));
+    expect(offline).toEqual({ live: false });
   });
 });

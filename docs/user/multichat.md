@@ -20,7 +20,7 @@ necesita Bun ni una terminal para funcionar.
 - Una cuenta de TikTok con un LIVE público para la conexión de TikTok.
 - Una aplicación de Twitch (solo el **Client ID**; no se necesita secreto) para
   el chat de Twitch.
-- OBS Studio 28 o posterior si se quiere controlar escenas por WebSocket v5.
+- OBS Studio 28 o posterior si una regla debe hablar con OBS por WebSocket v5.
 - No hace falta instalar Node, Bun ni dependencias: el instalador incluye
   el shell Tauri (usa WebView2, ya presente en Windows 10/11) y el servidor
   compilado como ejecutable autónomo.
@@ -76,8 +76,8 @@ hasta la próxima sesión. Si no hay novedad o la comprobación falla, no se mue
 
 ## 3. TikTok LIVE
 
-En **Configuración → Cuentas**, escribe el usuario o la URL del LIVE y pulsa
-**Conectar TikTok**. La conexión es de solo lectura: se
+En **Inicio**, escribe el usuario o la URL del LIVE en la tarjeta de TikTok y pulsa
+**Conectar**. El mismo dato sigue disponible en **Configuración → Cuentas**. La conexión es de solo lectura: se
 reciben chat, regalos, likes, follows, shares, entradas, suscripciones,
 preguntas, espectadores y fin de stream.
 
@@ -85,7 +85,7 @@ TikTok no ofrece en este proyecto un transporte autorizado para escribir chat,
 así que **no se envían mensajes a TikTok**. El compositor del Multichat muestra
 TikTok deshabilitado y solo permite enviar cuando el destino es Twitch.
 
-La sección **Alertas y eventos** de Multichat usa solo **Reglas unificadas**: listar, crear, activar, editar, probar y eliminar sobre `/api/multichat/rules`; el botón **Probar** simula un evento local con `/api/multichat/simulate` y muestra el resultado en la propia tarjeta. La API legacy `/api/rules` se conserva por compatibilidad para integraciones existentes.
+La sección **Alertas y eventos** de Multichat usa solo **Reglas unificadas**: listar, crear, activar, editar, probar y eliminar sobre `/api/multichat/rules`; el botón **Probar** simula un evento local con `/api/multichat/simulate`, muestra el resultado en la propia tarjeta y reproduce la demo de esa regla: el TTS con el texto ya renderizado, el sonido de entrada o de la acción, y la alerta visual si la regla muestra una imagen, GIF o video. La API legacy `/api/rules` se conserva por compatibilidad para integraciones existentes.
 
 ## 4. Twitch
 
@@ -100,7 +100,8 @@ La sección **Alertas y eventos** de Multichat usa solo **Reglas unificadas**: l
    exige un secreto que esta app no solicita.
 5. Copia el **Client ID** en **Configuración → Cuentas → Twitch**.
 6. El canal es opcional. Si se deja vacío se usa el canal de la cuenta que
-   autoriza la app.
+   autoriza la app. En **Inicio**, la tarjeta de Twitch permite escribir ese canal
+   y conectar sin abrir Ajustes.
 7. Pulsa **Guardar**, después **Autorizar cuenta**.
 
 La autorización usa el flujo **Device Code** de OAuth 2.0: la app muestra un
@@ -127,6 +128,8 @@ Suscripciones EventSub que usa el cliente:
 - `channel.subscription.message`
 - `channel.cheer`
 - `channel.raid`
+- `stream.online`
+- `stream.offline`
 
 Los mensajes de Twitch se envían por Helix (`POST /helix/chat/messages`) solo a
 la cuenta seleccionada de forma explícita en el compositor. La app **nunca**
@@ -142,9 +145,12 @@ La sección **Multichat** mezcla los eventos de TikTok y Twitch en una sola lín
 temporal:
 
 - Etiqueta de plataforma, badges, color de usuario, avatar y emotes.
-- Filtros por plataforma (Todo/TikTok/Twitch) y por tipo (Todo, Mensajes,
-  Regalos, Follows, Subs, Especiales).
-- Búsqueda por usuario o texto, borrado de la vista y auto-scroll con pausa.
+- Filtros por plataforma (Todo/TikTok/Twitch/Kick/YouTube) y por tipo (Todo, Mensajes,
+  Regalos, Follows, Subs, Especiales), con el conteo de cada tipo.
+- Búsqueda por usuario o texto, pausa de la vista, salto al siguiente evento,
+  limpieza de la vista y borrado solo de los eventos de prueba.
+- Desde Multichat se puede lanzar la prueba continua y, mientras corre, saltar
+  el audio TTS, vaciar la cola o silenciar la lectura.
 - Historial en memoria configurable (100–5000 eventos; 1000 por defecto).
 - Deduplicación por identificador de plataforma y orden por marca de tiempo.
 - Los mensajes eliminados, la moderación y los eventos especiales se muestran
@@ -154,6 +160,18 @@ La identidad interna es `(platform, source id)`, no el nombre visible. Un mismo
 nombre en TikTok y Twitch son dos usuarios distintos.
 
 ## 6. Alertas, sonidos y TTS
+
+La sección **Alertas y eventos** muestra la cola de lectura, las plantillas y el
+formulario de reglas en una sola vista. Las plantillas instalan una regla lista:
+leer el chat, agradecer un follow, alertar un regalo, saludar una entrada a
+TikTok, agradecer un compartido, likes, una suscripción o bits. **Saltar**,
+**Vaciar cola** y **Silenciar** siguen en la barra superior. Los filtros
+anti-spam y el soundboard quedan plegados.
+
+El TTS lee un emoji normal como una palabra corta. Omite el spam de emojis, las
+rachas largas y los patrones repetidos. Los nombres con letras decorativas se
+normalizan a alfabeto legible. Las palabras restringidas no se leen, aunque el
+mensaje siga visible en el chat.
 
 La sección **Alertas y eventos** permite crear reglas unificadas con:
 
@@ -272,7 +290,7 @@ Además de las rutas de audio, hay dos integraciones independientes:
 
 1. **Overlays por navegador**: las URLs clásicas de chat, alertas, objetivo,
    ranking y acciones siguen funcionando como Browser Source. Están disponibles
-   en **OBS Studio → Overlays en OBS** y en la documentación de overlays. El
+   en **OBS Studio**, eligiendo cada overlay, y en la documentación de overlays. El
    overlay de alertas conecta solo al streamer real que el servidor está
    observando (los eventos falsos del demo solo llegan con `?demo=1` o
    `?username=demo`). Los botones **Saltar alerta** y **Saltar todas**, en la
@@ -314,14 +332,22 @@ Además de las rutas de audio, hay dos integraciones independientes:
    configuración guardada. Los botones **Copiar URL** y **Abrir en navegador**
    siguen entregando la URL limpia, sin `?demo=1`.
 
-2. **Control por WebSocket v5**: en **OBS Studio → Conexión**, activa el control,
+2. **Control por WebSocket v5**: en **OBS Studio → Acciones de reglas con OBS**, activa el control,
    usa `ws://127.0.0.1:4455` (o la URL configurada en OBS) y la contraseña de
-   OBS si existe. La app puede listar escenas y cambiar la escena actual, y las
-   reglas unificadas pueden usar `obsScene`.
+   OBS si existe. Esta conexión no hace falta para las browser sources. Sirve
+   para que las reglas unificadas usen `obsScene` o muestren y oculten fuentes.
 
 La contraseña de OBS se guarda cifrada y no se muestra de vuelta. Sin conexión
-WebSocket, los overlays y el cambio de escena clásico por `window.obsstudio`
-siguen funcionando si el navegador de OBS está abierto.
+WebSocket, los overlays siguen funcionando en el navegador de OBS.
+
+En **OBS Studio**, elige Chat, Alertas, Objetivo, Ranking, Encuesta o Ruleta.
+La vista previa queda visible mientras editas. Cada overlay tiene sus propias
+opciones de URL y su propia apariencia. Desde ahí puedes copiar la URL, abrirla
+en el navegador o personalizar ese overlay.
+
+La encuesta y la ruleta usan un lienzo transparente: solo se pinta la tarjeta o
+la rueda. La ruleta queda centrada. En la encuesta puedes cambiar el ancho y el
+tamaño, y elegir si se presenta abajo o centrada.
 
 ### 7.4 Capturar solo el audio de la app (sin audio de escritorio)
 
@@ -347,17 +373,25 @@ voz Piper), vuelve a abrir **Propiedades** y refresca la lista. La sesión de
 WASAPI se crea en el primer sonido y se mantiene mientras la app esté abierta.
 OBS captura el proceso, así que la ventana del panel puede estar minimizada.
 
-## 8. Puntos, rankings y estadísticas
+## 8. Puntos y estadísticas
 
-- **Puntos y rankings** conserva el sistema original de TikTok: puntos por
-  mensaje, likes, monedas, follow, share, suscripción y entrada, con cooldowns y
-  reinicio por canal. Los datos se guardan en `points/<usuario>.json` dentro de
-  la carpeta de datos.
+- El servidor acumula puntos por mensaje, likes, monedas, follow, share,
+  suscripción y entrada, con cooldowns. El overlay de ranking puede mostrarlos.
+  Los datos se guardan en `points/<usuario>.json` dentro de
+  la carpeta de datos. El detalle está en [points.md](./points.md).
+- **Interactividad** configura solo la encuesta y la ruleta.
 - Twitch todavía **no acumula puntos** en esta versión; no se inventan métricas
   ni se mezclan identidades por nombre.
-- **Estadísticas** muestra solo datos reales recibidos durante la sesión actual
-  (eventos, picos de espectadores de TikTok, bits de Twitch, monedas/diamantes
-  de TikTok). Las métricas sin datos no se muestran.
+- **Estadísticas** muestra solo las plataformas que estuvieron en vivo en la
+  sesión actual. Una plataforma conectada al chat, pero sin directo, no entra.
+  Cada plataforma aporta únicamente las métricas que entrega: TikTok cuenta
+  mensajes, regalos, diamantes, likes, follows, shares, entradas, suscripciones,
+  preguntas y pico de espectadores; Twitch cuenta mensajes, bits, follows,
+  suscripciones, subs regaladas, raids y el conteo de espectadores de Helix
+  cuando Twitch lo devuelve; Kick cuenta mensajes, regalos, Kicks, suscripciones
+  y espectadores si el canal los informa; YouTube cuenta mensajes, Super Chats
+  o Super Stickers y membresías. Los eventos de prueba no suman. Un guion
+  significa que esa plataforma no entregó el dato.
 - La interfaz de escritorio abre con el tema **Nocturno**: fondo verde azulado,
   paneles suaves y acentos turquesa/lima. El tema claro sigue disponible en
   Configuración; esta preferencia no cambia la apariencia neutra de vidrio de

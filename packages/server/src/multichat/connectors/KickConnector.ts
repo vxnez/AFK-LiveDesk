@@ -93,6 +93,51 @@ export const parseKickChannelIds = (
   return { chatroomId, ...(channelId !== undefined ? { channelId } : {}) };
 };
 
+/**
+ * Reads Kick's livestream object from the channel response.
+ * `undefined` means the response did not say whether the channel is live.
+ */
+export const parseKickLive = (
+  payload: unknown,
+): { live: boolean; viewerCount?: number } | undefined => {
+  const root = asRecord(payload);
+  if (!root) return undefined;
+  const direct = asRecord(root.data) ?? root;
+  if (!("livestream" in direct)) return undefined;
+  const stream = asRecord(direct.livestream);
+  if (direct.livestream === null || stream === undefined) return { live: false };
+  const live = stream.is_live !== false;
+  const viewers = num(stream.viewer_count) ?? num(stream.viewers);
+  return { live, ...(viewers !== undefined ? { viewerCount: viewers } : {}) };
+};
+
+/** Kick live/offline notices on the channel feed. Unknown frames stay ignored. */
+export const parseKickLiveEvent = (
+  frame: unknown,
+): { live: boolean; viewerCount?: number } | undefined => {
+  const root = asRecord(frame);
+  const eventName = root ? str(root.event) : undefined;
+  if (!root || !eventName) return undefined;
+  const bare = kickEventName(eventName);
+  if (bare !== "StreamerIsLive" && bare !== "StopStreamBroadcast" && bare !== "LivestreamUpdated") {
+    return undefined;
+  }
+  let data: unknown = root.data;
+  if (typeof data === "string") {
+    try {
+      data = JSON.parse(data) as unknown;
+    } catch {
+      return undefined;
+    }
+  }
+  const payload = asRecord(data);
+  const stream = asRecord(payload?.livestream) ?? payload;
+  const viewers = num(stream?.viewer_count) ?? num(stream?.viewers);
+  if (bare === "StopStreamBroadcast") return { live: false };
+  const live = stream?.is_live !== false;
+  return { live, ...(viewers !== undefined ? { viewerCount: viewers } : {}) };
+};
+
 /** Splits `[emote:ID:Name]` tokens out of plain text into unified fragments. */
 const emoteTokenFragments = (text: string): UnifiedMessageFragment[] => {
   const fragments: UnifiedMessageFragment[] = [];
@@ -398,6 +443,8 @@ interface KickStatusPatch {
   readonly error?: string | undefined;
   readonly warnings?: ReadonlyArray<string>;
   readonly reconnectAttempts?: number | undefined;
+  readonly live?: boolean;
+  readonly viewerCount?: number | undefined;
 }
 
 const defaultWebSocketFactory: WebSocketFactory = (url) => new WebSocket(url) as unknown as WebSocketLike;
@@ -550,7 +597,15 @@ export class KickConnector {
         );
         return undefined;
       }
-      const ids = parseKickChannelIds(await response.json().catch(() => undefined));
+      const payload = await response.json().catch(() => undefined);
+      const ids = parseKickChannelIds(payload);
+      const live = parseKickLive(payload);
+      if (live) {
+        this.#patch({
+          live: live.live,
+          ...(live.viewerCount !== undefined ? { viewerCount: live.viewerCount } : { viewerCount: undefined }),
+        });
+      }
       if (generation !== this.#generation || this.#disposed) return undefined;
       if (!ids) {
         this.#failTerminal(
@@ -728,6 +783,21 @@ export class KickConnector {
     const replyId = num(root.id);
     const purpose = replyId !== undefined ? this.#pendingCmds.get(replyId) : undefined;
     if (replyId !== undefined && purpose !== undefined) this.#pendingCmds.delete(replyId);
+    const pushEarly = asRecord(root.push);
+    if (pushEarly?.pub !== undefined) {
+      const published = centrifugoPublication(pushEarly);
+      const liveEvent = parseKickLiveEvent(published);
+      if (liveEvent) {
+        this.#patch({
+          live: liveEvent.live,
+          ...(liveEvent.viewerCount !== undefined
+            ? { viewerCount: liveEvent.viewerCount }
+            : liveEvent.live
+              ? {}
+              : { viewerCount: undefined }),
+        });
+      }
+    }
     const error = asRecord(root.error);
     if (purpose === "connect") {
       const connect = asRecord(root.connect);
@@ -978,6 +1048,11 @@ export class KickConnector {
     if ("reconnectAttempts" in patch) {
       if (patch.reconnectAttempts === undefined) delete next.reconnectAttempts;
       else next.reconnectAttempts = patch.reconnectAttempts;
+    }
+    if (patch.live !== undefined) next.live = patch.live;
+    if ("viewerCount" in patch) {
+      if (patch.viewerCount === undefined) delete next.viewerCount;
+      else next.viewerCount = patch.viewerCount;
     }
     this.#status = next as unknown as PlatformStatus;
     this.#onStatus(this.#status);

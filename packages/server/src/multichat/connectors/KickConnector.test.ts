@@ -9,6 +9,7 @@ import {
   KickConnector,
   parseKickChannelIds,
   parseKickChatroom,
+  parseKickLive,
   parseKickContent,
   parseKickUser,
 } from "./KickConnector.ts";
@@ -97,6 +98,17 @@ describe("parseKickChatroom", () => {
     expect(parseKickChatroom({})).toBeUndefined();
     expect(parseKickChatroom(null)).toBeUndefined();
     expect(parseKickChatroom("<html>blocked</html>")).toBeUndefined();
+  });
+});
+
+describe("parseKickLive", () => {
+  it("reads a live channel and ignores a response without livestream", () => {
+    expect(parseKickLive({ livestream: { is_live: true, viewer_count: 42 } })).toEqual({
+      live: true,
+      viewerCount: 42,
+    });
+    expect(parseKickLive({ livestream: null })).toEqual({ live: false });
+    expect(parseKickLive({ chatroom: { id: 1 } })).toBeUndefined();
   });
 });
 

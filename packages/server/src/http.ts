@@ -25,12 +25,10 @@ import {
   PointsAdjustRequest,
   PointsSettings,
   PROTOCOL_VERSION,
-  RedeemRewardRequest,
   SaveAlertSettingsRequest,
   SaveChatSettingsRequest,
   SaveKickSettingsRequest,
   SaveObsSettingsRequest,
-  SaveRewardRequest,
   SaveRulesRequest,
   SaveSoundboardPadRequest,
   SaveTtsSettingsRequest,
@@ -932,8 +930,8 @@ export const routes = (options: HttpOptions = {}) => {
     ),
   );
 
-  // ---- Live interactivity: poll, wheel, rewards shop ----
-  // State is owned by MultichatService (poll in memory; wheel/rewards persisted in
+  // ---- Live interactivity: poll and wheel ----
+  // State is owned by MultichatService (poll in memory; wheel persisted in
   // `<dataDir>/multichat/`); every change is broadcast to `/ws/multichat` clients.
 
   const pollRoute = HttpRouter.add(
@@ -1026,70 +1024,6 @@ export const routes = (options: HttpOptions = {}) => {
           Effect.map(service.spinWheel(platform), (spin) => ({ spin })),
         );
         return spin;
-      }),
-    ),
-  );
-
-  const rewardsRoute = HttpRouter.add(
-    "*",
-    "/api/rewards",
-    guarded((request) =>
-      Effect.gen(function* () {
-        const service = yield* MultichatService;
-        if (request.method === "GET") return json(yield* service.getRewardShop);
-        if (request.method !== "PUT" && request.method !== "POST")
-          return jsonError(405, "Method not allowed");
-        const parsed = yield* readJson(request, 16 * 1024);
-        if (!parsed.ok) return parsed.response;
-        const body = Schema.decodeUnknownExit(SaveRewardRequest)(parsed.value);
-        if (body._tag === "Failure") {
-          const problem = Exit.findErrorOption(body);
-          return jsonError(
-            400,
-            Option.isSome(problem) ? firstProblem(problem.value.message) : "Invalid reward",
-          );
-        }
-        return yield* serviceResult(Effect.map(service.saveReward(body.value), (reward) => ({ reward })));
-      }),
-    ),
-  );
-
-  const rewardItemRoute = HttpRouter.add(
-    "*",
-    "/api/rewards/:id",
-    guarded((request) =>
-      Effect.gen(function* () {
-        if (request.method !== "DELETE") return jsonError(405, "Method not allowed");
-        const params = yield* HttpRouter.params;
-        const id = params.id ?? "";
-        if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return jsonError(400, "Invalid reward id");
-        const service = yield* MultichatService;
-        const removed = yield* service.deleteReward(id);
-        return removed ? json({ ok: true }) : jsonError(404, "Reward not found");
-      }),
-    ),
-  );
-
-  const rewardRedeemRoute = HttpRouter.add(
-    "POST",
-    "/api/rewards/:id/redeem",
-    guarded((request) =>
-      Effect.gen(function* () {
-        const params = yield* HttpRouter.params;
-        const id = params.id ?? "";
-        if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return jsonError(400, "Invalid reward id");
-        const parsed = yield* readJson(request, 4 * 1024);
-        if (!parsed.ok) return parsed.response;
-        const body = Schema.decodeUnknownExit(RedeemRewardRequest)(parsed.value);
-        if (body._tag === "Failure") return jsonError(400, "Invalid redemption body");
-        const service = yield* MultichatService;
-        const user = {
-          id: body.value.userId ?? "dashboard",
-          nickname: body.value.nickname ?? "dashboard",
-        };
-        return yield* serviceResult(
-          Effect.map(service.redeemReward(id, user, "manual"), (outcome) => outcome),
-        );
       }),
     ),
   );
@@ -2389,9 +2323,6 @@ export const routes = (options: HttpOptions = {}) => {
     pollCloseRoute,
     wheelRoute,
     wheelSpinRoute,
-    rewardsRoute,
-    rewardItemRoute,
-    rewardRedeemRoute,
     clientBundle,
     staticFiles,
   );

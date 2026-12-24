@@ -238,6 +238,15 @@ viewer points via `PointsStore.recordUnified` for the configured TikTok username
 returned with the actions the rules _would_ take, but nothing is persisted, broadcast or executed.
 This is an additive change to the multichat surface; `MULTICHAT_PROTOCOL_VERSION` stays at 1.
 
+Interactividad uses `GET`/`POST`/`DELETE /api/poll`, `POST /api/poll/close`, `GET`/`PUT /api/wheel`
+and `POST /api/wheel/spin`.
+
+`GET /api/multichat/status` and the multichat `status` / `snapshot` messages include optional
+`stats.platforms`. Each entry is the real session counter for one platform: `live` is true only
+after that platform was live, simulated events are excluded, and `peakViewers` is `null` until the
+platform reports a viewer count. `PlatformStatus.live` is true only when the platform reported that
+the channel is live; a chat connection alone does not set it.
+
 ### In-app updates
 
 The desktop app's **Configuración → Actualizaciones** panel talks to four token-guarded routes.
@@ -420,10 +429,11 @@ The schemas are in [`packages/contracts/src/rules.ts`](../packages/contracts/src
   missing value uses the system default. A value starting with `piper:` selects a local Piper voice listed by
   `GET /api/tts/voices`; any other value is matched against the browser's `speechSynthesis` voices. Piper
   supports `rate` (converted to its length scale) and `volume`, but ignores `pitch`. Spoken text is
-  normalized before synthesis: stylised Unicode fonts are folded to plain Latin (NFKD), emoji and
-  decorative symbols are dropped, `@mentions` inside the text get the same treatment as `{nickname}`,
-  and a name left with nothing readable falls back to `Alguien`. The server limits Piper
-  text to 600 characters.
+  normalized before synthesis: stylised Unicode fonts are folded to plain Latin (NFKD), a normal
+  emoji is spoken as a short word, emoji spam and repeated patterns are skipped, decorative symbols
+  are dropped, restricted words are omitted from speech, `@mentions` inside the text get the same
+  treatment as `{nickname}`, and a name left with nothing readable falls back to `Alguien`. The
+  server limits Piper text to 600 characters. Chat display keeps the original message.
 - **`webhook` step**: `{kind: "webhook", url, method?, body?}`. `url` is an `http://` or `https://` URL that
   parses, at most 2048 characters. Placeholders are allowed in its path and query, and the values are
   percent-encoded. `method` is `POST` (the default), `PUT` or `GET`. `body` is at most 4000 characters and is

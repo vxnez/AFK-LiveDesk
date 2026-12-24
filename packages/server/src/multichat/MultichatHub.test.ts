@@ -134,6 +134,38 @@ describe("MultichatHub", () => {
     }
   });
 
+  it("marks TikTok live from a connected room and leaves a merely connected Twitch chat out", () => {
+    const hub = new MultichatHub({ now: () => 1_000 });
+    hub.patchPlatform("twitch", { state: "connected", channel: "streamer" });
+    hub.patchPlatform("tiktok", { state: "connected", roomId: "7001", live: true });
+    hub.add(chat("twitch:offline-chat", 900));
+    const stats = hub.status.stats?.platforms ?? [];
+    expect(stats.find((row) => row.platform === "twitch")?.live).toBe(false);
+    expect(stats.find((row) => row.platform === "twitch")?.chat).toBe(0);
+    expect(stats.find((row) => row.platform === "tiktok")?.live).toBe(true);
+  });
+
+  it("counts chat only after Twitch was live and publishes the updated totals", () => {
+    vi.useFakeTimers();
+    try {
+      const hub = new MultichatHub({ now: () => 1_000 });
+      const statuses: Array<number> = [];
+      hub.onStatus((status) => {
+        statuses.push(status.stats?.platforms.find((row) => row.platform === "twitch")?.chat ?? -1);
+      });
+      hub.patchPlatform("twitch", { state: "connected", channel: "streamer", live: true, viewerCount: 9 });
+      hub.add(chat("twitch:live-chat", 900));
+      vi.advanceTimersByTime(60);
+      const twitch = hub.status.stats?.platforms.find((row) => row.platform === "twitch");
+      expect(twitch?.live).toBe(true);
+      expect(twitch?.chat).toBe(1);
+      expect(twitch?.peakViewers).toBe(9);
+      expect(statuses.at(-1)).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("removes optional status fields when patched with undefined", () => {
     const hub = new MultichatHub();
     hub.patchPlatform("twitch", { state: "connected", channel: "streamer", error: "boom" });

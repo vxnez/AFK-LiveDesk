@@ -17,6 +17,7 @@ import type {
   UnifiedEvent,
   WheelSpin,
 } from "@afklivedesk/contracts";
+import { SessionStats } from "./sessionStats.ts";
 
 export interface MultichatAction {
   readonly source: Platform;
@@ -74,6 +75,7 @@ export class MultichatHub {
   #pending: Array<UnifiedEvent> = [];
   #flushTimer: ReturnType<typeof setTimeout> | undefined;
   #now: () => number;
+  #stats = new SessionStats();
 
   constructor(options: { maxHistory?: number; now?: () => number } = {}) {
     this.#maxHistory = Math.max(50, Math.min(5_000, options.maxHistory ?? 1_000));
@@ -88,6 +90,7 @@ export class MultichatHub {
       youtube: this.#platform("youtube"),
       obs: this.#obs,
       ...(this.#tts !== undefined ? { tts: this.#tts } : {}),
+      stats: this.#stats.snapshot(),
       serverTime: this.#now(),
     };
   }
@@ -135,6 +138,7 @@ export class MultichatHub {
     if (this.#pending.length > MultichatHub.#MAX_PENDING_EVENTS) {
       this.#pending.splice(0, this.#pending.length - MultichatHub.#MAX_PENDING_EVENTS);
     }
+    this.#stats.record(event);
     this.#scheduleFlush();
     return true;
   }
@@ -150,7 +154,16 @@ export class MultichatHub {
       if (value === undefined) delete next[key];
       else next[key] = value;
     }
-    this.#platforms.set(platform, next as unknown as PlatformStatus);
+    const status = next as unknown as PlatformStatus;
+    this.#platforms.set(platform, status);
+    if (status.live === true || (platform === "tiktok" && (status.state === "connected" || status.roomId))) {
+      this.#stats.markLive(platform);
+    }
+    if (platform === "youtube" && status.state === "connected") this.#stats.markLive(platform);
+    const listed = this.#stats.snapshot().platforms.find((row) => row.platform === platform);
+    if (listed?.live === true && typeof status.viewerCount === "number") {
+      this.#stats.noteViewers(platform, status.viewerCount);
+    }
     this.#statusChanged();
   }
 
@@ -326,6 +339,7 @@ export class MultichatHub {
         // One slow/broken socket must not stop the rest.
       }
     }
+    this.#statusChanged();
   }
 
   #statusChanged(): void {

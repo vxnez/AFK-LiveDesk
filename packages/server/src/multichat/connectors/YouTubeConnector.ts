@@ -315,6 +315,7 @@ interface YouTubeStatusPatch {
   readonly connectedSince?: number | undefined;
   readonly error?: string | undefined;
   readonly reconnectAttempts?: number;
+  readonly live?: boolean;
 }
 
 const errorText = (cause: unknown): string => (cause instanceof Error ? cause.message : "error de red");
@@ -393,6 +394,7 @@ export class YouTubeConnector {
       subscriptions: [],
       connectedSince: undefined,
       reconnectAttempts: 0,
+      live: false,
     });
   }
 
@@ -439,6 +441,7 @@ export class YouTubeConnector {
         subscriptions: [`youtube:${target.videoId}`],
         connectedSince: this.#now(),
         reconnectAttempts: 0,
+        live: true,
       });
       this.#schedulePoll(generation, DEFAULT_POLL_MS);
     } catch (cause) {
@@ -542,6 +545,7 @@ export class YouTubeConnector {
       if (patch.reconnectAttempts === undefined) delete next.reconnectAttempts;
       else next.reconnectAttempts = patch.reconnectAttempts;
     }
+    if (patch.live !== undefined) next.live = patch.live;
     this.#status = next as unknown as PlatformStatus;
     this.#onStatus(this.#status);
   }

@@ -35,7 +35,7 @@ app. Los overlays de OBS son páginas HTML sin paso de compilación que se conec
   `landscape` y `127.0.0.1:19351` para `portrait`. OBS publica allí con H.264 + AAC y el relay reenvía el
   stream a TikTok; las claves de stream se mantienen solo en memoria y no se escriben en logs.
 - El motor de reglas ejecuta acciones (sonidos, medios, TTS Piper local en es-MX, webhooks y alertas), votos,
-  ruleta, recompensas `!canjear`/`!redeem`, puntos y rankings. Los rankings se reinician por sala y los
+  encuesta, ruleta, puntos y rankings. Los rankings se reinician por sala y los
   rankings de Twitch no se mezclan con los de TikTok.
 
 ### Overlays y HUD
@@ -43,7 +43,7 @@ app. Los overlays de OBS son páginas HTML sin paso de compilación que se conec
 Las URLs canónicas son fijas y se sirven desde el servidor local. Aceptan `username=demo` (o `?demo=1`) para
 probar sin un directo real y un `&token=` opcional cuando el servidor exige token:
 
-- Panel: `/multichat.html?username=NAME` (vistas `#inicio`, `#chat`, `#alertas`, `#golive`, `#hud`, `#obs`, `#media`, `#points`, `#interactividad`, `#stats`, `#config`, `#updates`). Las rutas legadas (`/index.html`, `/actions.html`, `/media.html`, `/viewers.html`, `/overlays.html`, `/settings.html`) redirigen a su vista conservando la query.
+- Panel: `/multichat.html?username=NAME` (vistas `#inicio`, `#chat`, `#alertas`, `#golive`, `#hud`, `#obs`, `#media`, `#interactividad`, `#stats`, `#config`, `#updates`). Las rutas legadas (`/index.html`, `/actions.html`, `/media.html`, `/viewers.html`, `/overlays.html`, `/settings.html`) redirigen a su vista conservando la query. `/viewers.html` abre Inicio.
 - Overlays OBS: `/overlays/chat.html`, `/overlays/alerts.html`, `/overlays/goal.html?username=NAME&metric=likes&target=10000`,
   `/overlays/leaderboard.html`, `/overlays/poll.html`, `/overlays/wheel.html`, `/overlays/timer.html`,
   `/overlays/actions.html` y `/overlays/hud.html`

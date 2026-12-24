@@ -4,13 +4,13 @@ Viewer points are a loyalty score. Viewers earn points for chatting, gifting, li
 subscribing and joining. The score is kept per streamer, so it carries over from one stream to the next.
 Use it to reward regulars, run a leaderboard on stream, or pick a winner.
 
-Points are on by default. You don't need to set anything up. Open the **Puntos y rankings** page
-(`/multichat.html#points`) to see the leaderboard and change how many points each action is worth. Click a viewer
-to open their TikTok profile in your browser.
+Points are on by default. Viewers keep earning them for chat, gifts, likes and follows.
+The leaderboard overlay can show them with `metric=points`. Settings, adjustments and resets
+stay available on the points API.
 
 ## How viewers earn points
 
-Every number below is a setting you can change on the Puntos y rankings page. Defaults are in brackets.
+Every number below is a points setting. Defaults are in brackets. Change them with the points settings API.
 
 | Action            | Points                                                                                        |
 | ----------------- | --------------------------------------------------------------------------------------------- |
@@ -26,7 +26,7 @@ Notes:
 
 - Only whole numbers are allowed. A setting can't be negative.
 - The chat cooldown is per viewer. With a cooldown of 0, every chat message earns the chat points.
-- Chat messages are counted even when they don't earn points, so the **Messages** column is the viewer's total.
+- Chat messages are counted even when they don't earn points, so the stored message total is the viewer's full count.
 - Questions, emotes and viewer counts don't earn points.
 - A viewer whose user id TikTok doesn't send is skipped.
 - Points start counting when the server sees the event. Events that happen while afklivedesk isn't connected
@@ -34,21 +34,8 @@ Notes:
 
 Changing a setting applies to points earned from then on. It doesn't change points already earned.
 
-## The Puntos y rankings page
+## Show points in OBS
 
-The page lists viewers from highest to lowest points. Each row shows the rank, name and @handle, points,
-coins, chat messages and when the viewer was last seen. The list refreshes every 10 seconds while the page is open.
-
-- **Search** matches a name or @handle, ignoring case. Ranks then count among the matching viewers.
-- **Load more** shows the next 50 viewers.
-- **Adjust**: type an amount and press **+** to add points or **−** to take them away. A viewer's points never go below 0.
-- **How viewers earn points**: the settings above. Press **Save settings**.
-- **Reset all points**: sets every viewer back to 0. Settings stay. This can't be undone, and asks you to confirm first.
-
-## Show points on the dashboard and in OBS
-
-- **Dashboard**: a chat row shows the viewer's points, such as "· 1.2K pts", when they are in the top 200 of the leaderboard.
-  The dashboard reloads the leaderboard every 15 seconds.
 - **Leaderboard overlay**: set `metric=points` to rank viewers by points. The overlay reads the leaderboard every 5 seconds.
 
 ```text
@@ -61,7 +48,7 @@ Add `&token=…` if the server runs with `--token`. See [overlays](./overlays.md
 
 With `--data-dir`, each streamer's points are in `<data-dir>/points/<streamer>.json`. While a stream is busy,
 the server writes them about every 5 seconds, not after every event, and it writes them again when it stops.
-Changes you make on the Puntos y rankings page (settings, adjustments and resets) are written at once.
+Changes made through the points API (settings, adjustments and resets) are written at once.
 
 Without a data directory, points are kept in memory and are lost when the server stops.
 

@@ -337,6 +337,10 @@ export const PlatformStatus = Schema.Struct({
   error: Schema.optionalKey(Schema.String),
   warnings: Schema.Array(Schema.String),
   reconnectAttempts: Schema.optionalKey(Count),
+  /** True only when the platform reported that the channel is live. Chat connected is not enough. */
+  live: Schema.optionalKey(Schema.Boolean),
+  /** Latest viewer count the platform actually reported. Absent when it has not reported one. */
+  viewerCount: Schema.optionalKey(Count),
 });
 export type PlatformStatus = typeof PlatformStatus.Type;
 
@@ -442,6 +446,35 @@ export const TtsQueueState = Schema.Struct({
 });
 export type TtsQueueState = typeof TtsQueueState.Type;
 
+/** Real counters for one platform during the current server session. */
+export const PlatformSessionStats = Schema.Struct({
+  platform: Platform,
+  /** True once the platform was live at least once in this session. */
+  live: Schema.Boolean,
+  events: Count,
+  chat: Count,
+  gifts: Count,
+  coins: Count,
+  likes: Count,
+  follows: Count,
+  shares: Count,
+  joins: Count,
+  subs: Count,
+  giftSubs: Count,
+  bits: Count,
+  raids: Count,
+  raidViewers: Count,
+  questions: Count,
+  /** Null until the platform reports a viewer count. */
+  peakViewers: Schema.NullOr(Count),
+});
+export type PlatformSessionStats = typeof PlatformSessionStats.Type;
+
+export const MultichatSessionStats = Schema.Struct({
+  platforms: Schema.Array(PlatformSessionStats),
+});
+export type MultichatSessionStats = typeof MultichatSessionStats.Type;
+
 export const MultichatStatus = Schema.Struct({
   tiktok: PlatformStatus,
   twitch: PlatformStatus,
@@ -450,6 +483,8 @@ export const MultichatStatus = Schema.Struct({
   obs: ObsStatus,
   /** Absent while no TTS queue state has been reported yet. */
   tts: Schema.optionalKey(TtsQueueState),
+  /** Session counters. Absent on older servers. */
+  stats: Schema.optionalKey(MultichatSessionStats),
   serverTime: Count,
 });
 export type MultichatStatus = typeof MultichatStatus.Type;
@@ -1033,62 +1068,6 @@ export const SaveWheelRequest = Schema.Struct({
   ).check(Schema.isMaxLength(24)),
 });
 export type SaveWheelRequest = typeof SaveWheelRequest.Type;
-
-/** A points-shop item, persisted in `<dataDir>/multichat/rewards.json`. */
-export const ChannelReward = Schema.Struct({
-  id: PadId,
-  title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60)),
-  /** Points cost, debited atomically from the viewer's balance. */
-  cost: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000000 })),
-  /** Exact chat command (without `!`) that redeems this reward. */
-  command: Schema.optionalKey(PollVoteKey),
-  /** Alternative keyword matched after `!canjear` / `!redeem`. */
-  keyword: Schema.optionalKey(PollVoteKey),
-  /** Per-viewer cooldown in seconds between redemptions. */
-  cooldownSec: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 86400 })),
-  enabled: Schema.Boolean,
-  /** Soundboard pad played on redemption. */
-  soundboardId: Schema.optionalKey(PadId),
-  /** TTS sentence; `{nickname}`, `{title}` and `{cost}` are substituted. */
-  ttsTemplate: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
-  /** Spin the prize wheel when redeemed. */
-  spinWheel: Schema.optionalKey(Schema.Boolean),
-});
-export type ChannelReward = typeof ChannelReward.Type;
-
-/** Body of `POST /api/rewards`. Without `id` the server assigns one. */
-export const SaveRewardRequest = Schema.Struct({
-  ...ChannelReward.fields,
-  id: Schema.optionalKey(PadId),
-});
-export type SaveRewardRequest = typeof SaveRewardRequest.Type;
-
-/** One redemption, kept in the persisted history (bounded). */
-export const RewardRedemption = Schema.Struct({
-  id: Schema.String,
-  rewardId: PadId,
-  rewardTitle: Schema.String,
-  userId: Schema.String,
-  nickname: Schema.String,
-  cost: Count,
-  at: Schema.Number,
-  source: Schema.Literals(["chat", "manual"]),
-});
-export type RewardRedemption = typeof RewardRedemption.Type;
-
-/** Body of `POST /api/rewards/:id/redeem` (manual test redemption). */
-export const RedeemRewardRequest = Schema.Struct({
-  userId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
-  nickname: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
-});
-export type RedeemRewardRequest = typeof RedeemRewardRequest.Type;
-
-/** Response of `GET /api/rewards`. */
-export const RewardShopState = Schema.Struct({
-  rewards: Schema.Array(ChannelReward),
-  history: Schema.Array(RewardRedemption),
-});
-export type RewardShopState = typeof RewardShopState.Type;
 
 // ---- unified rules (TikTok + Twitch, server-side OBS actions) ----
 
