@@ -1,5 +1,5 @@
 /**
- * Entry point of the standalone `tiklive` executable (`bun build --compile`).
+ * Entry point of the standalone `afklivedesk` executable (`bun build --compile`).
  * Same CLI as bin.ts, always on Bun, and the dashboard and overlays are embedded
  * in the binary, so no flags are needed to open http://127.0.0.1:8080/.
  */

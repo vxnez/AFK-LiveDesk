@@ -20,7 +20,7 @@
       html,
       body {
         margin: 0;
-        background: transparent;
+        background: var(--ov-root-bg);
         font-family: var(--font-ui);
         color: var(--studio-text);
       }
@@ -29,12 +29,12 @@
         right: var(--layout-board-right);
         top: var(--layout-board-top);
         transform: translateY(var(--layout-board-translate));
-        width: var(--layout-board-width);
+        width: min(var(--layout-board-width), var(--ov-max-width));
         min-width: 0;
         max-width: calc(100vw - var(--safe-left) - var(--safe-right));
-        max-height: var(--layout-board-max-height);
-        padding: 13px 14px 12px;
-        border-radius: 16px;
+        max-height: min(var(--layout-board-max-height), var(--ov-max-height));
+        padding: calc(13px * var(--ov-density)) calc(14px * var(--ov-density)) calc(12px * var(--ov-density));
+        border-radius: var(--ov-border-radius);
         isolation: isolate;
         overflow: hidden;
         box-sizing: border-box;
@@ -53,7 +53,7 @@
         gap: 8px;
         margin: 0 1px 10px;
         color: var(--glass-gold);
-        font-size: clamp(13px, 1.05vw, 16px);
+        font-size: calc(clamp(13px, 1.05vw, 16px) * var(--ov-font-scale));
         font-weight: 700;
         line-height: 1.2;
         letter-spacing: 0.1em;
@@ -80,7 +80,7 @@
         min-width: 0;
       }
       .column.likes {
-        --col-accent: var(--glass-pink);
+        --col-accent: var(--platform-like-accent, var(--glass-pink));
       }
       .column.points {
         --col-accent: var(--glass-cyan);
@@ -142,7 +142,7 @@
         width: 42px;
         color: var(--studio-muted);
         font-family: var(--font-numeric);
-        font-size: clamp(14px, 1.05vw, 17px);
+        font-size: calc(clamp(14px, 1.05vw, 17px) * var(--ov-font-scale));
         font-weight: 700;
         font-variant-numeric: tabular-nums;
         line-height: 1;
@@ -169,22 +169,22 @@
         border-radius: 50%;
         border: 1px solid var(--studio-border);
         object-fit: cover;
-        background: #1b1e24;
+        background: var(--studio-surface-soft);
         color: var(--studio-text);
         font-family: var(--font-ui);
-        font-size: 14px;
+        font-size: calc(14px * var(--ov-font-scale));
         font-weight: 700;
         line-height: 1;
       }
       span.avatar {
-        background: color-mix(in srgb, var(--user-color, var(--glass-cyan)) 22%, #1b1e24);
+        background: color-mix(in srgb, var(--user-color, var(--glass-cyan)) 22%, var(--studio-surface-soft));
         text-shadow: none;
       }
       .name {
         flex: 1 1 auto;
         min-width: 0;
-        color: var(--user-color);
-        font-size: clamp(14px, 1.05vw, 17px);
+        color: color-mix(in srgb, var(--user-color, var(--glass-cyan)) 35%, var(--studio-text));
+        font-size: calc(clamp(14px, 1.05vw, 17px) * var(--ov-font-scale));
         font-weight: 600;
         line-height: 1.2;
         white-space: nowrap;
@@ -207,26 +207,26 @@
         transform-origin: 100% 50%;
       }
       .row.rank-1 {
-        border-color: rgba(212, 184, 124, 0.28);
-        background: rgba(212, 184, 124, 0.08);
+        border-color: color-mix(in srgb, var(--glass-gold) 28%, transparent);
+        background: color-mix(in srgb, var(--glass-gold) 8%, transparent);
       }
       .row.rank-1 .rank {
         color: var(--glass-gold);
       }
       .row.rank-1 .avatar {
-        box-shadow: 0 0 0 1px rgba(212, 184, 124, 0.55);
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--glass-gold) 55%, transparent);
       }
       .row.rank-2 .rank {
-        color: #c3c7cf;
+        color: var(--studio-muted);
       }
       .row.rank-2 .avatar {
-        box-shadow: 0 0 0 1px rgba(195, 199, 207, 0.48);
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--studio-muted) 48%, transparent);
       }
       .row.rank-3 .rank {
-        color: #c49a78;
+        color: var(--studio-faint);
       }
       .row.rank-3 .avatar {
-        box-shadow: 0 0 0 1px rgba(196, 154, 120, 0.48);
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--studio-faint) 48%, transparent);
       }
       .empty {
         display: flex;
@@ -302,14 +302,31 @@
       <div class="columns" id="columns"></div>
     </div>
     <script type="module">
-      import { TikLive } from "/tiklive.js";
-      import { userColor, safeHttpUrl, finiteNumber } from "/overlays/overlays-fx.js";
+      import { AfkLiveDesk } from "/afklivedesk.js";
+      import { userColor, safeHttpUrl, finiteNumber, platformEffectColors, parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from "/overlays/overlays-fx.js";
 
       const params = new URLSearchParams(location.search);
       // Optional layout override: ?layout=vertical|horizontal (auto-detects otherwise).
       const layout = params.get("layout");
       if (layout === "vertical" || layout === "portrait") document.documentElement.classList.add("is-portrait");
       else if (layout === "horizontal" || layout === "landscape") document.documentElement.classList.add("is-landscape");
+
+      // Parse and apply parametric overlay appearance from URL params.
+      const appearance = parseOverlayAppearanceFromUrl(params);
+      applyOverlayAppearance(document.documentElement, appearance);
+      document.documentElement.dataset.ovTransparent = appearance.transparentBackground ? "true" : "false";
+
+      // Listen for live appearance updates from the dashboard (via /ws/multichat).
+      const cleanupAppearanceSync = syncOverlayAppearanceFromServer((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+      });
+
+      // Listen for live appearance updates from the dashboard via postMessage (preview iframe).
+      const cleanupPostMessageSync = listenForAppearancePostMessage((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+      });
 
       const METRICS = {
         gifts: "Top gifters",
@@ -363,8 +380,8 @@
 
       // Points mode doesn't use the live connection. Everything else is gifts and likes from events.
       const multichat = params.get("multichat") === "1";
-      const live = pointsMode || multichat ? null : new TikLive({ events: ["gift", "like"] });
-      const prefix = `tiklive.leaderboard.${live ? live.username : multichat ? "multichat" : "points"}.${id}.`;
+      const live = pointsMode || multichat ? null : new AfkLiveDesk({ events: ["gift", "like"] });
+      const prefix = `afklivedesk.leaderboard.${live ? live.username : multichat ? "multichat" : "points"}.${id}.`;
 
       // Storage can be unavailable (private windows), so every access is optional.
       const storageKeys = () => {
@@ -435,11 +452,29 @@
       }
 
       // A new stream starts from zero. Saved totals for other streams are dropped.
-      function switchStream(key) {
+      function switchStream(key, clean = false) {
         streamKey = key;
-        removeKeys(storageKeys().filter((k) => k !== prefix + key));
-        users = load(key);
+        removeKeys(clean ? storageKeys() : storageKeys().filter((k) => k !== prefix + key));
+        users = clean ? new Map() : load(key);
         nextSeq = Math.max(0, ...[...users.values()].map((u) => finiteNumber(u.seq, 0) + 1));
+      }
+
+      // Keep gifts tallied before the room id arrives, then attach them to that room.
+      function adoptRoom(roomId) {
+        const key = `room:${String(roomId || "manual")}`;
+        if (key === streamKey) return;
+        if (streamKey === "multichat:pending") {
+          const pendingKey = prefix + streamKey;
+          const pendingUsers = users;
+          streamKey = key;
+          const saved = load(key);
+          users = saved.size > 0 ? saved : pendingUsers;
+          nextSeq = Math.max(0, ...[...users.values()].map((u) => finiteNumber(u.seq, 0) + 1));
+          if (saved.size === 0 && users.size > 0) save();
+          removeKeys([pendingKey]);
+          return;
+        }
+        switchStream(key, true);
       }
 
       function fresh(msgId) {
@@ -473,6 +508,8 @@
           if (coins <= 0 || !tally(event.user, "coins", coins)) return;
         } else {
           if (event.type !== "like") return;
+          const colors = platformEffectColors(event.platform);
+          if (colors) boardEl.style.setProperty("--platform-like-accent", colors[0]);
           const likes = Math.max(0, finiteNumber(event.likeCount, 0));
           if (likes <= 0 || !tally(event.user, "likes", likes)) return;
         }
@@ -558,7 +595,7 @@
         );
       }
 
-      // Momentary flash for a rank move (cool cyan up, warm amber down) and/or value change.
+      // Momentary flash for a rank move (muted slate up, warm brown down) and/or value change.
       function highlightChange(li, entry, field, rank) {
         const hadRank = li.dataset.rank !== undefined && li.dataset.rank !== "";
         const hadValue = li.dataset.value !== undefined && li.dataset.value !== "";
@@ -572,7 +609,7 @@
         const moved = hadRank && prevRank > 0 && rank !== prevRank;
         const valueChanged = hadValue && Number.isFinite(prevValue) && prevValue !== nextValue;
         if (moved) {
-          const rgb = rank < prevRank ? "125, 211, 252" : "251, 146, 60";
+          const rgb = rank < prevRank ? "100, 116, 139" : "146, 64, 14";
           li.animate(
             [
               { boxShadow: `inset 0 0 0 999px rgba(${rgb}, 0.22)` },
@@ -695,9 +732,9 @@
 
       // `?multichat=1` tallies gifts and likes from the shared /ws/multichat feed, mapped to
       // this board's internal shapes. Totals persist across reloads (localStorage, key
-      // "multichat"); no snapshot replay is tallied, matching session-mode behaviour.
+      // per live room; no snapshot replay is tallied, matching session-mode behaviour.
       if (multichat && !pointsMode) {
-        switchStream("multichat");
+        switchStream("multichat:pending");
         render();
         const multichatUser = (user) => ({
           userId: user ? `${user.platform}:${user.id ?? String(user.username ?? "").toLowerCase()}` : "unknown",
@@ -720,6 +757,8 @@
             if (coins <= 0 || !tally(user, "coins", coins)) return;
           } else if (event.type === "like") {
             const likes = Math.max(0, finiteNumber(event.count, 0));
+            const colors = platformEffectColors(event.platform);
+            if (colors) boardEl.style.setProperty("--platform-like-accent", colors[0]);
             if (likes <= 0 || !tally(user, "likes", likes)) return;
           } else {
             return;
@@ -743,6 +782,18 @@
             }
             if (!message) return;
             if (message.type === "events") (message.events ?? []).forEach(tallyUnified);
+            if (message.type === "room.reset") {
+              switchStream(`room:${String(message.roomId || "manual")}`, true);
+              render();
+            }
+            if (message.type === "snapshot" || message.type === "status") {
+              const status = message.status;
+              const roomId = status?.tiktok?.roomId;
+              if (roomId) {
+                adoptRoom(roomId);
+                render();
+              }
+            }
           });
           socket.addEventListener("error", () => socket.close());
           socket.addEventListener("close", () => setTimeout(connect, 3000));

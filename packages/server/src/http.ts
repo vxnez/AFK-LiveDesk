@@ -1,10 +1,10 @@
 /**
- * HTTP + WebSocket surface of the tiklive server: the overlay WebSocket
- * (`/ws`), the REST API (`/api/*`), the client bundle (`/tiklive.js`) and
+ * HTTP + WebSocket surface of the afklivedesk server: the overlay WebSocket
+ * (`/ws`), the REST API (`/api/*`), the client bundle (`/afklivedesk.js`) and
  * optional static files. See docs/PROTOCOL.md.
  */
 import pkg from "../package.json" with { type: "json" };
-import { TikTokWeb } from "@tiklive/core";
+import { TikTokWeb } from "@afklivedesk/core";
 import {
   ClientMessage,
   ConnectTikTokRequest,
@@ -25,12 +25,10 @@ import {
   PointsAdjustRequest,
   PointsSettings,
   PROTOCOL_VERSION,
-  RedeemRewardRequest,
   SaveAlertSettingsRequest,
   SaveChatSettingsRequest,
   SaveKickSettingsRequest,
   SaveObsSettingsRequest,
-  SaveRewardRequest,
   SaveRulesRequest,
   SaveSoundboardPadRequest,
   SaveTtsSettingsRequest,
@@ -48,10 +46,12 @@ import {
   type ErrorCode,
   type LiveEventType as LiveEventTypeT,
   type ServerMessage,
-} from "@tiklive/contracts";
-import { timingSafeEqual } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
+} from "@afklivedesk/contracts";
+import { spawn } from "node:child_process";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -83,6 +83,7 @@ import { MediaStore } from "./rules/MediaStore.ts";
 import { RuleEngine } from "./rules/RuleEngine.ts";
 import { RulesStore } from "./rules/RulesStore.ts";
 import { cleanQuery, isAllowedSoundUrl, SoundSearch } from "./rules/SoundSearch.ts";
+import { WebMediaSearch } from "./rules/WebMediaSearch.ts";
 import { SessionManager } from "./SessionManager.ts";
 import { makePublicationEncoder } from "./encodePublication.ts";
 import { MAX_TTS_TEXT, PiperTts } from "./tts/PiperTts.ts";
@@ -115,11 +116,11 @@ export interface HttpOptions {
    * are available. Without it the source endpoints are read-only.
    */
   readonly dataDir?: string;
-  /** Path to the built browser client, served at `/tiklive.js`. */
+  /** Path to the built browser client, served at `/afklivedesk.js`. */
   readonly clientBundle?: string;
   /**
-   * Files held in memory, keyed by URL path (e.g. "/index.html", "/overlays/chat.html", "/tiklive.js").
-   * Used when `staticDir` is not set; `/tiklive.js` falls back to it when `clientBundle` is missing.
+   * Files held in memory, keyed by URL path (e.g. "/index.html", "/overlays/chat.html", "/afklivedesk.js").
+   * Used when `staticDir` is not set; `/afklivedesk.js` falls back to it when `clientBundle` is missing.
    * Directory URLs map to their `index.html`. The filesystem is never read for these.
    */
   readonly assets?: ReadonlyMap<string, Uint8Array>;
@@ -171,6 +172,173 @@ const MEDIA_HEADERS = {
   ...SECURITY_HEADERS,
   "cache-control": "public, max-age=31536000, immutable",
 };
+
+/** Static text types worth compressing when large. Media and already-compressed formats stay untouched. */
+const COMPRESSIBLE_STATIC_EXTENSIONS = new Set([".html", ".css", ".js"]);
+const STATIC_COMPRESS_MIN_BYTES = 1024;
+/** Stable Last-Modified for responses assembled in memory (embedded assets and edited overlays). */
+const STATIC_MEMORY_LAST_MODIFIED_MS = Date.now();
+const UTF8 = new TextEncoder();
+
+type StaticEncoding = "br" | "gzip";
+
+/** Picks br or gzip from Accept-Encoding, honoring q-values and preferring br on ties. */
+function preferredStaticEncoding(acceptEncoding: string | undefined): StaticEncoding | undefined {
+  if (!acceptEncoding) return undefined;
+  let br: number | undefined;
+  let gzip: number | undefined;
+  let wildcard: number | undefined;
+  for (const entry of acceptEncoding.split(",")) {
+    const [rawName, ...params] = entry.trim().toLowerCase().split(";");
+    const name = rawName?.trim();
+    if (!name) continue;
+    let q = 1;
+    for (const param of params) {
+      const [key, value] = param.trim().split("=");
+      if (key !== "q") continue;
+      const parsed = Number(value);
+      if (Number.isFinite(parsed)) q = Math.min(1, Math.max(0, parsed));
+    }
+    if (name === "br") br = q;
+    else if (name === "gzip" || name === "x-gzip") gzip = q;
+    else if (name === "*") wildcard = q;
+  }
+  const brQ = br ?? wildcard ?? 0;
+  const gzipQ = gzip ?? wildcard ?? 0;
+  if (brQ <= 0 && gzipQ <= 0) return undefined;
+  return brQ >= gzipQ ? "br" : "gzip";
+}
+
+function compressStaticBytes(bytes: Uint8Array, encoding: StaticEncoding): Uint8Array {
+  if (encoding === "br") {
+    return brotliCompressSync(bytes, {
+      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 },
+    });
+  }
+  return gzipSync(bytes, { level: 6 });
+}
+
+function bytesEtag(bytes: Uint8Array): string {
+  const digest = createHash("sha256").update(bytes).digest("base64url").slice(0, 22);
+  return `W/"${digest}"`;
+}
+
+function fileEtag(size: number, mtimeMs: number): string {
+  return `W/"${size.toString(16)}-${Math.trunc(mtimeMs).toString(16)}"`;
+}
+
+function matchesIfNoneMatch(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  const target = etag.startsWith("W/") ? etag.slice(2) : etag;
+  return header.split(",").some((part) => {
+    const tag = part.trim();
+    if (tag === "*") return true;
+    return (tag.startsWith("W/") ? tag.slice(2) : tag) === target;
+  });
+}
+
+function isStaticNotModified(
+  request: HttpServerRequest.HttpServerRequest,
+  etag: string,
+  lastModifiedMs: number,
+): boolean {
+  const ifNoneMatch = request.headers["if-none-match"];
+  if (ifNoneMatch !== undefined) return matchesIfNoneMatch(ifNoneMatch, etag);
+  const ifModifiedSince = request.headers["if-modified-since"];
+  if (ifModifiedSince === undefined) return false;
+  const since = Date.parse(ifModifiedSince);
+  return Number.isFinite(since) && Math.floor(lastModifiedMs / 1000) * 1000 <= since;
+}
+
+function staticRepresentationHeaders(etag: string, lastModifiedMs: number, vary: boolean) {
+  return {
+    ...STATIC_HEADERS,
+    etag,
+    "last-modified": new Date(lastModifiedMs).toUTCString(),
+    ...(vary ? { vary: "Accept-Encoding" } : {}),
+  };
+}
+
+function staticNotModifiedResponse(headers: Record<string, string>) {
+  return HttpServerResponse.empty({ status: 304, headers });
+}
+
+/** Builds a static response from bytes with cache validators and optional compression. */
+function staticBytesResponse(
+  bytes: Uint8Array,
+  extension: string,
+  contentType: string,
+  request: HttpServerRequest.HttpServerRequest,
+  lastModifiedMs = STATIC_MEMORY_LAST_MODIFIED_MS,
+): HttpServerResponse.HttpServerResponse {
+  const compressible = COMPRESSIBLE_STATIC_EXTENSIONS.has(extension.toLowerCase());
+  const vary = compressible && bytes.byteLength >= STATIC_COMPRESS_MIN_BYTES;
+  const etag = bytesEtag(bytes);
+  const headers = staticRepresentationHeaders(etag, lastModifiedMs, vary);
+  if (isStaticNotModified(request, etag, lastModifiedMs)) return staticNotModifiedResponse(headers);
+  if (vary) {
+    const encoding = preferredStaticEncoding(request.headers["accept-encoding"]);
+    if (encoding) {
+      try {
+        const encoded = compressStaticBytes(bytes, encoding);
+        if (encoded.byteLength < bytes.byteLength) {
+          return HttpServerResponse.uint8Array(encoded, {
+            contentType,
+            headers: { ...headers, "content-encoding": encoding },
+          });
+        }
+      } catch {
+        // Fall back to the identity representation if compression fails.
+      }
+    }
+  }
+  return HttpServerResponse.uint8Array(bytes, { contentType, headers });
+}
+
+/** Serves a disk file with cache validators and compression for large text assets. */
+function staticFileResponse(
+  path: string,
+  contentType: string,
+  request: HttpServerRequest.HttpServerRequest,
+  onError: () => HttpServerResponse.HttpServerResponse,
+) {
+  return Effect.suspend(() => {
+    let stat: ReturnType<typeof statSync>;
+    try {
+      stat = statSync(path);
+    } catch {
+      return Effect.succeed(onError());
+    }
+    if (!stat.isFile()) return Effect.succeed(onError());
+    const compressible = COMPRESSIBLE_STATIC_EXTENSIONS.has(extname(path).toLowerCase());
+    const vary = compressible && stat.size >= STATIC_COMPRESS_MIN_BYTES;
+    const etag = fileEtag(stat.size, stat.mtimeMs);
+    const headers = staticRepresentationHeaders(etag, stat.mtimeMs, vary);
+    if (isStaticNotModified(request, etag, stat.mtimeMs)) return Effect.succeed(staticNotModifiedResponse(headers));
+    if (vary) {
+      const encoding = preferredStaticEncoding(request.headers["accept-encoding"]);
+      if (encoding) {
+        try {
+          const bytes = readFileSync(path);
+          const encoded = compressStaticBytes(bytes, encoding);
+          if (encoded.byteLength < bytes.byteLength) {
+            return Effect.succeed(
+              HttpServerResponse.uint8Array(encoded, {
+                contentType,
+                headers: { ...headers, "content-encoding": encoding },
+              }),
+            );
+          }
+        } catch {
+          // Fall through to the streamed identity representation.
+        }
+      }
+    }
+    return HttpServerResponse.file(path, { contentType, headers }).pipe(
+      Effect.orElseSucceed(() => onError()),
+    );
+  });
+}
 
 /** Largest JSON body accepted by `PUT /api/rules`. */
 const MAX_RULES_BODY = 1024 * 1024;
@@ -348,8 +516,12 @@ export const routes = (options: HttpOptions = {}) => {
       });
 
   const parseUsername = (raw: string) => {
-    const name = normalizeUsername(decodeURIComponent(raw));
-    return Schema.is(Username)(name) ? name : undefined;
+    try {
+      const name = normalizeUsername(decodeURIComponent(raw));
+      return Schema.is(Username)(name) ? name : undefined;
+    } catch {
+      return undefined;
+    }
   };
 
   // ---- REST ----
@@ -519,8 +691,10 @@ export const routes = (options: HttpOptions = {}) => {
       Effect.gen(function* () {
         const media = yield* MediaStore;
         switch (request.method) {
-          case "GET":
-            return json({ media: yield* media.list });
+          case "GET": {
+            const items = yield* media.list;
+            return json({ media: items, ...(dataDir ? { directory: join(dataDir, "media") } : {}) });
+          }
           case "POST": {
             const bytes = yield* readBytes(request, MAX_MEDIA_BYTES);
             if (bytes === "tooLarge") return jsonError(413, "File is over 25 MB.");
@@ -555,12 +729,26 @@ export const routes = (options: HttpOptions = {}) => {
             const body = Schema.decodeUnknownExit(RenameMediaRequest)(parsed.value);
             if (body._tag === "Failure")
               return jsonError(400, 'Body must be {"name": "<1 to 200 characters>"}');
+            const before = (yield* media.list).find((item) => item.id === id);
             return yield* media.rename(id, body.value.name).pipe(
-              Effect.map((item) =>
-                Option.isSome(item) ? json(item.value) : jsonError(404, `No media with id ${id}`),
+              Effect.flatMap((item) =>
+                Option.isNone(item)
+                  ? Effect.succeed(jsonError(404, `No media with id ${id}`))
+                  : Effect.gen(function* () {
+                      if (before && before.url !== item.value.url) {
+                        const rules = yield* RulesStore;
+                        yield* rules.rewriteMediaUrl(before.url, item.value.url);
+                        const multichat = yield* MultichatService;
+                        yield* multichat.rewriteMediaUrl(before.url, item.value.url);
+                      }
+                      return json(item.value);
+                    }),
               ),
               Effect.catchTag("MediaError", (error) =>
                 Effect.succeed(jsonError(MEDIA_STATUS[error.reason], error.message)),
+              ),
+              Effect.catch((error) =>
+                Effect.succeed(jsonError(500, error instanceof Error ? error.message : "Could not rename")),
               ),
             );
           }
@@ -570,6 +758,68 @@ export const routes = (options: HttpOptions = {}) => {
           default:
             return jsonError(405, "Method not allowed");
         }
+      }),
+    ),
+  );
+
+  const openMediaFolder = (target: string, selectFile: boolean) =>
+    Effect.try({
+      try: () => {
+        if (process.platform === "win32") {
+          const child = spawn("explorer.exe", selectFile ? [`/select,${target}`] : [target], {
+            detached: true,
+            stdio: "ignore",
+          });
+          child.unref();
+          return;
+        }
+        const child = spawn(
+          process.platform === "darwin" ? "open" : "xdg-open",
+          process.platform === "darwin" && selectFile
+            ? ["-R", target]
+            : [selectFile ? target.replace(/[\\/][^\\/]+$/, "") : target],
+          { detached: true, stdio: "ignore" },
+        );
+        child.unref();
+      },
+      catch: (cause) => cause,
+    });
+
+  const mediaRevealRoute = HttpRouter.add(
+    "POST",
+    "/api/media/reveal",
+    guarded(() =>
+      Effect.gen(function* () {
+        const media = yield* MediaStore;
+        const found = yield* media.locate();
+        if (Option.isNone(found)) return jsonError(503, "Media folder is not available");
+        const ready = yield* Effect.try({
+          try: () => mkdirSync(found.value.directory, { recursive: true }),
+          catch: (cause) => cause,
+        }).pipe(Effect.result);
+        if (ready._tag === "Failure") return jsonError(500, "Could not open the media folder");
+        return yield* openMediaFolder(found.value.directory, false).pipe(
+          Effect.map(() => json({ ok: true, directory: found.value.directory })),
+          Effect.catch(() => Effect.succeed(jsonError(500, "Could not open the media folder"))),
+        );
+      }),
+    ),
+  );
+
+  const mediaItemRevealRoute = HttpRouter.add(
+    "POST",
+    "/api/media/:id/reveal",
+    guarded(() =>
+      Effect.gen(function* () {
+        const media = yield* MediaStore;
+        const params = yield* HttpRouter.params;
+        const id = params.id ?? "";
+        const found = yield* media.locate(id);
+        if (Option.isNone(found)) return jsonError(404, `No media with id ${id}`);
+        return yield* openMediaFolder(found.value.path, true).pipe(
+          Effect.map(() => json({ ok: true, directory: found.value.directory, path: found.value.path })),
+          Effect.catch(() => Effect.succeed(jsonError(500, "Could not open the media folder"))),
+        );
       }),
     ),
   );
@@ -757,8 +1007,8 @@ export const routes = (options: HttpOptions = {}) => {
     ),
   );
 
-  // ---- Live interactivity: poll, wheel, rewards shop ----
-  // State is owned by MultichatService (poll in memory; wheel/rewards persisted in
+  // ---- Live interactivity: poll and wheel ----
+  // State is owned by MultichatService (poll in memory; wheel persisted in
   // `<dataDir>/multichat/`); every change is broadcast to `/ws/multichat` clients.
 
   const pollRoute = HttpRouter.add(
@@ -829,75 +1079,28 @@ export const routes = (options: HttpOptions = {}) => {
     guarded((_request, url) =>
       Effect.gen(function* () {
         const service = yield* MultichatService;
-        const platform = url.searchParams.get("platform");
+        const rawPlatform = url.searchParams.get("platform");
+        if (rawPlatform !== null && rawPlatform !== "") {
+          if (
+            rawPlatform !== "tiktok" &&
+            rawPlatform !== "twitch" &&
+            rawPlatform !== "kick" &&
+            rawPlatform !== "youtube"
+          ) {
+            return jsonError(400, "Plataforma no válida");
+          }
+        }
+        const platform =
+          rawPlatform === "tiktok" ||
+          rawPlatform === "twitch" ||
+          rawPlatform === "kick" ||
+          rawPlatform === "youtube"
+            ? rawPlatform
+            : undefined;
         const spin = yield* serviceResult(
-          Effect.map(service.spinWheel(platform === "twitch" ? "twitch" : undefined), (spin) => ({ spin })),
+          Effect.map(service.spinWheel(platform), (spin) => ({ spin })),
         );
         return spin;
-      }),
-    ),
-  );
-
-  const rewardsRoute = HttpRouter.add(
-    "*",
-    "/api/rewards",
-    guarded((request) =>
-      Effect.gen(function* () {
-        const service = yield* MultichatService;
-        if (request.method === "GET") return json(yield* service.getRewardShop);
-        if (request.method !== "PUT" && request.method !== "POST")
-          return jsonError(405, "Method not allowed");
-        const parsed = yield* readJson(request, 16 * 1024);
-        if (!parsed.ok) return parsed.response;
-        const body = Schema.decodeUnknownExit(SaveRewardRequest)(parsed.value);
-        if (body._tag === "Failure") {
-          const problem = Exit.findErrorOption(body);
-          return jsonError(
-            400,
-            Option.isSome(problem) ? firstProblem(problem.value.message) : "Invalid reward",
-          );
-        }
-        return yield* serviceResult(Effect.map(service.saveReward(body.value), (reward) => ({ reward })));
-      }),
-    ),
-  );
-
-  const rewardItemRoute = HttpRouter.add(
-    "*",
-    "/api/rewards/:id",
-    guarded((request) =>
-      Effect.gen(function* () {
-        if (request.method !== "DELETE") return jsonError(405, "Method not allowed");
-        const params = yield* HttpRouter.params;
-        const id = params.id ?? "";
-        if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return jsonError(400, "Invalid reward id");
-        const service = yield* MultichatService;
-        const removed = yield* service.deleteReward(id);
-        return removed ? json({ ok: true }) : jsonError(404, "Reward not found");
-      }),
-    ),
-  );
-
-  const rewardRedeemRoute = HttpRouter.add(
-    "POST",
-    "/api/rewards/:id/redeem",
-    guarded((request) =>
-      Effect.gen(function* () {
-        const params = yield* HttpRouter.params;
-        const id = params.id ?? "";
-        if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return jsonError(400, "Invalid reward id");
-        const parsed = yield* readJson(request, 4 * 1024);
-        if (!parsed.ok) return parsed.response;
-        const body = Schema.decodeUnknownExit(RedeemRewardRequest)(parsed.value);
-        if (body._tag === "Failure") return jsonError(400, "Invalid redemption body");
-        const service = yield* MultichatService;
-        const user = {
-          id: body.value.userId ?? "dashboard",
-          nickname: body.value.nickname ?? "dashboard",
-        };
-        return yield* serviceResult(
-          Effect.map(service.redeemReward(id, user, "manual"), (outcome) => outcome),
-        );
       }),
     ),
   );
@@ -922,7 +1125,7 @@ export const routes = (options: HttpOptions = {}) => {
         const username = parseUsername(params.username ?? "");
         if (!username) return jsonError(400, "Invalid username");
         const points = yield* PointsStore;
-        const platform = url.searchParams.get("platform") as import("@tiklive/contracts").Platform | null;
+        const platform = url.searchParams.get("platform") as import("@afklivedesk/contracts").Platform | null;
         const validPlatforms = ["tiktok", "twitch", "kick", "youtube"] as const;
         if (platform && !validPlatforms.includes(platform)) {
           return jsonError(400, "Invalid platform. Must be one of: tiktok, twitch, kick, youtube");
@@ -991,7 +1194,7 @@ export const routes = (options: HttpOptions = {}) => {
         const username = parseUsername(params.username ?? "");
         if (!username) return jsonError(400, "Invalid username");
         const userId = params.userId ?? "";
-        const platform = url.searchParams.get("platform") as import("@tiklive/contracts").Platform | null;
+        const platform = url.searchParams.get("platform") as import("@afklivedesk/contracts").Platform | null;
         const validPlatforms = ["tiktok", "twitch", "kick", "youtube"] as const;
         if (platform && !validPlatforms.includes(platform)) {
           return jsonError(400, "Invalid platform. Must be one of: tiktok, twitch, kick, youtube");
@@ -1034,10 +1237,10 @@ export const routes = (options: HttpOptions = {}) => {
   // These routes are additive. The original per-streamer routes above still serve
   // the classic dashboard and overlays.
 
-  const serviceResult = <A>(effect: Effect.Effect<A, Error>) =>
+  const serviceResult = <A>(effect: Effect.Effect<A, Error>, errorStatus = 400) =>
     effect.pipe(
       Effect.map((value) => json(value)),
-      Effect.catch((error) => Effect.succeed(jsonError(400, error.message))),
+      Effect.catch((error) => Effect.succeed(jsonError(errorStatus, error.message))),
     );
 
   const multichatStatusRoute = HttpRouter.add(
@@ -1116,7 +1319,7 @@ export const routes = (options: HttpOptions = {}) => {
         const body = Schema.decodeUnknownExit(SaveObsSettingsRequest)(parsed.value);
         if (body._tag === "Failure") return jsonError(400, "Invalid OBS settings");
         const service = yield* MultichatService;
-        return yield* serviceResult(service.saveObsSettings(body.value));
+        return yield* serviceResult(service.saveObsSettings(body.value), 500);
       }),
     ),
   );
@@ -1343,7 +1546,10 @@ export const routes = (options: HttpOptions = {}) => {
           return json({ ok: true, status: service.status });
         }
         if (request.method !== "POST") return jsonError(405, "Method not allowed");
-        yield* serviceResult(service.connectObs);
+        const outcome = yield* Effect.result(service.connectObs);
+        if (outcome._tag === "Failure") {
+          return jsonError(400, outcome.failure.message);
+        }
         return json({ ok: true, status: service.status });
       }),
     ),
@@ -1434,6 +1640,18 @@ export const routes = (options: HttpOptions = {}) => {
         const body = Schema.decodeUnknownExit(SimulateEventRequest)(parsed.value);
         if (body._tag === "Failure") return jsonError(400, "Body must be a valid simulated event");
         return yield* serviceResult(service.simulateEvent(body.value));
+      }),
+    ),
+  );
+
+  const multichatResetRoute = HttpRouter.add(
+    "POST",
+    "/api/multichat/ranking/reset",
+    guarded(() =>
+      Effect.gen(function* () {
+        const service = yield* MultichatService;
+        yield* service.resetRanking;
+        return json({ ok: true });
       }),
     ),
   );
@@ -1608,6 +1826,25 @@ export const routes = (options: HttpOptions = {}) => {
     ),
   );
 
+  const mediaSearchRoute = HttpRouter.add(
+    "*",
+    "/api/media/search",
+    guarded((request, url) =>
+      Effect.gen(function* () {
+        if (request.method !== "GET") return jsonError(405, "Method not allowed");
+        const type = url.searchParams.get("type") ?? "";
+        if (type !== "image" && type !== "video") return jsonError(400, "type must be image or video");
+        const query = cleanQuery(url.searchParams.get("q") ?? "");
+        if (query === undefined) return jsonError(400, "Type 1 to 100 characters");
+        const webMedia = yield* WebMediaSearch;
+        return yield* webMedia.search(type, query, Number(url.searchParams.get("page") ?? "1")).pipe(
+          Effect.map((found) => json(found)),
+          Effect.catchTag("WebMediaSearchError", (error) => Effect.succeed(jsonError(502, error.message))),
+        );
+      }),
+    ),
+  );
+
   const importRoute = HttpRouter.add(
     "*",
     "/api/media/import",
@@ -1617,15 +1854,27 @@ export const routes = (options: HttpOptions = {}) => {
         const parsed = yield* readJson(request, MAX_IMPORT_BODY);
         if (!parsed.ok) return parsed.response;
         const body = Schema.decodeUnknownExit(ImportMediaRequest)(parsed.value);
-        if (body._tag === "Failure") return jsonError(400, 'Body must be {"url": "<MyInstants sound link>"}');
-        const { url, name } = body.value;
-        if (!isAllowedSoundUrl(url)) return jsonError(400, "Only MyInstants sound links can be imported");
+        if (body._tag === "Failure") return jsonError(400, 'Body must be {"url": "<media link>", "kind"?: "audio"|"image"|"video"}');
+        const { url, name, kind = "audio" } = body.value;
 
+        const media = yield* MediaStore;
+        if (kind === "image" || kind === "video") {
+          const webMedia = yield* WebMediaSearch;
+          const downloaded = yield* webMedia.download(url, kind).pipe(Effect.result);
+          if (downloaded._tag === "Failure") return jsonError(502, downloaded.failure.message);
+          const file = decodeHeader(new URL(url).pathname.split("/").pop()?.replace(/\.[A-Za-z0-9]{1,5}$/, ""), kind);
+          return yield* media.add(name ?? file, downloaded.success.contentType, downloaded.success.bytes).pipe(
+            Effect.map((item) => json(item, 201)),
+            Effect.catchTag("MediaError", (error) =>
+              Effect.succeed(jsonError(MEDIA_STATUS[error.reason], error.message)),
+            ),
+          );
+        }
+
+        if (!isAllowedSoundUrl(url)) return jsonError(400, "Only MyInstants sound links can be imported");
         const sounds = yield* SoundSearch;
         const downloaded = yield* sounds.download(url).pipe(Effect.result);
         if (downloaded._tag === "Failure") return jsonError(502, downloaded.failure.message);
-
-        const media = yield* MediaStore;
         const file = decodeHeader(
           new URL(url).pathname
             .split("/")
@@ -1879,6 +2128,11 @@ export const routes = (options: HttpOptions = {}) => {
             );
             cleanups.push(hub.onStatus(pushStatus));
             cleanups.push(
+              hub.onRoomReset((reset) => {
+                sendAsync(reset);
+              }),
+            );
+            cleanups.push(
               hub.onAction((action) => {
                 if (platformSet && !platformSet.has(action.source)) return;
                 sendAsync({
@@ -1914,6 +2168,14 @@ export const routes = (options: HttpOptions = {}) => {
           const soundboardCleanup = hub.onSoundboard(sendAsync);
           const pollCleanup = hub.onPoll((poll) => sendAsync({ type: "poll.update", poll }));
           const wheelCleanup = hub.onWheel((spin) => sendAsync({ type: "wheel.spin", spin }));
+          const settingsCleanup = hub.onSettingsChange((settings, appearance, appearancePresets, overlayProfiles) => {
+            const msg: Record<string, unknown> = { type: "settings.update" };
+            if (settings) msg.settings = settings;
+            if (appearance) msg.appearance = appearance;
+            if (appearancePresets) msg.appearancePresets = appearancePresets;
+            if (overlayProfiles) msg.overlayProfiles = overlayProfiles;
+            sendAsync(msg as MultichatServerMessage);
+          });
 
           const shortcut = url.searchParams.get("subscribe");
           if (shortcut === "1") {
@@ -1953,6 +2215,17 @@ export const routes = (options: HttpOptions = {}) => {
               subscribe(decoded.value.types, decoded.value.platforms, decoded.value.replay ?? true);
             });
 
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              controlCleanup();
+              soundboardCleanup();
+              pollCleanup();
+              wheelCleanup();
+              settingsCleanup();
+              clearSubscription();
+            }),
+          );
+
           const decoder = new TextDecoder();
           while (true) {
             const chunks = yield* reader.pull.pipe(Effect.orElseSucceed(() => undefined));
@@ -1966,11 +2239,6 @@ export const routes = (options: HttpOptions = {}) => {
               yield* handleText(text);
             }
           }
-          controlCleanup();
-          soundboardCleanup();
-          pollCleanup();
-          wheelCleanup();
-          clearSubscription();
           return HttpServerResponse.empty();
         }),
       ),
@@ -1979,18 +2247,16 @@ export const routes = (options: HttpOptions = {}) => {
 
   // ---- Static files ----
 
-  const clientBundle = HttpRouter.add("GET", "/tiklive.js", () => {
+  const clientBundle = HttpRouter.add("GET", "/afklivedesk.js", (request) => {
     const path = options.clientBundle;
     if (!path || !existsSync(path)) {
-      const bundled = assets?.get("/tiklive.js");
+      const bundled = assets?.get("/afklivedesk.js");
       if (bundled) {
-        return Effect.succeed(
-          HttpServerResponse.uint8Array(bundled, { contentType: MIME[".js"]!, headers: STATIC_HEADERS }),
-        );
+        return Effect.succeed(staticBytesResponse(bundled, ".js", MIME[".js"]!, request));
       }
       return Effect.succeed(
         HttpServerResponse.text(
-          "// tiklive client bundle not built. Run: bun run --filter @tiklive/client build\n",
+          "// afklivedesk client bundle not built. Run: bun run --filter @afklivedesk/client build\n",
           {
             status: 404,
             contentType: "text/javascript; charset=utf-8",
@@ -1999,29 +2265,35 @@ export const routes = (options: HttpOptions = {}) => {
         ),
       );
     }
-    return HttpServerResponse.file(path, { contentType: MIME[".js"]!, headers: STATIC_HEADERS }).pipe(
-      Effect.orElseSucceed(() => jsonError(500, "Failed to read client bundle")),
+    return staticFileResponse(path, MIME[".js"]!, request, () =>
+      jsonError(500, "Failed to read client bundle"),
     );
   });
 
   /** Serves an in-memory asset. Only used when no `staticDir` is configured. */
-  const assetFile = (pathname: string): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
+  const assetFile = (
+    pathname: string,
+    request: HttpServerRequest.HttpServerRequest,
+  ): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
     if (!assets) return Effect.succeed(jsonError(404, "Not found"));
     const dirIndex = `${pathname.endsWith("/") ? pathname : pathname + "/"}index.html`;
     const key = [pathname, dirIndex].find((candidate) => assets.has(candidate));
     const bytes = key === undefined ? undefined : assets.get(key);
     if (key === undefined || !bytes) return Effect.succeed(jsonError(404, "Not found"));
+    const extension = extname(key);
     return Effect.succeed(
-      HttpServerResponse.uint8Array(bytes, {
-        contentType: MIME[extname(key)] ?? "application/octet-stream",
-        headers: STATIC_HEADERS,
-      }),
+      staticBytesResponse(
+        bytes,
+        extension,
+        MIME[extension] ?? "application/octet-stream",
+        request,
+      ),
     );
   };
 
   /** The factory static handling: in-memory assets, or the static directory. */
-  const serveStatic = (pathname: string) => {
-    if (!staticRoot) return assetFile(pathname);
+  const serveStatic = (pathname: string, request: HttpServerRequest.HttpServerRequest) => {
+    if (!staticRoot) return assetFile(pathname, request);
     let path: string;
     try {
       path = resolve(join(staticRoot, pathname));
@@ -2036,10 +2308,9 @@ export const routes = (options: HttpOptions = {}) => {
       return Effect.succeed(jsonError(404, "Not found"));
     }
     if (!existsSync(path)) return Effect.succeed(jsonError(404, "Not found"));
-    return HttpServerResponse.file(path, {
-      contentType: MIME[extname(path)] ?? "application/octet-stream",
-      headers: STATIC_HEADERS,
-    }).pipe(Effect.orElseSucceed(() => jsonError(404, "Not found")));
+    return staticFileResponse(path, MIME[extname(path)] ?? "application/octet-stream", request, () =>
+      jsonError(404, "Not found"),
+    );
   };
 
   const staticFiles = HttpRouter.add("GET", "/*", (request) => {
@@ -2052,16 +2323,18 @@ export const routes = (options: HttpOptions = {}) => {
     // A customized overlay wins over the factory file; an unreadable or missing override
     // falls back to the original transparently. Query params (?limit=, ?token=…) still work.
     const overlay = dataDir === undefined ? undefined : overlayNameForPath(pathname);
-    if (overlay === undefined || dataDir === undefined) return serveStatic(pathname);
+    if (overlay === undefined || dataDir === undefined) return serveStatic(pathname, request);
     return readOverride(dataDir, overlay).pipe(
       Effect.flatMap((override) =>
         override === undefined
-          ? serveStatic(pathname)
+          ? serveStatic(pathname, request)
           : Effect.succeed(
-              HttpServerResponse.text(assembleSource(override), {
-                contentType: MIME[".html"]!,
-                headers: STATIC_HEADERS,
-              }),
+              staticBytesResponse(
+                UTF8.encode(assembleSource(override)),
+                ".html",
+                MIME[".html"]!,
+                request,
+              ),
             ),
       ),
     );
@@ -2075,6 +2348,8 @@ export const routes = (options: HttpOptions = {}) => {
     rulesRoute,
     ruleTestRoute,
     mediaRoute,
+    mediaRevealRoute,
+    mediaItemRevealRoute,
     mediaItemRoute,
     pointsRoute,
     pointsSettingsRoute,
@@ -2101,6 +2376,7 @@ export const routes = (options: HttpOptions = {}) => {
     multichatCountersRoute,
     multichatHistoryRoute,
     multichatSimulateRoute,
+    multichatResetRoute,
     updatesCheckRoute,
     updatesChannelRoute,
     updatesInstallRoute,
@@ -2108,6 +2384,7 @@ export const routes = (options: HttpOptions = {}) => {
     overlayAlertControlRoute,
     overlaySourceRoute,
     soundSearchRoute,
+    mediaSearchRoute,
     importRoute,
     giftCatalog,
     wsRoute,
@@ -2125,9 +2402,6 @@ export const routes = (options: HttpOptions = {}) => {
     pollCloseRoute,
     wheelRoute,
     wheelSpinRoute,
-    rewardsRoute,
-    rewardItemRoute,
-    rewardRedeemRoute,
     clientBundle,
     staticFiles,
   );

@@ -7,14 +7,14 @@ import {
   type LiveUser,
   Platform,
   type UnifiedEvent,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import type { DebitResult, PointsStore, PointsWriteError } from "./PointsStore.ts";
+import type { PointsStore, PointsWriteError } from "./PointsStore.ts";
 
 /** Per-viewer state. `likeCarry` is the likes not yet worth a point; `lastChatAt` starts chat cooldowns. */
 interface Viewer {
@@ -508,24 +508,6 @@ export const makeStore = (persistence: Persistence, batched: boolean) =>
             viewer.points = Math.max(0, "delta" in change ? viewer.points + change.delta : change.set);
             yield* commit(username, board, next);
             return Option.some(publicView(viewer));
-          }),
-        ),
-
-      debit: (username, userId, amount, platform = "tiktok") =>
-        withBoard(
-          username,
-          Effect.gen(function* () {
-            const board = yield* boardFor(username);
-            const key = viewerKey(platform, userId);
-            const viewer = board.viewers.get(key);
-            if (!viewer) return { _tag: "unknown-user" } satisfies DebitResult;
-            if (viewer.points < amount)
-              return { _tag: "insufficient", balance: viewer.points } satisfies DebitResult;
-            const next = cloneBoard(board);
-            const debited = next.viewers.get(key)!;
-            debited.points -= amount;
-            yield* commit(username, board, next);
-            return { _tag: "debited", viewer: publicView(debited) } satisfies DebitResult;
           }),
         ),
 

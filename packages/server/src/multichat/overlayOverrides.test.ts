@@ -15,7 +15,7 @@ const factory = [
   "  <body>",
   '    <div id="chat"></div>',
   '    <script type="module">',
-  '      import { TikLive } from "/tiklive.js";',
+  '      import { AfkLiveDesk } from "/afklivedesk.js";',
   "    </script>",
   "  </body>",
   "</html>",
@@ -25,21 +25,21 @@ describe("parseSource / assembleSource", () => {
   it("splits the first style and module script out of a factory document", () => {
     const parsed = parseSource(factory);
     expect(parsed.css).toBe("body { color: #fff; }");
-    expect(parsed.js).toBe('import { TikLive } from "/tiklive.js";');
+    expect(parsed.js).toBe('import { AfkLiveDesk } from "/afklivedesk.js";');
     expect(parsed.html).toContain('<div id="chat"></div>');
     expect(parsed.html).not.toContain("color: #fff");
-    expect(parsed.html).toContain("/*__TIKLIVE_CSS__*/");
-    expect(parsed.html).toContain("//__TIKLIVE_JS__");
+    expect(parsed.html).toContain("/*__AFKLIVEDESK_CSS__*/");
+    expect(parsed.html).toContain("//__AFKLIVEDESK_JS__");
   });
 
   it("reassembles the original document from the parts", () => {
     const parsed = parseSource(factory);
     const served = assembleSource(parsed);
     expect(served).toContain("body { color: #fff; }");
-    expect(served).toContain('import { TikLive } from "/tiklive.js";');
+    expect(served).toContain('import { AfkLiveDesk } from "/afklivedesk.js";');
     expect(served).toContain("<style>");
     expect(served).toContain('<script type="module">');
-    expect(served).not.toContain("__TIKLIVE_");
+    expect(served).not.toContain("__AFKLIVEDESK_");
     // Structure outside the two blocks survives untouched.
     expect(served).toContain('<div id="chat"></div>');
   });
@@ -73,7 +73,7 @@ describe("parseSource / assembleSource", () => {
     const edited = { ...parsed, css: parsed.css.replace("#fff", "#0f0") };
     const served = assembleSource(edited);
     expect(served).toContain("color: #0f0");
-    expect(served).toContain('import { TikLive } from "/tiklive.js";');
+    expect(served).toContain('import { AfkLiveDesk } from "/afklivedesk.js";');
   });
 });
 

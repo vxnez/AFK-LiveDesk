@@ -11,7 +11,7 @@ import {
   type PointsSettings,
   type UnifiedEvent,
   type UnifiedUser,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -305,7 +305,7 @@ describe("PointsStore: leaderboard and settings", () => {
 /** A fresh directory, removed when the test ends. */
 const withTempDir = <A, E, R>(body: (dir: string) => Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
-    const dir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "tiklive-points-")));
+    const dir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "afklivedesk-points-")));
     return yield* body(dir).pipe(
       Effect.ensuring(Effect.promise(() => rm(dir, { recursive: true, force: true }))),
     );
@@ -903,31 +903,17 @@ describe("PointsStore multi-platform support", () => {
     }).pipe(Effect.provide(layerMemory)),
   );
 
-  it.effect("adjust and debit work per platform", () =>
+  it.effect("adjust works per platform", () =>
     Effect.gen(function* () {
       const store = yield* PointsStore;
       yield* store.record(USER, chatEvent("1", "tiktok")); // 1 point
       yield* store.record(USER, chatEvent("1", "twitch")); // 1 point
 
-      // Adjust TikTok user
       const adjusted = Option.getOrThrow(yield* store.adjust(USER, "1", { delta: 100 }, "tiktok"));
       expect(adjusted.points).toBe(101);
 
-      // Twitch user unchanged
       const twitchUser = Option.getOrThrow(yield* store.get(USER, "1", "twitch"));
       expect(twitchUser.points).toBe(1);
-
-      // Debit TikTok user
-      const debited = yield* store.debit(USER, "1", 50, "tiktok");
-      if (debited._tag === "debited") {
-        expect(debited.viewer.points).toBe(51);
-      } else {
-        throw new Error("Expected debited");
-      }
-
-      // Debit Twitch user
-      const debitedTwitch = yield* store.debit(USER, "1", 50, "twitch");
-      expect(debitedTwitch._tag).toBe("insufficient");
     }).pipe(Effect.provide(layerMemory)),
   );
 

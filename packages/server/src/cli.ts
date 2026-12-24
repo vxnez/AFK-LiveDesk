@@ -1,9 +1,9 @@
 /**
- * Command-line parsing shared by the `tiklive` bin (bin.ts) and the standalone
+ * Command-line parsing shared by the `afklivedesk` bin (bin.ts) and the standalone
  * executable (standalone.ts). Prints help or the version and exits, or returns
  * the server options to run.
  */
-import { normalizeUsername } from "@tiklive/contracts";
+import { normalizeUsername } from "@afklivedesk/contracts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -12,7 +12,7 @@ import { buildVersion } from "./generated/build-info.ts";
 import type { ServerOptions } from "./server.ts";
 
 export interface CliConfig {
-  /** Browser client bundle served at /tiklive.js. */
+  /** Browser client bundle served at /afklivedesk.js. */
   readonly clientBundle?: string;
   /** Directory served when `--static` is not given. */
   readonly defaultStaticDir?: string;
@@ -72,16 +72,16 @@ export const parseCli = (argv: ReadonlyArray<string>, config: CliConfig = {}): S
   }
 
   if (values.help) {
-    console.log(`tiklive ${pkg.version} — self-hosted TikTok LIVE event server
+    console.log(`afklivedesk ${pkg.version} — self-hosted TikTok LIVE event server
 
-Usage: tiklive [options]
+Usage: afklivedesk [options]
 
   -p, --port <n>           Port (env PORT, default 8080; 0 picks a free port)
       --host <addr>        Interface to bind (env HOST, default 127.0.0.1)
-      --token <secret>     Require this token for the API and WebSocket (env TIKLIVE_TOKEN; required beyond localhost)
-  -w, --watch <user>       Stay connected to a streamer; repeatable (env TIKLIVE_WATCH, comma-separated)
+      --token <secret>     Require this token for the API and WebSocket (env AFKLIVEDESK_TOKEN; required beyond localhost)
+  -w, --watch <user>       Stay connected to a streamer; repeatable (env AFKLIVEDESK_WATCH, comma-separated)
       --static <dir>       Serve a directory of overlays/pages
-      --data-dir <dir>     Where action rules and uploads are kept (env TIKLIVE_DATA_DIR, default ~/.tiklive)
+      --data-dir <dir>     Where action rules and uploads are kept (env AFKLIVEDESK_DATA_DIR, default ~/.afklivedesk)
       --allow-origin <url> Allow browser pages from this origin to use the API; repeatable
       --allow-host <name>  Accept this Host header (default: localhost names only); repeatable
       --allow-no-token     Allow listening beyond localhost without --token (not recommended)
@@ -97,25 +97,27 @@ Clients connect to ws://HOST:PORT/ws. Use the username "demo" for fake events.${
 
   const host = values.host ?? process.env.HOST ?? "127.0.0.1";
   const staticDir = values.static ?? config.defaultStaticDir;
-  const token = values.token ?? process.env.TIKLIVE_TOKEN;
+  const token = values.token ?? process.env.AFKLIVEDESK_TOKEN;
   const loopback = isLoopback(host);
   const allowNoToken = values["allow-no-token"] ?? false;
   if (!loopback && !token && !allowNoToken) {
     console.error(
-      `error: --host ${host} exposes tiklive beyond this computer. Set --token <secret> (or TIKLIVE_TOKEN), ` +
+      `error: --host ${host} exposes afklivedesk beyond this computer. Set --token <secret> (or AFKLIVEDESK_TOKEN), ` +
         "or pass --allow-no-token if that is really what you want.",
     );
     process.exit(1);
   }
   const watch = [
     ...(values.watch ?? []),
-    ...(process.env.TIKLIVE_WATCH?.split(",").filter(Boolean) ?? []),
+    ...(process.env.AFKLIVEDESK_WATCH?.split(",").filter(Boolean) ?? []),
   ].map(normalizeUsername);
 
-  // Port priority: --port > TIKLIVE_PORT > PORT > 8080
+  // Port priority: --port > AFKLIVEDESK_PORT > PORT > 8080
   const port = parsePort(
-    values.port ?? process.env.TIKLIVE_PORT ?? process.env.PORT ?? "8080",
+    values.port ?? process.env.AFKLIVEDESK_PORT ?? process.env.PORT ?? "8080",
   );
+
+  const dataDir = values["data-dir"] ?? process.env.AFKLIVEDESK_DATA_DIR ?? join(homedir(), ".afklivedesk");
 
   const options: ServerOptions = {
     port,
@@ -132,11 +134,11 @@ Clients connect to ws://HOST:PORT/ws. Use the username "demo" for fake events.${
     ...(config.clientBundle ? { clientBundle: config.clientBundle } : {}),
     ...(config.assets ? { assets: config.assets } : {}),
     ...(values["log-requests"] ? { logRequests: true } : {}),
-    dataDir: values["data-dir"] ?? process.env.TIKLIVE_DATA_DIR ?? join(homedir(), ".tiklive"),
+    dataDir,
     sessions: { watch },
-    // buildVersion (tag del release embebido en tiempo de compilación, ej.
-    // canary-YYYYMMDD-HHMM) prevalece sobre pkg.version para que la app
-    // instalada reporte la misma nomenclatura que el release de GitHub.
+    // buildVersion (tag del release embebido en tiempo de compilación, con formato
+    // <channel>-<YYYYMMDD>-<update-slug>-<HHMM>) prevalece sobre pkg.version para que
+    // la app instalada reporte la misma nomenclatura que el release de GitHub.
     serverVersion: buildVersion ?? pkg.version,
   };
 

@@ -183,7 +183,7 @@ export const WebhookUrl = Schema.String.check(
 export type WebhookUrl = typeof WebhookUrl.Type;
 
 /**
- * Sends an HTTP request from the computer running tiklive when the action runs. The server
+ * Sends an HTTP request from the computer running afklivedesk when the action runs. The server
  * sends it; the browser player skips this step. Requests time out after 5 seconds and are
  * not retried.
  */
@@ -409,20 +409,49 @@ export const SoundSearchResponse = Schema.Struct({
 });
 export type SoundSearchResponse = typeof SoundSearchResponse.Type;
 
+// ---- web media search (Openverse images, Wikimedia Commons videos) ----
+
+/** Which web media provider `GET /api/media/search?type=` queries. */
+export const MediaSearchKind = Schema.Literals(["image", "video"]);
+export type MediaSearchKind = typeof MediaSearchKind.Type;
+
+/** One image/video result. `url` is the direct media file, `thumb` a smaller preview. */
+export const MediaSearchResult = Schema.Struct({
+  title: Schema.String,
+  /** Direct file URL (image or video). Previews use it straight from the browser. */
+  url: Schema.String,
+  /** Preview url; equals `url` when the provider has no smaller variant. */
+  thumb: Schema.String,
+  /** The provider's page for this item (license and provenance live there). */
+  pageUrl: Schema.String,
+});
+export type MediaSearchResult = typeof MediaSearchResult.Type;
+
+export const MediaSearchResponse = Schema.Struct({
+  results: Schema.Array(MediaSearchResult),
+  page: Schema.Finite,
+  /** Another page may have more results. */
+  hasMore: Schema.Boolean,
+});
+export type MediaSearchResponse = typeof MediaSearchResponse.Type;
+
 /**
- * Body of `POST /api/media/import`: copies a sound from a search result into the media
- * library. Only `https://www.myinstants.com/media/sounds/<file>.mp3` URLs are accepted.
+ * Body of `POST /api/media/import`: copies a web media file into the library.
+ * `kind` defaults to "audio", which only accepts `https://www.myinstants.com/media/sounds/<file>.mp3`
+ * URLs (the historical behaviour). "image"/"video" accept public https file URLs from the web
+ * search results and store them with the content type the host reports.
  */
 export const ImportMediaRequest = Schema.Struct({
   url: Schema.String.check(Schema.isMaxLength(2048)),
   /** Display name for the library. Defaults to the file name. */
   name: Schema.optionalKey(Text(200)),
+  kind: Schema.optionalKey(Schema.Literals(["audio", "image", "video"])),
 });
 export type ImportMediaRequest = typeof ImportMediaRequest.Type;
 
 /** Body of `PATCH /api/media/:id`. */
 export const RenameMediaRequest = Schema.Struct({
-  /** New display name. The file and its URL don't change, so rules that use it keep working. */
+  /** New display name. The stored file is renamed to match, and rules that used the old URL are updated. */
   name: NonEmptyText(200),
 });
 export type RenameMediaRequest = typeof RenameMediaRequest.Type;

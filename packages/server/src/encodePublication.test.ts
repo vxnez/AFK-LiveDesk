@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import type { LiveEvent } from "@tiklive/contracts";
+import type { LiveEvent } from "@afklivedesk/contracts";
 import { makePublicationEncoder } from "./encodePublication.ts";
 import type { SessionMessage } from "./Session.ts";
 

@@ -2,8 +2,8 @@
  * Shares one Session per streamer between everything that needs it, starting
  * sessions on first use and stopping them after they've been unused for a while.
  */
-import type { FiredAction, LiveEvent, SessionStatus } from "@tiklive/contracts";
-import type { TikTokWeb } from "@tiklive/core";
+import type { FiredAction, LiveEvent, SessionStatus } from "@afklivedesk/contracts";
+import type { TikTokWeb } from "@afklivedesk/core";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -36,7 +36,7 @@ export class SessionManager extends Context.Service<
     readonly unwatch: (username: string) => Effect.Effect<void>;
     readonly list: Effect.Effect<ReadonlyArray<SessionInfo>>;
   }
->()("@tiklive/server/SessionManager") {}
+>()("@afklivedesk/server/SessionManager") {}
 
 export interface SessionManagerOptions {
   /** How long a session stays connected after its last subscriber leaves. Default 60 seconds. */

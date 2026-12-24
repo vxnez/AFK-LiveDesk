@@ -7,11 +7,14 @@ mod hud;
 mod localhttp;
 mod server;
 mod shortcuts;
+mod startup;
 pub mod tiktok_rtmp;
-mod updates;
+pub mod updates;
 
 use crate::server::ServerBootState;
 use crate::tiktok_rtmp::TikTokLiveState;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Mutex;
 
 use tauri::{ 
@@ -20,8 +23,11 @@ use tauri::{
 use tauri_plugin_global_shortcut::{Shortcut, ShortcutState};
 
 /// Desktop default port. 8090 keeps the sidecar clear of the CLI server's 8080
-/// (set TIKLIVE_DESKTOP_PORT to change).
+/// (set AFKLIVEDESK_DESKTOP_PORT to change).
 pub const DEFAULT_PORT: u16 = 8090;
+
+/// How long HUD geometry changes wait before being written to disk.
+pub const HUD_SAVE_DEBOUNCE_MS: u64 = 300;
 
 pub struct DesktopState {
     pub port: u16,
@@ -42,13 +48,36 @@ pub struct DesktopState {
     pub minimize_epoch: Mutex<u64>,
     /// Server boot diagnostics state.
     pub boot_state: server::ServerBootState,
+    /// Set only for an explicit full exit (tray Salir or updater). Closing the dashboard
+    /// hides it to the tray while this stays false.
+    pub exiting: AtomicBool,
+    /// True while a boot thread is starting the sidecar; prevents overlapping boots.
+    pub booting: AtomicBool,
+    /// Windows Job Object that terminates the sidecar and its children if this shell dies.
+    sidecar_job: Mutex<Option<process_job::JobHandle>>,
+    /// Generation of the latest HUD geometry change; the debounce worker skips stale saves.
+    hud_save_epoch: AtomicU64,
+    /// Sender to the single HUD settings saver thread (debounced disk writes).
+    hud_save_tx: Mutex<Option<mpsc::Sender<u64>>>,
+    /// Sender to the single soundboard shortcut worker thread.
+    shortcut_tx: Mutex<Option<mpsc::Sender<(u16, String)>>>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Content filters for what event types appear in the HUD.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HudFilters {
+    /// Platforms connected right now. Missing in older configs, so it defaults to on.
+    #[serde(default = "default_true")]
+    pub platforms: bool,
     pub viewers: bool,
+    /// Like totals. Missing in older configs, so it defaults to on.
+    #[serde(default = "default_true")]
+    pub likes: bool,
     pub chat: bool,
     pub gifts: bool,
     pub follows: bool,
@@ -60,7 +89,9 @@ pub struct HudFilters {
 impl Default for HudFilters {
     fn default() -> Self {
         Self {
+            platforms: true,
             viewers: true,
+            likes: true,
             chat: true,
             gifts: true,
             follows: true,
@@ -138,9 +169,24 @@ impl Default for HudSettings {
 }
 
 pub fn run() {
+    // Before anything can panic away silently (release has no console): log to file and show
+    // a dialog on any panic, then refuse to continue without the webview runtime prerequisites.
+    startup::install();
+    startup::log(&format!(
+        "arranque v{} [{}] exe={}",
+        env!("CARGO_PKG_VERSION"),
+        if cfg!(debug_assertions) { "dev" } else { "release" },
+        std::env::current_exe()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|_| "desconocida".to_string())
+    ));
+    if let Err(problem) = startup::check_prerequisites() {
+        startup::fatal(&problem);
+    }
+
     configure_webview2_audio();
 
-    let port = std::env::var("TIKLIVE_DESKTOP_PORT")
+    let port = std::env::var("AFKLIVEDESK_DESKTOP_PORT")
         .ok()
         .and_then(|value| value.trim().parse::<u16>().ok())
         .unwrap_or(DEFAULT_PORT);
@@ -155,14 +201,19 @@ pub fn run() {
         hud_visible_before_auto: Mutex::new(None),
         minimize_epoch: Mutex::new(0),
         boot_state: ServerBootState::default(),
+        exiting: AtomicBool::new(false),
+        booting: AtomicBool::new(false),
+        sidecar_job: Mutex::new(process_job::create_kill_on_close()),
+        hud_save_epoch: AtomicU64::new(0),
+        hud_save_tx: Mutex::new(None),
+        shortcut_tx: Mutex::new(None),
     };
 
-    tauri::Builder::default()
+    let built = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            // The shortcut or a second launch lands here while the original process
+            // may be hidden in the tray, minimized, or rebuilt after being closed.
+            show_main_window(app);
         }))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -183,9 +234,18 @@ pub fn run() {
                     let Some(pad_id) = pad_id else { return };
                     // Use the actual port the server bound to (after fallback)
                     let port = app.state::<DesktopState>().actual_port.lock().ok().and_then(|p| *p).unwrap_or(app.state::<DesktopState>().port);
-                    std::thread::spawn(move || {
-                        let _ = localhttp::play_pad(port, &pad_id);
-                    });
+                    // Queue the request for the single worker thread: no thread or blocking
+                    // HTTP call is created per key press.
+                    let queued = app
+                        .state::<DesktopState>()
+                        .shortcut_tx
+                        .lock()
+                        .ok()
+                        .and_then(|slot| slot.as_ref().map(|tx| tx.send((port, pad_id)).is_ok()))
+                        .unwrap_or(false);
+                    if !queued {
+                        startup::log("aviso: no se pudo encolar el pad del atajo global");
+                    }
                 })
                 .build(),
         )
@@ -195,6 +255,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             updates::install_update_package,
             updates::open_installer_folder,
+            updates::open_external,
             audio::audio_play,
             audio::audio_skip,
             audio::audio_clear,
@@ -237,6 +298,8 @@ pub fn run() {
             tiktok_rtmp::tiktok_check_eligibility,
             tiktok_rtmp::tiktok_start_stream,
             tiktok_rtmp::tiktok_stop_stream,
+            tiktok_rtmp::tiktok_pause_stream,
+            tiktok_rtmp::tiktok_resume_stream,
             tiktok_rtmp::tiktok_update_stream,
             tiktok_rtmp::tiktok_qr_start,
             tiktok_rtmp::tiktok_qr_poll,
@@ -247,10 +310,30 @@ pub fn run() {
             tiktok_rtmp::tiktok_golive_diagnostics,
             tiktok_rtmp::tiktok_sdk_status,
             tiktok_rtmp::tiktok_sdk_sync,
+            tiktok_rtmp::tiktok_safety_status,
+            tiktok_rtmp::tiktok_room_topics,
+            tiktok_rtmp::tiktok_search_games,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
             build_tray(&handle);
+
+            // Single long-lived workers: HUD geometry saves are debounced here instead of
+            // writing the config file on every window Moved/Resized event, and global
+            // shortcuts are served over HTTP by one thread instead of spawning one per press.
+            let (hud_save_tx, hud_save_rx) = mpsc::channel::<u64>();
+            spawn_hud_save_worker(handle.clone(), hud_save_rx);
+            let (shortcut_tx, shortcut_rx) = mpsc::channel::<(u16, String)>();
+            spawn_shortcut_worker(shortcut_rx);
+            {
+                let state = app.state::<DesktopState>();
+                if let Ok(mut slot) = state.hud_save_tx.lock() {
+                    *slot = Some(hud_save_tx);
+                };
+                if let Ok(mut slot) = state.shortcut_tx.lock() {
+                    *slot = Some(shortcut_tx);
+                };
+            }
 
             // Reopen the output device remembered from the last run. The worker already
             // holds the system default, so this only swaps the stream when the user had
@@ -267,7 +350,7 @@ pub fn run() {
 
             // Boot off the main thread: spawn the sidecar with port fallback, wait for /api/health,
             // then open the dashboard window and sync the soundboard shortcuts.
-            std::thread::spawn(move || boot(handle, port));
+            spawn_boot(handle, port);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -276,24 +359,32 @@ pub fn run() {
             // pixels, but the settings (and every set_position/set_size call) are logical,
             // so they are converted here or the overlay would drift on scaled displays.
             if label == "hud-overlay" {
-                if let WindowEvent::Moved(position) = event {
-                    let app = window.app_handle();
-                    let scale = window.scale_factor().unwrap_or(1.0);
-                    let logical = position.to_logical(scale);
-                    let state = app.state::<DesktopState>();
-                    let mut hud = state.hud.lock().unwrap();
-                    hud.x = logical.x;
-                    hud.y = logical.y;
-                    save_hud_settings(&app, &hud);
-                } else if let WindowEvent::Resized(size) = event {
-                    let app = window.app_handle();
-                    let scale = window.scale_factor().unwrap_or(1.0);
-                    let logical = size.to_logical::<f64>(scale);
-                    let state = app.state::<DesktopState>();
-                    let mut hud = state.hud.lock().unwrap();
-                    hud.width = logical.width;
-                    hud.height = logical.height;
-                    save_hud_settings(&app, &hud);
+                let app = window.app_handle();
+                match event {
+                    WindowEvent::Moved(position) => {
+                        let scale = window.scale_factor().unwrap_or(1.0);
+                        let logical = position.to_logical(scale);
+                        {
+                            let state = app.state::<DesktopState>();
+                            let mut hud = state.hud.lock().unwrap();
+                            hud.x = logical.x;
+                            hud.y = logical.y;
+                        }
+                        schedule_hud_save(app);
+                    }
+                    WindowEvent::Resized(size) => {
+                        let scale = window.scale_factor().unwrap_or(1.0);
+                        let logical = size.to_logical::<f64>(scale);
+                        {
+                            let state = app.state::<DesktopState>();
+                            let mut hud = state.hud.lock().unwrap();
+                            hud.width = logical.width;
+                            hud.height = logical.height;
+                        }
+                        schedule_hud_save(app);
+                    }
+                    WindowEvent::CloseRequested { .. } => flush_hud_settings(app),
+                    _ => {}
                 }
                 return;
             }
@@ -316,6 +407,17 @@ pub fn run() {
                         }
                     }
                     WindowEvent::Focused(true) => on_main_restored(window),
+                    WindowEvent::CloseRequested { api, .. } => {
+                        let app = window.app_handle();
+                        let exiting = app.state::<DesktopState>().exiting.load(Ordering::SeqCst);
+                        if !exiting {
+                            // X / Alt+F4 hides the dashboard to the tray instead of
+                            // killing the sidecar and the global shortcuts.
+                            api.prevent_close();
+                            let _ = window.hide();
+                            flush_hud_settings(&app);
+                        }
+                    }
                     WindowEvent::Destroyed => {
                         // The dashboard is gone: no ffmpeg copy relay may outlive it.
                         // shutdown_relays kills and reaps both children (no-op when
@@ -327,12 +429,40 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
-        .expect("error while building tiklive desktop")
-        .run(|app, event| match event {
-            RunEvent::ExitRequested { .. } | RunEvent::Exit => stop_sidecar(app),
-            _ => {}
-        });
+        .build(tauri::generate_context!());
+    // A build failure used to panic into the void (GUI subsystem, no console). Now it is
+    // logged and surfaced: on a clean PC this is where a missing WebView2 runtime lands.
+    let app = match built {
+        Ok(app) => app,
+        Err(error) => startup::fatal(&format!(
+            "No se pudo crear la interfaz de AFK LiveDesk: {error}.\n\n\
+             Si menciona WebView2, instala el runtime desde \
+             https://developer.microsoft.com/microsoft-edge/webview2/ y vuelve a abrir la app.\n\
+             Registro de arranque: {}",
+            startup::log_path().display()
+        )),
+    };
+    app.run(|app, event| match event {
+        RunEvent::ExitRequested { api, code, .. } => {
+            let exiting = app.state::<DesktopState>().exiting.load(Ordering::SeqCst);
+            if code.is_none() && !exiting {
+                // Closing the last window must not tear down the tray-resident app.
+                api.prevent_exit();
+                return;
+            }
+            app.state::<DesktopState>()
+                .exiting
+                .store(true, Ordering::SeqCst);
+            stop_sidecar(app);
+        }
+        RunEvent::Exit => {
+            app.state::<DesktopState>()
+                .exiting
+                .store(true, Ordering::SeqCst);
+            stop_sidecar(app);
+        }
+        _ => {}
+    });
 }
 
 /// WebView2 blocks autoplay until the page receives a click. The hidden audio player never
@@ -341,11 +471,7 @@ pub fn run() {
 fn configure_webview2_audio() {
     #[cfg(target_os = "windows")]
     {
-        const FLAGS: [&str; 3] = [
-            "--autoplay-policy=no-user-gesture-required",
-            "--disable-background-timer-throttling",
-            "--disable-renderer-backgrounding",
-        ];
+        const FLAGS: [&str; 1] = ["--autoplay-policy=no-user-gesture-required"];
         let current = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
         let mut args: Vec<&str> = current.split_whitespace().collect();
         for flag in FLAGS {
@@ -357,11 +483,24 @@ fn configure_webview2_audio() {
     }
 }
 
+/// Starts a boot thread unless one is already running. Returns false when skipped.
+fn spawn_boot(app: tauri::AppHandle, port: u16) -> bool {
+    let state = app.state::<DesktopState>();
+    if state.booting.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    std::thread::spawn(move || {
+        boot(app.clone(), port);
+        app.state::<DesktopState>().booting.store(false, Ordering::SeqCst);
+    });
+    true
+}
+
 fn boot(app: tauri::AppHandle, port: u16) {
     let data_dir = app
         .path()
         .app_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("tiklive-desktop"));
+        .unwrap_or_else(|_| std::env::temp_dir().join("afklivedesk-desktop"));
     let _ = std::fs::create_dir_all(&data_dir);
 
     let state = app.state::<DesktopState>();
@@ -369,6 +508,15 @@ fn boot(app: tauri::AppHandle, port: u16) {
 
     // Start the sidecar with port fallback
     let started = server::start_with_fallback(&app, port, &data_dir, boot_state).and_then(|(child, actual_port)| {
+        // The Job Object keeps the sidecar (and the ffmpeg relays it spawns) from
+        // outliving a crashed or force-closed shell.
+        if let Ok(job) = state.sidecar_job.lock() {
+            if let Some(job) = job.as_ref() {
+                if !process_job::assign(&child, job) {
+                    startup::log("aviso: no se pudo asociar el sidecar al Job Object");
+                }
+            }
+        }
         // Store the actual port for later use (shortcuts, etc.)
         if let Ok(mut p) = state.actual_port.lock() {
             *p = Some(actual_port);
@@ -376,13 +524,19 @@ fn boot(app: tauri::AppHandle, port: u16) {
         app.state::<DesktopState>()
             .child
             .lock()
-            .map(|mut slot| *slot = Some(child))
+            .map(|mut slot| {
+                if let Some(mut previous) = slot.take() {
+                    let _ = previous.kill();
+                    let _ = previous.wait();
+                }
+                *slot = Some(child);
+            })
             .map_err(|e| e.to_string())
     });
     
     if let Err(error) = started {
         boot_state.set_error(error.clone());
-        eprintln!("tiklive: could not start the local server: {error}");
+        eprintln!("afklivedesk: could not start the local server: {error}");
         return;
     }
 
@@ -392,7 +546,7 @@ fn boot(app: tauri::AppHandle, port: u16) {
     if !healthy {
         let error = format!("the local server did not become healthy on port {actual_port}");
         boot_state.set_error(error.clone());
-        eprintln!("tiklive: {error}");
+        eprintln!("afklivedesk: {error}");
         return;
     }
     
@@ -401,7 +555,7 @@ fn boot(app: tauri::AppHandle, port: u16) {
     // The HUD overlay needs the real port, so it is created once the server answers.
     let hud_settings = app.state::<DesktopState>().hud.lock().unwrap().clone();
     if let Err(error) = hud::configure_hud_window(&app, &hud_settings, actual_port) {
-        eprintln!("tiklive: could not create the HUD window: {error}");
+        eprintln!("afklivedesk: could not create the HUD window: {error}");
     }
 
     // The dashboard itself only shows what the server queues. The hidden player is the
@@ -411,12 +565,12 @@ fn boot(app: tauri::AppHandle, port: u16) {
         "http://127.0.0.1:{actual_port}/overlays/actions.html?app=1&visuals=0&obs=0&sounds=1&speech=1"
     );
     if let Err(error) = open_player(&app, &player_url) {
-        eprintln!("tiklive: could not open the audio player window: {error}");
+        eprintln!("afklivedesk: could not open the audio player window: {error}");
     }
 
     let url = format!("http://127.0.0.1:{actual_port}/multichat.html");
     if let Err(error) = show_dashboard(&app, &url) {
-        eprintln!("tiklive: could not open the dashboard window: {error}");
+        eprintln!("afklivedesk: could not open the dashboard window: {error}");
     }
 
     // Initial sync, then keep pads fresh without stealing focus from a game: refresh is
@@ -431,7 +585,7 @@ fn boot(app: tauri::AppHandle, port: u16) {
 
 fn build_tray(app: &tauri::AppHandle) {
     use tauri::menu::{Menu, MenuItem};
-    use tauri::tray::TrayIconBuilder;
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
     let open = MenuItem::with_id(app, "open", "Abrir panel", true, None::<&str>).unwrap();
     let refresh = MenuItem::with_id(app, "refresh", "Recargar atajos", true, None::<&str>).unwrap();
@@ -441,7 +595,18 @@ fn build_tray(app: &tauri::AppHandle) {
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
+        .show_menu_on_left_click(false)
         .tooltip("AFK LiveDesk")
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        })
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => show_main_window(app),
             "refresh" => shortcuts::refresh_shortcuts(app),
@@ -457,7 +622,7 @@ fn build_tray(app: &tauri::AppHandle) {
                     let _ = hud::hide_hud_window(app);
                 }
             }
-            "quit" => app.exit(0),
+            "quit" => request_app_exit(app),
             _ => {}
         });
     if let Some(icon) = app.default_window_icon() {
@@ -591,7 +756,10 @@ fn on_main_minimized(app: &tauri::AppHandle) {
 
 /// The main window is back: the HUD that came up automatically goes down with it.
 fn on_main_restored(window: &tauri::Window) {
-    let app = window.app_handle();
+    restore_hud_after_main_restore(window.app_handle());
+}
+
+fn restore_hud_after_main_restore(app: &tauri::AppHandle) {
     // Any pending minimize check is now stale.
     bump_minimize_epoch(app);
     let auto_shown = app
@@ -622,25 +790,54 @@ fn on_main_restored(window: &tauri::Window) {
     }
 }
 
-fn show_main_window(app: &tauri::AppHandle) {
+/// Shows, unminimizes and focuses the dashboard; rebuilds it if it no longer exists.
+/// Used by the single-instance callback, the tray icon click and the tray menu.
+fn restore_main_window(app: &tauri::AppHandle) -> Result<(), String> {
+    restore_hud_after_main_restore(app);
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
+        window
+            .show()
+            .map_err(|e| format!("could not show the dashboard window: {e}"))?;
         let _ = window.unminimize();
-        let _ = window.set_focus();
-        return;
+        window
+            .set_focus()
+            .map_err(|e| format!("could not focus the dashboard window: {e}"))?;
+        return Ok(());
     }
     // The window was closed to the tray; rebuild it against the running sidecar.
-    let port = app.state::<DesktopState>().actual_port.lock().ok().and_then(|p| *p).unwrap_or(app.state::<DesktopState>().port);
+    let state = app.state::<DesktopState>();
+    let port = state
+        .actual_port
+        .lock()
+        .ok()
+        .and_then(|p| *p)
+        .unwrap_or(state.port);
     let url = format!("http://127.0.0.1:{port}/multichat.html");
-    let _ = show_dashboard(app, &url);
+    show_dashboard(app, &url)
+}
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Err(error) = restore_main_window(app) {
+        startup::log(&format!("no se pudo restaurar la ventana principal: {error}"));
+    }
+}
+
+/// Explicit full exit: closes the tray-resident app and lets cleanup stop the sidecar.
+pub(crate) fn request_app_exit(app: &tauri::AppHandle) {
+    app.state::<DesktopState>()
+        .exiting
+        .store(true, Ordering::SeqCst);
+    app.exit(0);
 }
 
 /// Terminates the sidecar once from any exit path. The compiled Bun server (or the
 /// `bun` dev process) does not need a graceful handshake here: it flushes stores on
 /// SIGTERM-like shutdown and pre-import snapshots keep user data safe.
 fn stop_sidecar(app: &tauri::AppHandle) {
+    flush_hud_settings(app);
     // Release the game's keys first so nothing fires while the server goes down.
     shortcuts::unregister_all(app);
+    app.state::<TikTokLiveState>().shutdown_relays();
     let child = app
         .state::<DesktopState>()
         .child
@@ -656,6 +853,71 @@ fn stop_sidecar(app: &tauri::AppHandle) {
 /// Saves HUD settings to the app config directory.
 fn save_hud_settings(app: &tauri::AppHandle, settings: &HudSettings) {
     let _ = hud::save_settings(app, settings);
+}
+
+/// Queues a debounced save of the current HUD settings. Geometry events arrive in
+/// bursts while dragging or resizing, so only the last state after the quiet period
+/// (HUD_SAVE_DEBOUNCE_MS) reaches disk.
+fn schedule_hud_save(app: &tauri::AppHandle) {
+    let state = app.state::<DesktopState>();
+    let epoch = state.hud_save_epoch.fetch_add(1, Ordering::SeqCst) + 1;
+    let queued = state
+        .hud_save_tx
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|tx| tx.send(epoch).is_ok()))
+        .unwrap_or(false);
+    if !queued {
+        // Worker not available: never lose the change.
+        save_hud_snapshot(app, None);
+    }
+}
+
+/// Writes the latest HUD settings immediately and invalidates any pending debounce.
+pub(crate) fn flush_hud_settings(app: &tauri::AppHandle) {
+    let state = app.state::<DesktopState>();
+    state.hud_save_epoch.fetch_add(1, Ordering::SeqCst);
+    save_hud_snapshot(app, None);
+}
+
+fn save_hud_snapshot(app: &tauri::AppHandle, expected_epoch: Option<u64>) {
+    let state = app.state::<DesktopState>();
+    if let Some(expected) = expected_epoch {
+        if state.hud_save_epoch.load(Ordering::SeqCst) != expected {
+            return;
+        }
+    }
+    let settings = state.hud.lock().ok().map(|hud| hud.clone());
+    if let Some(settings) = settings {
+        save_hud_settings(app, &settings);
+    }
+}
+
+fn spawn_hud_save_worker(app: tauri::AppHandle, rx: mpsc::Receiver<u64>) {
+    std::thread::spawn(move || loop {
+        let Ok(mut epoch) = rx.recv() else { break };
+        loop {
+            match rx.recv_timeout(std::time::Duration::from_millis(HUD_SAVE_DEBOUNCE_MS)) {
+                Ok(next) => epoch = next,
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => {
+                    save_hud_snapshot(&app, Some(epoch));
+                    return;
+                }
+            }
+        }
+        save_hud_snapshot(&app, Some(epoch));
+    });
+}
+
+fn spawn_shortcut_worker(rx: mpsc::Receiver<(u16, String)>) {
+    std::thread::spawn(move || {
+        while let Ok((port, pad_id)) = rx.recv() {
+            if let Err(error) = localhttp::play_pad(port, &pad_id) {
+                eprintln!("afklivedesk: shortcut soundboard request failed: {error}");
+            }
+        }
+    });
 }
 
 /// Server boot status response for the frontend loading screen.
@@ -702,6 +964,9 @@ fn get_server_port(app: tauri::AppHandle) -> u16 {
 #[tauri::command]
 fn retry_server_start(app: tauri::AppHandle) -> Result<(), String> {
     let state = app.state::<DesktopState>();
+    if state.booting.load(Ordering::SeqCst) {
+        return Err("server is already starting".to_string());
+    }
     let port = state.port;
     let boot_state = &state.boot_state;
     
@@ -727,9 +992,82 @@ fn retry_server_start(app: tauri::AppHandle) -> Result<(), String> {
     
     // Spawn new boot thread
     let handle = app.app_handle().clone();
-    std::thread::spawn(move || boot(handle, port));
+    if !spawn_boot(handle, port) {
+        return Err("server is already starting".to_string());
+    }
     
     Ok(())
+}
+
+/// Windows Job Object with KILL_ON_JOB_CLOSE: the OS closes the handle when this
+/// process terminates for any reason (normal exit, panic, Task Manager), and kills
+/// the sidecar plus every child it inherited into the job.
+mod process_job {
+    #[cfg(target_os = "windows")]
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
+
+    #[cfg(target_os = "windows")]
+    pub struct JobHandle(isize);
+
+    #[cfg(not(target_os = "windows"))]
+    pub struct JobHandle;
+
+    #[cfg(target_os = "windows")]
+    pub fn create_kill_on_close() -> Option<JobHandle> {
+        use std::ffi::c_void;
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::JobObjects::{
+            CreateJobObjectW, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JobObjectExtendedLimitInformation,
+        };
+        unsafe {
+            let raw = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if raw.is_null() {
+                return None;
+            }
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok = SetInformationJobObject(
+                raw,
+                JobObjectExtendedLimitInformation,
+                &limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION as *const c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            if ok == 0 {
+                CloseHandle(raw);
+                return None;
+            }
+            Some(JobHandle(raw as isize))
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn create_kill_on_close() -> Option<JobHandle> {
+        None
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn assign(child: &Child, job: &JobHandle) -> bool {
+        use windows_sys::Win32::Foundation::HANDLE;
+        use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+        unsafe { AssignProcessToJobObject(job.0 as HANDLE, child.as_raw_handle() as HANDLE) != 0 }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn assign(_child: &Child, _job: &JobHandle) -> bool {
+        true
+    }
+
+    #[cfg(target_os = "windows")]
+    impl Drop for JobHandle {
+        fn drop(&mut self) {
+            use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+            unsafe {
+                CloseHandle(self.0 as HANDLE);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -737,7 +1075,7 @@ mod tests {
     use super::*;
 
     /// The ACL of the desktop app. A command missing here is rejected by Tauri v2.
-    const PERMISSIONS: &str = include_str!("../permissions/tiklive.toml");
+    const PERMISSIONS: &str = include_str!("../permissions/afklivedesk.toml");
     /// The source of this file, used to check the invoke handler registration.
     const LIB_SOURCE: &str = include_str!("lib.rs");
 
@@ -775,14 +1113,14 @@ mod tests {
         for command in HUD_COMMANDS {
             assert!(
                 PERMISSIONS.contains(&format!("\"{command}\"")),
-                "the HUD command {command} is not authorized in permissions/tiklive.toml"
+                "the HUD command {command} is not authorized in permissions/afklivedesk.toml"
             );
         }
     }
 
     #[test]
     fn permissions_define_the_app_and_the_default_set() {
-        assert!(PERMISSIONS.contains("identifier = \"allow-tiklive-app\""));
+        assert!(PERMISSIONS.contains("identifier = \"allow-afklivedesk-app\""));
         assert!(PERMISSIONS.contains("identifier = \"default\""));
     }
 
@@ -798,10 +1136,14 @@ mod tests {
 
     #[test]
     fn update_commands_are_registered_and_allowed() {
-        for command in ["install_update_package", "open_installer_folder"] {
+        for command in [
+            "install_update_package",
+            "open_installer_folder",
+            "open_external",
+        ] {
             assert!(
                 PERMISSIONS.contains(&format!("\"{command}\"")),
-                "the update command {command} is not authorized in permissions/tiklive.toml"
+                "the update command {command} is not authorized in permissions/afklivedesk.toml"
             );
             assert!(
                 LIB_SOURCE.contains(&format!("updates::{command},")),
@@ -815,6 +1157,7 @@ mod tests {
     /// Phase 5: the three extra login methods (QR, LIVE Studio import, native
     /// browser window) add commands that must be wired like the Phase 3 ones.
     /// The SDK cache commands (status/sync) join the same registration contract.
+    const TIKTOK_CATALOG_COMMANDS: [&str; 2] = ["tiktok_room_topics", "tiktok_search_games"];
     const TIKTOK_LOGIN_COMMANDS: [&str; 9] = [
         "tiktok_qr_start",
         "tiktok_qr_poll",
@@ -833,10 +1176,14 @@ mod tests {
             "tiktok_check_eligibility",
             "tiktok_start_stream",
             "tiktok_stop_stream",
+            "tiktok_pause_stream",
+            "tiktok_resume_stream",
             "tiktok_update_stream",
+            "tiktok_safety_status",
         ]
         .into_iter()
         .chain(TIKTOK_LOGIN_COMMANDS)
+        .chain(TIKTOK_CATALOG_COMMANDS)
         {
             assert!(
                 LIB_SOURCE.contains(&format!("tiktok_rtmp::{command},")),
@@ -854,10 +1201,14 @@ mod tests {
             "tiktok_check_eligibility",
             "tiktok_start_stream",
             "tiktok_stop_stream",
+            "tiktok_pause_stream",
+            "tiktok_resume_stream",
             "tiktok_update_stream",
+            "tiktok_safety_status",
         ]
         .into_iter()
         .chain(TIKTOK_LOGIN_COMMANDS)
+        .chain(TIKTOK_CATALOG_COMMANDS)
         {
             let quoted = format!("\"{command}\",");
             let occurrences = PERMISSIONS.matches(&quoted).count();
@@ -877,6 +1228,45 @@ mod tests {
         assert!(LIB_SOURCE.contains("shutdown_relays()"));
     }
 
+    /// Launching the shortcut again, left-clicking the tray icon and choosing
+    /// "Abrir panel" must all reach the same restore path; closing the dashboard hides
+    /// it to the tray unless an explicit full exit is in progress.
+    #[test]
+    fn single_instance_tray_and_close_to_tray_share_restore() {
+        assert!(LIB_SOURCE.contains("show_main_window(app);"));
+        assert!(LIB_SOURCE.contains(".show_menu_on_left_click(false)"));
+        assert!(LIB_SOURCE.contains("TrayIconEvent::Click"));
+        assert!(LIB_SOURCE.contains("button: MouseButton::Left"));
+        assert!(LIB_SOURCE.contains("button_state: MouseButtonState::Up"));
+        assert!(LIB_SOURCE.contains("WindowEvent::CloseRequested { api, .. }"));
+        assert!(LIB_SOURCE.contains("api.prevent_close();"));
+        assert!(LIB_SOURCE.contains("window.hide()"));
+        assert!(LIB_SOURCE.contains("fn restore_main_window("));
+        assert!(LIB_SOURCE.contains("show_dashboard(app, &url)"));
+    }
+
+    /// Tray Salir and the updater must be full exits; closing the last window must
+    /// not silently quit the tray-resident process.
+    #[test]
+    fn explicit_exit_paths_clean_up_sidecar_and_relays() {
+        assert!(LIB_SOURCE.contains("pub(crate) fn request_app_exit("));
+        assert!(LIB_SOURCE.contains("\"quit\" => request_app_exit(app)"));
+        assert!(LIB_SOURCE.contains("code.is_none() && !exiting"));
+        assert!(LIB_SOURCE.contains("api.prevent_exit();"));
+        assert!(LIB_SOURCE.contains("app.state::<TikTokLiveState>().shutdown_relays();"));
+        assert!(!LIB_SOURCE.contains("\"quit\" => app.exit(0)"));
+        let updates = include_str!("updates.rs");
+        assert!(updates.contains("crate::request_app_exit(&app)"));
+        assert!(!updates.contains("app.exit(0)"));
+    }
+
+    /// A crashed shell must not orphan the Bun server or its relays on Windows.
+    #[test]
+    fn sidecar_is_bound_to_kill_on_close_job() {
+        assert!(LIB_SOURCE.contains("JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE"));
+        assert!(LIB_SOURCE.contains("process_job::assign(&child, job)"));
+    }
+
     #[test]
     fn hud_config_lives_in_its_own_file() {
         assert!(hud::HUD_SETTINGS_FILE.ends_with("hud-config.json"));
@@ -890,7 +1280,9 @@ mod tests {
         assert!(settings.always_on_top);
         assert!(!settings.click_through);
         assert_eq!(settings.opacity, 0.85);
+        assert!(settings.filters.platforms);
         assert!(settings.filters.viewers);
+        assert!(settings.filters.likes);
         assert!(settings.filters.chat);
         assert!(settings.filters.gifts);
         assert!(settings.filters.follows);
@@ -903,5 +1295,23 @@ mod tests {
     fn minimize_debounce_is_short() {
         assert!(hud::MINIMIZE_DEBOUNCE_MS <= 500);
         assert!(hud::MINIMIZE_DEBOUNCE_MS >= 50);
+    }
+
+    /// Bug 3 contract: the release exe must never fail silently on a clean PC. The panic
+    /// hook goes first, the runtime prerequisites are checked before any window is built,
+    /// and a builder failure ends in startup::fatal (dialog + log), not a bare expect.
+    #[test]
+    fn startup_diagnostics_wrap_the_boot() {
+        assert!(LIB_SOURCE.contains("startup::install()"), "panic hook must be installed first");
+        assert!(
+            LIB_SOURCE.contains("startup::check_prerequisites()"),
+            "WebView2/VC++ prerequisites must be checked before building the UI"
+        );
+        assert!(LIB_SOURCE.contains("startup::fatal("), "builder errors must surface, not panic");
+        assert!(
+            !LIB_SOURCE.contains(".expect(\"error while building"),
+            "the silent-expect on build is exactly what crashed invisibly on other machines"
+        );
+        assert!(startup::STARTUP_LOG_NAME.ends_with(".log"));
     }
 }

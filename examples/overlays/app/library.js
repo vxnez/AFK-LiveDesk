@@ -1,9 +1,9 @@
 /**
  * Biblioteca de medios nativa de Multichat (vista data-panel="media").
- * Modulo ES: reutiliza los helpers puros de media.js y record.js (los mismos de la pagina
- * legacy) y pinta su UI dentro de #media-shell. multichat.js emite "multichat:view" al abrir
- * una vista; aqui solo se carga la biblioteca cuando se abre "media".
- * Endpointes: GET/PATCH/DELETE /api/media, POST /api/media (subida raw), POST /api/media/import,
+ * Modulo ES: reutiliza los helpers puros de media.js y record.js y pinta su UI dentro de
+ * #media-shell. multichat.js emite "multichat:view" al abrir una vista; la biblioteca solo
+ * se carga cuando se abre "media".
+ * Endpointes: GET/PATCH/DELETE /api/media (GET incluye directory), POST /api/media (subida raw), POST /api/media/import,
  * GET /api/sounds/search (MyInstants), GET /api/rules (uso en acciones, para avisos de borrado).
  */
 import { ACCEPT, cleanName, filterItems, formatDate, formatSize, usageByUrl } from "/app/media.js";
@@ -26,7 +26,7 @@ import {
 const shell = document.getElementById("media-shell");
 if (shell) {
   const params = new URLSearchParams(location.search);
-  const TOKEN = params.get("token") || sessionStorage.getItem("tiklive.token") || "";
+  const TOKEN = params.get("token") || sessionStorage.getItem("afklivedesk.token") || "";
   const $ = (id) => document.getElementById(id);
 
   function withToken(path) {
@@ -34,10 +34,14 @@ if (shell) {
     return path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN);
   }
 
-  function el(tag, className, text) {
+  function el(tag, className, ...children) {
     const node = document.createElement(tag);
     if (className) node.className = className;
-    if (text !== undefined && text !== null) node.textContent = text;
+    for (const child of children) {
+      if (child === undefined || child === null) continue;
+      if (child instanceof Node) node.appendChild(child);
+      else node.appendChild(document.createTextNode(String(child)));
+    }
     return node;
   }
 
@@ -96,7 +100,36 @@ if (shell) {
     loading: false,
     web: null,
     view: "inicio",
+    directory: "",
+    lastSavedId: "",
+    pick: null,
   };
+
+  const PICK_KEY = "afklivedesk.mediaPick";
+
+  function readPick() {
+    try {
+      const raw = sessionStorage.getItem(PICK_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (!parsed || parsed.kind !== "audio") return null;
+      if (parsed.target !== "rule-intro-url" && parsed.target !== "rule-step-value") return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function clearPick() {
+    state.pick = null;
+    sessionStorage.removeItem(PICK_KEY);
+  }
+
+  function chooseForRule(item) {
+    if (!state.pick || item.kind !== "audio") return;
+    const detail = { target: state.pick.target, url: item.url, name: item.name };
+    clearPick();
+    document.dispatchEvent(new CustomEvent("afklivedesk:media-picked", { detail }));
+  }
 
   const WEB_SUGGESTIONS = ["airhorn", "applause", "bruh", "drumroll", "wow", "sad trombone"];
 
@@ -177,6 +210,103 @@ if (shell) {
     if (document.visibilityState === "hidden") stopPlayback();
   });
 
+  function renderLocation() {
+    const node = $("media-location");
+    if (!node) return;
+    node.textContent = "";
+    if (state.directory) {
+      node.append("Carpeta de destino: ", el("code", null, state.directory), " ");
+      const open = el("button", "btn btn-small", "Abrir carpeta");
+      open.type = "button";
+      open.addEventListener("click", () => void revealFolder());
+      node.appendChild(open);
+    } else {
+      node.textContent = "Carpeta de destino: no disponible (el servidor no usa una carpeta de datos).";
+    }
+  }
+
+  function openExternal(url) {
+    if (!url) return;
+    let target;
+    try {
+      const parsed = new URL(url, location.href);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        toast("Solo se pueden abrir enlaces http o https.", "error");
+        return;
+      }
+      target = parsed.href;
+    } catch {
+      toast("Enlace no válido.", "error");
+      return;
+    }
+    if (window.afklivedeskDesktop && typeof window.afklivedeskDesktop.openExternal === "function") {
+      const pending = window.afklivedeskDesktop.openExternal(target);
+      if (pending && typeof pending.catch === "function") {
+        pending.catch(() => toast("No se pudo abrir el enlace.", "error"));
+      }
+      return;
+    }
+    window.open(target, "_blank", "noopener");
+  }
+
+  async function revealFolder() {
+    try {
+      await api("/api/media/reveal", { method: "POST", body: {} });
+      toast("Carpeta abierta.", "ok");
+    } catch (error) {
+      toast(`No se pudo abrir la carpeta: ${error.message}`, "error");
+    }
+  }
+
+  async function revealItem(item) {
+    try {
+      await api(`/api/media/${encodeURIComponent(item.id)}/reveal`, { method: "POST", body: {} });
+      toast("Carpeta abierta.", "ok");
+    } catch (error) {
+      toast(`No se pudo abrir la carpeta: ${error.message}`, "error");
+    }
+  }
+
+  function mediaSrc(url) {
+    return String(url || "").startsWith("/media/") ? withToken(url) : url;
+  }
+
+  function openPreview(item) {
+    stopPlayback();
+    stopWebPreview();
+    const dialog = document.createElement("dialog");
+    dialog.className = "dialog media-preview-dialog";
+    dialog.setAttribute("aria-label", item.name || "Vista previa");
+    const head = el("div", "media-preview-head");
+    head.appendChild(el("h2", null, item.name || "Vista previa"));
+    const close = el("button", "btn btn-small", "Cerrar");
+    close.type = "button";
+    close.addEventListener("click", () => dialog.close());
+    head.appendChild(close);
+    dialog.appendChild(head);
+    if (item.kind === "video") {
+      const video = el("video", "media-preview-media");
+      video.src = mediaSrc(item.url);
+      video.controls = true;
+      video.autoplay = true;
+      dialog.appendChild(video);
+    } else if (item.kind === "audio") {
+      const audio = el("audio", "media-preview-media");
+      audio.src = mediaSrc(item.url);
+      audio.controls = true;
+      audio.autoplay = true;
+      dialog.appendChild(audio);
+    } else {
+      const image = el("img", "media-preview-media");
+      image.src = mediaSrc(item.url);
+      image.alt = item.name || "";
+      dialog.appendChild(image);
+    }
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
   // ---------- Carga ----------
   async function loadUsage() {
     try {
@@ -195,11 +325,15 @@ if (shell) {
       if (status && !state.loaded) status.textContent = "Cargando biblioteca...";
       const data = await api("/api/media");
       state.items = Array.isArray(data && data.media) ? data.media : [];
+      state.directory = data && typeof data.directory === "string" ? data.directory : "";
+      renderLocation();
       await loadUsage();
       state.loaded = true;
       render();
       if (options && options.highlight) highlight(options.highlight);
     } catch (error) {
+      state.directory = "";
+      renderLocation();
       if (status) status.textContent = `Error al cargar: ${error.message}`;
     } finally {
       state.loading = false;
@@ -235,6 +369,7 @@ if (shell) {
         });
         if (item && item.id) {
           state.items.unshift(item);
+          state.lastSavedId = item.id;
           added += 1;
         }
       } catch (error) {
@@ -259,10 +394,15 @@ if (shell) {
       return;
     }
     try {
-      await api(`/api/media/${encodeURIComponent(item.id)}`, { method: "PATCH", body: { name } });
-      item.name = name;
+      const renamed = await api(`/api/media/${encodeURIComponent(item.id)}`, { method: "PATCH", body: { name } });
+      if (renamed && renamed.id) {
+        const index = state.items.findIndex((candidate) => candidate.id === item.id);
+        if (index >= 0) state.items[index] = renamed;
+      } else {
+        item.name = name;
+      }
       render();
-      toast("Nombre actualizado.", "ok");
+      toast("Nombre y archivo actualizados.", "ok");
     } catch (error) {
       toast(`No se pudo renombrar: ${error.message}`, "error");
       render();
@@ -281,14 +421,72 @@ if (shell) {
     }
   }
 
-  // ---------- MyInstants ----------
-  function webActive() {
-    return Boolean(state.web && (state.web.query || state.web.results.length));
+  // ---------- Búsqueda web (MyInstants · Openverse · Wikimedia Commons) ----------
+  const WEB_TITLES = { audio: "MyInstants", image: "Openverse", video: "Wikimedia Commons" };
+  const WEB_NOTES = {
+    audio: "Escucha un sonido de MyInstants con ▶ e impórtalo. La biblioteca guarda tu propia copia.",
+    image: "Mira una imagen de Openverse con Ver y pulsa Seleccionar para guardarla.",
+    video: "Reproduce un video de Wikimedia Commons con Ver y pulsa Seleccionar para guardarlo. Los clips de más de 25 MB no caben.",
+  };
+  const KIND_SECTIONS = {
+    audio: {
+      title: "Sonidos",
+      obtain: "Graba uno con el micrófono, súbelo o búscalo en MyInstants. Al importarlo queda guardado en tu carpeta.",
+      empty: "Aún no hay sonidos guardados.",
+      saved: "Sonidos guardados",
+    },
+    image: {
+      title: "Imágenes",
+      obtain: "Súbela o búscala en Openverse. Seleccionar la copia a tu carpeta.",
+      empty: "Aún no hay imágenes guardadas.",
+      saved: "Imágenes guardadas",
+    },
+    video: {
+      title: "Videos",
+      obtain: "Súbelo o búscalo en Wikimedia Commons. Seleccionar lo copia a tu carpeta.",
+      empty: "Aún no hay videos guardados.",
+      saved: "Videos guardados",
+    },
+  };
+  const SEARCH_PLACEHOLDERS = {
+    all: "Filtrar por nombre. Enter busca sonidos",
+    sounds: "Filtrar sonidos. Enter busca en MyInstants",
+    images: "Filtrar imágenes. Enter busca en Openverse",
+    videos: "Filtrar videos. Enter busca en Commons",
+  };
+  const WEB_SUGGESTIONS_BY_KIND = {
+    audio: WEB_SUGGESTIONS,
+    image: ["gato", "corazon", "estrella", "fuego", "fiesta"],
+    video: ["gato", "lluvia", "fuego", "oceano", "ciudad"],
+  };
+
+  function kindForFilter() {
+    if (state.filter === "images") return "image";
+    if (state.filter === "videos") return "video";
+    return "audio";
   }
 
-  function resetWebSearch() {
+  function kindsForFilter() {
+    if (state.filter === "sounds") return ["audio"];
+    if (state.filter === "images") return ["image"];
+    if (state.filter === "videos") return ["video"];
+    return ["audio", "image", "video"];
+  }
+
+  function resetWebSearch(kind) {
     const previousAdded = state.web && state.web.added ? state.web.added : new Map();
-    state.web = { query: "", results: [], page: 0, hasMore: false, done: false, loading: false, seq: 0, added: previousAdded, importing: "" };
+    state.web = {
+      query: "",
+      kind: kind === "image" || kind === "video" ? kind : "audio",
+      results: [],
+      page: 0,
+      hasMore: false,
+      done: false,
+      loading: false,
+      seq: 0,
+      added: previousAdded,
+      importing: "",
+    };
   }
 
   async function fetchWebPage(page) {
@@ -299,7 +497,11 @@ if (shell) {
     const seq = s.seq;
     render();
     try {
-      const data = await api(`/api/sounds/search?q=${encodeURIComponent(s.query)}&page=${page}`);
+      const path =
+        s.kind === "audio"
+          ? `/api/sounds/search?q=${encodeURIComponent(s.query)}&page=${page}`
+          : `/api/media/search?type=${s.kind}&q=${encodeURIComponent(s.query)}&page=${page}`;
+      const data = await api(path);
       if (seq !== s.seq || s !== state.web) return;
       const results = Array.isArray(data && data.results) ? data.results : [];
       s.results = page === 1 ? results : s.results.concat(results);
@@ -319,17 +521,59 @@ if (shell) {
     render();
   }
 
-  function searchWeb(query) {
+  function searchWeb(query, kind) {
     const q = String(query || "").trim();
     if (!q) return;
-    resetWebSearch();
+    stopWebPreview();
+    resetWebSearch(kind || kindForFilter());
     state.web.query = q;
     const input = $("media-search");
     if (input) input.value = q;
     void fetchWebPage(1);
   }
 
-  async function importWebSound(result) {
+  // Vista previa de resultados web sin importar: un solo reproductor, compartió canal con la biblioteca.
+  let webAudio = null;
+  let webPlayingUrl = "";
+
+  function stopWebPreview() {
+    if (webAudio) {
+      webAudio.pause();
+      webAudio.src = "";
+      webAudio = null;
+    }
+    webPlayingUrl = "";
+  }
+
+  function toggleWebPreview(result) {
+    if (webPlayingUrl === result.url) {
+      stopWebPreview();
+      render();
+      return;
+    }
+    stopWebPreview();
+    stopPlayback();
+    const audio = new Audio(result.url);
+    webAudio = audio;
+    webPlayingUrl = result.url;
+    audio.onended = () => {
+      if (webAudio === audio) stopWebPreview();
+      render();
+    };
+    audio.onerror = () => {
+      toast("Ese audio no se pudo reproducir aquí. Impórtalo e inténtalo de nuevo.", "error");
+      if (webAudio === audio) stopWebPreview();
+      render();
+    };
+    audio.play().catch(() => {
+      toast("El navegador bloqueó la vista previa. Impórtalo para usarlo.", "error");
+      if (webAudio === audio) stopWebPreview();
+      render();
+    });
+    render();
+  }
+
+  async function importWebMedia(result) {
     const s = state.web;
     if (!s || s.importing) return;
     s.importing = result.url;
@@ -337,14 +581,19 @@ if (shell) {
     try {
       const item = await api("/api/media/import", {
         method: "POST",
-        body: { url: result.url, name: result.title || "" },
+        body: {
+          url: result.url,
+          ...(result.title ? { name: result.title } : {}),
+          ...(s.kind === "audio" ? {} : { kind: s.kind }),
+        },
       });
       if (item && item.id) {
         state.items.unshift(item);
         await loadUsage();
       }
       if (s.added) s.added.set(result.url, true);
-      toast("Sonido importado a tu biblioteca.", "ok");
+      if (item && item.id) state.lastSavedId = item.id;
+      toast("Importado a tu biblioteca.", "ok");
       render();
     } catch (error) {
       toast(`No se pudo importar: ${error.message}`, "error");
@@ -393,52 +642,41 @@ if (shell) {
     const rename = el("button", "media-icon-btn", "Renombrar");
     rename.type = "button";
     rename.title = "Renombrar";
-    rename.addEventListener("click", () => {
-      main.textContent = "";
-      const input = el("input", "input media-rename-input");
-      input.type = "text";
-      input.value = item.name;
-      input.maxLength = 100;
-      input.setAttribute("aria-label", "Nuevo nombre");
-      let canceled = false;
-      const commit = () => {
-        if (canceled) return;
-        canceled = true;
-        void renameItem(item, input.value);
-      };
-      input.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commit();
-        }
-        if (event.key === "Escape") {
-          canceled = true;
-          render();
-        }
+    rename.addEventListener("click", async () => {
+      const next = await window.afkPrompt({
+        title: "Renombrar archivo",
+        message: "Escribe el nuevo nombre para este archivo de la biblioteca.",
+        inputLabel: "Nuevo nombre",
+        input: item.name,
+        confirmLabel: "Renombrar",
+        requiredMessage: "Escribe un nombre para el archivo.",
       });
-      input.addEventListener("blur", commit);
-      main.appendChild(input);
-      input.focus();
-      input.select();
+      if (next !== null) void renameItem(item, next);
     });
     actions.appendChild(rename);
+    if (state.pick) {
+      const use = el("button", "btn btn-small btn-primary", "Usar en la regla");
+      use.type = "button";
+      use.addEventListener("click", () => chooseForRule(item));
+      actions.appendChild(use);
+    }
+    const folder = el("button", "media-icon-btn", "Abrir carpeta");
+    folder.type = "button";
+    folder.title = "Abrir la carpeta donde está guardado";
+    folder.addEventListener("click", () => void revealItem(item));
+    actions.appendChild(folder);
     const remove = el("button", "media-icon-btn media-danger", "Eliminar");
     remove.type = "button";
     remove.title = "Eliminar";
-    remove.addEventListener("click", () => {
-      if (row.querySelector(".media-confirm")) return;
+    remove.addEventListener("click", async () => {
       const warning = deleteWarning(state.usage.get(item.url) || 0);
-      const box = el("div", "media-confirm");
-      box.appendChild(el("span", null, warning || "¿Seguro que quieres eliminar este sonido?"));
-      const yes = el("button", "btn btn-small btn-primary", "Eliminar");
-      yes.type = "button";
-      yes.addEventListener("click", () => void deleteItem(item));
-      const no = el("button", "btn btn-small", "Cancelar");
-      no.type = "button";
-      no.addEventListener("click", () => box.remove());
-      box.appendChild(yes);
-      box.appendChild(no);
-      row.appendChild(box);
+      const confirmed = await window.afkConfirm({
+        title: "Eliminar sonido",
+        message: warning || "¿Seguro que quieres eliminar este sonido de la biblioteca?",
+        confirmLabel: "Eliminar sonido",
+        danger: true,
+      });
+      if (confirmed) void deleteItem(item);
     });
     actions.appendChild(remove);
     row.appendChild(actions);
@@ -457,6 +695,8 @@ if (shell) {
       thumb.playsInline = true;
     }
     thumb.loading = "lazy";
+    thumb.style.cursor = "pointer";
+    thumb.addEventListener("click", () => openPreview(item));
     card.appendChild(thumb);
     const info = el("div", "media-card-info");
     info.appendChild(el("span", "media-name", item.name));
@@ -467,15 +707,36 @@ if (shell) {
     const actions = el("div", "media-actions");
     const rename = el("button", "media-icon-btn", "Renombrar");
     rename.type = "button";
-    rename.addEventListener("click", () => {
-      const next = window.prompt("Nuevo nombre:", item.name);
+    rename.addEventListener("click", async () => {
+      const next = await window.afkPrompt({
+        title: "Renombrar archivo",
+        message: "Escribe el nuevo nombre para este archivo de la biblioteca.",
+        inputLabel: "Nuevo nombre",
+        input: item.name,
+        confirmLabel: "Renombrar",
+        requiredMessage: "Escribe un nombre para el archivo.",
+      });
       if (next !== null) void renameItem(item, next);
     });
     actions.appendChild(rename);
+    const view = el("button", "media-icon-btn", item.kind === "video" ? "Reproducir" : "Ver");
+    view.type = "button";
+    view.addEventListener("click", () => openPreview(item));
+    actions.appendChild(view);
+    const folder = el("button", "media-icon-btn", "Abrir carpeta");
+    folder.type = "button";
+    folder.addEventListener("click", () => void revealItem(item));
+    actions.appendChild(folder);
     const remove = el("button", "media-icon-btn media-danger", "Eliminar");
     remove.type = "button";
-    remove.addEventListener("click", () => {
-      if (!window.confirm("Eliminar este archivo de la biblioteca?")) return;
+    remove.addEventListener("click", async () => {
+      const confirmed = await window.afkConfirm({
+        title: "Eliminar archivo",
+        message: `¿Eliminar «${item.name}» de la biblioteca? Esta acción no se puede deshacer.`,
+        confirmLabel: "Eliminar archivo",
+        danger: true,
+      });
+      if (!confirmed) return;
       void deleteItem(item);
     });
     actions.appendChild(remove);
@@ -483,37 +744,43 @@ if (shell) {
     return card;
   }
 
-  function webSection() {
+  function webSection(kind) {
     const block = el("div", "media-web");
-    const head = el("div", "media-web-head");
-    head.appendChild(el("h3", null, "MyInstants"));
     const s = state.web;
-    if (s && s.query) {
+    const searching = Boolean(s && s.kind === kind && s.query);
+    const head = el("div", "media-web-head");
+    head.appendChild(el("h3", null, `Obtener de ${WEB_TITLES[kind] || WEB_TITLES.audio}`));
+    if (searching) {
       const clear = el("button", "btn btn-small", "Cerrar búsqueda");
       clear.type = "button";
       clear.addEventListener("click", () => {
-        resetWebSearch();
+        stopWebPreview();
+        resetWebSearch(kind);
         render();
       });
       head.appendChild(clear);
     }
     block.appendChild(head);
-    block.appendChild(
-      el(
-        "p",
-        "media-note",
-        "Busca en el catálogo público de MyInstants e importa el audio a tu biblioteca: las acciones usarán siempre tu copia local.",
-      ),
-    );
-    if (!s || !s.query) {
+    block.appendChild(el("p", "media-note", WEB_NOTES[kind] || WEB_NOTES.audio));
+    if (!searching) {
       const chips = el("div", "media-chips");
-      WEB_SUGGESTIONS.forEach((suggestion) => {
+      (WEB_SUGGESTIONS_BY_KIND[kind] || WEB_SUGGESTIONS).forEach((suggestion) => {
         const chip = el("button", "btn btn-small", suggestion);
         chip.type = "button";
-        chip.addEventListener("click", () => searchWeb(suggestion));
+        chip.addEventListener("click", () => searchWeb(suggestion, kind));
         chips.appendChild(chip);
       });
       block.appendChild(chips);
+      const canEnter = state.filter !== "all" || kind === "audio";
+      block.appendChild(
+        el(
+          "p",
+          "media-note",
+          canEnter
+            ? `También puedes escribir una búsqueda y pulsar Enter para buscar en ${WEB_TITLES[kind]}.`
+            : `Para buscar otra cosa en ${WEB_TITLES[kind]}, abre ${KIND_SECTIONS[kind].title} y pulsa Enter.`,
+        ),
+      );
       return block;
     }
     if (s.loading) {
@@ -524,35 +791,118 @@ if (shell) {
       block.appendChild(el("p", "media-note", "Sin resultados para esa búsqueda."));
       return block;
     }
-    const list = el("div", "media-web-list");
-    s.results.forEach((result) => {
-      const row = el("div", "media-row");
-      const main = el("div", "media-main");
-      main.appendChild(el("span", "media-name", result.title || result.url));
-      const page = result.pageUrl || "";
-      if (page) main.appendChild(el("span", "media-meta", page.replace(/^https?:\/\//, "").slice(0, 60)));
-      row.appendChild(main);
-      const actions = el("div", "media-actions");
-      if (page) {
-        const link = el("a", "btn btn-small", "Ver");
-        link.href = page;
-        link.target = "_blank";
-        link.rel = "noopener";
-        actions.appendChild(link);
-      }
-      if (s.added && s.added.get(result.url)) {
-        actions.appendChild(el("span", "media-added", "En tu biblioteca"));
-      } else {
-        const btn = el("button", "btn btn-small btn-primary", s.importing === result.url ? "Importando..." : "Importar");
-        btn.type = "button";
-        btn.disabled = Boolean(s.importing);
-        btn.addEventListener("click", () => void importWebSound(result));
-        actions.appendChild(btn);
-      }
-      row.appendChild(actions);
-      list.appendChild(row);
-    });
-    block.appendChild(list);
+
+    if (kind === "audio") {
+      const list = el("div", "media-web-list");
+      s.results.forEach((result) => {
+        const row = el("div", "media-row");
+        const play = el("button", "media-play");
+        play.type = "button";
+        play.setAttribute("aria-label", `Escuchar ${result.title || "resultado"} antes de importar`);
+        play.innerHTML =
+          webPlayingUrl === result.url
+            ? '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>'
+            : '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+        play.addEventListener("click", () => toggleWebPreview(result));
+        row.appendChild(play);
+        const main = el("div", "media-main");
+        main.appendChild(el("span", "media-name", result.title || result.url));
+        const page = result.pageUrl || "";
+        if (page) main.appendChild(el("span", "media-meta", page.replace(/^https?:\/\//, "").slice(0, 60)));
+        row.appendChild(main);
+        const actions = el("div", "media-actions");
+        if (page) {
+          const view = el("button", "btn btn-small", "Ver");
+          view.type = "button";
+          view.title = "Abrir en el navegador";
+          view.addEventListener("click", () => openExternal(page));
+          actions.appendChild(view);
+        }
+        if (s.added && s.added.get(result.url)) {
+          actions.appendChild(el("span", "media-added", "En tu biblioteca"));
+        } else {
+          const btn = el("button", "btn btn-small btn-primary", s.importing === result.url ? "Importando..." : "Importar");
+          btn.type = "button";
+          btn.disabled = Boolean(s.importing);
+          btn.addEventListener("click", () => void importWebMedia(result));
+          actions.appendChild(btn);
+        }
+        row.appendChild(actions);
+        list.appendChild(row);
+      });
+      block.appendChild(list);
+    } else {
+      const grid = el("div", "media-web-grid");
+      s.results.forEach((result) => {
+        const card = el("div", "media-web-card");
+        const isVideoFile = /\.(ogv|webm|mp4|mov)(\?|$)/i.test(result.thumb || "");
+        let thumb;
+        if (kind === "video" && isVideoFile) {
+          thumb = el("video", "media-web-thumb");
+          thumb.src = result.thumb || result.url;
+          thumb.muted = true;
+          thumb.playsInline = true;
+          thumb.preload = "metadata";
+        } else {
+          thumb = el("img", "media-web-thumb");
+          thumb.src = result.thumb || result.url;
+          thumb.loading = "lazy";
+          thumb.decoding = "async";
+        }
+        thumb.alt = result.title || "";
+        thumb.style.cursor = "pointer";
+        thumb.addEventListener("click", () =>
+          openPreview({
+            kind,
+            name: result.title || "Vista previa",
+            url: result.url,
+          }),
+        );
+        card.appendChild(thumb);
+        const info = el("div", "media-web-info");
+        info.appendChild(el("span", "media-name", result.title || result.url));
+        const host = (() => {
+          try {
+            return new URL(result.pageUrl || result.url).hostname;
+          } catch {
+            return "";
+          }
+        })();
+        if (host) info.appendChild(el("span", "media-meta", host));
+        card.appendChild(info);
+        const actions = el("div", "media-actions");
+        const view = el("button", "btn btn-small", "Ver");
+        view.type = "button";
+        view.title = kind === "video" ? "Reproducir aquí" : "Ver aquí";
+        view.addEventListener("click", () =>
+          openPreview({ kind, name: result.title || "Vista previa", url: result.url }),
+        );
+        actions.appendChild(view);
+        if (result.pageUrl) {
+          const source = el("button", "btn btn-small", "Fuente");
+          source.type = "button";
+          source.title = "Abrir la página de origen";
+          source.addEventListener("click", () => openExternal(result.pageUrl));
+          actions.appendChild(source);
+        }
+        if (s.added && s.added.get(result.url)) {
+          actions.appendChild(el("span", "media-added", "En tu biblioteca"));
+        } else {
+          const btn = el(
+            "button",
+            "btn btn-small btn-primary",
+            s.importing === result.url ? "Copiando..." : "Seleccionar",
+          );
+          btn.type = "button";
+          btn.disabled = Boolean(s.importing);
+          btn.addEventListener("click", () => void importWebMedia(result));
+          actions.appendChild(btn);
+        }
+        card.appendChild(actions);
+        grid.appendChild(card);
+      });
+      block.appendChild(grid);
+    }
     if (s.hasMore) {
       const more = el("button", "btn btn-small", "Cargar más");
       more.type = "button";
@@ -566,34 +916,73 @@ if (shell) {
     const content = $("media-content");
     if (!content) return;
     renderStatus();
+    renderLocation();
     content.textContent = "";
 
+    if (state.pick) {
+      const banner = el("div", "media-saved");
+      banner.appendChild(el("span", null, "Elige un sonido de la biblioteca para la regla."));
+      const cancel = el("button", "btn btn-small", "Volver a la regla");
+      cancel.type = "button";
+      cancel.addEventListener("click", () => {
+        clearPick();
+        document.dispatchEvent(new CustomEvent("afklivedesk:media-pick-cancel"));
+      });
+      banner.appendChild(cancel);
+      content.appendChild(banner);
+    }
+
+    if (state.lastSavedId) {
+      const saved = state.items.find((item) => item.id === state.lastSavedId);
+      if (saved) {
+        const banner = el("div", "media-saved");
+        banner.appendChild(el("span", null, `Guardado: ${saved.name}`));
+        if (state.pick && saved.kind === "audio") {
+          const use = el("button", "btn btn-small btn-primary", "Usar en la regla");
+          use.type = "button";
+          use.addEventListener("click", () => chooseForRule(saved));
+          banner.appendChild(use);
+        }
+        const open = el("button", "btn btn-small", "Abrir carpeta");
+        open.type = "button";
+        open.addEventListener("click", () => void revealItem(saved));
+        banner.appendChild(open);
+        content.appendChild(banner);
+      }
+    }
+
     const visible = filterItems(state.items, { filter: state.filter, query: state.query });
-    const sounds = visible.filter((item) => item.kind === "audio");
-    const visuals = visible.filter((item) => item.kind !== "audio");
 
-    if (state.loaded && visible.length === 0 && !webActive()) {
-      const empty = el("div", "media-empty");
-      empty.appendChild(el("p", "empty", "No hay elementos que coincidan."));
-      content.appendChild(empty);
-    }
+    kindsForFilter().forEach((kind) => {
+      const copy = KIND_SECTIONS[kind];
+      const section = el("section", "media-kind");
+      section.dataset.mediaKind = kind;
+      const head = el("div", "media-kind-head");
+      head.appendChild(el("h3", null, copy.title));
+      head.appendChild(el("p", null, copy.obtain));
+      section.appendChild(head);
+      section.appendChild(webSection(kind));
 
-    if (sounds.length > 0) {
-      content.appendChild(el("h3", "media-section-title", "Sonidos"));
-      const list = el("div", "media-rows");
-      list.setAttribute("role", "list");
-      sounds.forEach((item) => list.appendChild(soundRow(item)));
-      content.appendChild(list);
-    }
-
-    if (visuals.length > 0) {
-      content.appendChild(el("h3", "media-section-title", "Imágenes y vídeos"));
-      const grid = el("div", "media-grid");
-      visuals.forEach((item) => grid.appendChild(mediaCard(item)));
-      content.appendChild(grid);
-    }
-
-    content.appendChild(webSection());
+      const saved = visible.filter((item) => item.kind === kind);
+      const savedBlock = el("div", "media-kind-saved");
+      savedBlock.appendChild(el("h4", null, copy.saved));
+      if (!state.loaded) {
+        savedBlock.appendChild(el("p", "media-note", "Cargando..."));
+      } else if (saved.length === 0) {
+        savedBlock.appendChild(el("p", "media-note", state.query ? "Nada guardado coincide con ese nombre." : copy.empty));
+      } else if (kind === "audio") {
+        const list = el("div", "media-rows");
+        list.setAttribute("role", "list");
+        saved.forEach((item) => list.appendChild(soundRow(item)));
+        savedBlock.appendChild(list);
+      } else {
+        const grid = el("div", "media-grid");
+        saved.forEach((item) => grid.appendChild(mediaCard(item)));
+        savedBlock.appendChild(grid);
+      }
+      section.appendChild(savedBlock);
+      content.appendChild(section);
+    });
   }
 
   // ---------- Recorder ----------
@@ -616,9 +1005,9 @@ if (shell) {
     const styles = getComputedStyle(document.documentElement);
     const read = (name, fallback) => (styles.getPropertyValue(name) || "").trim() || fallback;
     return {
-      accent: read("--accent", "#7c6cf0"),
-      faint: read("--border", "#2c2c3a"),
-      text: read("--text", "#e8e8f0"),
+      accent: read("--accent", "#165c63"),
+      faint: read("--border", "#d3dbe5"),
+      text: read("--text", "#0f172a"),
     };
   }
 
@@ -687,8 +1076,8 @@ if (shell) {
     rec.nodes.body.textContent = "";
     rec.nodes.body.appendChild(el("p", "media-rec-note", "Abriendo el micrófono..."));
     try {
-      if (window.tikliveDesktop && window.tikliveDesktop.requestMicrophone) {
-        await window.tikliveDesktop.requestMicrophone();
+      if (window.afklivedeskDesktop && window.afklivedeskDesktop.requestMicrophone) {
+        await window.afklivedeskDesktop.requestMicrophone();
       }
       rec.stream = await openMicrophone();
     } catch (error) {
@@ -899,6 +1288,7 @@ if (shell) {
       });
       if (item && item.id) {
         state.items.unshift(item);
+        state.lastSavedId = item.id;
         await loadUsage();
       }
       state.filter = "all";
@@ -933,12 +1323,19 @@ if (shell) {
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-checked", active ? "true" : "false");
     });
+    const search = $("media-search");
+    if (search) search.placeholder = SEARCH_PLACEHOLDERS[state.filter] || SEARCH_PLACEHOLDERS.all;
   }
 
   function wireToolbar() {
     document.querySelectorAll("[data-media-filter]").forEach((button) => {
       button.addEventListener("click", () => {
         state.filter = button.dataset.mediaFilter;
+        const visibleKinds = kindsForFilter();
+        if (state.web && state.web.query && !visibleKinds.includes(state.web.kind)) {
+          stopWebPreview();
+          resetWebSearch(kindForFilter());
+        }
         syncFilterButtons();
         render();
       });
@@ -950,9 +1347,9 @@ if (shell) {
         render();
       });
       search.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" && (state.filter === "all" || state.filter === "sounds")) {
+        if (event.key === "Enter") {
           event.preventDefault();
-          searchWeb(search.value);
+          searchWeb(search.value, kindForFilter());
         }
       });
     }
@@ -996,12 +1393,23 @@ if (shell) {
   // ---------- Vista ----------
   resetWebSearch();
   wireToolbar();
+  syncFilterButtons();
   document.addEventListener("multichat:view", (event) => {
     state.view = event.detail && event.detail.view ? event.detail.view : "";
     if (state.view === "media") {
+      state.pick = readPick();
+      if (state.pick) {
+        state.filter = "sounds";
+        state.query = "";
+        const searchInput = $("media-search");
+        if (searchInput) searchInput.value = "";
+        syncFilterButtons();
+      }
       void loadLibrary();
     } else {
+      if (state.pick) clearPick();
       stopPlayback();
+      stopWebPreview();
       setDropVisual(false);
     }
   });

@@ -21,9 +21,10 @@ import {
 } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TikTokRequestError, TikTokWeb } from "@tiklive/core";
-import { fakeTikTokWebLayer, fakeWebSocketLayer } from "@tiklive/core/testing";
-import type { LiveEvent, SoundSearchResponse } from "@tiklive/contracts";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
+import { TikTokRequestError, TikTokWeb } from "@afklivedesk/core";
+import { fakeTikTokWebLayer, fakeWebSocketLayer } from "@afklivedesk/core/testing";
+import type { LiveEvent, SoundSearchResponse } from "@afklivedesk/contracts";
 import * as Server from "./server.ts";
 import { layer as multichatLayer } from "./multichat/MultichatService.ts";
 import type * as Session from "./Session.ts";
@@ -34,6 +35,12 @@ import * as PointsStore from "./points/PointsStore.ts";
 import * as RuleEngine from "./rules/RuleEngine.ts";
 import * as RulesStore from "./rules/RulesStore.ts";
 import { layer as soundSearchLayer, SoundSearch, SoundSearchError } from "./rules/SoundSearch.ts";
+import {
+  layer as webMediaSearchLayer,
+  WebMediaSearch,
+  WebMediaSearchError,
+} from "./rules/WebMediaSearch.ts";
+import type { MediaSearchResponse } from "@afklivedesk/contracts";
 import * as PiperTts from "./tts/PiperTts.ts";
 import { make as makeSessionManager, SessionManager } from "./SessionManager.ts";
 
@@ -44,13 +51,21 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 /** Fake TikTok + fake WebSocket so nothing touches the network. */
 const fakeTikTok = () => Layer.mergeAll(fakeTikTokWebLayer({ live: true }), fakeWebSocketLayer().layer);
 
+/** Fetch for default test layers: any real search call fails fast instead of touching the network. */
+const offlineFetch = (() => Promise.reject(new Error("no network in tests"))) as unknown as typeof globalThis.fetch;
+
 /** The server with an ephemeral port, plus the Node HTTP server it runs on. */
 const serverLayer = (
   httpServer: HttpNodeServer,
   options: ServerOptions = {},
   sounds?: Layer.Layer<SoundSearch>,
+  webMedia?: Layer.Layer<WebMediaSearch>,
 ) =>
-  Server.layer({ tiktok: fakeTikTok(), serverVersion: "test", ...options }, sounds).pipe(
+  Server.layer(
+    { tiktok: fakeTikTok(), serverVersion: "test", ...options },
+    sounds,
+    webMedia ?? webMediaSearchLayer({ fetch: offlineFetch }),
+  ).pipe(
     Layer.provideMerge(
       NodeHttpServer.layer(() => httpServer, {
         port: 0,
@@ -126,7 +141,8 @@ const racingServerLayer = (
         points,
         tiktok,
         soundSearchLayer(),
-        PiperTts.layer({ piperDir: join(tmpdir(), "tiklive-no-piper"), voicesDirs: [] }),
+        webMediaSearchLayer({ fetch: offlineFetch }),
+        PiperTts.layer({ piperDir: join(tmpdir(), "afklivedesk-no-piper"), voicesDirs: [] }),
       ),
     ),
     Layer.provideMerge(
@@ -144,7 +160,8 @@ const serve = (
   options: ServerOptions,
   body: (base: Base) => Promise<void>,
   sounds?: Layer.Layer<SoundSearch>,
-) => serveWith((httpServer) => serverLayer(httpServer, options, sounds), body);
+  webMedia?: Layer.Layer<WebMediaSearch>,
+) => serveWith((httpServer) => serverLayer(httpServer, options, sounds, webMedia), body);
 
 const serveWith = (
   build: (httpServer: HttpNodeServer) => ReturnType<typeof serverLayer>,
@@ -189,6 +206,27 @@ const raw = (
     );
     req.on("error", reject);
     req.end(options.body);
+  });
+
+/** Raw HTTP request that keeps the response bytes, for compressed or conditional static responses. */
+const rawBytes = (
+  port: number,
+  path: string,
+  headers: Record<string, string> = {},
+) =>
+  new Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
+    const req = httpRequest(
+      { host: "127.0.0.1", port, path, method: "GET", headers },
+      (res) => {
+        const chunks: Array<Buffer> = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () =>
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end();
   });
 
 type Msg = Record<string, any>;
@@ -433,6 +471,11 @@ describe("sessions API", () => {
     serve({}, async (base) => {
       expect((await fetch(`${base.http}/api/sessions/nobody`)).status).toBe(404);
       expect((await fetch(`${base.http}/api/sessions/${encodeURIComponent("bad name!")}`)).status).toBe(400);
+      const malformed = await fetch(`${base.http}/api/sessions/%E0%A4%A`);
+      expect([400, 404]).toContain(malformed.status);
+      const encodedMalformed = await fetch(`${base.http}/api/sessions/%25E0%25A4%25A`);
+      expect(encodedMalformed.status).toBe(400);
+      expect(await encodedMalformed.json()).toEqual({ error: "Invalid username" });
     }),
   );
 });
@@ -1033,7 +1076,7 @@ describe("WebSocket protocol", () => {
 
 describe("static files and client bundle", () => {
   const makeSite = () => {
-    const root = mkdtempSync(join(tmpdir(), "tiklive-static-"));
+    const root = mkdtempSync(join(tmpdir(), "afklivedesk-static-"));
     tmpDirs.push(root);
     const site = join(root, "site");
     mkdirSync(site);
@@ -1074,23 +1117,26 @@ describe("static files and client bundle", () => {
     });
   });
 
-  it.live("returns a comment with 404 for /tiklive.js when no bundle is configured", () =>
+  it.live("returns a comment with 404 for /afklivedesk.js when no bundle is configured", () =>
     serve({}, async (base) => {
-      const res = await fetch(`${base.http}/tiklive.js`);
+      const res = await fetch(`${base.http}/afklivedesk.js`);
       expect(res.status).toBe(404);
       expect(await res.text()).toContain("client bundle not built");
     }),
   );
 
-  it.live("serves the client bundle at /tiklive.js when configured", () => {
+  it.live("serves the client bundle at /afklivedesk.js when configured", () => {
     const { root } = makeSite();
-    const bundle = join(root, "tiklive.js");
-    writeFileSync(bundle, "window.tiklive = {};");
+    const bundle = join(root, "afklivedesk.js");
+    writeFileSync(bundle, "window.afklivedesk = {};");
     return serve({ clientBundle: bundle }, async (base) => {
-      const res = await fetch(`${base.http}/tiklive.js`);
+      const res = await fetch(`${base.http}/afklivedesk.js`);
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toContain("javascript");
-      expect(await res.text()).toBe("window.tiklive = {};");
+      expect(res.headers.get("cache-control")).toBe("no-cache");
+      expect(res.headers.get("etag")).toBeTruthy();
+      expect(res.headers.get("last-modified")).toBeTruthy();
+      expect(await res.text()).toBe("window.afklivedesk = {};");
     });
   });
 
@@ -1098,7 +1144,7 @@ describe("static files and client bundle", () => {
   const embedded = new Map<string, Uint8Array>([
     ["/index.html", encoder.encode("<h1>embedded dashboard</h1>")],
     ["/overlays/chat.html", encoder.encode("<p>chat overlay</p>")],
-    ["/tiklive.js", encoder.encode("window.tiklive = { embedded: true };")],
+    ["/afklivedesk.js", encoder.encode("window.afklivedesk = { embedded: true };")],
   ]);
 
   it.live("serves in-memory assets with the content type and hardening headers", () =>
@@ -1130,12 +1176,12 @@ describe("static files and client bundle", () => {
     }),
   );
 
-  it.live("serves /tiklive.js from assets when no bundle file is configured", () =>
+  it.live("serves /afklivedesk.js from assets when no bundle file is configured", () =>
     serve({ assets: embedded }, async (base) => {
-      const res = await fetch(`${base.http}/tiklive.js`);
+      const res = await fetch(`${base.http}/afklivedesk.js`);
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toContain("javascript");
-      expect(await res.text()).toBe("window.tiklive = { embedded: true };");
+      expect(await res.text()).toBe("window.afklivedesk = { embedded: true };");
     }),
   );
 
@@ -1147,6 +1193,132 @@ describe("static files and client bundle", () => {
       expect(await res.text()).toBe("<h1>overlay</h1>");
       const chat = await fetch(`${base.http}/overlays/chat.html`);
       expect(chat.status).toBe(404);
+    });
+  });
+
+  it.live("compresses large html, css, and js static files with br or gzip and validators", () => {
+    const { site } = makeSite();
+    const html = `<!doctype html><h1>overlay</h1>${"<!-- payload -->".repeat(200)}`;
+    const css = ".panel { color: red; }\n".repeat(120);
+    const js = "window.overlay = true;\n".repeat(120);
+    writeFileSync(join(site, "large.html"), html);
+    writeFileSync(join(site, "large.css"), css);
+    writeFileSync(join(site, "large.js"), js);
+    return serve({ staticDir: site }, async (base) => {
+      for (const [path, expected] of [
+        ["/large.html", html],
+        ["/large.css", css],
+        ["/large.js", js],
+      ] as const) {
+        const brotli = await rawBytes(base.port, path, { "accept-encoding": "br, gzip" });
+        expect(brotli.status).toBe(200);
+        expect(brotli.headers["content-encoding"]).toBe("br");
+        expect(brotli.headers.vary).toBe("Accept-Encoding");
+        expect(brotli.headers.etag).toBeTruthy();
+        expect(brotli.headers["last-modified"]).toBeTruthy();
+        expect(brotli.headers["x-content-type-options"]).toBe("nosniff");
+        expect(brotli.headers["content-security-policy"]).toContain("default-src 'self'");
+        expect(brotliDecompressSync(brotli.body).toString("utf8")).toBe(expected);
+
+        const gzip = await rawBytes(base.port, path, { "accept-encoding": "gzip" });
+        expect(gzip.status).toBe(200);
+        expect(gzip.headers["content-encoding"]).toBe("gzip");
+        expect(gzip.headers.vary).toBe("Accept-Encoding");
+        expect(gunzipSync(gzip.body).toString("utf8")).toBe(expected);
+
+        const identity = await rawBytes(base.port, path, { "accept-encoding": "identity" });
+        expect(identity.status).toBe(200);
+        expect(identity.headers["content-encoding"]).toBeUndefined();
+        expect(identity.headers.vary).toBe("Accept-Encoding");
+        expect(identity.headers.etag).toBeTruthy();
+        expect(identity.headers["last-modified"]).toBeTruthy();
+        expect(identity.body.equals(Buffer.from(expected, "utf8"))).toBe(true);
+      }
+    });
+  });
+
+  it.live("does not compress small files or non-compressible static extensions", () => {
+    const { site } = makeSite();
+    const small = "<p>small</p>";
+    const json = `{"items":[${"\"item\",".repeat(300)}]}`;
+    writeFileSync(join(site, "small.html"), small);
+    writeFileSync(join(site, "data.json"), json);
+    return serve({ staticDir: site }, async (base) => {
+      for (const [path, expected] of [
+        ["/small.html", small],
+        ["/data.json", json],
+      ] as const) {
+        const res = await rawBytes(base.port, path, { "accept-encoding": "br, gzip" });
+        expect(res.status).toBe(200);
+        expect(res.headers["content-encoding"]).toBeUndefined();
+        expect(res.headers.vary).toBeUndefined();
+        expect(res.headers.etag).toBeTruthy();
+        expect(res.headers["last-modified"]).toBeTruthy();
+        expect(res.body.equals(Buffer.from(expected, "utf8"))).toBe(true);
+      }
+    });
+  });
+
+  it.live("answers conditional requests for static files with 304", () => {
+    const { site } = makeSite();
+    const html = `${"<p>conditional</p>".repeat(100)}`;
+    writeFileSync(join(site, "conditional.html"), html);
+    return serve({ staticDir: site }, async (base) => {
+      const first = await rawBytes(base.port, "/conditional.html", { "accept-encoding": "identity" });
+      expect(first.status).toBe(200);
+      const etag = String(first.headers.etag);
+      const lastModified = String(first.headers["last-modified"]);
+
+      const byEtag = await rawBytes(base.port, "/conditional.html", { "if-none-match": etag });
+      expect(byEtag.status).toBe(304);
+      expect(byEtag.body).toHaveLength(0);
+      // Compare the validator value regardless of the weak-tag prefix some runtimes normalize on 304.
+      const validatorValue = (tag: unknown) => String(tag).replace(/^W\//, "");
+      expect(validatorValue(byEtag.headers.etag)).toBe(validatorValue(etag));
+      expect(byEtag.headers["last-modified"]).toBe(lastModified);
+      expect(byEtag.headers["cache-control"]).toBe("no-cache");
+      expect(byEtag.headers["content-security-policy"]).toContain("default-src 'self'");
+
+      const byDate = await rawBytes(base.port, "/conditional.html", { "if-modified-since": lastModified });
+      expect(byDate.status).toBe(304);
+      expect(byDate.body).toHaveLength(0);
+
+      const mismatch = await rawBytes(base.port, "/conditional.html", {
+        "if-none-match": 'W/"not-the-etag"',
+        "if-modified-since": lastModified,
+      });
+      expect(mismatch.status).toBe(200);
+      expect(mismatch.body.equals(Buffer.from(html, "utf8"))).toBe(true);
+    });
+  });
+
+  it.live("adds validators and compression to large in-memory assets", () => {
+    const bigHtml = `<!doctype html><p>${"asset payload ".repeat(200)}</p>`;
+    const bigBundle = `window.afklivedesk = {};\n${"// bundle line\n".repeat(200)}`;
+    const assets = new Map<string, Uint8Array>([
+      ["/overlays/big.html", new TextEncoder().encode(bigHtml)],
+      ["/afklivedesk.js", new TextEncoder().encode(bigBundle)],
+    ]);
+    return serve({ assets }, async (base) => {
+      for (const [path, expected] of [
+        ["/overlays/big.html", bigHtml],
+        ["/afklivedesk.js", bigBundle],
+      ] as const) {
+        const res = await rawBytes(base.port, path, { "accept-encoding": "gzip" });
+        expect(res.status).toBe(200);
+        expect(res.headers["content-encoding"]).toBe("gzip");
+        expect(res.headers.vary).toBe("Accept-Encoding");
+        expect(res.headers.etag).toBeTruthy();
+        expect(res.headers["last-modified"]).toBeTruthy();
+        expect(res.headers["x-content-type-options"]).toBe("nosniff");
+        expect(gunzipSync(res.body).toString("utf8")).toBe(expected);
+
+        const cached = await rawBytes(base.port, path, {
+          "if-none-match": String(res.headers.etag),
+        });
+        expect(cached.status).toBe(304);
+        expect(cached.body).toHaveLength(0);
+      }
     });
   });
 });
@@ -1164,15 +1336,15 @@ describe("overlay customization", () => {
   <body>
     <div id="chat"></div>
     <script type="module">
-      import { TikLive } from "/tiklive.js";
-      new TikLive("demo").on("chat", () => {});
+      import { AfkLiveDesk } from "/afklivedesk.js";
+      new AfkLiveDesk("demo").on("chat", () => {});
     </script>
   </body>
 </html>
 `;
 
   const makeOverlaySite = () => {
-    const root = mkdtempSync(join(tmpdir(), "tiklive-overlay-site-"));
+    const root = mkdtempSync(join(tmpdir(), "afklivedesk-overlay-site-"));
     tmpDirs.push(root);
     mkdirSync(join(root, "overlays"));
     writeFileSync(join(root, "overlays", "chat.html"), factoryChat);
@@ -1180,7 +1352,7 @@ describe("overlay customization", () => {
   };
 
   const makeOverlayDataDir = () => {
-    const dir = mkdtempSync(join(tmpdir(), "tiklive-overlay-data-"));
+    const dir = mkdtempSync(join(tmpdir(), "afklivedesk-overlay-data-"));
     tmpDirs.push(dir);
     return dir;
   };
@@ -1200,11 +1372,11 @@ describe("overlay customization", () => {
       const body = (await res.json()) as Msg;
       expect(body).toMatchObject({ name: "chat", customized: false });
       expect(String(body.css)).toContain(".chat { color: red; }");
-      expect(String(body.js)).toContain('import { TikLive } from "/tiklive.js"');
+      expect(String(body.js)).toContain('import { AfkLiveDesk } from "/afklivedesk.js"');
       expect(String(body.html)).toContain('<div id="chat"></div>');
       // The parts stay injectable back into the structure.
-      expect(String(body.html)).toContain("/*__TIKLIVE_CSS__*/");
-      expect(String(body.html)).toContain("//__TIKLIVE_JS__");
+      expect(String(body.html)).toContain("/*__AFKLIVEDESK_CSS__*/");
+      expect(String(body.html)).toContain("//__AFKLIVEDESK_JS__");
     });
   });
 
@@ -1215,7 +1387,7 @@ describe("overlay customization", () => {
       const saved = await putSource(base, "chat", {
         html: '<!doctype html><html><head></head><body><div id="chat"></div></body></html>',
         css: ".chat { color: lime; }",
-        js: 'import { TikLive } from "/tiklive.js";\nnew TikLive("demo");',
+        js: 'import { AfkLiveDesk } from "/afklivedesk.js";\nnew AfkLiveDesk("demo");',
       });
       expect(saved.status).toBe(200);
       expect(await saved.json()).toMatchObject({ ok: true, customized: true });
@@ -1229,7 +1401,7 @@ describe("overlay customization", () => {
       const body = await served.text();
       expect(body).toContain(".chat { color: lime; }");
       expect(body).toContain('<script type="module">');
-      expect(body).toContain('import { TikLive } from "/tiklive.js"');
+      expect(body).toContain('import { AfkLiveDesk } from "/afklivedesk.js"');
       expect(body).not.toContain("color: red");
 
       const source = (await (await fetch(`${base.http}/api/overlays/chat/source`)).json()) as Msg;
@@ -1473,7 +1645,7 @@ describe("GET and PUT /api/rules", () => {
 
   it.live("answers 500 when the rules cannot be saved", () => {
     // A regular file where the data directory should be: the rules can't be written.
-    const root = mkdtempSync(join(tmpdir(), "tiklive-rules-"));
+    const root = mkdtempSync(join(tmpdir(), "afklivedesk-rules-"));
     tmpDirs.push(root);
     const notADir = join(root, "not-a-dir");
     writeFileSync(notADir, "x");
@@ -1643,7 +1815,7 @@ describe("actions on the WebSocket", () => {
 describe("media library", () => {
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]);
   const newDataDir = () => {
-    const dir = mkdtempSync(join(tmpdir(), "tiklive-media-"));
+    const dir = mkdtempSync(join(tmpdir(), "afklivedesk-media-"));
     tmpDirs.push(dir);
     return dir;
   };
@@ -1660,21 +1832,28 @@ describe("media library", () => {
       body: bytes,
     });
 
-  it.live("uploads, lists, serves, and deletes a file", () =>
-    serve({ dataDir: newDataDir() }, async (base) => {
+  it.live("uploads, lists, serves, and deletes a file", () => {
+    const dataDir = newDataDir();
+    return serve({ dataDir }, async (base) => {
       const created = await upload(base, PNG, "image/png");
       expect(created.status).toBe(201);
       const item = (await created.json()) as Msg;
       expect(item).toMatchObject({ name: "my pic.png", kind: "image", contentType: "image/png" });
       expect(item.url).toMatch(/^\/media\/[A-Za-z0-9._-]+\.png$/);
 
-      const list = (await (await fetch(`${base.http}/api/media`)).json()) as { media: Array<Msg> };
+      const list = (await (await fetch(`${base.http}/api/media`)).json()) as {
+        media: Array<Msg>;
+        directory?: string;
+      };
       expect(list.media.map((m) => m.id)).toEqual([item.id]);
+      expect(list.directory).toBe(join(dataDir, "media"));
 
       const served = await fetch(`${base.http}${item.url}`);
       expect(served.status).toBe(200);
       expect(served.headers.get("content-type")).toBe("image/png");
       expect(served.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      expect(served.headers.get("content-encoding")).toBeNull();
+      expect(served.headers.get("vary")).toBeNull();
       expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG);
 
       const removed = await fetch(`${base.http}/api/media/${item.id}`, { method: "DELETE" });
@@ -1682,10 +1861,10 @@ describe("media library", () => {
       expect(await removed.json()).toEqual({ ok: true });
       expect((await fetch(`${base.http}${item.url}`)).status).toBe(404);
       expect((await fetch(`${base.http}/api/media/${item.id}`, { method: "DELETE" })).status).toBe(404);
-    }),
-  );
+    });
+  });
 
-  it.live("renames a file, keeping its URL", () =>
+  it.live("renames a file on disk and serves it under the new name", () =>
     serve({ dataDir: newDataDir() }, async (base) => {
       const item = (await (await upload(base, PNG, "image/png")).json()) as Msg;
       const rename = (id: string, body: unknown) =>
@@ -1697,9 +1876,12 @@ describe("media library", () => {
 
       const renamed = await rename(item.id as string, { name: "Logo" });
       expect(renamed.status).toBe(200);
-      expect(await renamed.json()).toEqual({ ...item, name: "Logo" });
+      expect(await renamed.json()).toEqual({ ...item, name: "Logo", url: "/media/Logo.png" });
       const list = (await (await fetch(`${base.http}/api/media`)).json()) as { media: Array<Msg> };
-      expect(list.media).toEqual([{ ...item, name: "Logo" }]);
+      expect(list.media).toEqual([{ ...item, name: "Logo", url: "/media/Logo.png" }]);
+      expect((await fetch(`${base.http}/media/Logo.png`)).status).toBe(200);
+      expect((await fetch(`${base.http}${item.url}`)).status).toBe(404);
+      expect((await fetch(`${base.http}/api/media/missing/reveal`, { method: "POST" })).status).toBe(404);
 
       expect((await rename(item.id as string, { name: "" })).status).toBe(400);
       expect((await rename(item.id as string, { title: "Logo" })).status).toBe(400);
@@ -1808,7 +1990,7 @@ describe("media library", () => {
 });
 
 describe("local TTS API", () => {
-  const missingPiper = () => join(tmpdir(), `tiklive-no-piper-${Date.now()}-${Math.random()}`);
+  const missingPiper = () => join(tmpdir(), `afklivedesk-no-piper-${Date.now()}-${Math.random()}`);
 
   it.live("reports Piper as unavailable when the runtime is missing", () => {
     const root = missingPiper();
@@ -1850,7 +2032,7 @@ describe("local TTS API", () => {
         const status = (await (await fetch(`${base.http}/api/tts/voices`)).json()) as Msg;
         if (!status.available) return;
         const res = await fetch(
-          `${base.http}/api/tts/speak?voice=es_MX-claude-high&text=${encodeURIComponent("Hola desde TikLive")}`,
+          `${base.http}/api/tts/speak?voice=es_MX-claude-high&text=${encodeURIComponent("Hola desde AfkLiveDesk")}`,
         );
         expect(res.status).toBe(200);
         expect(res.headers.get("content-type")).toBe("audio/wav");
@@ -2092,7 +2274,7 @@ describe("viewer points API", () => {
 
   it.live("answers 500 when the points can't be saved", () => {
     // A regular file where the data directory should be: nothing can be written.
-    const root = mkdtempSync(join(tmpdir(), "tiklive-points-"));
+    const root = mkdtempSync(join(tmpdir(), "afklivedesk-points-"));
     tmpDirs.push(root);
     const notADir = join(root, "not-a-dir");
     writeFileSync(notADir, "x");
@@ -2109,7 +2291,7 @@ describe("sound search", () => {
   const MP3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0x21]);
   const PAGE_URL = "https://www.myinstants.com/en/instant/dj-airhorn/";
   const newDataDir = () => {
-    const dir = mkdtempSync(join(tmpdir(), "tiklive-sounds-"));
+    const dir = mkdtempSync(join(tmpdir(), "afklivedesk-sounds-"));
     tmpDirs.push(dir);
     return dir;
   };
@@ -2286,6 +2468,156 @@ describe("sound search", () => {
         expect((await res.json()) as Msg).toHaveProperty("error");
       },
       sounds.layer,
+    );
+  });
+});
+
+describe("web media search", () => {
+  const IMAGE = "https://cdn.example.org/openverse/cat.png";
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const SOUND_URL = "https://www.myinstants.com/media/sounds/dj-airhorn.mp3";
+  const MP3 = new Uint8Array([0x49, 0x44, 0x33, 1, 2]);
+  const newDataDir = () => {
+    const dir = mkdtempSync(join(tmpdir(), "afklivedesk-webmedia-"));
+    tmpDirs.push(dir);
+    return dir;
+  };
+
+  /** A WebMediaSearch that records its calls and returns canned media. */
+  const fakeWebMedia = (
+    answers: {
+      readonly search?: (
+        kind: "image" | "video",
+        query: string,
+        page: number,
+      ) => Effect.Effect<MediaSearchResponse, WebMediaSearchError>;
+      readonly download?: (
+        url: string,
+        kind: "image" | "video",
+      ) => Effect.Effect<{ readonly bytes: Uint8Array; readonly contentType: string }, WebMediaSearchError>;
+    } = {},
+  ) => {
+    const calls = { search: [] as Array<[string, string, number]>, download: [] as Array<[string, string]> };
+    const layer = Layer.succeed(WebMediaSearch)(
+      WebMediaSearch.of({
+        search: (kind, query, page) => {
+          calls.search.push([kind, query, page]);
+          return answers.search?.(kind, query, page) ?? Effect.succeed({ results: [], page, hasMore: false });
+        },
+        download: (url, kind) => {
+          calls.download.push([url, kind]);
+          return answers.download?.(url, kind) ?? Effect.succeed({ bytes: PNG, contentType: "image/png" });
+        },
+      }),
+    );
+    return { layer, calls };
+  };
+
+  /** A SoundSearch that only records downloads, to prove the audio path is untouched. */
+  const fakeSoundsLocal = () => {
+    const calls: Array<string> = [];
+    const layer = Layer.succeed(SoundSearch)(
+      SoundSearch.of({
+        search: (_query, page) => Effect.succeed({ results: [], page, hasMore: false }),
+        download: (url) => {
+          calls.push(url);
+          return Effect.succeed(MP3);
+        },
+      }),
+    );
+    return { layer, calls };
+  };
+
+  const importMedia = (base: Base, body: unknown) =>
+    fetch(`${base.http}/api/media/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  it.live("searches images and videos by type, rejecting bad type or query", () => {
+    const web = fakeWebMedia({
+      search: (kind, _query, page) =>
+        Effect.succeed({
+          results: [{ title: "Cat", url: IMAGE, thumb: IMAGE, pageUrl: IMAGE }],
+          page,
+          hasMore: false,
+        }),
+    });
+    return serve(
+      {},
+      async (base) => {
+        const ok = await fetch(`${base.http}/api/media/search?type=image&q=%20cat%20`);
+        expect(ok.status).toBe(200);
+        expect(await ok.json()).toEqual({
+          results: [{ title: "Cat", url: IMAGE, thumb: IMAGE, pageUrl: IMAGE }],
+          page: 1,
+          hasMore: false,
+        });
+        expect((await fetch(`${base.http}/api/media/search?type=video&q=cat`)).status).toBe(200);
+        expect(web.calls.search).toEqual([
+          ["image", "cat", 1],
+          ["video", "cat", 1],
+        ]);
+        expect((await fetch(`${base.http}/api/media/search?q=cat`)).status).toBe(400);
+        expect((await fetch(`${base.http}/api/media/search?type=gif&q=cat`)).status).toBe(400);
+        expect((await fetch(`${base.http}/api/media/search?type=image`)).status).toBe(400);
+        expect((await fetch(`${base.http}/api/media/search?type=image&q=cat`, { method: "POST" })).status).toBe(405);
+      },
+      undefined,
+      web.layer,
+    );
+  });
+
+  it.live("imports a web image with the content type the host reported", () => {
+    const web = fakeWebMedia();
+    return serve(
+      { dataDir: newDataDir() },
+      async (base) => {
+        const created = await importMedia(base, { url: IMAGE, kind: "image" });
+        expect(created.status).toBe(201);
+        const item = (await created.json()) as Msg;
+        expect(item).toMatchObject({ name: "cat", kind: "image", contentType: "image/png", size: PNG.length });
+        expect(item.url).toMatch(/^\/media\/[A-Za-z0-9._-]+\.png$/);
+        expect(web.calls.download).toEqual([[IMAGE, "image"]]);
+        const served = await fetch(`${base.http}${item.url}`);
+        expect(served.headers.get("content-type")).toBe("image/png");
+      },
+      undefined,
+      web.layer,
+    );
+  });
+
+  it.live("keeps audio imports on MyInstants and never touches the web media service", () => {
+    const sounds = fakeSoundsLocal();
+    const web = fakeWebMedia();
+    return serve(
+      { dataDir: newDataDir() },
+      async (base) => {
+        const res = await importMedia(base, { url: SOUND_URL, name: "Air" });
+        expect(res.status).toBe(201);
+        expect(((await res.json()) as Msg).kind).toBe("audio");
+        expect(web.calls.download).toHaveLength(0);
+        expect(sounds.calls).toEqual([SOUND_URL]);
+      },
+      sounds.layer,
+      web.layer,
+    );
+  });
+
+  it.live("returns 502 when the web media download fails", () => {
+    const web = fakeWebMedia({
+      download: () => Effect.fail(new WebMediaSearchError({ message: "That link isn't a video file" })),
+    });
+    return serve(
+      { dataDir: newDataDir() },
+      async (base) => {
+        const res = await importMedia(base, { url: "https://upload.wikimedia.org/x.ogv", kind: "video" });
+        expect(res.status).toBe(502);
+        expect(await res.json()).toEqual({ error: "That link isn't a video file" });
+      },
+      undefined,
+      web.layer,
     );
   });
 });

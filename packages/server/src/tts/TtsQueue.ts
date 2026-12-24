@@ -12,7 +12,7 @@
  * Plain TypeScript with injected clocks/timers (like MultichatHub) so tests run
  * without real waiting.
  */
-import type { Platform, SpeakStep, TtsQueueState, TtsSettings } from "@tiklive/contracts";
+import type { Platform, SpeakStep, TtsQueueState, TtsSettings } from "@afklivedesk/contracts";
 
 export interface TtsSpeakContext {
   readonly source: Platform;
@@ -81,6 +81,7 @@ const defaultSetTimer = (fn: () => void, ms: number): (() => void) => {
 };
 
 export class TtsQueue {
+  static readonly #MAX_PENDING_ITEMS = 500;
   #options: TtsQueueOptions;
   #now: () => number;
   #setTimer: (fn: () => void, ms: number) => () => void;
@@ -153,6 +154,9 @@ export class TtsQueue {
       context: request.context,
       durationMs: estimateDuration(text, rate),
     });
+    if (this.#pending.length > TtsQueue.#MAX_PENDING_ITEMS) {
+      this.#pending.splice(0, this.#pending.length - TtsQueue.#MAX_PENDING_ITEMS);
+    }
     this.#pump();
     return "queued";
   }
@@ -202,6 +206,8 @@ export class TtsQueue {
     this.#clearTimer();
     this.#current = undefined;
     this.#pending.length = 0;
+    this.#recentTexts.clear();
+    this.#lastByUser.clear();
   }
 
   #interruptCurrent(control: TtsControlKind): void {
@@ -246,9 +252,20 @@ export class TtsQueue {
   }
 
   #prune(map: Map<string, number>, windowMs: number, now: number): void {
-    if (map.size <= MAX_TRACKED_KEYS) return;
     for (const [key, at] of map) {
       if (now - at >= windowMs) map.delete(key);
+    }
+    while (map.size > MAX_TRACKED_KEYS) {
+      let oldestKey: string | undefined;
+      let oldestAt = Number.POSITIVE_INFINITY;
+      for (const [key, at] of map) {
+        if (at < oldestAt) {
+          oldestKey = key;
+          oldestAt = at;
+        }
+      }
+      if (oldestKey === undefined) break;
+      map.delete(oldestKey);
     }
   }
 }

@@ -4,8 +4,8 @@
  * The webcast WebSocket only needs an anonymous `ttwid` cookie, so no request
  * signing, login, or third-party service is involved.
  */
-import type { LiveEvent } from "@tiklive/contracts";
-import { normalizeUsername } from "@tiklive/contracts";
+import type { LiveEvent } from "@afklivedesk/contracts";
+import { normalizeUsername } from "@afklivedesk/contracts";
 import type * as Cause from "effect/Cause";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";

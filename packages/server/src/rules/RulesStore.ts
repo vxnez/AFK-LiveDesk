@@ -3,7 +3,7 @@
  * `<dataDir>/rules.json`; the in-memory one is for tests and for servers
  * started without a data directory.
  */
-import { type Rule, RuleSet } from "@tiklive/contracts";
+import { type Rule, RuleSet } from "@afklivedesk/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -46,8 +46,10 @@ export class RulesStore extends Context.Service<
      * The in-memory backend just returns the current rules.
      */
     readonly reload: Effect.Effect<RuleSet>;
+    /** Points every rule step that used `from` at `to`, after a library file was renamed. */
+    readonly rewriteMediaUrl: (from: string, to: string) => Effect.Effect<void, RulesWriteError>;
   }
->()("@tiklive/server/RulesStore") {}
+>()("@afklivedesk/server/RulesStore") {}
 
 const FILE = "rules.json";
 const EMPTY: RuleSet = { revision: 0, rules: [] };
@@ -137,6 +139,25 @@ const makeStore = (
             yield* persist(next);
             yield* Ref.set(current, next);
             return next;
+          }),
+        ),
+      rewriteMediaUrl: (from, to) =>
+        lock.withPermit(
+          Effect.gen(function* () {
+            const before = yield* Ref.get(current);
+            let changed = false;
+            const rules = before.rules.map((rule) => ({
+              ...rule,
+              steps: rule.steps.map((step) => {
+                if (!("url" in step) || step.url !== from) return step;
+                changed = true;
+                return { ...step, url: to };
+              }),
+            }));
+            if (!changed) return;
+            const next: RuleSet = { revision: before.revision + 1, rules };
+            yield* persist(next);
+            yield* Ref.set(current, next);
           }),
         ),
     });

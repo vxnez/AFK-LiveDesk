@@ -7,19 +7,28 @@ import {
   GiftInfo,
   MultichatOverlayControl,
   MultichatServerMessage,
+  MultichatStatus,
+  OverlayAppearance,
+  OverlayBaseTheme,
+  ObsSettings,
   PointsAdjustRequest,
   PointsSettings,
   LIVE_EVENT_TYPES,
   LiveEvent,
   normalizeUsername,
   Rule,
+  RuleGiftOverlap,
   RuleSet,
+  SaveObsSettingsRequest,
   SaveSoundboardPadRequest,
   ServerMessage,
   SessionStatus,
+  SimulateEventRequest,
   SoundboardPad,
   SubscribeMessage,
   TtsControlRequest,
+  UnifiedRule,
+  UnifiedRuleTrigger,
   Username,
 } from "./index.ts";
 
@@ -327,6 +336,99 @@ describe("actions", () => {
   });
 });
 
+describe("unified rule gift filters", () => {
+  const decode = Schema.decodeUnknownSync(UnifiedRuleTrigger);
+  it("accepts an exact gift id alongside the name", () => {
+    expect(decode({ types: ["gift"], giftId: "5655" })).toEqual({ types: ["gift"], giftId: "5655" });
+    expect(decode({ types: ["gift"], giftName: "Rosa", giftId: "5655" })).toEqual({
+      types: ["gift"],
+      giftName: "Rosa",
+      giftId: "5655",
+    });
+  });
+  it("rejects non numeric gift ids", () => {
+    expect(() => decode({ types: ["gift"], giftId: "rose" })).toThrow();
+    expect(() => decode({ types: ["gift"], giftId: "" })).toThrow();
+  });
+  it("accepts many gift ids on one rule and rejects invalid entries", () => {
+    expect(decode({ types: ["gift"], giftIds: ["5655", "8183"] })).toEqual({
+      types: ["gift"],
+      giftIds: ["5655", "8183"],
+    });
+    expect(() => decode({ types: ["gift"], giftIds: ["5655", "rose"] })).toThrow();
+    expect(() => decode({ types: ["gift"], giftIds: [""] })).toThrow();
+  });
+  it("accepts optional diamond tier metadata on triggers and conflicts", () => {
+    expect(decode({ types: ["gift"], giftIds: ["5655", "8183"], diamondTier: 5 })).toEqual({
+      types: ["gift"],
+      giftIds: ["5655", "8183"],
+      diamondTier: 5,
+    });
+    expect(decode({ types: ["gift"], giftName: "Rosa", diamondTier: 0 })).toEqual({
+      types: ["gift"],
+      giftName: "Rosa",
+      diamondTier: 0,
+    });
+    for (const diamondTier of [-1, 1.5, "5", 10_000_001]) {
+      expect(() => decode({ types: ["gift"], giftIds: ["5655"], diamondTier })).toThrow();
+    }
+    expect(
+      Schema.is(RuleGiftOverlap)({
+        giftId: "5655",
+        diamondTier: 1,
+        ruleIds: ["a", "b"],
+        ruleNames: ["A", "B"],
+      }),
+    ).toBe(true);
+    expect(
+      Schema.is(RuleGiftOverlap)({
+        giftId: "5655",
+        diamondTier: -1,
+        ruleIds: ["a", "b"],
+        ruleNames: ["A", "B"],
+      }),
+    ).toBe(false);
+  });
+  it("validates optional rule priority and simulation conflict metadata", () => {
+    const rule = Schema.decodeUnknownSync(UnifiedRule)({
+      id: "priority-rule",
+      name: "Prioridad",
+      enabled: true,
+      platforms: [],
+      trigger: { types: ["gift"], giftIds: ["5655"] },
+      steps: [{ kind: "sound", url: "/media/a.mp3" }],
+      priority: 100,
+    });
+    expect(rule.priority).toBe(100);
+    expect(() =>
+      Schema.decodeUnknownSync(UnifiedRule)({
+        id: "bad-priority",
+        name: "Prioridad inválida",
+        enabled: true,
+        platforms: [],
+        trigger: { types: ["gift"] },
+        steps: [],
+        priority: 1001,
+      }),
+    ).toThrow();
+    const conflict = {
+      giftId: "5655",
+      giftName: "Rosa",
+      ruleIds: ["a", "b"],
+      ruleNames: ["A", "B"],
+    };
+    expect(Schema.is(RuleGiftOverlap)(conflict)).toBe(true);
+  });
+  it("lets simulated gifts carry the id", () => {
+    const decoded = Schema.decodeUnknownSync(SimulateEventRequest)({
+      platform: "tiktok",
+      type: "gift",
+      giftId: "5655",
+    });
+    expect(decoded.giftId).toBe("5655");
+  });
+});
+
 describe("viewer points", () => {
   it("accepts the default settings and rejects fractions, negatives and out-of-range values", () => {
     expect(Schema.is(PointsSettings)(DEFAULT_POINTS_SETTINGS)).toBe(true);
@@ -378,6 +480,75 @@ describe("multichat tts queue and soundboard", () => {
     expect(() => decode({ type: "overlay.control", target: "chat", action: "skip" })).toThrow();
   });
 
+  it("session stats stay optional on multichat status", () => {
+    const status = {
+      tiktok: {
+        platform: "tiktok",
+        state: "disconnected",
+        scopes: [],
+        subscriptions: [],
+        warnings: [],
+      },
+      twitch: {
+        platform: "twitch",
+        state: "disconnected",
+        scopes: [],
+        subscriptions: [],
+        warnings: [],
+      },
+      kick: {
+        platform: "kick",
+        state: "disconnected",
+        scopes: [],
+        subscriptions: [],
+        warnings: [],
+      },
+      youtube: {
+        platform: "youtube",
+        state: "disconnected",
+        scopes: [],
+        subscriptions: [],
+        warnings: [],
+      },
+      obs: { state: "disconnected", scenes: [] },
+      serverTime: 1,
+      stats: {
+        platforms: [
+          {
+            platform: "tiktok",
+            live: true,
+            events: 2,
+            chat: 1,
+            gifts: 0,
+            coins: 0,
+            likes: 12,
+            follows: 0,
+            shares: 0,
+            joins: 0,
+            subs: 0,
+            giftSubs: 0,
+            bits: 0,
+            raids: 0,
+            raidViewers: 0,
+            questions: 0,
+            peakViewers: 40,
+          },
+        ],
+      },
+    };
+    expect(Schema.decodeUnknownSync(MultichatStatus)(status).stats?.platforms[0]?.likes).toBe(12);
+  });
+
+  it("room reset messages identify the fresh live room", () => {
+    const reset = {
+      type: "room.reset",
+      platform: "tiktok",
+      roomId: "7000000000000000001",
+      reason: "room-opened",
+    };
+    expect(Schema.decodeUnknownSync(MultichatServerMessage)(reset)).toEqual(reset);
+  });
+
   it("soundboard.play decodes as a server message", () => {
     const play = {
       type: "soundboard.play",
@@ -403,5 +574,147 @@ describe("multichat tts queue and soundboard", () => {
         Schema.is(SoundboardPad)({ id: "p", label: "x", url: "/media/a.mp3", volume: 1, shortcut }),
       ).toBe(true);
     }
+  });
+});
+
+describe("overlay appearance", () => {
+  it("accepts valid base themes", () => {
+    for (const theme of ["light", "dark", "auto"] as const) {
+      expect(Schema.is(OverlayBaseTheme)(theme)).toBe(true);
+    }
+    expect(Schema.is(OverlayBaseTheme)("system")).toBe(false);
+    expect(Schema.is(OverlayBaseTheme)("")).toBe(false);
+  });
+
+  it("validates all numeric ranges in OverlayAppearance", () => {
+    const valid = {
+      baseTheme: "auto" as const,
+      opacity: 0.8,
+      translucentSurface: 0.86,
+      transparentBackground: true,
+      glassBlur: 20,
+      borderRadius: 16,
+      borderOpacity: 0.14,
+      shadowIntensity: 0.12,
+      density: 1,
+      fontScale: 1,
+      accentTone: "#334155",
+    };
+    expect(Schema.is(OverlayAppearance)(valid)).toBe(true);
+
+    // Out of range values should fail
+    expect(Schema.is(OverlayAppearance)({ ...valid, opacity: 1.5 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, opacity: -0.1 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, translucentSurface: 1.5 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, glassBlur: 150 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, borderRadius: 100 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, borderOpacity: 2 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, shadowIntensity: 2 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, density: 3 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, density: 0.3 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, fontScale: 2 })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, fontScale: 0.5 })).toBe(false);
+  });
+
+  it("validates accentTone hex format", () => {
+    const valid = {
+      baseTheme: "auto" as const,
+      opacity: 1,
+      translucentSurface: 0.86,
+      transparentBackground: true,
+      glassBlur: 20,
+      borderRadius: 16,
+      borderOpacity: 0.14,
+      shadowIntensity: 0.12,
+      density: 1,
+      fontScale: 1,
+    };
+    expect(Schema.is(OverlayAppearance)({ ...valid, accentTone: "#334155" })).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ ...valid, accentTone: "#abcdef" })).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ ...valid, accentTone: "#ABCDEF" })).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ ...valid, accentTone: "334155" })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, accentTone: "#gggggg" })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ ...valid, accentTone: "red" })).toBe(false);
+  });
+
+  it("accepts partial OverlayAppearance (all fields optional)", () => {
+    expect(Schema.is(OverlayAppearance)({})).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ baseTheme: "dark" })).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ opacity: 0.5 })).toBe(true);
+  });
+
+  it("ObsSettings includes optional appearance", () => {
+    const valid = {
+      enabled: false,
+      url: "ws://127.0.0.1:4455",
+      hasPassword: false,
+      autoConnect: false,
+      appearance: {
+        baseTheme: "auto",
+        opacity: 1,
+        translucentSurface: 0.86,
+        transparentBackground: true,
+        glassBlur: 20,
+        borderRadius: 16,
+        borderOpacity: 0.14,
+        shadowIntensity: 0.12,
+        density: 1,
+        fontScale: 1,
+        accentTone: "#334155",
+      },
+    };
+    expect(Schema.is(ObsSettings)(valid)).toBe(true);
+
+    // Without appearance should also work (backwards compatibility)
+    expect(Schema.is(ObsSettings)({ enabled: false, url: "ws://127.0.0.1:4455", hasPassword: false, autoConnect: false })).toBe(true);
+  });
+
+  it("SaveObsSettingsRequest accepts optional appearance fields", () => {
+    const valid = {
+      enabled: true,
+      url: "ws://127.0.0.1:4455",
+      password: "secret",
+      clearPassword: false,
+      autoConnect: true,
+      appearance: {
+        baseTheme: "dark",
+        opacity: 0.9,
+      },
+    };
+    expect(Schema.is(SaveObsSettingsRequest)(valid)).toBe(true);
+
+    // Without appearance should work
+    expect(Schema.is(SaveObsSettingsRequest)({ enabled: true, url: "ws://127.0.0.1:4455", autoConnect: true })).toBe(true);
+  });
+
+  it("accepts partial SaveObsSettingsRequest patches for appearance and OBS fields", () => {
+    expect(Schema.is(SaveObsSettingsRequest)({})).toBe(true);
+    expect(Schema.is(SaveObsSettingsRequest)({ appearance: { opacity: 0.5 } })).toBe(true);
+    expect(
+      Schema.is(SaveObsSettingsRequest)({
+        overlayProfiles: { chat: { maxWidth: null, maxHeight: null } },
+      }),
+    ).toBe(true);
+    expect(Schema.is(SaveObsSettingsRequest)({ autoConnect: true })).toBe(true);
+    expect(Schema.is(SaveObsSettingsRequest)({ enabled: false })).toBe(true);
+    expect(Schema.is(SaveObsSettingsRequest)({ url: "wss://127.0.0.1:4455" })).toBe(true);
+    expect(Schema.is(SaveObsSettingsRequest)({ url: "not-a-websocket-url" })).toBe(false);
+    expect(Schema.is(SaveObsSettingsRequest)({ appearance: { opacity: 2 } })).toBe(false);
+  });
+
+  it("DEFAULT_MULTICHAT_SETTINGS has appearance defaults", () => {
+    const obs = DEFAULT_MULTICHAT_SETTINGS.obs;
+    expect(obs.appearance).toBeDefined();
+    expect(obs.appearance?.baseTheme).toBe("auto");
+    expect(obs.appearance?.opacity).toBe(1);
+    expect(obs.appearance?.translucentSurface).toBe(0.86);
+    expect(obs.appearance?.transparentBackground).toBe(true);
+    expect(obs.appearance?.glassBlur).toBe(20);
+    expect(obs.appearance?.borderRadius).toBe(16);
+    expect(obs.appearance?.borderOpacity).toBe(0.14);
+    expect(obs.appearance?.shadowIntensity).toBe(0.12);
+    expect(obs.appearance?.density).toBe(1);
+    expect(obs.appearance?.fontScale).toBe(1);
+    expect(obs.appearance?.accentTone).toBe("#334155");
   });
 });

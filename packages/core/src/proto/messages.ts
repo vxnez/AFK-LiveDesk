@@ -12,7 +12,7 @@ import type {
   GoalItem,
   LiveEvent,
   LiveUser,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import type { RawMessage } from "./frames.ts";
 import { decode, type ProtoMessage } from "./wire.ts";
 

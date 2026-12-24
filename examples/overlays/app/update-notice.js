@@ -1,11 +1,11 @@
 // Startup update notice for AFK LiveDesk.
-// Reuses the desktop bridge shim (window.tikliveDesktop.updates), so the check, download and
+// Reuses the desktop bridge shim (window.afklivedeskDesktop.updates), so the check, download and
 // installer launch stay in the existing update flow. Any failure stays silent: the notice is
 // only shown when the server reports an available release for the configured channel.
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "tiklive.updateNoticeDismissed";
+  const STORAGE_KEY = "afklivedesk.updateNoticeDismissed";
   let dismissed = false;
   let started = false;
 
@@ -34,12 +34,25 @@
   function versionLabel(value) {
     const text = String(value ?? "").trim();
     if (!text) return "";
-    if (/^v\d/i.test(text) || /^canary-/i.test(text)) return text;
+    if (/^v\d/i.test(text) || /^canary-/i.test(text) || /^stable-/i.test(text)) return text;
     return `v${text}`;
   }
 
   function channelLabel(channel) {
     return String(channel).toLowerCase() === "canary" ? "Canal Canary" : "Canal estable";
+  }
+
+  function svgUse(symbol, size = 14) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", String(size));
+    svg.setAttribute("height", String(size));
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(ns, "use");
+    use.setAttribute("href", `#${symbol}`);
+    svg.appendChild(use);
+    return svg;
   }
 
   function clampPercent(value) {
@@ -98,7 +111,7 @@
     const arrow = document.createElement("span");
     arrow.className = "update-notice-arrow";
     arrow.setAttribute("aria-hidden", "true");
-    arrow.textContent = "→";
+    arrow.appendChild(svgUse("mod-chevron-down", 14));
     const next = versionBlock("Nueva", state.availableVersion);
     next.classList.add("update-notice-version-new");
     summary.append(current, arrow, next);
@@ -134,7 +147,7 @@
     close.className = "icon-btn update-notice-close";
     close.setAttribute("aria-label", "Cerrar aviso de actualización");
     close.title = "Cerrar";
-    close.textContent = "×";
+    close.appendChild(svgUse("mod-close", 14));
 
     root.append(head, title, summary, progress, errorText, actions, close);
 
@@ -242,7 +255,7 @@
 
   async function init(options = {}) {
     if (started || isDismissed()) return;
-    const updates = window.tikliveDesktop?.updates;
+    const updates = window.afklivedeskDesktop?.updates;
     if (!updates || typeof updates.check !== "function") return;
     started = true;
     try {

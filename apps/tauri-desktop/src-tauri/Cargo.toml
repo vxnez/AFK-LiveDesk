@@ -1,12 +1,12 @@
 [package]
-name = "tiklive-tauri-desktop"
-description = "Lightweight Tauri v2 shell: supervises the tiklive server sidecar, tray, single instance and global soundboard shortcuts"
+name = "afklivedesk-tauri-desktop"
+description = "Lightweight Tauri v2 shell: supervises the afklivedesk server sidecar, tray, single instance and global soundboard shortcuts"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "tiklive_tauri_desktop"
+name = "afklivedesk_tauri_desktop"
 path = "src/lib.rs"
 
 [build-dependencies]
@@ -26,6 +26,18 @@ cookie = "0.18"
 rodio = { version = "0.23", default-features = false, features = ["playback", "wav", "mp3", "vorbis"] }
 rquickjs = "0.15.0"
 thiserror = "2.0.21"
+
+# Kill-on-close Job Object so a crashed/forced-closed shell never leaves the sidecar
+# (or its ffmpeg relays) running as an orphan process.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
 
 # Tests and the phase 2 example CLI only. Tauri v2 already runs on tokio, so this adds no
 # new runtime to the app; it just lets #[tokio::test] / #[tokio::main] drive reqwest futures.

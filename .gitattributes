@@ -1,0 +1,2 @@
+apps/tauri-desktop/src-tauri/resources/ffmpeg.exe filter=lfs diff=lfs merge=lfs -text
+examples/overlays/app/multichat.css text eol=lf

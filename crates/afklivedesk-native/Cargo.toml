@@ -1,0 +1,30 @@
+[package]
+name = "afklivedesk-native"
+description = "Native helpers for afklivedesk: Piper TTS runner with clean cancellation, and fast ZIP backup export/import"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "afklivedesk_native"
+path = "src/lib.rs"
+
+[[bin]]
+name = "afklivedesk-native"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde_json = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

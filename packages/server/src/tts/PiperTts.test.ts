@@ -15,7 +15,7 @@ const VENDOR_PIPER = fileURLToPath(new URL("../../vendor/piper/piper/", import.m
 const VENDOR_VOICES = fileURLToPath(new URL("../../vendor/voices/", import.meta.url));
 
 const tempDir = Effect.acquireRelease(
-  Effect.promise(() => mkdtemp(join(tmpdir(), "tiklive-tts-"))),
+  Effect.promise(() => mkdtemp(join(tmpdir(), "afklivedesk-tts-"))),
   (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
 );
 
@@ -113,7 +113,7 @@ describe("PiperTts", () => {
       Effect.gen(function* () {
         if (!existsSync(join(VENDOR_PIPER, "piper.exe")) || !existsSync(VENDOR_VOICES)) return;
         const bytes = yield* PiperTts.pipe(
-          Effect.flatMap((tts) => tts.synthesize("es_MX-claude-high", "Hola desde TikLive", 1)),
+          Effect.flatMap((tts) => tts.synthesize("es_MX-claude-high", "Hola desde AfkLiveDesk", 1)),
           Effect.provide(layer()),
         );
         expect(bytes.length).toBeGreaterThan(1000);

@@ -6,7 +6,7 @@
  * Names that are already Spanish (or unknown custom gifts) pass through
  * untouched, and `en` keeps the original name.
  */
-import type { AlertLanguage } from "@tiklive/contracts";
+import type { AlertLanguage } from "@afklivedesk/contracts";
 
 const ES_MX_GIFTS: Readonly<Record<string, string>> = {
   // Required by the product spec.

@@ -15,10 +15,29 @@ use crate::{DesktopState, HudFilters, HudSettings};
 pub const HUD_SETTINGS_FILE: &str = "hud-config.json";
 /// Label of the floating overlay window.
 const HUD_WINDOW_LABEL: &str = "hud-overlay";
+/// Label of the dashboard window; it listens for HUD state updates too.
+const MAIN_WINDOW_LABEL: &str = "main";
 /// How long the main window has to stay minimized before the HUD comes up. Windows
 /// fires focus events for many reasons (clicking the HUD, alt-tabbing), so the state
 /// has to settle before the overlay is raised or taken down.
 pub const MINIMIZE_DEBOUNCE_MS: u64 = 150;
+
+/// Sends a HUD event only to the windows that listen for it (overlay + dashboard).
+///
+/// `Emitter::emit` broadcasts to every webview, including the hidden audio player;
+/// `emit_to` with `EventTarget::AnyLabel` matches the target label even when the
+/// dashboard is rebuilt as a new WebviewWindow with the same label.
+fn emit_hud_event<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
+    for label in [HUD_WINDOW_LABEL, MAIN_WINDOW_LABEL] {
+        let _ = app.emit_to(
+            tauri::EventTarget::AnyLabel {
+                label: label.to_string(),
+            },
+            event,
+            payload.clone(),
+        );
+    }
+}
 
 /// Shows the HUD overlay window.
 #[tauri::command]
@@ -160,10 +179,7 @@ pub async fn hud_set_opacity(app: AppHandle, opacity: f64) -> Result<(), String>
     let settings = hud.clone();
     drop(hud);
 
-    if let Some(window) = app.get_webview_window(HUD_WINDOW_LABEL) {
-        // Send opacity to the webview via event
-        let _ = window.emit("hud:opacity", clamped);
-    }
+    emit_hud_event(&app, "hud:opacity", clamped);
 
     save_settings(&app, &settings)
 }
@@ -264,14 +280,14 @@ async fn apply_settings_to_window(app: &AppHandle, settings: &HudSettings) -> Re
         // Apply always-on-top
         let _ = window.set_always_on_top(settings.always_on_top);
         
-        // Send settings to webview
-        let _ = window.emit("hud:config-updated", settings);
+        // Send settings to the listening webviews
+        emit_hud_event(app, "hud:config-updated", settings);
         
         // Ensure visible state matches
         if settings.visible {
             let _ = window.show();
         } else {
-            let _ = window.hide();
+            let _ = window.close();
         }
     }
     Ok(())
@@ -308,8 +324,8 @@ pub async fn hud_refresh(app: AppHandle) -> Result<(), String> {
             x: settings.x,
             y: settings.y,
         }));
-        let _ = window.emit("hud:opacity", settings.opacity);
-        let _ = window.emit("hud:config-updated", &settings);
+        emit_hud_event(&app, "hud:opacity", settings.opacity);
+        emit_hud_event(&app, "hud:config-updated", &settings);
 
         if settings.visible {
             let _ = window.show();
@@ -367,8 +383,8 @@ pub async fn rebuild_hud_window(
         }));
         let _ = window.set_always_on_top(settings.always_on_top);
         let _ = window.set_ignore_cursor_events(settings.click_through);
-        let _ = window.emit("hud:opacity", settings.opacity);
-        let _ = window.emit("hud:config-updated", settings);
+        emit_hud_event(app, "hud:opacity", settings.opacity);
+        emit_hud_event(app, "hud:config-updated", settings);
         if settings.visible {
             let _ = window.show();
             let _ = window.set_focus();
@@ -418,10 +434,8 @@ pub async fn hud_set_filters(app: AppHandle, filters: HudFilters) -> Result<(), 
     let settings = hud.clone();
     drop(hud);
     
-    if let Some(window) = app.get_webview_window(HUD_WINDOW_LABEL) {
-        let _ = window.emit("hud:config-updated", &settings);
-    }
-    
+    emit_hud_event(&app, "hud:config-updated", &settings);
+
     save_settings(&app, &settings)
 }
 
@@ -442,10 +456,8 @@ pub async fn hud_set_custom_html(app: AppHandle, html: String) -> Result<(), Str
     let settings = hud.clone();
     drop(hud);
     
-    if let Some(window) = app.get_webview_window(HUD_WINDOW_LABEL) {
-        let _ = window.emit("hud:config-updated", &settings);
-    }
-    
+    emit_hud_event(&app, "hud:config-updated", &settings);
+
     save_settings(&app, &settings)
 }
 
@@ -458,10 +470,8 @@ pub async fn hud_set_custom_css(app: AppHandle, css: String) -> Result<(), Strin
     let settings = hud.clone();
     drop(hud);
     
-    if let Some(window) = app.get_webview_window(HUD_WINDOW_LABEL) {
-        let _ = window.emit("hud:config-updated", &settings);
-    }
-    
+    emit_hud_event(&app, "hud:config-updated", &settings);
+
     save_settings(&app, &settings)
 }
 
@@ -474,10 +484,8 @@ pub async fn hud_set_custom_js(app: AppHandle, js: String) -> Result<(), String>
     let settings = hud.clone();
     drop(hud);
     
-    if let Some(window) = app.get_webview_window(HUD_WINDOW_LABEL) {
-        let _ = window.emit("hud:config-updated", &settings);
-    }
-    
+    emit_hud_event(&app, "hud:config-updated", &settings);
+
     save_settings(&app, &settings)
 }
 
@@ -491,8 +499,19 @@ pub struct HudPosition {
     pub height: f64,
 }
 
-/// Creates or configures the HUD overlay window.
-pub fn configure_hud_window(app: &AppHandle, settings: &HudSettings, port: u16) -> Result<(), String> {
+/// Creates or configures the HUD overlay window when visible.
+pub fn configure_hud_window(
+    app: &AppHandle,
+    settings: &HudSettings,
+    port: u16,
+) -> Result<(), String> {
+    if !settings.visible {
+        if let Some(window) = app.get_webview_window(HUD_WINDOW_LABEL) {
+            let _ = window.close();
+        }
+        return Ok(());
+    }
+
     let hud_url = format!("http://127.0.0.1:{port}/overlays/hud.html");
     let target: tauri::Url = hud_url
         .parse()
@@ -529,13 +548,9 @@ pub fn configure_hud_window(app: &AppHandle, settings: &HudSettings, port: u16) 
 
     // Apply settings
     let _ = window.set_ignore_cursor_events(settings.click_through);
-    let _ = window.emit("hud:opacity", settings.opacity);
+    emit_hud_event(app, "hud:opacity", settings.opacity);
 
-    if settings.visible {
-        let _ = window.show();
-    } else {
-        let _ = window.hide();
-    }
+    let _ = window.show();
 
     Ok(())
 }
@@ -571,8 +586,8 @@ pub fn show_hud_window(app: &AppHandle) -> Result<(), String> {
         }));
         let _ = window.set_always_on_top(settings.always_on_top);
         let _ = window.set_ignore_cursor_events(settings.click_through);
-        let _ = window.emit("hud:opacity", settings.opacity);
-        let _ = window.emit("hud:config-updated", &settings);
+        emit_hud_event(app, "hud:opacity", settings.opacity);
+        emit_hud_event(app, "hud:config-updated", &settings);
         let _ = window.show();
         let _ = window.set_focus();
     }
@@ -580,24 +595,23 @@ pub fn show_hud_window(app: &AppHandle) -> Result<(), String> {
     save_settings(app, &settings)
 }
 
-/// Hides the HUD overlay window.
+/// Destroys the HUD overlay window while it is not in use.
 pub fn hide_hud_window(app: &AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(HUD_WINDOW_LABEL) {
-        let _ = window.hide();
+        let _ = window.close();
     }
 
-    // Update settings and let the webview (and any listener) know the overlay is off,
-    // so the dashboard's visibility badge stops lying after a close from the HUD itself.
+    // Update settings so the dashboard's visibility badge reflects that the HUD is off.
     let state = app.state::<DesktopState>();
     let settings = {
         let mut hud = state.hud.lock().unwrap();
         hud.visible = false;
         hud.clone()
     };
-    if let Some(window) = app.get_webview_window(HUD_WINDOW_LABEL) {
-        let _ = window.emit("hud:config-updated", &settings);
-    }
-    save_settings(app, &settings)
+    emit_hud_event(app, "hud:config-updated", &settings);
+    // Hide forces an immediate write and cancels any pending debounced geometry save.
+    crate::flush_hud_settings(app);
+    Ok(())
 }
 
 /// Path to the HUD settings file.
@@ -650,7 +664,7 @@ mod tests {
     use crate::HudPositionPreset;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("tiklive-hud-test-{name}"));
+        let dir = std::env::temp_dir().join(format!("afklivedesk-hud-test-{name}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         dir
@@ -705,6 +719,44 @@ mod tests {
         assert_eq!(loaded.height, 600.0);
         assert!(loaded.always_on_top);
         assert!(loaded.filters.viewers);
+        assert!(loaded.filters.platforms);
+        assert!(loaded.filters.likes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn older_config_without_new_filters_keeps_them_on() {
+        let dir = temp_dir("legacy-filters");
+        let path = dir.join(HUD_SETTINGS_FILE);
+        let body = r#"{
+          "autoShowOnMinimize": true,
+          "visible": false,
+          "x": 100.0,
+          "y": 100.0,
+          "width": 420.0,
+          "height": 600.0,
+          "clickThrough": false,
+          "opacity": 0.85,
+          "alwaysOnTop": true,
+          "filters": {
+            "viewers": true,
+            "chat": false,
+            "gifts": true,
+            "follows": true,
+            "subscriptions": true,
+            "shares": true,
+            "special": true
+          },
+          "customHtml": "",
+          "customCss": "",
+          "customJs": "",
+          "positionPreset": null
+        }"#;
+        std::fs::write(&path, body).expect("write legacy config");
+        let loaded = load_settings_from(&path).expect("load legacy config");
+        assert!(!loaded.filters.chat);
+        assert!(loaded.filters.platforms);
+        assert!(loaded.filters.likes);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

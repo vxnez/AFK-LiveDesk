@@ -2,12 +2,251 @@
 (() => {
   "use strict";
 
-  // The desktop shell injects `window.__tikliveTauri` in the windows it builds. The main
+  // Local debounce: shell.js defines one but it is an ES-module export and this file loads as a
+  // classic script, so it is not reachable here (was the cause of "debounce is not defined").
+  function debounce(fn, wait) {
+    let timer = null;
+    const wrapped = (...args) => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        fn(...args);
+      }, wait);
+    };
+    wrapped.cancel = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    return wrapped;
+  }
+
+  // Appearance slider configs — id maps to the state/appearance key it edits. Shared by
+  // renderOverlayAppearanceControls and applyAppearancePatch so the two never drift apart.
+  let appearanceListenersBound = false;
+
+  // Re-render sliders only when they are not focused (a pending debounced save must not
+  // overwrite a value the user is still dragging).
+  function refreshAppearanceSliders() {
+    const active = document.activeElement;
+    if (active && active.classList && active.classList.contains("range") && active.id.startsWith("ov-"))
+      return;
+    renderOverlayAppearanceControls();
+  }
+
+  // Canonical defaults for all appearance parameters (mirrors packages/contracts defaults).
+  // Used by the per-card "Restablecer" buttons and the global "Restablecer todo".
+  const DEFAULT_OVERLAY_APPEARANCE = {
+    opacity: 1,
+    translucentSurface: 0.86,
+    transparentBackground: true,
+    glassBlur: 20,
+    borderRadius: 16,
+    borderOpacity: 0.14,
+    shadowIntensity: 0.12,
+    density: 1,
+    fontScale: 1,
+    accentTone: "#334155",
+    backgroundColor: "#121216",
+    surfaceColor: "#121216",
+    textColor: "#f2f4f7",
+    mutedTextColor: "#abb2bd",
+    borderColor: "#ffffff",
+    backgroundTransparency: 0,
+    maxWidth: null,
+    maxHeight: null,
+  };
+
+  const OVERLAY_APPEARANCE_KEYS = ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"];
+
+  function hydrateOverlayProfiles(legacyAppearance, savedProfiles) {
+    const legacy = { ...DEFAULT_OVERLAY_APPEARANCE, ...sanitizeOverlayAppearancePatch(legacyAppearance) };
+    const profiles = {};
+    for (const key of OVERLAY_APPEARANCE_KEYS) {
+      const saved = savedProfiles && typeof savedProfiles[key] === "object" ? savedProfiles[key] : {};
+      profiles[key] = { ...legacy, ...sanitizeOverlayAppearancePatch(saved) };
+    }
+    return profiles;
+  }
+
+  const APPEARANCE_RANGE_CONFIG = [
+    {
+      id: "ov-opacity",
+      resetId: "ov-reset-opacity",
+      key: "opacity",
+      valueId: "ov-opacity-value",
+      min: 0,
+      max: 100,
+      divisor: 100,
+      suffix: "%",
+    },
+    {
+      id: "ov-translucent",
+      resetId: "ov-reset-translucent",
+      key: "translucentSurface",
+      valueId: "ov-translucent-value",
+      min: 0,
+      max: 100,
+      divisor: 100,
+      suffix: "%",
+    },
+    {
+      id: "ov-background-transparency",
+      resetId: "ov-reset-background-transparency",
+      key: "backgroundTransparency",
+      valueId: "ov-background-transparency-value",
+      min: 0,
+      max: 100,
+      divisor: 100,
+      suffix: "%",
+    },
+    {
+      id: "ov-blur",
+      resetId: "ov-reset-blur",
+      key: "glassBlur",
+      valueId: "ov-blur-value",
+      min: 0,
+      max: 100,
+      divisor: 1,
+      suffix: "px",
+    },
+    {
+      id: "ov-radius",
+      resetId: "ov-reset-radius",
+      key: "borderRadius",
+      valueId: "ov-radius-value",
+      min: 0,
+      max: 50,
+      divisor: 1,
+      suffix: "px",
+    },
+    {
+      id: "ov-border-opacity",
+      resetId: "ov-reset-border-opacity",
+      key: "borderOpacity",
+      valueId: "ov-border-opacity-value",
+      min: 0,
+      max: 100,
+      divisor: 100,
+      suffix: "%",
+    },
+    {
+      id: "ov-shadow",
+      resetId: "ov-reset-shadow",
+      key: "shadowIntensity",
+      valueId: "ov-shadow-value",
+      min: 0,
+      max: 100,
+      divisor: 100,
+      suffix: "%",
+    },
+    {
+      id: "ov-density",
+      resetId: "ov-reset-density",
+      key: "density",
+      valueId: "ov-density-value",
+      min: 50,
+      max: 200,
+      divisor: 100,
+      suffix: "%",
+    },
+    {
+      id: "ov-font-scale",
+      resetId: "ov-reset-font-scale",
+      key: "fontScale",
+      valueId: "ov-font-scale-value",
+      min: 75,
+      max: 150,
+      divisor: 100,
+      suffix: "%",
+    },
+    {
+      id: "ov-max-width",
+      resetId: "ov-reset-max-width",
+      key: "maxWidth",
+      valueId: "ov-max-width-value",
+      min: 200,
+      max: 2000,
+      divisor: 1,
+      suffix: "px",
+    },
+    {
+      id: "ov-max-height",
+      resetId: "ov-reset-max-height",
+      key: "maxHeight",
+      valueId: "ov-max-height-value",
+      min: 160,
+      max: 2000,
+      divisor: 1,
+      suffix: "px",
+    },
+  ];
+
+  const APPEARANCE_COLOR_CONFIG = [
+    { key: "backgroundColor", pickerId: "ov-background-color", textId: "ov-background-color-text", resetId: "ov-reset-background-color" },
+    { key: "surfaceColor", pickerId: "ov-surface-color", textId: "ov-surface-color-text", resetId: "ov-reset-surface-color" },
+    { key: "textColor", pickerId: "ov-text-color", textId: "ov-text-color-text", resetId: "ov-reset-text-color" },
+    { key: "mutedTextColor", pickerId: "ov-muted-text-color", textId: "ov-muted-text-color-text", resetId: "ov-reset-muted-text-color" },
+    { key: "borderColor", pickerId: "ov-border-color", textId: "ov-border-color-text", resetId: "ov-reset-border-color" },
+  ];
+
+  function formatAppearanceRangeValue(config, sliderValue) {
+    const numeric = Number(sliderValue);
+    return config.suffix === "%" ? `${Math.round(numeric)}%` : `${numeric}${config.suffix}`;
+  }
+
+  function updateAppearanceRangeProgress(input) {
+    const min = Number(input.min) || 0;
+    const max = Number(input.max) || 100;
+    const value = Number(input.value);
+    const progress = max === min ? 0 : ((value - min) / (max - min)) * 100;
+    input.style.setProperty("--range-progress", `${progress}%`);
+  }
+
+  // Keeps only supported appearance parameters. Legacy base-theme values are tolerated in saved
+  // presets/exports but ignored: overlays use a fixed neutral surface.
+  function sanitizeOverlayAppearancePatch(patch) {
+    const clean = {};
+    if (!patch || typeof patch !== "object") return clean;
+    for (const key of Object.keys(DEFAULT_OVERLAY_APPEARANCE)) {
+      if (patch[key] !== undefined) clean[key] = patch[key];
+    }
+    return clean;
+  }
+
+  async function resetOverlayAppearanceProperty(key) {
+    const value = DEFAULT_OVERLAY_APPEARANCE[key];
+    if (value === undefined) return;
+    const patch = { [key]: value };
+    const ok = await saveOverlayAppearance(patch);
+    if (!ok) {
+      renderOverlayAppearanceControls();
+      return;
+    }
+    applyAppearancePatch(patch);
+    broadcastAppearanceUpdate(patch);
+    toast("Propiedad de apariencia restablecida.", "ok");
+  }
+
+  async function resetOverlayAppearanceAll() {
+    const patch = { ...DEFAULT_OVERLAY_APPEARANCE };
+    const ok = await saveOverlayAppearance(patch);
+    if (!ok) {
+      renderOverlayAppearanceControls();
+      return;
+    }
+    applyAppearancePatch(patch);
+    broadcastAppearanceUpdate(patch);
+    toast("Apariencia de este overlay restablecida.", "ok");
+  }
+
+  // The desktop shell injects `window.__afklivedeskTauri` in the windows it builds. The main
   // window comes from the Tauri config and only exposes the global API, so the bridge is
   // rebuilt on top of `window.__TAURI__.core` when it is missing.
-  if (!window.__tikliveTauri && window.__TAURI__?.core?.invoke) {
+  if (!window.__afklivedeskTauri && window.__TAURI__?.core?.invoke) {
     const platformName = window.__TAURI__.platform?.name;
-    window.__tikliveTauri = {
+    window.__afklivedeskTauri = {
       invoke: (command, args) => window.__TAURI__.core.invoke(command, args),
       platform: platformName === "windows" ? "win32" : platformName === "macos" ? "darwin" : "linux",
     };
@@ -16,8 +255,8 @@
   const TOKEN = (() => {
     try {
       const fromUrl = new URLSearchParams(location.search).get("token");
-      if (fromUrl) sessionStorage.setItem("tiklive.token", fromUrl);
-      return fromUrl || sessionStorage.getItem("tiklive.token") || "";
+      if (fromUrl) sessionStorage.setItem("afklivedesk.token", fromUrl);
+      return fromUrl || sessionStorage.getItem("afklivedesk.token") || "";
     } catch {
       return "";
     }
@@ -34,14 +273,14 @@
     search: "",
     autoscroll: true,
     paused: false,
+    pausedNew: 0,
+    chatPauseLocked: false,
     ws: null,
     wsAttempts: 0,
     serverOnline: false,
+    installedVersion: "",
+    installedChannel: "",
     editingRule: null,
-    pointsUsername: "",
-    pointsSettings: null,
-    pointsPlatform: "",
-    points: { offset: 0, total: 0, query: "", rows: [] },
     simulation: { active: false, count: 0 },
     voices: [],
     piperVoices: [],
@@ -49,36 +288,223 @@
     piperError: "",
     ruleHistory: [],
     catalog: null,
+    gifts: null,
+    giftsLoading: false,
     authTimer: null,
     authUri: "",
     updatesPollTimer: null,
     view: "inicio",
     obsPreviewOverlay: "chat",
     overlayCustomized: {},
+    overlayAppearance: { ...DEFAULT_OVERLAY_APPEARANCE },
+    overlaySelectedAppearance: "chat",
+    overlayProfiles: {},
+    overlayPresets: {},
+    overlayPresetsUIInitialized: false,
+    appearanceBroadcastDebounce: null,
   };
 
   const $ = (id) => document.getElementById(id);
-  const el = (tag, className, text) => {
+  const el = (tag, className, ...children) => {
     const node = document.createElement(tag);
     if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
+    for (const child of children) {
+      if (child === undefined || child === null) continue;
+      if (child instanceof Node) node.appendChild(child);
+      else node.appendChild(document.createTextNode(String(child)));
+    }
     return node;
   };
+  const dialogReturnFocus = new WeakMap();
+
+  function activeDialogTrigger() {
+    const active = document.activeElement;
+    return active instanceof HTMLElement && active !== document.body ? active : null;
+  }
+
+  function showModalDialog(dialog, trigger = activeDialogTrigger()) {
+    if (!dialog || dialog.open) return;
+    if (trigger instanceof HTMLElement && trigger.isConnected) dialogReturnFocus.set(dialog, trigger);
+    dialog.showModal();
+  }
+
+  function restoreDialogFocus(dialog) {
+    if (!dialog) return;
+    const trigger = dialogReturnFocus.get(dialog);
+    dialogReturnFocus.delete(dialog);
+    if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+  }
+
+  // Shared confirmation and prompt dialog. Every destructive or naming action
+  // uses this component instead of window.confirm/window.prompt.
+  function confirmDialog(options = {}) {
+    const dialog = $("confirm-dialog");
+    if (!dialog || typeof dialog.showModal !== "function") return Promise.resolve(false);
+    const title = $("confirm-title");
+    const message = $("confirm-message");
+    const inputWrap = $("confirm-input-wrap");
+    const inputLabel = $("confirm-input-label");
+    const input = $("confirm-input");
+    const error = $("confirm-error");
+    const cancel = $("confirm-cancel");
+    const accept = $("confirm-accept");
+    if (!title || !message || !inputWrap || !inputLabel || !input || !error || !cancel || !accept) {
+      return Promise.resolve(false);
+    }
+    const trigger = activeDialogTrigger();
+    const wantsInput = typeof options.input === "string";
+    title.textContent = options.title || "Confirmar acción";
+    message.textContent = options.message || "";
+    message.hidden = !message.textContent;
+    inputWrap.hidden = !wantsInput;
+    inputLabel.textContent = options.inputLabel || "Nombre";
+    input.value = wantsInput ? String(options.input) : "";
+    input.placeholder = options.placeholder || "";
+    error.hidden = true;
+    error.textContent = "";
+    accept.textContent = options.confirmLabel || "Confirmar";
+    accept.classList.toggle("btn-danger", Boolean(options.danger));
+    accept.classList.toggle("btn-primary", !options.danger);
+    cancel.textContent = options.cancelLabel || "Cancelar";
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        accept.removeEventListener("click", onAccept);
+        cancel.removeEventListener("click", onCancel);
+        dialog.removeEventListener("cancel", onCancelEvent);
+        dialog.removeEventListener("close", onClose);
+        if (dialog.open) dialog.close();
+        restoreDialogFocus(dialog);
+        resolve(value);
+      };
+      const onAccept = () => {
+        if (!wantsInput) {
+          finish(true);
+          return;
+        }
+        const value = input.value.trim();
+        if (!value) {
+          error.textContent = options.requiredMessage || "Escribe un nombre para continuar.";
+          error.hidden = false;
+          input.setAttribute("aria-invalid", "true");
+          input.setAttribute("aria-describedby", "confirm-error");
+          input.focus();
+          return;
+        }
+        finish(value);
+      };
+      const onCancel = () => finish(wantsInput ? null : false);
+      const onCancelEvent = (event) => {
+        event.preventDefault();
+        finish(wantsInput ? null : false);
+      };
+      const onClose = () => {
+        if (!settled) finish(wantsInput ? null : false);
+      };
+      const onInput = () => {
+        error.hidden = true;
+        input.removeAttribute("aria-invalid");
+      };
+      input.addEventListener("input", onInput);
+      accept.addEventListener("click", onAccept);
+      cancel.addEventListener("click", onCancel);
+      dialog.addEventListener("cancel", onCancelEvent);
+      dialog.addEventListener("close", onClose);
+      dialog.addEventListener(
+        "click",
+        (event) => {
+          if (event.target === dialog) finish(wantsInput ? null : false);
+        },
+        { once: true },
+      );
+      showModalDialog(dialog, trigger);
+      if (wantsInput) input.focus();
+      else cancel.focus();
+      input.select();
+    });
+  }
+
+  window.afkConfirm = (options = {}) => confirmDialog(options);
+  window.afkPrompt = (options = {}) => confirmDialog({ ...options, input: options.input ?? "" });
   const boundedNumber = (raw, min, max, fallback) => {
     const trimmed = String(raw ?? "").trim();
     if (trimmed === "") return fallback;
     const value = Number(trimmed);
     return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
   };
+  const numberFormat = new Intl.NumberFormat("es-MX");
+  const formatNumber = (value) => numberFormat.format(Number.isFinite(Number(value)) ? Number(value) : 0);
 
-  function toast(message, kind = "") {
-    const node = el("div", `toast ${kind}`, message);
-    $("toasts").appendChild(node);
-    setTimeout(() => node.remove(), 5200);
+  const activeToasts = new Map();
+  const MAX_VISIBLE_TOASTS = 6;
+
+  function dismissToast(key) {
+    const entry = activeToasts.get(key);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    activeToasts.delete(key);
+    entry.node.remove();
+  }
+
+  // Deduplicates repeated notifications (same kind + message) while a toast is visible,
+  // refreshing its lifetime instead of stacking identical toasts.
+  function toast(message, kind = "", dedupeKey = message) {
+    const container = $("toasts");
+    if (!container) return;
+    const key = `${kind}\u0000${dedupeKey}`;
+    const existing = activeToasts.get(key);
+    if (existing) {
+      clearTimeout(existing.timer);
+      const messageNode = existing.node.querySelector(".toast-message");
+      if (messageNode) messageNode.textContent = message;
+      else existing.node.textContent = message;
+      existing.timer = setTimeout(() => dismissToast(key), 5200);
+      return;
+    }
+    const node = el("div", `toast ${kind}`.trim());
+    node.setAttribute("role", kind === "error" ? "alert" : "status");
+    node.appendChild(el("span", "toast-message", message));
+    const close = el("button", "toast-close", spriteIcon("mod-close", 12));
+    close.type = "button";
+    close.setAttribute("aria-label", "Cerrar notificación");
+    close.addEventListener("click", () => dismissToast(key));
+    node.appendChild(close);
+    const entry = { node, timer: 0 };
+    activeToasts.set(key, entry);
+    while (container.children.length >= MAX_VISIBLE_TOASTS) {
+      const oldest = container.firstElementChild;
+      for (const [oldKey, oldEntry] of activeToasts) {
+        if (oldEntry.node === oldest) {
+          clearTimeout(oldEntry.timer);
+          activeToasts.delete(oldKey);
+          break;
+        }
+      }
+      oldest?.remove();
+    }
+    container.appendChild(node);
+    entry.timer = setTimeout(() => dismissToast(key), 5200);
   }
 
   function errorMessage(error) {
     return error instanceof Error ? error.message : String(error);
+  }
+
+  // Shared empty/loading/error placeholders so every module announces its state the same
+  // way instead of mixing plain text with silent failures.
+  function emptyState(message, kind = "") {
+    const node = el(kind === "loading" ? "div" : "p", `empty${kind ? ` is-${kind}` : ""}`);
+    if (kind === "loading") {
+      node.setAttribute("role", "status");
+      node.setAttribute("aria-label", message);
+      for (let index = 0; index < 3; index += 1) node.appendChild(el("span", "skeleton-line"));
+    } else {
+      node.textContent = message;
+    }
+    if (kind === "error") node.setAttribute("role", "alert");
+    return node;
   }
 
   function withToken(path) {
@@ -139,6 +565,17 @@
     svg.appendChild(use);
     return svg;
   }
+  function spriteIcon(symbol, size = 14) {
+    const svg = document.createElementNS(SVG_NS_LOCAL, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", String(size));
+    svg.setAttribute("height", String(size));
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(SVG_NS_LOCAL, "use");
+    use.setAttribute("href", symbol.startsWith("#") ? symbol : `#${symbol}`);
+    svg.appendChild(use);
+    return svg;
+  }
   function platformTagEl(platform, label) {
     const tag = el("span", `platform-tag ${platform}`);
     const icon = platformIconEl(platform);
@@ -166,13 +603,25 @@
     alertas: ["Alertas y eventos", "Reglas unificadas y eventos especiales en tiempo real."],
     golive: ["RTMP TikTok", "Inicia el directo de TikTok desde el escritorio con relés RTMP locales."],
     media: ["Biblioteca", "Sonidos, imágenes y clips que usan tus reglas y pads."],
-    obs: ["OBS Studio", "Conexión WebSocket, escenas y overlays."],
+    obs: ["OBS Studio", "Vista previa, apariencia y URL de cada overlay."],
     stats: ["Estadísticas", "Actividad real recibida durante esta sesión."],
-    points: ["Puntos y rankings", "Lealtad de la comunidad de TikTok."],
-    interactividad: ["Interactividad", "Encuestas por chat, ruleta de premios y tienda de canjes."],
+    interactividad: ["Interactividad", "Encuestas por chat y ruleta de premios."],
     config: ["Configuración", "Cuentas, conexiones, chat, apariencia y almacenamiento."],
     updates: ["Actualizaciones", "Compara con GitHub, descarga e instala el instalador de Windows."],
   };
+
+  // Deep-linking: #<view> (or #view=<view>) selects a panel on load and via back/forward.
+  function viewFromLocation() {
+    let raw = (location.hash || "").replace(/^#\/?/, "");
+    if (raw.startsWith("view=")) raw = raw.slice(5);
+    try {
+      raw = decodeURIComponent(raw);
+    } catch {
+      return "";
+    }
+    return Object.prototype.hasOwnProperty.call(VIEW_META, raw) ? raw : "";
+  }
+  state.view = viewFromLocation() || "inicio";
 
   // ---------- Navigation ----------
   // The sidebar groups sections in collapsible categories. Opening a view also opens
@@ -187,25 +636,50 @@
 
   function syncNavCats(view) {
     const active = document.querySelector(`#nav [data-view="${view}"]`);
+    const activeCat = active ? active.closest(".nav-cat") : null;
+    const fallbackCat = document.querySelector("#nav .nav-cat");
     document.querySelectorAll("#nav .nav-cat").forEach((cat) => {
-      const owns = Boolean(active && active.closest(".nav-cat") === cat);
+      const owns = activeCat ? activeCat === cat : cat === fallbackCat;
       setCategory(cat, owns);
     });
   }
 
-  function showView(view) {
+  function showView(view, options = {}) {
+    if (!Object.prototype.hasOwnProperty.call(VIEW_META, view)) view = "inicio";
     state.view = view;
     document.querySelectorAll("[data-panel]").forEach((panel) => {
       panel.classList.toggle("is-active", panel.dataset.panel === view);
     });
     document.querySelectorAll("#nav [data-view]").forEach((button) => {
-      button.classList.toggle("is-active", button.dataset.view === view);
+      const active = button.dataset.view === view;
+      button.classList.toggle("is-active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+    document.querySelectorAll("#nav .nav-cat").forEach((cat) => {
+      const toggle = cat.querySelector(".nav-cat-toggle");
+      if (!toggle) return;
+      const active = Boolean(cat.querySelector(`[data-view="${view}"]`));
+      toggle.classList.toggle("is-active", active);
+      if (active) toggle.setAttribute("aria-current", "true");
+      else toggle.removeAttribute("aria-current");
     });
     syncNavCats(view);
-    const meta = VIEW_META[view] || VIEW_META.inicio;
+    const meta = VIEW_META[view];
     $("view-title").textContent = meta[0];
     $("view-subtitle").textContent = meta[1];
-    if (view === "points") loadPoints();
+    document.title = `${meta[0]} · AFK LiveDesk`;
+    const targetHash = `#${view}`;
+    const historyMode = options.history || "push";
+    try {
+      if (historyMode === "push" && location.hash !== targetHash) {
+        history.pushState({ view }, "", targetHash);
+      } else if (historyMode === "replace" && location.hash !== targetHash) {
+        history.replaceState({ view }, "", targetHash);
+      }
+    } catch {
+      /* history can be unavailable in sandboxed webviews */
+    }
     if (view === "hud") {
       void loadHudConfig();
       startHudSync();
@@ -213,69 +687,166 @@
     if (view === "interactividad") void loadInteractivity();
     if (view === "golive") refreshGoLive();
     document.dispatchEvent(new CustomEvent("multichat:view", { detail: { view } }));
-    if (view === "obs" && state.status && state.status.obs.state === "connected") loadScenes();
-    if (view === "obs") mountOverlayPreview();
-    else unloadOverlayPreview();
+    if (view === "obs") {
+      mountOverlayPreview();
+      if (!state.overlayPresetsUIInitialized) {
+        initOverlayPresetsUI();
+        state.overlayPresetsUIInitialized = true;
+      }
+    } else unloadOverlayPreview();
     if (view === "updates") void renderUpdates();
     else stopUpdatesPoll();
   }
 
+  function syncViewFromLocation() {
+    const view = viewFromLocation() || "inicio";
+    if (view !== state.view) showView(view, { history: "none" });
+  }
+  window.addEventListener("popstate", syncViewFromLocation);
+  window.addEventListener("hashchange", syncViewFromLocation);
+
   document.querySelectorAll("#nav [data-view]").forEach((button) => {
-    button.addEventListener("click", () => showView(button.dataset.view));
+    button.addEventListener("click", () => {
+      showView(button.dataset.view);
+      if (sidebarApp.dataset.sidebar === "open") setSidebarMode("closed", true);
+    });
   });
+  const SIDEBAR_KEY = "multichat.sidebar";
+  const sidebarApp = document.querySelector(".app");
+  const sidebarNarrow = window.matchMedia("(max-width: 860px)");
+
+  function readSidebarPref() {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) === "closed" ? "closed" : "docked";
+    } catch {
+      return "docked";
+    }
+  }
+
+  function writeSidebarPref(mode) {
+    try {
+      localStorage.setItem(SIDEBAR_KEY, mode === "closed" ? "closed" : "docked");
+    } catch {
+      /* preference is optional */
+    }
+  }
+
+  function setSidebarMode(mode, persist) {
+    const next = mode === "open" || mode === "closed" ? mode : "docked";
+    sidebarApp.dataset.sidebar = next;
+    const scrim = $("sidebar-scrim");
+    if (scrim) scrim.hidden = true;
+    if (persist && next !== "open") writeSidebarPref(next);
+  }
+
+  function expandSidebar() {
+    if (sidebarNarrow.matches) setSidebarMode("open", false);
+    else setSidebarMode("docked", true);
+  }
+
+  function syncSidebarMode() {
+    const pref = readSidebarPref();
+    if (sidebarNarrow.matches) setSidebarMode(pref === "docked" ? "closed" : pref, false);
+    else setSidebarMode(pref, false);
+  }
+
   document.querySelectorAll("#nav .nav-cat-toggle").forEach((toggle) => {
     toggle.addEventListener("click", () => {
-      // The updates category doubles as a section link: opening it shows the panel.
-      if (toggle.dataset.catView) {
-        showView(toggle.dataset.catView);
-        return;
-      }
       const cat = toggle.closest(".nav-cat");
       if (!cat) return;
+      if (sidebarApp.dataset.sidebar === "closed") {
+        const first = cat.querySelector(".nav-item[data-view]");
+        if (first) showView(first.dataset.view);
+        return;
+      }
       const opening = !cat.classList.contains("is-open");
       document.querySelectorAll("#nav .nav-cat").forEach((other) => setCategory(other, false));
       if (opening) setCategory(cat, true);
     });
   });
+  $("sidebar-open").addEventListener("click", () => expandSidebar());
+  $("sidebar-close").addEventListener("click", () => setSidebarMode("closed", true));
+  $("sidebar-dock").addEventListener("click", () => {
+    writeSidebarPref("docked");
+    if (sidebarNarrow.matches) setSidebarMode("open", false);
+    else setSidebarMode("docked", true);
+  });
+  $("sidebar-scrim").addEventListener("click", () => setSidebarMode("closed", true));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && sidebarApp.dataset.sidebar === "open") setSidebarMode("closed", true);
+  });
+  sidebarNarrow.addEventListener("change", syncSidebarMode);
+  syncSidebarMode();
   document.querySelectorAll("[data-goto]").forEach((button) => {
     button.addEventListener("click", () => showView(button.dataset.goto));
   });
-  // Alertas switches between the unified engine and the classic actions rules.
-  function setRulesetTab(tab) {
-    document.querySelectorAll("[data-ruleset-tab]").forEach((button) => {
-      const active = button.dataset.rulesetTab === tab;
+  document.querySelector(".sidebar-foot").addEventListener("click", () => {
+    window.open("https://github.com/vxnez/AFK-LiveDesk", "_blank", "noopener,noreferrer");
+  });
+  function selectConfigTab(tab, options = {}) {
+    const tabs = [...document.querySelectorAll("#config-tabs [data-config-tab]")];
+    const target = tabs.find((button) => button.dataset.configTab === tab) || tabs[0];
+    if (!target) return;
+    const name = target.dataset.configTab;
+    tabs.forEach((button) => {
+      const active = button === target;
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-selected", active ? "true" : "false");
+      button.tabIndex = active ? 0 : -1;
     });
-    document.querySelectorAll("[data-ruleset-panel]").forEach((panel) => {
-      panel.hidden = panel.dataset.rulesetPanel !== tab;
+    document.querySelectorAll("[data-config-panel]").forEach((panel) => {
+      panel.classList.toggle("is-active", panel.dataset.configPanel === name);
     });
-    if (tab === "clasicas") void loadClassicRules();
+    if (options.focus) target.focus();
+    if (name === "audio") void refreshAudioDevices();
   }
-  document.querySelectorAll("[data-ruleset-tab]").forEach((button) => {
-    button.addEventListener("click", () => setRulesetTab(button.dataset.rulesetTab));
-  });
-  document.querySelectorAll("[data-open-classic-rules]").forEach((button) => {
-    button.addEventListener("click", () => {
-      showView("alertas");
-      setRulesetTab("clasicas");
-    });
-  });
   document.querySelectorAll("#config-tabs [data-config-tab]").forEach((button) => {
-    button.addEventListener("click", () => {
-      document.querySelectorAll("#config-tabs [data-config-tab]").forEach((other) => {
-        other.classList.toggle("is-active", other === button);
-      });
-      document.querySelectorAll("[data-config-panel]").forEach((panel) => {
-        panel.classList.toggle("is-active", panel.dataset.configPanel === button.dataset.configTab);
-      });
-      if (button.dataset.configTab === "audio") void refreshAudioDevices();
+    button.addEventListener("click", () => selectConfigTab(button.dataset.configTab));
+    button.addEventListener("keydown", (event) => {
+      const tabs = [...document.querySelectorAll("#config-tabs [data-config-tab]")];
+      const index = tabs.indexOf(button);
+      let next = -1;
+      if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+      else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = tabs.length - 1;
+      if (next < 0) return;
+      event.preventDefault();
+      const nextTab = tabs[next];
+      if (nextTab) selectConfigTab(nextTab.dataset.configTab, { focus: true });
     });
   });
 
   // ---------- Status ----------
   function platformState(status) {
     return status && status.state ? status.state : "disconnected";
+  }
+
+  function timeAgo(value) {
+    if (!value) return "";
+    const seconds = Math.max(0, Math.round((Date.now() - value) / 1000));
+    if (seconds < 60) return `${seconds} s`;
+    if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`;
+    return `${Math.floor(seconds / 86400)} d`;
+  }
+
+  // Explicit per-platform health line used by the home cards and the connection
+  // list: uptime, time since the last routed event, retry pressure and warnings.
+  function healthDetail(key, status) {
+    if (!status) return "";
+    const parts = [];
+    if (status.connectedSince) parts.push(`conectado hace ${timeAgo(status.connectedSince)}`);
+    if (key !== "obs") {
+      if (status.lastEventAt) parts.push(`último evento hace ${timeAgo(status.lastEventAt)}`);
+      else parts.push("aún sin eventos recibidos");
+    }
+    const attempts = status.reconnectAttempts || 0;
+    if (attempts > 0) parts.push(`${attempts} reintento${attempts === 1 ? "" : "s"}`);
+    const warnings = Array.isArray(status.warnings) ? status.warnings.length : 0;
+    if (warnings > 0)
+      parts.push(`${warnings} aviso${warnings === 1 ? "" : "s"} activo${warnings === 1 ? "" : "s"}`);
+    return parts.join(" · ");
   }
 
   function effectiveState(platform, status) {
@@ -312,7 +883,10 @@
   function renderStatus() {
     const status = state.status;
     if (!status) return;
+    renderStats();
     renderTtsPanel(status);
+    renderAccountIdentity();
+    renderChatHistoryStatus();
     const tiktok = status.tiktok || {};
     const twitch = status.twitch || {};
     const kick = status.kick || {};
@@ -340,13 +914,20 @@
     pill("pill-youtube", values.youtube, stateDetail(youtube, values.youtube));
     pill("pill-obs", values.obs, stateDetail(obs, values.obs));
 
-    const card = (prefix, value, note, channel) => {
+    const card = (prefix, value, note, channel, platform) => {
       const badge = $(`home-${prefix}-state`);
       badge.textContent = STATE_LABEL[value] || value;
       badge.dataset.state = value;
+      const homeCard = badge.closest(".platform-card");
+      if (homeCard) homeCard.dataset.state = value;
       const channelId = prefix === "obs" ? "home-obs-scene" : `home-${prefix}-channel`;
       $(channelId).textContent = channel || (prefix === "obs" ? "Sin escena" : "Sin canal");
-      $(`home-${prefix}-note`).textContent = note;
+      const health = platform ? healthDetail(prefix, platform) : "";
+      const noteText =
+        health && value !== "disabled" && value !== "disconnected" ? `${note} · ${health}` : note;
+      const noteNode = $(`home-${prefix}-note`);
+      noteNode.textContent = noteText;
+      noteNode.title = noteText;
     };
 
     const tiktokNote =
@@ -366,6 +947,7 @@
       tiktok.channel ||
         tiktok.account?.displayName ||
         (values.tiktok === "disabled" ? "Desactivado" : "Sin canal"),
+      tiktok,
     );
 
     const twitchNote =
@@ -385,6 +967,7 @@
       twitch.channel ||
         twitch.account?.displayName ||
         (values.twitch === "disabled" ? "Desactivado" : "Sin canal"),
+      twitch,
     );
 
     const kickNote =
@@ -402,6 +985,7 @@
       values.kick,
       kickNote,
       kick.channel || (values.kick === "disabled" ? "Desactivado" : "Sin canal"),
+      kick,
     );
 
     const youtubeNote =
@@ -417,6 +1001,7 @@
       values.youtube,
       youtubeNote,
       youtube.channel || (values.youtube === "disabled" ? "Desactivado" : "Sin directo"),
+      youtube,
     );
 
     const obsNote =
@@ -432,16 +1017,23 @@
       values.obs,
       obsNote,
       obs.currentScene || obs.url || (values.obs === "disabled" ? "Desactivado" : "Sin escena"),
+      obs,
     );
 
-    $("obs-state-badge").textContent = STATE_LABEL[values.obs] || values.obs;
-    $("obs-state-badge").dataset.state = values.obs;
-    $("obs-connection-note").textContent =
-      values.obs === "connected"
-        ? `Conectado a ${obs.url || "OBS"}${obs.currentScene ? ` · escena actual: ${obs.currentScene}` : ""}`
-        : values.obs === "disabled"
-          ? "OBS está desactivado. Actívalo en Configuración para controlar escenas."
-          : obs.error || "Conecta OBS WebSocket v5 para listar y cambiar escenas.";
+    const obsBadge = $("obs-state-badge");
+    if (obsBadge) {
+      obsBadge.textContent = STATE_LABEL[values.obs] || values.obs;
+      obsBadge.dataset.state = values.obs;
+    }
+    const obsNoteNode = $("obs-connection-note");
+    if (obsNoteNode) {
+      obsNoteNode.textContent =
+        values.obs === "connected"
+          ? `Conectado a ${obs.url || "OBS"}. Los overlays no dependen de esta conexión.`
+          : values.obs === "disabled"
+            ? "Los overlays funcionan sin esta conexión. Actívala solo si una regla debe hablar con OBS."
+            : obs.error || "Los overlays funcionan sin esta conexión. Úsala solo para acciones de reglas.";
+    }
 
     renderIssues();
     renderConnections();
@@ -452,12 +1044,6 @@
     // The overlay URLs embed the connected channel (`username`) and token, so
     // regenerate them whenever the status (and thus the active session) changes.
     renderOverlayLinks();
-    if (state.view === "obs") {
-      if (values.obs === "connected") {
-        renderScenes(obs.scenes || [], obs.currentScene);
-        syncObsSceneList();
-      } else renderScenes([], undefined);
-    }
   }
 
   function renderActionButtons(values) {
@@ -474,7 +1060,8 @@
       const connectDisabled = busyStates.has(value);
       const disconnectDisabled = value === "disabled" || value === "disconnected";
       document.querySelectorAll(`[data-action="${platform}-connect"]`).forEach((btn) => {
-        btn.disabled = connectDisabled;
+        const onHome = Boolean(btn.closest('[data-panel="inicio"]'));
+        btn.disabled = connectDisabled && !(onHome && value === "disabled");
       });
       document.querySelectorAll(`[data-action="${platform}-disconnect"]`).forEach((btn) => {
         btn.disabled = disconnectDisabled;
@@ -530,8 +1117,8 @@
     ];
     for (const [key, name, platform] of rows) {
       const value = effectiveState(key, platform);
-      const row = el("div", "connection");
-      const info = el("div");
+      const row = el("div", key === "obs" ? "connection is-obs" : "connection");
+      const info = el("div", "connection-info");
       info.appendChild(el("strong", "", name));
       const detail =
         value === "connected"
@@ -540,19 +1127,76 @@
             ? "Desactivado en Configuración"
             : stateDetail(platform, value);
       info.appendChild(el("small", "", detail));
+      if (value !== "disabled" && value !== "disconnected") {
+        const health = healthDetail(key, platform || {});
+        if (health) info.appendChild(el("small", "connection-health", health));
+      }
       const badge = el("span", "badge", STATE_LABEL[value] || value);
       badge.dataset.state = value;
-      row.append(info, badge);
+      const actions = el("div", "connection-actions");
+      if (key === "obs") {
+        const open = el("button", "btn btn-small", "Abrir OBS");
+        open.type = "button";
+        open.addEventListener("click", () => showView("obs"));
+        actions.appendChild(open);
+      } else {
+        const connect = el("button", "btn btn-small", "Conectar");
+        connect.type = "button";
+        connect.dataset.action = `${key}-connect`;
+        const disconnect = el("button", "btn btn-small", "Desconectar");
+        disconnect.type = "button";
+        disconnect.dataset.action = `${key}-disconnect`;
+        actions.append(connect, disconnect);
+      }
+      row.append(info, actions, badge);
       list.appendChild(row);
     }
   }
 
+  function buildChannelOf(version) {
+    const text = String(version || "")
+      .trim()
+      .replace(/^v/i, "");
+    if (/^canary-/i.test(text)) return "canary";
+    if (/^stable-/i.test(text)) return "stable";
+    return "";
+  }
+
+  function formatBuildVersion(version) {
+    const text = String(version || "").trim();
+    if (!text) return "";
+    if (/^v\d/i.test(text) || /^canary-/i.test(text) || /^stable-/i.test(text)) return text;
+    return `v${text}`;
+  }
+
+  function buildChannelLabel(channel) {
+    if (channel === "canary") return "Canary";
+    if (channel === "stable") return "Estable";
+    return "";
+  }
+
   function updateServerBadge() {
     $("server-dot").classList.toggle("is-live", state.serverOnline);
-    $("server-label").textContent = state.serverOnline
-      ? "Servidor local activo"
-      : "Servidor local sin conexión";
-    $("server-version").textContent = state.serverVersion ? `v${state.serverVersion}` : location.host;
+    $("server-label").textContent = state.serverOnline ? "Servidor activo" : "Servidor sin conexión";
+    const version = state.installedVersion || state.serverVersion || "";
+    const followed = state.settings?.updateChannel === "canary" ? "canary" : state.settings ? "stable" : "";
+    const channel = buildChannelOf(version) || state.installedChannel || followed;
+    const parts = [];
+    if (version) parts.push(formatBuildVersion(version));
+    const channelText = buildChannelLabel(channel);
+    if (channelText) parts.push(channelText);
+    $("server-version").textContent = parts.join(" · ") || "conectando…";
+  }
+
+  async function loadInstalledBuild() {
+    try {
+      const check = await api("/api/updates/check");
+      if (check?.currentVersion) state.installedVersion = String(check.currentVersion);
+      if (check?.channel === "canary" || check?.channel === "stable") state.installedChannel = check.channel;
+    } catch {
+      // Keep the hello version and the saved channel when GitHub cannot be reached.
+    }
+    updateServerBadge();
   }
 
   // ---------- Compose ----------
@@ -622,6 +1266,15 @@
     return "special";
   }
 
+  function eventMatchesType(event, filter) {
+    if (filter === "all") return true;
+    if (filter === "messages") return MESSAGE_TYPES.has(event.type);
+    if (filter === "gifts") return GIFT_TYPES.has(event.type);
+    if (filter === "follows") return FOLLOW_TYPES.has(event.type);
+    if (filter === "subs") return SUB_TYPES.has(event.type);
+    return eventCategory(event.type) === "special";
+  }
+
   function eventText(event) {
     const user =
       event.user?.displayName ||
@@ -631,98 +1284,98 @@
     switch (event.type) {
       case "gift":
         return {
-          icon: "◆",
+          icon: "mod-award",
           title: en
-            ? `${user} sent ${event.gift.count}× ${event.gift.name}`
-            : `${user} envió ${event.gift.count}× ${event.gift.name}`,
-          sub: en ? `${event.gift.totalCoins} coins` : `${event.gift.totalCoins} monedas`,
+            ? `${user} sent ${formatNumber(event.gift.count)}× ${event.gift.name}`
+            : `${user} envió ${formatNumber(event.gift.count)}× ${event.gift.name}`,
+          sub: en ? `${formatNumber(event.gift.totalCoins)} coins` : `${formatNumber(event.gift.totalCoins)} monedas`,
         };
       case "giftSubscribe":
         return {
-          icon: "★",
+          icon: "mod-trophy",
           title: en
-            ? `${event.gifter?.displayName || user || "Anonymous"} gifted ${event.count} subscription(s)`
-            : `${event.gifter?.displayName || user || "Anónimo"} regaló ${event.count} suscripción(es)`,
+            ? `${event.gifter?.displayName || user || "Anonymous"} gifted ${formatNumber(event.count)} subscription(s)`
+            : `${event.gifter?.displayName || user || "Anónimo"} regaló ${formatNumber(event.count)} suscripción(es)`,
           sub: event.tier || "",
         };
       case "bits":
         return {
-          icon: "✦",
-          title: en ? `${user} sent ${event.bits} bits` : `${user} envió ${event.bits} bits`,
+          icon: "mod-zap",
+          title: en ? `${user} sent ${formatNumber(event.bits)} bits` : `${user} envió ${formatNumber(event.bits)} bits`,
           sub: event.message || "",
         };
       case "follow":
         return {
-          icon: "＋",
+          icon: "mod-user",
           title: en ? `${user} started following you` : `${user} empezó a seguirte`,
           sub: "",
         };
       case "share":
         return {
-          icon: "↗",
+          icon: "mod-external",
           title: en ? `${user} shared the stream` : `${user} compartió la transmisión`,
           sub: "",
         };
       case "join":
-        return { icon: "→", title: en ? `${user} joined the channel` : `${user} entró al canal`, sub: "" };
+        return { icon: "mod-user", title: en ? `${user} joined the channel` : `${user} entró al canal`, sub: "" };
       case "subscribe":
         return {
-          icon: "★",
+          icon: "mod-trophy",
           title: en ? `${user} subscribed` : `${user} se suscribió`,
           sub: event.tier || "",
         };
       case "resubscribe":
         return {
-          icon: "★",
+          icon: "mod-trophy",
           title: en ? `${user} renewed ${event.months} month(s)` : `${user} renovó ${event.months} mes(es)`,
           sub: event.message || "",
         };
       case "raid":
         return {
-          icon: "⚑",
+          icon: "mod-bell",
           title: en
-            ? `${user} raided with ${event.viewers} viewers`
-            : `${user} hizo raid con ${event.viewers} espectadores`,
+            ? `${user} raided with ${formatNumber(event.viewers)} viewers`
+            : `${user} hizo raid con ${formatNumber(event.viewers)} espectadores`,
           sub: "",
         };
       case "like":
         return {
-          icon: "♥",
-          title: en ? `${user} sent ${event.count} likes` : `${user} envió ${event.count} likes`,
-          sub: `Total ${event.total}`,
+          icon: "mod-sparkles",
+          title: en ? `${user} sent ${formatNumber(event.count)} likes` : `${user} envió ${formatNumber(event.count)} likes`,
+          sub: `Total ${formatNumber(event.total)}`,
         };
       case "viewers":
         return {
-          icon: "◉",
-          title: en ? `${event.viewers} viewers` : `${event.viewers} espectadores`,
+          icon: "mod-bars",
+          title: en ? `${formatNumber(event.viewers)} viewers` : `${formatNumber(event.viewers)} espectadores`,
           sub: "",
         };
       case "question":
-        return { icon: "?", title: en ? `${user} asked` : `${user} preguntó`, sub: event.question };
+        return { icon: "mod-help", title: en ? `${user} asked` : `${user} preguntó`, sub: event.question };
       case "chatDelete":
         return {
-          icon: "✕",
+          icon: "mod-list-checks",
           title: en ? "Messages removed" : "Mensajes eliminados",
           sub: en
-            ? `${event.messageIds.length || event.userIds.length} reference(s)`
-            : `${event.messageIds.length || event.userIds.length} referencia(s)`,
+            ? `${formatNumber(event.messageIds.length || event.userIds.length)} reference(s)`
+            : `${formatNumber(event.messageIds.length || event.userIds.length)} referencia(s)`,
         };
       case "moderation":
         return {
-          icon: "⛔",
+          icon: "mod-alert-triangle",
           title: en ? `Moderation: ${event.action}` : `Moderación: ${event.action}`,
           sub: event.targetDisplayName || event.reason || "",
         };
       case "streamEnd":
-        return { icon: "■", title: en ? "Stream ended" : "Fin de transmisión", sub: event.reason };
+        return { icon: "mod-video", title: en ? "Stream ended" : "Fin de transmisión", sub: event.reason };
       default:
-        return { icon: "•", title: event.text || event.originalType || event.type, sub: "" };
+        return { icon: "mod-chat", title: event.text || event.originalType || event.type, sub: "" };
     }
   }
 
   function passesFilter(event) {
     if (state.platform !== "all" && event.platform !== state.platform) return false;
-    if (state.typeFilter !== "all" && eventCategory(event.type) !== state.typeFilter) return false;
+    if (!eventMatchesType(event, state.typeFilter)) return false;
     if (event.type === "join" && state.settings?.chat?.showJoins === false) return false;
     if (event.type === "viewers" && state.settings?.chat?.showViewerCounts !== true) return false;
     if (state.search) {
@@ -827,7 +1480,7 @@
   function specialRow(event) {
     const info = eventText(event);
     const row = el("div", event.simulated ? "event-line is-simulated" : "event-line");
-    row.appendChild(el("div", "event-icon", info.icon));
+    row.appendChild(el("div", "event-icon", spriteIcon(info.icon, 14)));
     const main = el("div", "event-main");
     const title = el("div", "event-title");
     title.appendChild(document.createTextNode(info.title));
@@ -851,8 +1504,144 @@
     return specialRow(event);
   }
 
-  function renderChat() {
+  function renderChatFilterChips() {
+    const host = $("chat-active-filters");
+    if (!host) return;
+    host.replaceChildren();
+    const active = [];
+    const add = (label, clear) => {
+      const chip = el("button", "filter-chip");
+      chip.type = "button";
+      chip.setAttribute("aria-label", `Quitar filtro: ${label}`);
+      chip.append(el("span", "", label), el("span", "filter-chip-x", spriteIcon("mod-close", 11)));
+      chip.addEventListener("click", () => {
+        clear();
+        renderChat();
+      });
+      active.push(chip);
+    };
+    if (state.platform !== "all") {
+      const labels = { tiktok: "TikTok", twitch: "Twitch", kick: "Kick", youtube: "YouTube" };
+      add(`Plataforma: ${labels[state.platform] || state.platform}`, () => {
+        state.platform = "all";
+        document.querySelectorAll("#platform-filter button").forEach((button) => {
+          button.classList.toggle("is-active", button.dataset.platform === "all");
+        });
+      });
+    }
+    if (state.typeFilter !== "all") {
+      const labels = {
+        messages: "Mensajes",
+        gifts: "Regalos",
+        follows: "Follows",
+        subs: "Subs",
+        special: "Especiales",
+      };
+      add(`Tipo: ${labels[state.typeFilter] || state.typeFilter}`, () => {
+        state.typeFilter = "all";
+        document.querySelectorAll("#type-filter button").forEach((button) => {
+          button.classList.toggle("is-active", button.dataset.type === "all");
+        });
+      });
+    }
+    if (state.search) {
+      add(`Búsqueda: ${state.search}`, () => {
+        state.search = "";
+        $("chat-search").value = "";
+      });
+    }
+    host.hidden = active.length === 0;
+    host.append(...active);
+    if (active.length > 0) {
+      const clear = el("button", "filter-clear", "Limpiar filtros");
+      clear.type = "button";
+      clear.addEventListener("click", () => {
+        state.platform = "all";
+        state.typeFilter = "all";
+        state.search = "";
+        $("chat-search").value = "";
+        document.querySelectorAll("#platform-filter button").forEach((button) => {
+          button.classList.toggle("is-active", button.dataset.platform === "all");
+        });
+        document.querySelectorAll("#type-filter button").forEach((button) => {
+          button.classList.toggle("is-active", button.dataset.type === "all");
+        });
+        renderChat();
+      });
+      host.appendChild(clear);
+    }
+  }
+
+  function chatRows() {
+    return [...$("chat-list").querySelectorAll(".chat-line, .event-line")];
+  }
+
+  function renderChatFilterCounts() {
+    const scoped = state.events.filter((event) => {
+      if (state.platform !== "all" && event.platform !== state.platform) return false;
+      if (event.type === "join" && state.settings?.chat?.showJoins === false) return false;
+      if (event.type === "viewers" && state.settings?.chat?.showViewerCounts !== true) return false;
+      if (!state.search) return true;
+      const previous = state.typeFilter;
+      state.typeFilter = "all";
+      const matches = passesFilter(event);
+      state.typeFilter = previous;
+      return matches;
+    });
+    document.querySelectorAll("#type-filter [data-count-for]").forEach((node) => {
+      const filter = node.dataset.countFor;
+      node.textContent = String(scoped.filter((event) => eventMatchesType(event, filter)).length);
+    });
+  }
+
+  function setChatPaused(paused, options = {}) {
+    state.paused = paused;
+    if (paused) state.pausedNew = options.keepCount ? state.pausedNew || 0 : 0;
+    else {
+      state.pausedNew = 0;
+      state.chatPauseLocked = false;
+    }
+    if (options.lock) state.chatPauseLocked = true;
+    const banner = $("chat-paused");
+    banner.hidden = !paused;
+    const label = $("chat-paused-label");
+    if (label) {
+      label.textContent = state.pausedNew
+        ? `Chat en pausa · ${state.pausedNew} evento${state.pausedNew === 1 ? "" : "s"} nuevo${state.pausedNew === 1 ? "" : "s"}`
+        : "Chat en pausa. Los eventos nuevos se guardan sin mover la vista.";
+    }
+    const pause = $("chat-pause");
+    if (pause) {
+      pause.textContent = paused ? "Reanudar" : "Pausar";
+      pause.setAttribute("aria-pressed", String(paused));
+    }
+    const next = $("chat-next");
+    if (next) next.disabled = !paused;
+    if (!paused && options.scroll !== false) {
+      const list = $("chat-list");
+      list.scrollTop = list.scrollHeight;
+    }
+  }
+
+  function jumpChatEvent() {
+    const rows = chatRows();
+    if (rows.length === 0) return;
     const list = $("chat-list");
+    const current = rows.findIndex((row) => row.classList.contains("is-current"));
+    const nextIndex = current < 0 ? 0 : Math.min(rows.length - 1, current + 1);
+    rows.forEach((row) => row.classList.remove("is-current"));
+    const row = rows[nextIndex];
+    row.classList.add("is-current");
+    row.scrollIntoView({ block: "nearest" });
+    list.focus({ preventScroll: true });
+  }
+
+  function renderChat() {
+    renderChatFilterChips();
+    renderChatFilterCounts();
+    const list = $("chat-list");
+    const previousTop = list.scrollTop;
+    const currentIndex = chatRows().findIndex((row) => row.classList.contains("is-current"));
     const visible = state.events.filter(passesFilter);
     list.replaceChildren();
     if (visible.length === 0) {
@@ -870,7 +1659,13 @@
     const fragment = document.createDocumentFragment();
     for (const event of visible) fragment.appendChild(eventNode(event));
     list.appendChild(fragment);
-    if (state.autoscroll && !state.paused) list.scrollTop = list.scrollHeight;
+    if (state.paused) {
+      list.scrollTop = previousTop;
+      const rows = chatRows();
+      if (currentIndex >= 0 && rows[currentIndex]) rows[currentIndex].classList.add("is-current");
+    } else if (state.autoscroll) {
+      list.scrollTop = list.scrollHeight;
+    }
   }
 
   function trimEvents() {
@@ -881,12 +1676,18 @@
     }
   }
 
+  // TikTok combo chunks (streaking gifts) are intermediate frames of one gift; only the closing frame
+  // renders. The server already filters them, so this only guards against old history snapshots.
+  function isStreakChunk(event) {
+    return event && event.type === "gift" && event.gift && event.gift.streaking === true;
+  }
+
   function addEvents(events) {
     const fresh = [];
     const lastBefore = state.events.length ? state.events[state.events.length - 1].timestamp : -Infinity;
     let outOfOrder = false;
     for (const event of events) {
-      if (!event || !event.id || state.seen.has(event.id)) continue;
+      if (!event || !event.id || isStreakChunk(event) || state.seen.has(event.id)) continue;
       state.seen.add(event.id);
       state.events.push(event);
       fresh.push(event);
@@ -902,6 +1703,11 @@
       while (list.childElementCount > state.events.length) list.firstElementChild?.remove();
       if (state.autoscroll && !state.paused) list.scrollTop = list.scrollHeight;
     }
+    if (state.paused) {
+      state.pausedNew = (state.pausedNew || 0) + fresh.length;
+      setChatPaused(true, { keepCount: true, scroll: false });
+    }
+    renderChatFilterCounts();
     renderSimulatorBanner();
     renderCounters();
     renderHomeFeed();
@@ -972,7 +1778,7 @@
     for (const event of specials) {
       const info = eventText(event);
       const line = el("div", event.simulated ? "mini-line is-simulated" : "mini-line");
-      line.appendChild(el("span", "who", info.icon));
+      line.appendChild(el("span", "who", spriteIcon(info.icon, 12)));
       const what = el("span", "what", info.title);
       if (event.simulated) what.appendChild(el("span", "test-badge", "PRUEBA"));
       line.appendChild(what);
@@ -987,7 +1793,7 @@
     const counts = new Map();
     for (const event of real) counts.set(event.type, (counts.get(event.type) || 0) + 1);
     const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
-    $("home-activity-total").textContent = `${real.length} eventos`;
+    $("home-activity-total").textContent = `${formatNumber(real.length)} eventos`;
     if (top.length === 0) {
       container.appendChild(el("p", "empty", "Sin actividad todavía."));
       return;
@@ -1000,89 +1806,168 @@
       const fill = el("span");
       fill.style.width = `${Math.round((value / max) * 100)}%`;
       bar.appendChild(fill);
-      row.append(bar, el("span", "", String(value)));
+      row.append(bar, el("span", "", formatNumber(value)));
       container.appendChild(row);
     }
   }
 
-  function renderStats() {
-    const real = state.events.filter((event) => !event.simulated);
-    $("stats-total").textContent = String(real.length);
-    const viewers = real.filter((event) => event.type === "viewers").map((event) => event.viewers);
-    $("stats-viewers").textContent = viewers.length ? String(Math.max(...viewers)) : "—";
-    // Bits (Twitch) + Super Chats (YouTube) - using gift.totalCoins for YouTube Super Chats
-    const bitsSum = real
-      .filter((event) => event.type === "bits")
-      .reduce((sum, event) => sum + (event.bits ?? 0), 0);
-    const superChatSum = real
-      .filter((event) => event.platform === "youtube" && event.type === "gift")
-      .reduce((sum, event) => sum + (event.gift?.totalCoins ?? 0), 0);
-    $("stats-bits").textContent = String(bitsSum + superChatSum);
-    // Coins: TikTok gifts + Kick gifts (using totalCoins for both)
-    const coinsSum = real
-      .filter((event) => event.type === "gift" && (event.platform === "tiktok" || event.platform === "kick"))
-      .reduce((sum, event) => sum + (event.gift?.totalCoins ?? 0), 0);
-    $("stats-coins").textContent = String(coinsSum);
+  const STATS_PLATFORM_LABEL = { tiktok: "TikTok", twitch: "Twitch", kick: "Kick", youtube: "YouTube" };
+  const STATS_METRICS = [
+    { key: "chat", label: "Mensajes", platforms: ["tiktok", "twitch", "kick", "youtube"] },
+    { key: "gifts", label: "Regalos / Super Chats", platforms: ["tiktok", "kick", "youtube"] },
+    { key: "coins", label: "Monedas / diamantes / Kicks", platforms: ["tiktok", "kick"] },
+    { key: "bits", label: "Bits", platforms: ["twitch"] },
+    { key: "likes", label: "Likes", platforms: ["tiktok"] },
+    { key: "follows", label: "Follows", platforms: ["tiktok", "twitch"] },
+    { key: "shares", label: "Shares", platforms: ["tiktok"] },
+    { key: "joins", label: "Entradas", platforms: ["tiktok"] },
+    { key: "subs", label: "Suscripciones", platforms: ["tiktok", "twitch", "kick", "youtube"] },
+    { key: "giftSubs", label: "Subs regaladas", platforms: ["twitch"] },
+    { key: "raids", label: "Raids", platforms: ["twitch"] },
+    { key: "questions", label: "Preguntas", platforms: ["tiktok"] },
+    { key: "peakViewers", label: "Pico de espectadores", platforms: ["tiktok", "twitch", "kick"] },
+  ];
 
-    const rows = [
-      ["Mensajes", new Set(["chat"])],
-      ["Regalos / Super Chats", new Set(["gift"])],
-      ["Bits / Super Chats", new Set(["bits"])],
-      ["Subs regaladas", new Set(["giftSubscribe"])],
-      ["Suscripciones / Membresías", new Set(["subscribe", "resubscribe"])],
-      ["Follows / Seguidores", new Set(["follow"])],
-      ["Raids", new Set(["raid"])],
-      ["Likes", new Set(["like"])],
-      ["Shares / Compartidos", new Set(["share"])],
-      ["Entradas", new Set(["join"])],
-      ["Preguntas", new Set(["question"])],
-    ];
-    const tbody = $("stats-table").querySelector("tbody");
-    tbody.replaceChildren();
-    for (const [label, types] of rows) {
-      const tiktok = real.filter((event) => event.platform === "tiktok" && types.has(event.type)).length;
-      const twitch = real.filter((event) => event.platform === "twitch" && types.has(event.type)).length;
-      const kick = real.filter((event) => event.platform === "kick" && types.has(event.type)).length;
-      const youtube = real.filter((event) => event.platform === "youtube" && types.has(event.type)).length;
-      const total = tiktok + twitch + kick + youtube;
-      if (total === 0) continue;
-      const tr = el("tr");
-      tr.append(
-        el("td", "", label),
-        el("td", "", String(tiktok)),
-        el("td", "", String(twitch)),
-        el("td", "", String(kick)),
-        el("td", "", String(youtube)),
-        el("td", "", String(total)),
-      );
-      tbody.appendChild(tr);
+  function liveSessionStats() {
+    const rows = Array.isArray(state.status?.stats?.platforms) ? state.status.stats.platforms : [];
+    return rows.filter((row) => row && row.live === true);
+  }
+
+  function statsValue(row, key) {
+    if (key === "peakViewers") return row.peakViewers == null ? null : Number(row.peakViewers) || 0;
+    return Number(row[key]) || 0;
+  }
+
+  function renderStats() {
+    const live = liveSessionStats();
+    const empty = $("stats-empty");
+    const platformsBox = $("stats-platforms");
+    const detail = $("stats-detail");
+    if (empty) empty.hidden = live.length > 0;
+    if (platformsBox) platformsBox.hidden = live.length === 0;
+    if (detail) detail.hidden = live.length === 0;
+
+    const events = live.reduce((sum, row) => sum + (Number(row.events) || 0), 0);
+    $("stats-total").textContent = formatNumber(events);
+    $("stats-total-note").textContent = live.length
+      ? live.map((row) => STATS_PLATFORM_LABEL[row.platform] || row.platform).join(" · ")
+      : "Plataformas en vivo";
+
+    const peaks = live.map((row) => row.peakViewers).filter((value) => value != null);
+    $("stats-viewers").textContent = peaks.length ? formatNumber(Math.max(...peaks.map(Number))) : "—";
+    $("stats-viewers-note").textContent = peaks.length ? "Mayor conteo recibido" : "Sin conteo de espectadores";
+
+    const bitsPlatforms = live.filter((row) => row.platform === "twitch" || row.platform === "youtube");
+    const bitsCard = $("stats-bits-card");
+    if (bitsCard) bitsCard.hidden = bitsPlatforms.length === 0;
+    const bits = live
+      .filter((row) => row.platform === "twitch")
+      .reduce((sum, row) => sum + (Number(row.bits) || 0), 0);
+    const superChats = live
+      .filter((row) => row.platform === "youtube")
+      .reduce((sum, row) => sum + (Number(row.coins) || 0), 0);
+    $("stats-bits").textContent = formatNumber(bits + superChats);
+    $("stats-bits-note").textContent = bitsPlatforms
+      .map((row) => STATS_PLATFORM_LABEL[row.platform] || row.platform)
+      .join(" · ");
+
+    const coinPlatforms = live.filter((row) => row.platform === "tiktok" || row.platform === "kick");
+    const coinsCard = $("stats-coins-card");
+    if (coinsCard) coinsCard.hidden = coinPlatforms.length === 0;
+    $("stats-coins").textContent = formatNumber(
+      coinPlatforms.reduce((sum, row) => sum + (Number(row.coins) || 0), 0),
+    );
+    $("stats-coins-note").textContent = coinPlatforms
+      .map((row) => STATS_PLATFORM_LABEL[row.platform] || row.platform)
+      .join(" · ");
+
+    if (platformsBox) {
+      platformsBox.replaceChildren();
+      for (const row of live) {
+        const card = el("article", "card stats-platform");
+        const head = el("div", "card-head");
+        head.appendChild(el("h2", "", STATS_PLATFORM_LABEL[row.platform] || row.platform));
+        head.appendChild(el("span", "muted", `${formatNumber(row.events || 0)} eventos`));
+        card.appendChild(head);
+        const list = el("dl", "stats-metrics");
+        for (const metric of STATS_METRICS) {
+          if (!metric.platforms.includes(row.platform)) continue;
+          const value = statsValue(row, metric.key);
+          list.appendChild(el("dt", "", metric.label));
+          list.appendChild(el("dd", "", value == null ? "—" : formatNumber(value)));
+        }
+        card.appendChild(list);
+        platformsBox.appendChild(card);
+      }
     }
-    if (!tbody.childElementCount) {
-      const tr = el("tr");
-      const td = el("td", "muted", "Sin datos todavía.");
-      td.colSpan = 6;
-      tr.appendChild(td);
-      tbody.appendChild(tr);
+
+    const table = $("stats-table");
+    const thead = table.querySelector("thead");
+    const tbody = table.querySelector("tbody");
+    thead.replaceChildren();
+    tbody.replaceChildren();
+    if (live.length) {
+      const headRow = el("tr");
+      headRow.appendChild(el("th", "", "Métrica"));
+      for (const row of live) {
+        headRow.appendChild(el("th", "", STATS_PLATFORM_LABEL[row.platform] || row.platform));
+      }
+      headRow.appendChild(el("th", "", "Total"));
+      thead.appendChild(headRow);
+      for (const metric of STATS_METRICS) {
+        if (!live.some((row) => metric.platforms.includes(row.platform))) continue;
+        const tr = el("tr");
+        tr.appendChild(el("td", "", metric.label));
+        let total = 0;
+        let any = false;
+        for (const row of live) {
+          if (!metric.platforms.includes(row.platform)) {
+            tr.appendChild(el("td", "muted", "—"));
+            continue;
+          }
+          const value = statsValue(row, metric.key);
+          if (value == null) {
+            tr.appendChild(el("td", "muted", "—"));
+            continue;
+          }
+          any = true;
+          total += value;
+          tr.appendChild(el("td", "", formatNumber(value)));
+        }
+        tr.appendChild(el("td", "", any ? formatNumber(total) : "—"));
+        tbody.appendChild(tr);
+      }
     }
 
     const bars = $("stats-bars");
     bars.replaceChildren();
-    const counts = new Map();
-    for (const event of real) counts.set(event.type, (counts.get(event.type) || 0) + 1);
-    const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
-    if (!top.length) {
-      bars.appendChild(el("p", "empty", "Sin datos todavía."));
+    const counts = [
+      ["chat", live.reduce((sum, row) => sum + (Number(row.chat) || 0), 0)],
+      ["gift", live.reduce((sum, row) => sum + (Number(row.gifts) || 0), 0)],
+      ["like", live.reduce((sum, row) => sum + (Number(row.likes) || 0), 0)],
+      ["follow", live.reduce((sum, row) => sum + (Number(row.follows) || 0), 0)],
+      ["subscribe", live.reduce((sum, row) => sum + (Number(row.subs) || 0), 0)],
+      ["bits", live.reduce((sum, row) => sum + (Number(row.bits) || 0), 0)],
+      ["raid", live.reduce((sum, row) => sum + (Number(row.raids) || 0), 0)],
+      ["share", live.reduce((sum, row) => sum + (Number(row.shares) || 0), 0)],
+      ["join", live.reduce((sum, row) => sum + (Number(row.joins) || 0), 0)],
+      ["question", live.reduce((sum, row) => sum + (Number(row.questions) || 0), 0)],
+    ]
+      .filter((entry) => entry[1] > 0)
+      .sort((a, b) => b[1] - a[1]);
+    if (!counts.length) {
+      bars.appendChild(el("p", "empty", live.length ? "Sin eventos todavía." : "Sin datos todavía."));
       return;
     }
-    const max = top[0][1] || 1;
-    for (const [type, value] of top) {
+    const max = counts[0][1] || 1;
+    for (const [type, value] of counts) {
       const row = el("div", "activity-row");
       row.appendChild(el("span", "", type));
       const bar = el("div", "bar");
       const fill = el("span");
       fill.style.width = `${Math.round((value / max) * 100)}%`;
       bar.appendChild(fill);
-      row.append(bar, el("span", "", String(value)));
+      row.append(bar, el("span", "", formatNumber(value)));
       bars.appendChild(row);
     }
   }
@@ -1101,19 +1986,20 @@
   $("chat-list").addEventListener("scroll", () => {
     const list = $("chat-list");
     const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 50;
-    if (!nearBottom && state.autoscroll) {
-      state.paused = true;
-      $("chat-paused").hidden = false;
-    } else if (nearBottom && state.paused) {
-      state.paused = false;
-      $("chat-paused").hidden = true;
+    if (!nearBottom && state.autoscroll && !state.paused) {
+      setChatPaused(true, { scroll: false });
+    } else if (nearBottom && state.paused && !state.chatPauseLocked) {
+      setChatPaused(false);
     }
   });
-  $("chat-resume").addEventListener("click", () => {
-    state.paused = false;
-    $("chat-paused").hidden = true;
-    const list = $("chat-list");
-    list.scrollTop = list.scrollHeight;
+  $("chat-resume").addEventListener("click", () => setChatPaused(false));
+  $("chat-pause").addEventListener("click", () => {
+    if (state.paused) setChatPaused(false);
+    else setChatPaused(true, { scroll: false, lock: true });
+  });
+  $("chat-next").addEventListener("click", () => {
+    if (!state.paused) setChatPaused(true, { scroll: false, lock: true });
+    jumpChatEvent();
   });
   $("chat-paused").hidden = true;
   $("chat-clear").addEventListener("click", () => {
@@ -1121,6 +2007,10 @@
     state.seen.clear();
     renderAllChat();
     toast("Chat limpiado solo en esta vista.");
+  });
+  $("chat-clear-tests").addEventListener("click", () => {
+    clearSimulatedEvents();
+    toast("Eventos de prueba eliminados. Los datos reales no se tocaron.");
   });
   $("chat-search").addEventListener("input", (event) => {
     state.search = event.target.value.trim();
@@ -1326,9 +2216,9 @@
 
   // ---------- Local TTS playback (browser / `bun run dev`) ----------
   // The installed desktop app plays rule speech in its hidden player webview. A normal
-  // browser has no such player, so the dashboard speaks the queue itself. `__tikliveTauri`
+  // browser has no such player, so the dashboard speaks the queue itself. `__afklivedeskTauri`
   // only exists inside the desktop shell, which keeps both from playing at once.
-  const IS_DESKTOP_APP = Boolean(window.__tikliveTauri);
+  const IS_DESKTOP_APP = Boolean(window.__afklivedeskTauri);
   const ttsPlayer = {
     queue: [],
     playing: false,
@@ -1341,7 +2231,7 @@
   };
 
   function ttsReport(message) {
-    console.error("tiklive tts:", message);
+    console.error("afklivedesk tts:", message);
     if (ttsPlayer.lastError === message) return;
     ttsPlayer.lastError = message;
     const now = Date.now();
@@ -1606,7 +2496,9 @@
         state.serverVersion = payload.serverVersion;
         updateServerBadge();
       } else if (payload.type === "snapshot") {
-        state.events = Array.isArray(payload.events) ? payload.events : [];
+        state.events = (Array.isArray(payload.events) ? payload.events : []).filter(
+          (event) => !isStreakChunk(event),
+        );
         state.status = payload.status || state.status;
         renderAllChat();
         renderStatus();
@@ -1634,6 +2526,26 @@
         }
         renderWheelResult(payload.spin);
         if (state.obsPreviewOverlay === "wheel") refreshOverlayPreview();
+      } else if (payload.type === "settings.update") {
+        if (payload.appearance) {
+          applyAppearancePatch(payload.appearance);
+        }
+        if (payload.overlayProfiles) {
+          state.overlayProfiles = hydrateOverlayProfiles(
+            payload.appearance ?? state.overlayAppearance,
+            payload.overlayProfiles,
+          );
+          state.overlayAppearance = { ...state.overlayProfiles[state.overlaySelectedAppearance] };
+          applyAppearancePatch(state.overlayAppearance);
+        }
+        if (payload.appearancePresets) {
+          state.overlayPresets = { ...state.overlayPresets, ...payload.appearancePresets };
+          if (state.overlayPresetsUIInitialized) renderOverlayPresetsDropdown();
+        }
+        if (payload.settings) {
+          state.settings = { ...state.settings, ...payload.settings };
+          fillSettings();
+        }
       } else if (payload.type === "error") {
         toast(payload.message || "Error del servidor", "error");
       }
@@ -1657,22 +2569,32 @@
   }
 
   // ---------- Settings ----------
+  function setHomeInput(id, value) {
+    const node = $(id);
+    if (!node || document.activeElement === node) return;
+    node.value = value;
+  }
+
   function fillSettings() {
     const settings = state.settings;
     if (!settings) return;
     $("tiktok-username").value = settings.tiktok.username || "";
+    setHomeInput("tiktok-username-input", settings.tiktok.username || "");
     $("twitch-client-id").value = settings.twitch.clientId || "";
     $("twitch-channel").value = settings.twitch.channel || "";
+    setHomeInput("twitch-channel-input", settings.twitch.channel || "");
     $("twitch-enabled").checked = settings.twitch.enabled !== false;
     $("twitch-autoconnect").checked = settings.twitch.autoConnect === true;
     $("kick-channel").value = settings.kick?.channel || "";
-    $("kick-channel-input").value = settings.kick?.channel || "";
+    setHomeInput("kick-channel-input", settings.kick?.channel || "");
     $("kick-enabled").checked = settings.kick?.enabled !== false;
     $("kick-autoconnect").checked = settings.kick?.autoConnect === true;
     $("youtube-source").value = settings.youtube?.source || "";
-    $("youtube-source-input").value = settings.youtube?.source || "";
+    setHomeInput("youtube-source-input", settings.youtube?.source || "");
     $("youtube-enabled").checked = settings.youtube?.enabled !== false;
     $("youtube-autoconnect").checked = settings.youtube?.autoConnect === true;
+    renderAccountIdentity();
+    renderChatHistoryStatus();
     $("chat-history").value = String(settings.chat.historyLimit);
     $("chat-autoscroll").checked = settings.chat.autoScroll !== false;
     state.autoscroll = settings.chat.autoScroll !== false;
@@ -1682,10 +2604,24 @@
     $("chat-compact").checked = settings.chat.compact === true;
     $("obs-enabled").checked = settings.obs.enabled === true;
     $("obs-url").value = settings.obs.url || "ws://127.0.0.1:4455";
+    setHomeInput("obs-url-input", settings.obs.url || "ws://127.0.0.1:4455");
     $("obs-autoconnect").checked = settings.obs.autoConnect === true;
     $("obs-password").placeholder = settings.obs.hasPassword ? "Contraseña guardada" : "Sin contraseña";
-    $("appearance-timestamps").checked = settings.chat.timestamps !== false;
-    if (!state.pointsUsername) state.pointsUsername = settings.tiktok.username || "";
+    let savedAppearance = null;
+    try {
+      savedAppearance = localStorage.getItem("multichat.appearance");
+    } catch {
+      savedAppearance = null;
+    }
+    if (savedAppearance == null) {
+      $("appearance-timestamps").checked = settings.chat.timestamps !== false;
+    }
+    // Load overlay appearance from server settings
+    const appearance = settings.obs?.appearance || {};
+    state.overlayProfiles = hydrateOverlayProfiles(appearance, settings.obs?.overlayProfiles);
+    state.overlayAppearance = { ...state.overlayProfiles[state.overlaySelectedAppearance] };
+    renderOverlayAppearanceControls();
+    initOverlayPresetsUI();
     renderOverlayLinks();
     renderComposeState();
   }
@@ -1695,14 +2631,116 @@
       state.settings = await api("/api/multichat/settings");
       fillSettings();
       fillTtsSettings();
+      updateServerBadge();
     } catch (error) {
       toast(`No se pudieron cargar los ajustes: ${error.message}`, "error");
+    }
+  }
+
+  function accountIdentityLines() {
+    const settings = state.settings || {};
+    const status = state.status || {};
+    const line = (label, value, platform) => {
+      const stateLabel = STATE_LABEL[effectiveState(platform, status[platform])] || "Sin conexión";
+      return `${label}: ${value || "sin configurar"} (${stateLabel})`;
+    };
+    return [
+      line("TikTok", settings.tiktok?.username || status.tiktok?.channel, "tiktok"),
+      line("Twitch", settings.twitch?.channel || status.twitch?.channel, "twitch"),
+      line("Kick", settings.kick?.channel || status.kick?.channel, "kick"),
+      line("YouTube", settings.youtube?.source || status.youtube?.channel, "youtube"),
+    ];
+  }
+
+  function renderAccountIdentity() {
+    const node = $("account-identity-text");
+    if (!node) return;
+    node.textContent = accountIdentityLines().join(" · ");
+  }
+
+  function renderChatHistoryStatus() {
+    const node = $("chat-history-status");
+    if (!node) return;
+    const limit = Math.max(100, Math.min(5000, Number(state.settings?.chat?.historyLimit) || 1000));
+    const count = Array.isArray(state.events) ? state.events.length : 0;
+    node.textContent = `Esta vista tiene ${count} evento${count === 1 ? "" : "s"}. El historial guarda hasta ${limit}.`;
+  }
+
+  function formatBytes(bytes) {
+    const value = Math.max(0, Number(bytes) || 0);
+    if (value < 1024) return `${value} B`;
+    if (value < 1048576) return `${(value / 1024).toFixed(1)} KB`;
+    return `${(value / 1048576).toFixed(1)} MB`;
+  }
+
+  async function refreshStorageSummary() {
+    const node = $("storage-media-summary");
+    if (!node) return;
+    try {
+      const data = await api("/api/media");
+      const items = Array.isArray(data?.media) ? data.media : [];
+      const bytes = items.reduce((sum, item) => sum + (Number(item.size) || 0), 0);
+      node.textContent = `Biblioteca: ${items.length} archivo${items.length === 1 ? "" : "s"} · ${formatBytes(bytes)}.`;
+    } catch (error) {
+      node.textContent = `No se pudo leer la biblioteca: ${errorMessage(error)}`;
+    }
+  }
+
+  async function retryDisconnectedPlatforms() {
+    const button = $("connections-retry");
+    const note = $("connections-retry-note");
+    if (button) button.disabled = true;
+    const settings = state.settings || {};
+    const status = state.status || {};
+    const jobs = [];
+    const retryable = (platform) => {
+      const value = effectiveState(platform, status[platform]);
+      return value === "disconnected" || value === "error";
+    };
+    try {
+      if (retryable("tiktok") && settings.tiktok?.username) {
+        jobs.push(api("/api/multichat/tiktok", { method: "POST", body: { username: settings.tiktok.username } }));
+      }
+      if (retryable("twitch") && settings.twitch?.channel) {
+        jobs.push(api("/api/multichat/twitch", { method: "POST" }));
+      }
+      if (retryable("kick") && settings.kick?.channel) {
+        jobs.push(
+          api("/api/multichat/connectors/kick/connect", {
+            method: "POST",
+            body: { channel: settings.kick.channel },
+          }),
+        );
+      }
+      if (retryable("youtube") && settings.youtube?.source) {
+        jobs.push(
+          api("/api/multichat/connectors/youtube/connect", {
+            method: "POST",
+            body: { source: settings.youtube.source },
+          }),
+        );
+      }
+      if (!jobs.length) {
+        if (note) note.textContent = "No hay plataformas desconectadas con canal guardado.";
+        toast("No hay conexiones pendientes que reintentar.", "ok");
+        return;
+      }
+      await Promise.all(jobs);
+      await loadStatus();
+      if (note) note.textContent = `Se pidió reconectar ${jobs.length} plataforma${jobs.length === 1 ? "" : "s"}.`;
+      toast("Reconexión solicitada.", "ok");
+    } catch (error) {
+      if (note) note.textContent = errorMessage(error);
+      toast(`No se pudo reconectar: ${errorMessage(error)}`, "error");
+    } finally {
+      if (button) button.disabled = false;
     }
   }
 
   async function loadStatus() {
     try {
       state.status = await api("/api/multichat/status");
+      state.serverOnline = true;
       renderStatus();
     } catch {
       state.serverOnline = false;
@@ -1853,14 +2891,27 @@
   });
 
   // Enter en los inputs de las tarjetas de Inicio dispara la conexión.
-  $("kick-card-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    document.querySelector('[data-action="kick-connect"]')?.click();
-  });
-  $("youtube-card-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    document.querySelector('[data-action="youtube-connect"]')?.click();
-  });
+  const connectFromHome = (formId, action) => {
+    $(formId).addEventListener("submit", (event) => {
+      event.preventDefault();
+      document.querySelector(`[data-panel="inicio"] [data-action="${action}"]`)?.click();
+    });
+  };
+  connectFromHome("tiktok-card-form", "tiktok-connect");
+  connectFromHome("twitch-card-form", "twitch-connect");
+  connectFromHome("kick-card-form", "kick-connect");
+  connectFromHome("youtube-card-form", "youtube-connect");
+  connectFromHome("obs-card-form", "obs-connect");
+  const mirrorHomeInput = (homeId, settingsId) => {
+    $(homeId).addEventListener("input", () => {
+      $(settingsId).value = $(homeId).value;
+    });
+  };
+  mirrorHomeInput("tiktok-username-input", "tiktok-username");
+  mirrorHomeInput("twitch-channel-input", "twitch-channel");
+  mirrorHomeInput("kick-channel-input", "kick-channel");
+  mirrorHomeInput("youtube-source-input", "youtube-source");
+  mirrorHomeInput("obs-url-input", "obs-url");
 
   $("chat-settings-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1929,12 +2980,13 @@
   });
 
   $("twitch-authorize").addEventListener("click", async () => {
+    const trigger = $("twitch-authorize");
     try {
       const device = await api("/api/multichat/twitch/auth", { method: "POST" });
       state.authUri = device.verificationUri;
       $("device-code").textContent = device.userCode;
       $("auth-status").textContent = "Esperando autorización…";
-      $("auth-dialog").showModal();
+      showModalDialog($("auth-dialog"), trigger);
       openExternal(device.verificationUri);
       clearInterval(state.authTimer);
       state.authTimer = setInterval(pollAuth, 3000);
@@ -1951,6 +3003,7 @@
       clearInterval(state.authTimer);
       state.authTimer = null;
     }
+    restoreDialogFocus($("auth-dialog"));
   });
 
   async function pollAuth() {
@@ -1974,7 +3027,13 @@
   }
 
   $("twitch-logout").addEventListener("click", async () => {
-    if (!confirm("¿Cerrar la sesión de Twitch en esta aplicación?")) return;
+    const confirmed = await window.afkConfirm({
+      title: "Cerrar sesión de Twitch",
+      message: "¿Cerrar la sesión de Twitch en esta aplicación? Tendrás que autorizarla de nuevo para volver a usarla.",
+      confirmLabel: "Cerrar sesión",
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await api("/api/multichat/twitch/auth", { method: "DELETE" });
       toast("Sesión de Twitch cerrada.", "ok");
@@ -1986,8 +3045,8 @@
 
   function openExternal(url) {
     if (!url) return;
-    if (window.tikliveDesktop && typeof window.tikliveDesktop.openExternal === "function") {
-      window.tikliveDesktop.openExternal(url);
+    if (window.afklivedeskDesktop && typeof window.afklivedeskDesktop.openExternal === "function") {
+      window.afklivedeskDesktop.openExternal(url);
       return;
     }
     window.open(url, "_blank", "noopener");
@@ -2108,6 +3167,493 @@
     return `Evento exclusivo de ${PLATFORM_LABELS[event.compatibility] || event.compatibility}.`;
   }
 
+  // The rule builder's per-gift selector reuses the same TikTok gift catalog the
+  // classic editor uses (GET /api/gifts, cached in memory). On fetch failure the
+  // picker still keeps selected ids and the free-text giftName field remains.
+  async function loadGifts() {
+    if (state.gifts) return state.gifts;
+    if (state.giftsLoading) return [];
+    state.giftsLoading = true;
+    try {
+      const body = await api("/api/gifts");
+      state.gifts = Array.isArray(body && body.gifts) ? body.gifts : [];
+    } catch (error) {
+      state.gifts = [];
+      toast(`No se pudo cargar el catálogo de regalos: ${error.message}`, "error");
+    } finally {
+      state.giftsLoading = false;
+    }
+    return state.gifts;
+  }
+
+  function giftOptionLabel(gift) {
+    const diamonds = giftDiamondCost(gift);
+    const price = diamonds === null ? "" : ` · ${diamonds} diamantes`;
+    return `${gift.name}${price}`;
+  }
+
+  /** Normalizes the catalog diamond price: accepts `diamondCount`, `diamonds` or `diamondCost`. */
+  function giftDiamondCost(gift) {
+    const raw = gift?.diamondCount ?? gift?.diamonds ?? gift?.diamondCost;
+    if (raw === undefined || raw === null || raw === "") return null;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? Math.trunc(value) : null;
+  }
+
+  function ruleGiftIdList(trigger) {
+    const ids = [];
+    if (Array.isArray(trigger?.giftIds)) {
+      for (const id of trigger.giftIds) {
+        const value = String(id ?? "").trim();
+        if (value) ids.push(value);
+      }
+    }
+    const legacy = String(trigger?.giftId ?? "").trim();
+    if (legacy) ids.push(legacy);
+    return [...new Set(ids)];
+  }
+
+  function giftLabelForId(id) {
+    const value = String(id);
+    const gift = (state.gifts || []).find((item) => String(item.giftId) === value);
+    return gift ? `${gift.name} (${value})` : `Regalo ${value}`;
+  }
+
+  function ruleGiftOverlaps(ids, excludeId, platforms = []) {
+    const wanted = new Set(ids);
+    if (!wanted.size) return [];
+    const overlaps = [];
+    for (const rule of state.rules?.rules || []) {
+      if (!rule.enabled || rule.id === excludeId) continue;
+      const otherPlatforms = rule.platforms || [];
+      if (platforms.length && otherPlatforms.length && !platforms.some((p) => otherPlatforms.includes(p))) continue;
+      const shared = ruleGiftIdList(rule.trigger).filter((id) => wanted.has(id));
+      if (!shared.length) continue;
+      const tier = Number(rule.trigger?.diamondTier);
+      overlaps.push({
+        name: rule.name || rule.id,
+        giftIds: shared,
+        ...(Number.isInteger(tier) && tier >= 0 ? { diamondTier: tier } : {}),
+      });
+    }
+    return overlaps;
+  }
+
+  const giftPickerControllers = new WeakMap();
+
+  function normalizeGiftSearch(value) {
+    return String(value ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+  }
+
+  function setupGiftPicker(wrapper, parameter, trigger) {
+    const selected = new Set(ruleGiftIdList(trigger));
+    wrapper.dataset.giftPicker = "1";
+    const label = el("span", "condition-label", parameter.label);
+    const help = el("small", "condition-help", parameter.help);
+    const tools = el("div", "gift-picker-tools");
+    const search = document.createElement("input");
+    search.type = "search";
+    search.placeholder = "Buscar regalo…";
+    search.setAttribute("aria-label", "Buscar regalo");
+    search.className = "gift-picker-search";
+    const selectedOnlyLabel = el("label", "gift-picker-toggle");
+    const selectedOnly = document.createElement("input");
+    selectedOnly.type = "checkbox";
+    selectedOnly.className = "gift-picker-selected-only";
+    selectedOnlyLabel.append(selectedOnly, el("span", "", "Solo seleccionados"));
+    const selectVisible = el("button", "btn btn-small gift-picker-select", "Seleccionar todos");
+    selectVisible.type = "button";
+    const deselectVisible = el("button", "btn btn-small gift-picker-deselect", "Quitar todos");
+    deselectVisible.type = "button";
+    const clear = el("button", "btn btn-small gift-picker-clear", "Limpiar");
+    clear.type = "button";
+    // Diamond tier filter: quick pills for common prices plus a min/max range for custom values.
+    const tierRow = el("div", "gift-picker-tiers");
+    const tierPills = el("div", "gift-picker-tier-pills");
+    tierPills.setAttribute("role", "group");
+    tierPills.setAttribute("aria-label", "Filtrar regalos por diamantes");
+    const tierPresets = [
+      { value: "all", label: "Todos" },
+      { value: "1", label: "1 diamante" },
+      { value: "5", label: "5 diamantes" },
+      { value: "10", label: "10 diamantes" },
+      { value: "50", label: "50 diamantes" },
+      { value: "100", label: "100 diamantes" },
+    ];
+    const tierMin = document.createElement("input");
+    tierMin.type = "number";
+    tierMin.min = "0";
+    tierMin.step = "1";
+    tierMin.placeholder = "mín. diamantes";
+    tierMin.className = "gift-picker-tier-input";
+    tierMin.setAttribute("aria-label", "Diamantes mínimos");
+    const tierMax = document.createElement("input");
+    tierMax.type = "number";
+    tierMax.min = "0";
+    tierMax.step = "1";
+    tierMax.placeholder = "máx. diamantes";
+    tierMax.className = "gift-picker-tier-input";
+    tierMax.setAttribute("aria-label", "Diamantes máximos");
+    const applyTierRange = el("button", "btn btn-small gift-picker-tier-apply", "Filtrar");
+    applyTierRange.type = "button";
+    applyTierRange.title = "Aplicar un rango de diamantes (un solo valor = tier exacto)";
+    const selectTier = el("button", "btn btn-small gift-picker-tier-select", "Seleccionar tier");
+    selectTier.type = "button";
+    selectTier.title = "Seleccionar todos los regalos del filtro de diamantes activo";
+    const clearTier = el("button", "btn btn-small gift-picker-tier-clear", "Quitar tier");
+    clearTier.type = "button";
+    clearTier.title = "Quitar los regalos del filtro de diamantes activo";
+    const tierRangeError = el("small", "condition-help gift-picker-tier-error");
+    tierRangeError.hidden = true;
+    const tierButtons = tierPresets.map((preset) => {
+      const button = el("button", "btn btn-small gift-picker-tier-btn", preset.label);
+      button.type = "button";
+      button.dataset.tier = preset.value;
+      button.setAttribute("aria-pressed", "false");
+      button.addEventListener("click", () => {
+        tierMin.value = preset.value === "all" ? "" : preset.value;
+        tierMax.value = "";
+        tierRangeError.hidden = true;
+        setTier(preset.value === "all" ? { mode: "all" } : { mode: "exact", exact: Number(preset.value) });
+      });
+      tierPills.appendChild(button);
+      return button;
+    });
+    tierRow.append(tierPills, tierMin, tierMax, applyTierRange, selectTier, clearTier, tierRangeError);
+    const grid = el("div", "gift-picker-grid");
+    grid.setAttribute("role", "group");
+    grid.setAttribute("aria-label", parameter.label);
+    const status = el("span", "condition-help gift-picker-status");
+    status.setAttribute("aria-live", "polite");
+    const activeFilters = el("div", "chat-active-filters gift-picker-active-filters");
+    activeFilters.hidden = true;
+    const notice = el("p", "form-note rule-gift-overlap");
+    notice.hidden = true;
+    tools.append(search, selectedOnlyLabel, selectVisible, deselectVisible, clear, tierRow);
+    wrapper.append(label, help, tools, activeFilters, grid, status, notice);
+    giftPickerControllers.set(wrapper, {
+      selectedIds: () => [...selected],
+      selectedTier: () => selectedTier(),
+    });
+
+    let catalog = null;
+    const originalTier = Number(trigger?.diamondTier);
+    let tierFilter =
+      Number.isInteger(originalTier) && originalTier >= 0
+        ? { mode: "exact", exact: originalTier }
+        : { mode: "all" };
+    if (tierFilter.mode === "exact") tierMin.value = String(tierFilter.exact);
+
+    const allItems = () => {
+      const list = [];
+      const seen = new Set();
+      for (const gift of catalog || []) {
+        const id = String(gift.giftId);
+        const diamonds = giftDiamondCost(gift);
+        seen.add(id);
+        list.push({
+          id,
+          name: gift.name || `Regalo ${id}`,
+          diamonds,
+          price: diamonds === null ? "" : `${diamonds} diamantes`,
+        });
+      }
+      for (const id of selected) {
+        if (!seen.has(id))
+          list.push({ id, name: `Regalo ${id} (fuera del catálogo)`, diamonds: null, price: "" });
+      }
+      return list;
+    };
+
+    const searchMatches = () => {
+      const query = normalizeGiftSearch(search.value);
+      const items = allItems();
+      if (!query) return items;
+      return items.filter(
+        (item) => item.id.toLowerCase().includes(query) || normalizeGiftSearch(item.name).includes(query),
+      );
+    };
+
+    const tierMatches = (item) => {
+      if (tierFilter.mode === "exact") return item.diamonds === tierFilter.exact;
+      if (tierFilter.mode === "range")
+        return (
+          item.diamonds !== null && item.diamonds >= tierFilter.min && item.diamonds <= tierFilter.max
+        );
+      return true;
+    };
+
+    const tierLabel = () => {
+      if (tierFilter.mode === "exact") return `${tierFilter.exact} diamantes`;
+      if (tierFilter.mode === "range") return `${tierFilter.min}–${tierFilter.max} diamantes`;
+      return "";
+    };
+
+    const tierMatchesAll = () => allItems().filter(tierMatches);
+
+    const selectedTier = () => {
+      if (!selected.size) return undefined;
+      const items = allItems();
+      const firstSelected = items.find((entry) => entry.id === [...selected][0]);
+      const candidate =
+        tierFilter.mode === "exact"
+          ? tierFilter.exact
+          : tierFilter.mode === "range" && firstSelected
+            ? firstSelected.diamonds
+            : originalTier;
+      if (!Number.isInteger(candidate) || candidate < 0) return undefined;
+      if (!items.length) return candidate;
+      const matches = [...selected].every((id) => {
+        const item = items.find((entry) => entry.id === id);
+        return item !== undefined && item.diamonds === candidate;
+      });
+      return matches ? candidate : undefined;
+    };
+
+    const renderActiveFilters = () => {
+      activeFilters.replaceChildren();
+      const active = [];
+      const addChip = (labelText, clearFilter) => {
+        const chip = el("button", "filter-chip");
+        chip.type = "button";
+        chip.setAttribute("aria-label", `Quitar filtro: ${labelText}`);
+        chip.append(el("span", "", labelText), el("span", "filter-chip-x", spriteIcon("mod-close", 11)));
+        chip.addEventListener("click", () => {
+          clearFilter();
+          draw();
+          updateSummary();
+        });
+        active.push(chip);
+      };
+      if (search.value.trim()) {
+        addChip(`Búsqueda: ${search.value.trim()}`, () => {
+          search.value = "";
+        });
+      }
+      if (tierFilter.mode !== "all") {
+        addChip(`Tier: ${tierLabel()}`, () => {
+          tierMin.value = "";
+          tierMax.value = "";
+          tierFilter = { mode: "all" };
+        });
+      }
+      if (selectedOnly.checked) {
+        addChip("Solo seleccionados", () => {
+          selectedOnly.checked = false;
+        });
+      }
+      activeFilters.hidden = active.length === 0;
+      activeFilters.append(...active);
+      if (active.length > 1) {
+        const clearAll = el("button", "filter-clear", "Limpiar filtros");
+        clearAll.type = "button";
+        clearAll.addEventListener("click", () => {
+          search.value = "";
+          selectedOnly.checked = false;
+          tierMin.value = "";
+          tierMax.value = "";
+          setTier({ mode: "all" });
+        });
+        activeFilters.appendChild(clearAll);
+      }
+    };
+
+    const visibleItems = () => {
+      const items = searchMatches().filter(tierMatches);
+      return selectedOnly.checked ? items.filter((item) => selected.has(item.id)) : items;
+    };
+
+    const setTier = (next) => {
+      tierFilter = next;
+      const active = next.mode === "all" ? "all" : next.mode === "exact" ? String(next.exact) : "";
+      for (const button of tierButtons) {
+        const on = button.dataset.tier === active;
+        button.classList.toggle("is-active", on);
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+      }
+      draw();
+      updateSummary();
+    };
+
+    const updateSummary = () => {
+      const ids = [...selected];
+      const tier = tierLabel();
+      status.textContent = ids.length
+        ? `${ids.length} regalo(s)${tier ? ` · tier ${tier}` : ""}: ${ids.map(giftLabelForId).join(", ")}`
+        : tier
+          ? `Sin regalos seleccionados · filtro tier ${tier}.`
+          : "Cualquier regalo (sin filtro por ID).";
+      const formPlatform = $("rule-platform").value;
+      const conflicts = ruleGiftOverlaps(ids, state.editingRule, formPlatform === "all" ? [] : [formPlatform]);
+      if (!conflicts.length) {
+        notice.hidden = true;
+        notice.textContent = "";
+        return;
+      }
+      notice.hidden = false;
+      const conflictText = `Posible solapamiento: ${conflicts
+        .map(
+          (item) =>
+            `«${item.name}»${item.diamondTier !== undefined ? ` (tier ${item.diamondTier} diamantes)` : ""} comparte ${item.giftIds.map(giftLabelForId).join(", ")}`,
+        )
+        .join(
+          "; ",
+        )}. Se aplicará primero la coincidencia exacta y luego la prioridad; el audio duplicado se omite.`;
+      notice.replaceChildren(spriteIcon("mod-alert-triangle", 14), document.createTextNode(conflictText));
+    };
+
+    const syncTierActions = () => {
+      const matching = tierFilter.mode === "all" ? [] : tierMatchesAll();
+      const remaining = matching.filter((item) => !selected.has(item.id));
+      const selectedMatching = matching.filter((item) => selected.has(item.id));
+      selectTier.textContent = tierFilter.mode === "all" ? "Seleccionar tier" : `Seleccionar tier (${matching.length})`;
+      clearTier.textContent = tierFilter.mode === "all" ? "Quitar tier" : `Quitar tier (${selectedMatching.length})`;
+      selectTier.disabled = !catalog || tierFilter.mode === "all" || remaining.length === 0;
+      clearTier.disabled = tierFilter.mode === "all" || selectedMatching.length === 0;
+    };
+
+    const syncActions = () => {
+      const hasQuery = search.value.trim().length > 0;
+      const matches = catalog ? searchMatches().filter(tierMatches) : [];
+      const remaining = matches.filter((item) => !selected.has(item.id));
+      const selectedMatches = matches.filter((item) => selected.has(item.id));
+      selectVisible.textContent = hasQuery ? "Seleccionar visibles" : "Seleccionar todos";
+      deselectVisible.textContent = hasQuery ? "Quitar visibles" : "Quitar todos";
+      selectVisible.disabled = !catalog || remaining.length === 0;
+      deselectVisible.disabled = selectedMatches.length === 0;
+      clear.disabled = selected.size === 0;
+      syncTierActions();
+    };
+
+    const draw = () => {
+      renderActiveFilters();
+      syncActions();
+      if (!catalog) {
+        grid.replaceChildren(el("p", "condition-help", "Cargando catálogo de regalos…"));
+        return;
+      }
+      const all = allItems();
+      const items = visibleItems();
+      if (!items.length) {
+        const tier = tierLabel();
+        let message = "Ningún regalo coincide con la búsqueda.";
+        if (!all.length) {
+          message =
+            "No se pudo cargar el catálogo; puedes filtrar por nombre o escribir el ID en el campo de nombre.";
+        } else if (selectedOnly.checked && !search.value.trim() && tierFilter.mode === "all") {
+          message = "No hay regalos seleccionados.";
+        } else if (selectedOnly.checked) {
+          message = "Ningún regalo seleccionado coincide con la búsqueda.";
+        } else if (tierFilter.mode !== "all") {
+          message = `Ningún regalo coincide con el filtro de diamantes${tier ? ` (${tier})` : ""}.`;
+        }
+        grid.replaceChildren(el("p", "condition-help", message));
+        return;
+      }
+      grid.replaceChildren(
+        ...items.map((item) => {
+          const chip = el("div", "gift-picker-chip");
+          chip.dataset.giftId = item.id;
+          const option = document.createElement("label");
+          option.className = "gift-picker-item";
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.dataset.giftId = item.id;
+          checkbox.checked = selected.has(item.id);
+          checkbox.addEventListener("change", () => {
+            if (checkbox.checked) selected.add(item.id);
+            else selected.delete(item.id);
+            updateSummary();
+            if (selectedOnly.checked) draw();
+            else syncActions();
+          });
+          const name = el("span", "gift-picker-name", item.name);
+          if (item.price) name.appendChild(el("small", "condition-help", ` · ${item.price}`));
+          option.append(checkbox, name);
+          const only = el("button", "btn btn-small gift-picker-only-btn", "Solo");
+          only.type = "button";
+          only.title = "Seleccionar solo este regalo";
+          only.setAttribute("aria-label", `Seleccionar solo ${item.name}`);
+          only.addEventListener("click", () => {
+            selected.clear();
+            selected.add(item.id);
+            draw();
+            updateSummary();
+          });
+          chip.append(option, only);
+          return chip;
+        }),
+      );
+    };
+
+    search.addEventListener("input", draw);
+    selectedOnly.addEventListener("change", draw);
+    applyTierRange.addEventListener("click", () => {
+      const minRaw = tierMin.value.trim();
+      const maxRaw = tierMax.value.trim();
+      if (!minRaw && !maxRaw) {
+        tierRangeError.hidden = true;
+        setTier({ mode: "all" });
+        return;
+      }
+      const min = minRaw === "" ? 0 : Number(minRaw);
+      const max = maxRaw === "" ? undefined : Number(maxRaw);
+      const valid =
+        Number.isInteger(min) &&
+        min >= 0 &&
+        (max === undefined || (Number.isInteger(max) && max >= min));
+      if (!valid) {
+        tierRangeError.hidden = false;
+        tierRangeError.textContent = "Rango de diamantes inválido: usa enteros iguales o mayores que 0.";
+        return;
+      }
+      tierRangeError.hidden = true;
+      if (max === undefined || max === min) setTier({ mode: "exact", exact: min });
+      else setTier({ mode: "range", min, max });
+    });
+    selectVisible.addEventListener("click", () => {
+      if (!catalog) return;
+      for (const item of searchMatches().filter(tierMatches)) selected.add(item.id);
+      draw();
+      updateSummary();
+    });
+    deselectVisible.addEventListener("click", () => {
+      if (!catalog) return;
+      for (const item of searchMatches().filter(tierMatches)) selected.delete(item.id);
+      draw();
+      updateSummary();
+    });
+    clear.addEventListener("click", () => {
+      selected.clear();
+      draw();
+      updateSummary();
+    });
+    selectTier.addEventListener("click", () => {
+      if (!catalog || tierFilter.mode === "all") return;
+      for (const item of tierMatchesAll()) selected.add(item.id);
+      draw();
+      updateSummary();
+    });
+    clearTier.addEventListener("click", () => {
+      if (tierFilter.mode === "all") return;
+      for (const item of tierMatchesAll()) selected.delete(item.id);
+      draw();
+      updateSummary();
+    });
+
+    setTier(tierFilter);
+    void loadGifts().then((gifts) => {
+      if (!wrapper.isConnected) return;
+      catalog = Array.isArray(gifts) ? gifts : [];
+      draw();
+      updateSummary();
+    });
+  }
+
   async function loadEventCatalog() {
     try {
       state.catalog = await api("/api/multichat/event-catalog");
@@ -2199,6 +3745,12 @@
       label.className = parameter.type === "checkbox" ? "check rule-condition" : "rule-condition";
       const text = el("span", "condition-label", parameter.label);
       if (parameter.unit) text.appendChild(el("small", "condition-unit", ` (${parameter.unit})`));
+      if (parameter.type === "gift") {
+        const picker = el("div", "rule-condition rule-gift-picker");
+        setupGiftPicker(picker, parameter, trigger);
+        container.appendChild(picker);
+        continue;
+      }
       const input = document.createElement("input");
       input.dataset.param = id;
       input.id = `rule-param-${id}`;
@@ -2299,7 +3851,7 @@
   function clearRuleConditionErrors() {
     const container = $("rule-conditions");
     if (!container) return;
-    for (const input of container.querySelectorAll("input[data-param]")) clearFieldError(input);
+    for (const input of container.querySelectorAll("[data-param]")) clearFieldError(input);
   }
 
   function clearRuleFieldErrors() {
@@ -2330,7 +3882,7 @@
       invalidFields.push(input);
       if (mark) setFieldError(input, message);
     };
-    for (const input of container.querySelectorAll("input[data-param]")) {
+    for (const input of container.querySelectorAll("[data-param]")) {
       const id = input.dataset.param;
       if (!id) continue;
       if (input.type === "checkbox") {
@@ -2356,6 +3908,25 @@
       } else {
         values[id] = raw;
       }
+    }
+    const giftPicker = container.querySelector("[data-gift-picker]");
+    if (giftPicker) {
+      const controller = giftPickerControllers.get(giftPicker);
+      const ids = [
+        ...new Set(
+          (controller
+            ? controller.selectedIds()
+            : [...giftPicker.querySelectorAll("input[data-gift-id]")]
+                .filter((input) => input.checked)
+                .map((input) => input.dataset.giftId)
+          )
+            .map((id) => String(id ?? "").trim())
+            .filter(Boolean),
+        ),
+      ];
+      if (ids.length) values.giftIds = ids;
+      const tier = controller?.selectedTier?.();
+      if (Number.isInteger(tier) && tier >= 0) values.diamondTier = tier;
     }
     for (const [min, max, label] of [
       ["minLength", "maxLength", "longitud"],
@@ -2448,16 +4019,41 @@
     if (valueInput) valueInput.placeholder = op === "set" ? "valor" : "1";
   }
 
+  const soundLibraryNames = new Map();
+
+  function refreshSoundPick() {
+    const status = $("rule-sound-pick-status");
+    if (!status) return;
+    const url = ($("rule-step-value")?.value || "").trim();
+    if (!url) {
+      status.textContent = "Ningún sonido elegido.";
+      return;
+    }
+    status.textContent = soundLibraryNames.get(url) ? `Elegido: ${soundLibraryNames.get(url)}` : `Elegido: ${url}`;
+  }
+
   function syncRuleActionFields() {
     const kind = $("rule-step-kind").value;
     const usesValue = kind !== "counter" && kind !== "obs";
+    const soundAction = kind === "sound";
     $("rule-speak-options").hidden = kind !== "speak";
     const ttsVars = $("rule-tts-vars");
     if (ttsVars) ttsVars.hidden = kind !== "speak";
     const valueLabel = $("rule-step-value-label");
     const valueInput = $("rule-step-value");
-    if (valueLabel) valueLabel.hidden = !usesValue;
-    if (valueInput) valueInput.required = usesValue;
+    if (valueLabel) valueLabel.hidden = !usesValue || soundAction;
+    if (valueInput) {
+      valueInput.required = usesValue && !soundAction;
+      valueInput.hidden = soundAction;
+    }
+    const soundPick = $("rule-sound-pick");
+    if (soundPick) soundPick.hidden = !soundAction;
+    const audioBlock = $("rule-block-audio");
+    if (audioBlock) audioBlock.classList.toggle("is-skipped", soundAction);
+    if (soundAction) {
+      refreshSoundPick();
+      clearFieldError($("rule-intro-url"));
+    }
     const counterBox = $("rule-counter-options");
     if (counterBox) counterBox.hidden = kind !== "counter";
     const obsBox = $("rule-obs-options");
@@ -2474,6 +4070,7 @@
         : kind === "obsScene"
           ? "Nombre exacto de la escena"
           : "URL http(s) o archivo /media/…";
+    $("rule-value-help").hidden = soundAction;
     $("rule-value-help").textContent =
       kind === "speak"
         ? VARIABLE_HELP
@@ -2591,7 +4188,7 @@
     points: "500",
   };
 
-  // Same rule as `sanitizeTtsNickname` in @tiklive/contracts: letters with Spanish
+  // Same rule as `sanitizeTtsNickname` in @afklivedesk/contracts: letters with Spanish
   // accents, digits, emoji and single spaces; runs of 5+ digits cap to their first three,
   // and 3+ repeated letters collapse to two (`holaaaaaaa` → `holaa`). Keep both copies in sync.
   const TTS_EMOJI = String.raw`(?:\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|[\uFE0E\uFE0F])?(?:\u200D\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|[\uFE0E\uFE0F])?)*|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3)`;
@@ -2608,7 +4205,46 @@
         .replace(/\d{5,}/g, (run) => run.slice(0, 3))
         .replace(TTS_LETTER_SPAM, "$1$1")
         .trim();
-    return clean(nickname) || clean(fallbackUsername) || "Alguien";
+    const spoken = (text) =>
+      clean(text)
+        .split(" ")
+        .filter((token) => token && !isRestrictedSpeechToken(token))
+        .join(" ");
+    return spoken(nickname) || spoken(fallbackUsername) || "Alguien";
+  }
+
+  const RESTRICTED_SPEECH = new Set(
+    [
+      "puta",
+      "puto",
+      "mierda",
+      "pendejo",
+      "pendeja",
+      "cabron",
+      "verga",
+      "pito",
+      "cono",
+      "joder",
+      "chinga",
+      "mamada",
+      "culo",
+      "pinche",
+      "maricon",
+      "fuck",
+      "shit",
+      "bitch",
+    ].map((word) => word.replace(/(.)\1+/g, "$1")),
+  );
+
+  function isRestrictedSpeechToken(token) {
+    const folded = String(token ?? "")
+      .normalize("NFKD")
+      .replace(/\p{M}+/gu, "")
+      .toLowerCase()
+      .replace(/[013457@$]/g, (char) => ({ 0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t", "@": "a", $: "s" })[char] ?? char)
+      .replace(/[^a-zñ]/g, "")
+      .replace(/(.)\1+/g, "$1");
+    return folded.length > 0 && RESTRICTED_SPEECH.has(folded);
   }
 
   function sampleTemplate(text) {
@@ -2627,8 +4263,8 @@
   // worker queued it. On failure it shows the exact error and resolves false so callers
   // fall back to the web player: preview never fails silently.
   function previewNatively(url, volume, status) {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri?.invoke) return Promise.resolve(false);
-    return window.__tikliveTauri
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri?.invoke) return Promise.resolve(false);
+    return window.__afklivedeskTauri
       .invoke("audio_play", { url, volume: Math.min(1, Math.max(0, Number(volume) || 0)) })
       .then(
         () => true,
@@ -2649,7 +4285,10 @@
       voicePreviewAudio = undefined;
     }
     if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
-    const text = sampleTemplate($("rule-step-value").value.trim() || "Hola, esta es una prueba de voz.");
+    const text = sampleTemplate($("rule-step-value").value.trim() || "Hola, esta es una prueba de voz.")
+      .split(" ")
+      .filter((token) => token && !isRestrictedSpeechToken(token))
+      .join(" ");
     const rate = Number($("rule-rate").value);
     const pitch = Number($("rule-pitch").value);
     const volume = Number($("rule-volume").value);
@@ -2765,7 +4404,7 @@
   // It picks the audio route: the desktop app plays through WASAPI and the browser stays
   // silent, while a browser/OBS source plays locally. Only one of them plays, so the
   // audio is never duplicated.
-  const LOCAL_PLAYBACK_KEY = "tiklive.localPlayback";
+  const LOCAL_PLAYBACK_KEY = "afklivedesk.localPlayback";
   function getLocalPlaybackEnabled() {
     try {
       const saved = localStorage.getItem(LOCAL_PLAYBACK_KEY);
@@ -2782,7 +4421,7 @@
       localStorage.setItem(LOCAL_PLAYBACK_KEY, String(enabled));
     } catch {}
     // Notify other tabs
-    window.dispatchEvent(new CustomEvent("tiklive:localPlayback", { detail: enabled }));
+    window.dispatchEvent(new CustomEvent("afklivedesk:localPlayback", { detail: enabled }));
   }
 
   function setAudioDeviceStatus(text, kind) {
@@ -2803,11 +4442,11 @@
   // the first entry (the Rust side puts it there), so there is always a safe choice.
   async function refreshAudioDevices() {
     if (!IS_DESKTOP_APP || !audioDeviceSelect) return;
-    if (!window.__tikliveTauri?.invoke) return;
+    if (!window.__afklivedeskTauri?.invoke) return;
     try {
-      const devices = await window.__tikliveTauri.invoke("audio_list_devices");
+      const devices = await window.__afklivedeskTauri.invoke("audio_list_devices");
       const list = Array.isArray(devices) ? devices : [];
-      const current = await window.__tikliveTauri.invoke("audio_selected_device");
+      const current = await window.__afklivedeskTauri.invoke("audio_selected_device");
       audioDeviceSelect.replaceChildren(
         ...list.map((device) => new Option(device.name || device.id, device.id)),
       );
@@ -2827,10 +4466,10 @@
   // Applies the chosen output. The Rust side falls back to the system default when
   // the device is gone, and says so in `fellBack`.
   async function applyAudioDevice(deviceId) {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri?.invoke) return;
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri?.invoke) return;
     setAudioDeviceStatus("Cambiando la salida de audio…", "pending");
     try {
-      const change = await window.__tikliveTauri.invoke("audio_set_device", { deviceName: deviceId });
+      const change = await window.__afklivedeskTauri.invoke("audio_set_device", { deviceName: deviceId });
       setAudioDeviceStatus(
         `Salida activa: ${describeAudioDevice(change)}`,
         change?.fellBack ? "error" : "saved",
@@ -2841,10 +4480,10 @@
   }
 
   async function testAudioOutput() {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri?.invoke) return;
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri?.invoke) return;
     setAudioDeviceStatus("Reproduciendo un tono de prueba…", "pending");
     try {
-      await window.__tikliveTauri.invoke("audio_test_tone");
+      await window.__afklivedeskTauri.invoke("audio_test_tone");
       setAudioDeviceStatus("Tono de prueba enviado. Debería sonar en el dispositivo elegido.", "saved");
     } catch (error) {
       setAudioDeviceStatus(`No se pudo probar la salida: ${errorMessage(error)}`, "error");
@@ -2873,7 +4512,7 @@
       });
     }
     // Listen for changes from other tabs
-    window.addEventListener("tiklive:localPlayback", (e) => {
+    window.addEventListener("afklivedesk:localPlayback", (e) => {
       if (audioLocalEnabled) audioLocalEnabled.checked = e.detail;
     });
     void refreshAudioDevices();
@@ -2891,7 +4530,10 @@
     try {
       const data = await api("/api/media");
       const audio = (Array.isArray(data?.media) ? data.media : []).filter((item) => item.kind === "audio");
+      soundLibraryNames.clear();
+      for (const item of audio) soundLibraryNames.set(item.url, item.name);
       list.replaceChildren(...audio.map((item) => new Option(item.name, item.url)));
+      refreshSoundPick();
     } catch {
       /* optional suggestions only */
     }
@@ -2902,7 +4544,7 @@
 
   async function uploadIntroSound(file) {
     const status = $("rule-intro-status");
-    const button = $("rule-intro-upload");
+    const button = $("rule-intro-local-upload");
     const urlInput = $("rule-intro-url");
     if (!file || !urlInput) return;
     const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() ?? "";
@@ -2989,6 +4631,33 @@
       text: "{nickname} envió {bits} bits",
       textEn: "{nickname} sent {bits} bits",
     },
+    join: {
+      name: "Entrada a TikTok",
+      type: "join",
+      text: "{nickname} entró al directo",
+      textEn: "{nickname} joined the live",
+      userCooldown: 20,
+    },
+    share: {
+      name: "Agradecer compartido",
+      type: "share",
+      text: "Gracias por compartir, {nickname}",
+      textEn: "Thanks for sharing, {nickname}",
+      userCooldown: 15,
+    },
+    like: {
+      name: "Agradecer likes",
+      type: "like",
+      text: "Gracias por los likes, {nickname}",
+      textEn: "Thanks for the likes, {nickname}",
+      userCooldown: 45,
+    },
+    subscribe: {
+      name: "Agradecer suscripción",
+      type: "subscribe",
+      text: "Gracias por suscribirte, {nickname}",
+      textEn: "Thanks for subscribing, {nickname}",
+    },
   };
 
   function syncRuleTemplates() {
@@ -2996,11 +4665,13 @@
     for (const button of document.querySelectorAll("#rule-templates [data-template]")) {
       const template = RULE_TEMPLATES[button.dataset.template];
       const event = template ? catalogEvents().find((item) => item.id === template.type) : null;
-      const allowed = platformAllows(event, platform);
+      const allowed = Boolean(event);
       button.disabled = !allowed;
       button.title = allowed
-        ? "Instala esta plantilla como una regla nueva."
-        : `Esta plantilla usa un evento que no está disponible para ${PLATFORM_LABELS[platform]}.`;
+        ? platformAllows(event, platform)
+          ? "Instala esta plantilla como una regla nueva."
+          : "Instala esta plantilla y ajusta la plataforma al evento."
+        : "El catálogo de eventos todavía no está disponible.";
     }
   }
 
@@ -3067,6 +4738,7 @@
       platforms,
       trigger: { types: [template.type] },
       steps: [speak],
+      ...(template.userCooldown ? { userCooldown: template.userCooldown } : {}),
     };
     if (await saveRuleList([...state.rules.rules, rule])) {
       toast(`Plantilla «${name}» instalada. Puedes editarla o desactivarla.`, "ok");
@@ -3156,7 +4828,13 @@
     const count = rule.trigger.minCount ?? rule.trigger.maxCount;
     if (type === "gift") {
       const giftCount = Math.max(1, count || 1);
-      payload.giftName = rule.trigger.giftName || "Regalo de prueba";
+      const giftIds = ruleGiftIdList(rule.trigger);
+      const giftId = giftIds[0];
+      const catalogGift = giftId
+        ? (state.gifts || []).find((item) => String(item.giftId) === String(giftId))
+        : null;
+      payload.giftName = rule.trigger.giftName || catalogGift?.name || "Regalo de prueba";
+      if (giftId) payload.giftId = giftId;
       payload.giftCount = giftCount;
       payload.giftCoins = Math.max(1, Math.round((amount || 1) / giftCount));
     }
@@ -3174,7 +4852,135 @@
     return payload;
   }
 
+  let ruleDemoToken = 0;
+  let ruleDemoAudio;
+
+  function unlockRuleDemo() {
+    try {
+      const context = new AudioContext();
+      void context.resume();
+      const source = context.createBufferSource();
+      source.buffer = context.createBuffer(1, 1, 22050);
+      source.connect(context.destination);
+      source.start(0);
+      setTimeout(() => void context.close(), 120);
+    } catch {
+      /* the click still counts as a gesture for the later playback */
+    }
+    if (typeof speechSynthesis !== "undefined") speechSynthesis.resume();
+  }
+
+  function demoMediaUrl(url) {
+    return typeof url === "string" && /^(https?:\/\/|\/media\/)/.test(url) ? url : "";
+  }
+
+  function stopRuleDemo() {
+    ruleDemoToken += 1;
+    if (ruleDemoAudio) {
+      ruleDemoAudio.pause();
+      ruleDemoAudio = undefined;
+    }
+    ttsStop();
+    if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+    const host = $("rule-demo");
+    if (host) {
+      host.hidden = true;
+      host.replaceChildren();
+    }
+  }
+
+  function playDemoSound(url, volume, token) {
+    return new Promise((resolve) => {
+      const finish = () => resolve();
+      if (token !== ruleDemoToken) return finish();
+      const playWeb = () => {
+        if (token !== ruleDemoToken) return finish();
+        const audio = new Audio(url);
+        audio.volume = Math.min(1, Math.max(0, Number(volume ?? 1)));
+        ruleDemoAudio = audio;
+        audio.addEventListener("ended", finish, { once: true });
+        audio.addEventListener("error", finish, { once: true });
+        audio.play().catch(finish);
+      };
+      void previewNatively(url, volume ?? 1, null).then((played) => {
+        if (played) finish();
+        else playWeb();
+      });
+    });
+  }
+
+  function showDemoMedia(step, token) {
+    const host = $("rule-demo");
+    const url = demoMediaUrl(step.url);
+    if (!host || !url || token !== ruleDemoToken) return Promise.resolve();
+    host.hidden = false;
+    host.replaceChildren();
+    const video = /\.(mp4|webm|ogg)(\?|$)/i.test(url);
+    const node = document.createElement(video ? "video" : "img");
+    node.src = url;
+    if (video) {
+      node.controls = true;
+      node.volume = Math.min(1, Math.max(0, Number(step.volume ?? 1)));
+      void node.play().catch(() => {});
+    } else {
+      node.alt = step.text || "Alerta de la regla";
+    }
+    host.appendChild(node);
+    if (step.text) host.appendChild(el("p", "", step.text));
+    const waitMs = Math.min(8000, Math.max(1500, Number(step.duration ?? 4) * 1000));
+    return new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+
+  async function playRuleDemo(actions) {
+    const token = ++ruleDemoToken;
+    if (ruleDemoAudio) {
+      ruleDemoAudio.pause();
+      ruleDemoAudio = undefined;
+    }
+    const steps = actions.flatMap((action) => (Array.isArray(action.steps) ? action.steps : []));
+    const intro = steps.filter((step) => step.kind === "sound" && step.intro);
+    const rest = steps.filter((step) => !(step.kind === "sound" && step.intro));
+    for (const step of intro) {
+      const url = demoMediaUrl(step.url);
+      if (url) await playDemoSound(url, step.volume, token);
+    }
+    if (token !== ruleDemoToken) return [];
+    const played = [];
+    const jobs = [];
+    for (const step of rest) {
+      if (step.kind === "sound") {
+        const url = demoMediaUrl(step.url);
+        if (!url) continue;
+        played.push("sonido");
+        jobs.push(playDemoSound(url, step.volume, token));
+      } else if (step.kind === "speak" && typeof step.text === "string" && step.text.trim()) {
+        played.push(`TTS: «${step.text.trim()}»`);
+        jobs.push(ttsPlayStep({ ...step, text: step.text.trim() }));
+      } else if (step.kind === "media") {
+        played.push("alerta visual");
+        jobs.push(showDemoMedia(step, token));
+      }
+    }
+    await Promise.all(jobs);
+    return played;
+  }
+
+  function demoSummary(actions) {
+    const steps = actions.flatMap((action) => (Array.isArray(action.steps) ? action.steps : []));
+    const parts = [];
+    for (const step of steps) {
+      if (step.kind === "sound") parts.push(step.intro ? "sonido de entrada" : "sonido");
+      else if (step.kind === "speak" && step.text) parts.push(`TTS «${step.text}»`);
+      else if (step.kind === "media") parts.push("alerta visual");
+    }
+    return parts.length
+      ? ` Demo: ${parts.join(", ")}.`
+      : " Esta regla no tiene sonido, alerta ni TTS para reproducir.";
+  }
+
   async function testRule(rule) {
+    unlockRuleDemo();
+    stopRuleDemo();
     const result = $("rule-test-result");
     result.hidden = false;
     result.className = "rule-test-result";
@@ -3182,19 +4988,36 @@
     try {
       const outcome = await api("/api/multichat/simulate", { method: "POST", body: ruleTestPayload(rule) });
       addEvents(outcome.event ? [outcome.event] : []);
-      recordRuleActions(outcome.actions, true);
-      if (outcome.matched > 0) {
+      const actions = Array.isArray(outcome.actions) ? outcome.actions : [];
+      recordRuleActions(actions, true);
+      const conflictNote =
+        Array.isArray(outcome.conflicts) && outcome.conflicts.length
+          ? ` Aviso de solapamiento: ${outcome.conflicts
+              .map(
+                (item) =>
+                  `${giftLabelForId(item.giftId)} (${(item.ruleNames || item.ruleIds || []).join(" vs ")})`,
+              )
+              .join("; ")}.`
+          : "";
+      const matched = Number(outcome.matched) || 0;
+      if (matched > 0) {
         result.classList.add("state-success");
-        const steps = (outcome.actions[0]?.steps || []).map((step) => step.kind).join(", ");
-        result.textContent = `La regla se ejecutó con ${outcome.matched} coincidencia(s). Acciones: ${steps || "sin acciones visibles"}. El evento de prueba está marcado en el chat.`;
+        const steps = (actions[0]?.steps || []).map((step) => step.kind).join(", ");
+        result.textContent = `La regla se ejecutó con ${matched} coincidencia(s). Acciones: ${steps || "sin acciones visibles"}. El evento de prueba está marcado en el chat.${conflictNote}${demoSummary(actions)}`;
+        toast("Reproduciendo la demo de la regla.", "ok");
+        void playRuleDemo(actions);
       } else {
         result.classList.add("state-warning");
         result.textContent =
-          "La regla no se ejecutó con este evento de prueba. Revisa la plataforma, el tipo de evento y las condiciones. Las reglas del editor clásico son independientes de este motor unificado.";
+          "La regla no se ejecutó con este evento de prueba. Revisa la plataforma, el tipo de evento y las condiciones.";
+        toast("La regla no coincidió con el evento de prueba.", "error");
       }
+      result.scrollIntoView({ block: "nearest" });
     } catch (error) {
       result.classList.add("state-error");
       result.textContent = `No se pudo probar la regla: ${error.message}`;
+      toast(`No se pudo probar la regla: ${error.message}`, "error");
+      result.scrollIntoView({ block: "nearest" });
     }
   }
 
@@ -3203,8 +5026,12 @@
     try {
       state.rules = await api("/api/multichat/rules");
       renderRules();
-    } catch (error) {
-      toast(`No se pudieron cargar las reglas: ${error.message}`, "error");
+    } catch (err) {
+      const list = $("rule-list");
+      if (list) {
+        list.replaceChildren(emptyState(`No se pudieron leer las reglas: ${errorMessage(err)}`, "error"));
+      }
+      toast(`No se pudieron leer las reglas: ${errorMessage(err)}`, "error");
     }
   }
 
@@ -3212,8 +5039,21 @@
     const event = catalogEvents().find((item) => item.id === (rule.trigger.types[0] || ""));
     const type = event ? event.label : rule.trigger.types[0] || "cualquier evento";
     const extras = [];
+    const giftIds = ruleGiftIdList(rule.trigger);
+    if (giftIds.length) {
+      const names = giftIds.map(giftLabelForId);
+      extras.push(giftIds.length === 1 ? `regalo: ${names[0]}` : `regalos: ${names.join(", ")}`);
+    }
     for (const [id, value] of Object.entries(rule.trigger)) {
-      if (id === "types" || value === undefined || value === "" || value === false) continue;
+      if (
+        id === "types" ||
+        id === "giftIds" ||
+        id === "giftId" ||
+        value === undefined ||
+        value === "" ||
+        value === false
+      )
+        continue;
       const parameter = state.catalog && state.catalog.parameters ? state.catalog.parameters[id] : null;
       const amount =
         event && state.catalog && state.catalog.amountLabels ? state.catalog.amountLabels[event.id] : null;
@@ -3224,6 +5064,7 @@
       if (amount && id === "maxCount" && amount.countMax) label = amount.countMax;
       extras.push(`${label}: ${value}`);
     }
+    if (rule.priority !== undefined) extras.push(`prioridad ${rule.priority}`);
     if (rule.cooldown) extras.push(`enfriamiento ${rule.cooldown}s`);
     if (
       Array.isArray(rule.allowedRoles) &&
@@ -3248,15 +5089,17 @@
     for (const rule of state.rules.rules) {
       const row = el("div", "rule");
       row.dataset.enabled = String(rule.enabled);
-      const toggle = el("label", "switch");
+      const toggle = el("label", "switch-field");
       const input = document.createElement("input");
       input.type = "checkbox";
       input.checked = rule.enabled;
+      input.setAttribute("aria-label", `Activar regla ${rule.name}`);
       input.addEventListener("change", () =>
-        saveRuleList(
+        void saveRuleList(
           state.rules.rules.map((item) => (item.id === rule.id ? { ...item, enabled: input.checked } : item)),
         ),
       );
+      toggle.title = rule.enabled ? "Regla activada" : "Regla desactivada";
       toggle.append(input, el("span"));
       const body = el("div", "rule-body");
       body.appendChild(el("div", "rule-name", rule.name));
@@ -3264,11 +5107,27 @@
       const meta = el("div", "rule-meta", summary);
       meta.title = summary;
       body.appendChild(meta);
+      if (rule.enabled) {
+        const overlaps = ruleGiftOverlaps(ruleGiftIdList(rule.trigger), rule.id, rule.platforms || []);
+        if (overlaps.length) {
+          const sharedIds = [...new Set(overlaps.flatMap((item) => item.giftIds))];
+          const warningText = `Posible solapamiento con ${overlaps.map((item) => `«${item.name}»`).join(", ")} en ${sharedIds.map(giftLabelForId).join(", ")}.`;
+          const warning = el(
+            "div",
+            "rule-meta rule-meta-warning",
+            spriteIcon("mod-alert-triangle", 12),
+            warningText,
+          );
+          warning.title = warningText;
+          body.appendChild(warning);
+        }
+      }
       const actions = el("div", "rule-actions");
       const test = el("button", "btn btn-small", "Probar");
       test.type = "button";
       test.title = "Probar esta regla con un evento local";
       test.addEventListener("click", () => {
+        unlockRuleDemo();
         void testRule(rule);
       });
       const edit = el("button", "btn btn-small", "Editar");
@@ -3278,9 +5137,14 @@
       const remove = el("button", "btn btn-small", "Eliminar");
       remove.type = "button";
       remove.title = "Eliminar esta regla";
-      remove.addEventListener("click", () => {
-        if (confirm(`¿Eliminar la regla «${rule.name}»?`))
-          saveRuleList(state.rules.rules.filter((item) => item.id !== rule.id));
+      remove.addEventListener("click", async () => {
+        const confirmed = await window.afkConfirm({
+          title: "Eliminar regla",
+          message: `¿Eliminar la regla «${rule.name}»? Esta acción no se puede deshacer.`,
+          confirmLabel: "Eliminar regla",
+          danger: true,
+        });
+        if (confirmed) await saveRuleList(state.rules.rules.filter((item) => item.id !== rule.id));
       });
       actions.append(test, edit, remove);
       row.append(toggle, body, actions);
@@ -3337,6 +5201,7 @@
     syncRuleTemplates();
     $("rule-cooldown").value = rule.cooldown ?? "";
     $("rule-user-cooldown").value = rule.userCooldown ?? "";
+    $("rule-priority").value = rule.priority ?? "";
     const advanced = $("rule-advanced");
     if (advanced) {
       const hasFilters = Object.entries(rule.trigger).some(
@@ -3346,6 +5211,7 @@
         hasFilters ||
         rule.cooldown != null ||
         rule.userCooldown != null ||
+        rule.priority != null ||
         (Array.isArray(rule.allowedRoles) && rule.allowedRoles.length > 0);
     }
     setRuleRoles(rule.allowedRoles);
@@ -3390,6 +5256,7 @@
     $("rule-test-result").hidden = true;
     $("rule-test-result").textContent = "";
     $("rule-test-result").className = "rule-test-result";
+    syncRuleActionFields();
     $("rule-name").focus();
   }
 
@@ -3462,6 +5329,14 @@
         addInvalid(userCooldownInput, "El enfriamiento por usuario debe ser un número igual o mayor que 0.");
       }
     }
+    const priorityInput = $("rule-priority");
+    const rawPriority = priorityInput?.value.trim() ?? "";
+    if (rawPriority !== "") {
+      const priority = Number(rawPriority);
+      if (!Number.isInteger(priority) || priority < 0 || priority > 1000) {
+        addInvalid(priorityInput, "La prioridad debe ser un número entero entre 0 y 1000.");
+      }
+    }
 
     const kind = $("rule-step-kind").value;
     const valueInput = $("rule-step-value");
@@ -3489,8 +5364,12 @@
         addInvalid($("rule-obs-source"), "Escribe el nombre de la fuente en OBS.");
     } else if (!value) {
       addInvalid(
-        valueInput,
-        kind === "speak" ? "Escribe el texto que se leerá con TTS." : "La acción necesita un valor.",
+        kind === "sound" ? $("rule-sound-pick-btn") : valueInput,
+        kind === "speak"
+          ? "Escribe el texto que se leerá con TTS."
+          : kind === "sound"
+            ? "Selecciona un sonido de la biblioteca."
+            : "La acción necesita un valor.",
       );
     } else if (kind === "speak" && value.length > 300) {
       addInvalid(valueInput, `El texto de voz admite como máximo 300 caracteres (actual: ${value.length}).`);
@@ -3498,10 +5377,13 @@
       (kind === "sound" || kind === "media" || kind === "webhook") &&
       !/^(https?:\/\/|\/media\/)/.test(value)
     ) {
-      addInvalid(valueInput, "Usa una URL http(s) o un archivo /media/…");
+      addInvalid(
+        kind === "sound" ? $("rule-sound-pick-btn") : valueInput,
+        kind === "sound" ? "Selecciona un sonido de la biblioteca." : "Usa una URL http(s) o un archivo /media/…",
+      );
     }
 
-    const introEnabled = $("rule-intro-enabled").checked;
+    const introEnabled = kind !== "sound" && $("rule-intro-enabled").checked;
     const introInput = $("rule-intro-url");
     const introUrl = introInput.value.trim();
     if (introEnabled) {
@@ -3556,18 +5438,23 @@
         }
       }
     } else step = { kind, url: value };
-    const platforms = platform === "all" ? [] : [platform];
-    const trigger = { types: [eventDef.id], ...values };
+    const previous = state.editingRule
+      ? state.rules.rules.find((item) => item.id === state.editingRule)
+      : null;
+    const keepPlatforms = previous && platform === "all" && previous.platforms.length > 1;
+    const platforms = keepPlatforms ? previous.platforms : platform === "all" ? [] : [platform];
+    const trigger = { types: [eventDef.id, ...(previous?.trigger.types || []).slice(1)], ...values };
     const rule = {
       id: state.editingRule || `rule-${Date.now().toString(36)}`,
       name,
       enabled: true,
       platforms,
       trigger,
-      steps: [step],
+      steps: [step, ...(previous?.steps || []).slice(1)],
     };
     if (rawCooldown !== "") rule.cooldown = Number(rawCooldown);
     if (rawUserCooldown !== "") rule.userCooldown = Number(rawUserCooldown);
+    if (rawPriority !== "") rule.priority = Number(rawPriority);
     const roles = readRuleRoles();
     if (roles) rule.allowedRoles = roles;
     if (introEnabled) {
@@ -3636,7 +5523,20 @@
     renderRuleCompatibility();
     renderRuleActions();
   });
-  $("rule-step-kind").addEventListener("change", syncRuleActionFields);
+  $("rule-step-kind").addEventListener("change", () => {
+    if ($("rule-step-kind").value === "sound") {
+      const current = $("rule-step-value").value.trim();
+      if (current && !/^(https?:\/\/|\/media\/)/.test(current)) $("rule-step-value").value = "";
+    }
+    syncRuleActionFields();
+  });
+  $("rule-sound-pick-btn")?.addEventListener("click", () => {
+    sessionStorage.setItem(
+      "afklivedesk.mediaPick",
+      JSON.stringify({ target: "rule-step-value", kind: "audio", returnView: "alertas" }),
+    );
+    showView("media");
+  });
   $("rule-counter-op")?.addEventListener("change", syncCounterStepFields);
   $("rule-obs-action")?.addEventListener("change", syncObsStepFields);
   $("rule-preview").addEventListener("click", previewRuleVoice);
@@ -3645,10 +5545,50 @@
     if (!$("rule-intro-enabled").checked) $("rule-intro-status").textContent = "";
   });
   $("rule-intro-preview").addEventListener("click", previewIntroSound);
-  $("rule-intro-upload")?.addEventListener("click", () => $("rule-intro-file")?.click());
+  $("rule-intro-upload")?.addEventListener("click", () => {
+    sessionStorage.setItem(
+      "afklivedesk.mediaPick",
+      JSON.stringify({ target: "rule-intro-url", kind: "audio", returnView: "alertas" }),
+    );
+    showView("media");
+  });
+  $("rule-intro-local-upload")?.addEventListener("click", () => $("rule-intro-file")?.click());
   $("rule-intro-file")?.addEventListener("change", (event) => {
     const file = event.target.files?.[0];
     if (file) void uploadIntroSound(file);
+  });
+  document.addEventListener("afklivedesk:media-picked", (event) => {
+    const detail = event.detail || {};
+    if (typeof detail.url !== "string") return;
+    if (detail.target === "rule-step-value") {
+      const input = $("rule-step-value");
+      if (!input) return;
+      input.value = detail.url;
+      if (typeof detail.name === "string" && detail.name) soundLibraryNames.set(detail.url, detail.name);
+      clearFieldError(input);
+      clearFieldError($("rule-sound-pick-btn"));
+      refreshSoundPick();
+      refreshRuleErrorSummary();
+      showView("alertas");
+      $("rule-sound-pick")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (detail.target !== "rule-intro-url") return;
+    const input = $("rule-intro-url");
+    if (!input) return;
+    input.value = detail.url;
+    clearFieldError(input);
+    refreshRuleErrorSummary();
+    $("rule-intro-enabled").checked = true;
+    $("rule-intro-options").hidden = false;
+    $("rule-intro-status").textContent = detail.name ? `Elegido: ${detail.name}` : "Sonido elegido de la biblioteca.";
+    showView("alertas");
+    $("rule-intro-options").scrollIntoView({ block: "nearest" });
+  });
+  document.addEventListener("afklivedesk:media-pick-cancel", () => {
+    showView("alertas");
+    if ($("rule-step-kind")?.value === "sound") $("rule-sound-pick")?.scrollIntoView({ block: "nearest" });
+    else $("rule-intro-options")?.scrollIntoView({ block: "nearest" });
   });
   $("rule-tts-chips")?.addEventListener("click", (event) => {
     const chip = event.target.closest("[data-var]");
@@ -3676,377 +5616,233 @@
   void populateVoices(true);
   renderRuleHistory();
 
-  // ---------- OBS scenes ----------
-  async function loadScenes() {
-    try {
-      const scenes = await api("/api/multichat/obs/scenes");
-      renderScenes(Array.isArray(scenes) ? scenes : [], state.status?.obs?.currentScene);
-    } catch (error) {
-      toast(error.message, "error");
-    }
-  }
-
-  function renderScenes(scenes, current) {
-    const grid = $("obs-scenes");
-    grid.replaceChildren();
-    if (!scenes.length) {
-      grid.appendChild(el("p", "empty", "Sin escenas. Conecta OBS o actualiza."));
-      return;
-    }
-    for (const scene of scenes) {
-      const card = el("div", `scene${scene === current ? " is-current" : ""}`);
-      card.appendChild(el("span", "", scene));
-      const button = el("button", "", scene === current ? "Actual" : "Cambiar");
-      button.type = "button";
-      button.disabled = scene === current;
-      button.addEventListener("click", async () => {
-        button.disabled = true;
-        button.textContent = "Cambiando…";
-        try {
-          const response = await api("/api/multichat/obs/scenes", { method: "POST", body: { scene } });
-          if (response?.status) {
-            state.status = response.status;
-            renderStatus();
-          } else {
-            await loadStatus();
-          }
-          toast(`Escena cambiada a «${scene}».`, "ok");
-        } catch (error) {
-          button.disabled = false;
-          button.textContent = "Cambiar";
-          toast(error.message, "error");
-        }
-      });
-      card.appendChild(button);
-      grid.appendChild(card);
-    }
-  }
-
-  $("obs-refresh").addEventListener("click", () => loadScenes());
-
-  // ---------- Points ----------
-  const POINTS_PAGE = 50;
-  const POINTS_STEP = 25;
-  const POINTS_ALL_CAP = 2000;
-
-  function pointsUrl(limit, offset, query) {
-    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-    if (query) params.set("q", query);
-    if (state.pointsPlatform) params.set("platform", state.pointsPlatform);
-    return `/api/sessions/${encodeURIComponent(state.pointsUsername)}/points?${params}`;
-  }
-
-  function renderPointsCount() {
-    const { rows, total, query } = state.points;
-    const count = $("points-count");
-    count.textContent = `Mostrando ${rows.length} de ${total} usuario${total === 1 ? "" : "s"}${query ? ` para «${query}»` : ""}`;
-    $("points-controls").hidden = total === 0;
-    $("points-more").disabled = rows.length >= total;
-    $("points-all").disabled = rows.length >= total || rows.length >= POINTS_ALL_CAP;
-    $("points-less").hidden = rows.length <= POINTS_PAGE;
-  }
-
-  async function loadPoints() {
-    if (!state.pointsUsername) {
-      const name = state.settings?.tiktok?.username || state.status?.tiktok?.channel || "";
-      if (name) state.pointsUsername = name;
-      $("points-username").value = state.pointsUsername;
-    }
-    if (!state.pointsUsername) return;
-    $("points-result").replaceChildren(el("p", "empty", "Cargando ranking…"));
-    try {
-      const data = await api(pointsUrl(POINTS_PAGE, 0, state.points.query));
-      state.pointsSettings = data.settings;
-      fillPointsSettings(data.settings);
-      state.points.rows = data.viewers || [];
-      state.points.total = Number(data.total) || 0;
-      state.points.offset = state.points.rows.length;
-      renderLeaderboard(state.points.rows, state.points.total);
-      $("points-save").disabled = false;
-      $("points-reset").disabled = false;
-    } catch (error) {
-      state.points.rows = [];
-      state.points.total = 0;
-      $("points-controls").hidden = true;
-      if (error.status === 404) {
-        $("points-result").replaceChildren(el("p", "empty", "Ese canal todavía no tiene puntos guardados."));
-      } else {
-        $("points-result").replaceChildren(el("p", "empty", "No se pudo cargar el ranking."));
-        toast(error.message, "error");
-      }
-    }
-  }
-
-  async function loadMorePoints(amount) {
-    if (!state.pointsUsername || state.points.rows.length >= state.points.total) return;
-    const button = $("points-more");
-    button.disabled = true;
-    button.textContent = "Cargando…";
-    try {
-      const data = await api(pointsUrl(amount, state.points.rows.length, state.points.query));
-      state.points.rows = state.points.rows.concat(data.viewers || []);
-      state.points.total = Number(data.total) || state.points.total;
-      state.points.offset = state.points.rows.length;
-      renderLeaderboard(state.points.rows, state.points.total);
-    } catch (error) {
-      toast(error.message, "error");
-    } finally {
-      button.textContent = "Mostrar 25 más";
-      renderPointsCount();
-    }
-  }
-
-  async function loadAllPoints() {
-    if (!state.pointsUsername || state.points.rows.length >= state.points.total) return;
-    const button = $("points-all");
-    button.disabled = true;
-    button.textContent = "Cargando…";
-    try {
-      while (state.points.rows.length < state.points.total && state.points.rows.length < POINTS_ALL_CAP) {
-        const remaining = Math.min(
-          200,
-          state.points.total - state.points.rows.length,
-          POINTS_ALL_CAP - state.points.rows.length,
-        );
-        const data = await api(pointsUrl(remaining, state.points.rows.length, state.points.query));
-        const page = data.viewers || [];
-        if (page.length === 0) break;
-        state.points.rows = state.points.rows.concat(page);
-        state.points.total = Number(data.total) || state.points.total;
-      }
-      state.points.offset = state.points.rows.length;
-      renderLeaderboard(state.points.rows, state.points.total);
-      if (state.points.rows.length < state.points.total) {
-        toast(
-          `Se muestran los primeros ${state.points.rows.length} de ${state.points.total} usuarios.`,
-          "warning",
-        );
-      }
-    } catch (error) {
-      toast(error.message, "error");
-    } finally {
-      button.textContent = "Mostrar todos";
-      renderPointsCount();
-    }
-  }
-
-  function fillPointsSettings(settings) {
-    if (!settings) return;
-    $("pts-per-message").value = String(settings.perMessage);
-    $("pts-message-cooldown").value = String(settings.messageCooldownSeconds);
-    $("pts-likes").value = String(settings.likesPerPoint);
-    $("pts-per-coin").value = String(settings.perCoin);
-    $("pts-per-follow").value = String(settings.perFollow);
-    $("pts-per-share").value = String(settings.perShare);
-    $("pts-per-subscribe").value = String(settings.perSubscribe);
-    $("pts-per-join").value = String(settings.perJoin);
-  }
-
-  function platformIcon(platform) {
-    const icons = {
-      tiktok: "#icon-tiktok",
-      twitch: "#icon-twitch",
-      kick: "#icon-kick",
-      youtube: "#icon-youtube",
-    };
-    const href = icons[platform] || "#icon-tiktok";
-    return `<svg class="platform-icon-sm" aria-hidden="true"><use href="${href}"></use></svg>`;
-  }
-
-  function renderLeaderboard(viewers, total) {
-    const result = $("points-result");
-    result.replaceChildren();
-    const count = Number(total) || viewers.length;
-    if (!viewers.length) {
-      result.appendChild(
-        el(
-          "p",
-          "empty",
-          state.points.query
-            ? "Ningún espectador coincide con la búsqueda."
-            : "Todavía no hay puntos para este canal.",
-        ),
-      );
-      renderPointsCount();
-      return;
-    }
-    const summary = el(
-      "p",
-      "card-note",
-      `${viewers.length} de ${count} espectadores visibles · ordenados por puntos.`,
-    );
-    const table = el("table", "table");
-    const thead = el("thead");
-    const headRow = el("tr");
-    for (const label of ["#", "Plataforma", "Espectador", "Puntos", "Mensajes", "Monedas"])
-      headRow.appendChild(el("th", "", label));
-    thead.appendChild(headRow);
-    const tbody = el("tbody");
-    viewers.forEach((viewer, index) => {
-      const tr = el("tr");
-      tr.appendChild(el("td", `rank rank-${index + 1}`, String(index + 1)));
-      // Platform column with icon
-      const platformTd = el("td", "platform-col");
-      const viewerPlatform = viewer.platform || "tiktok";
-      platformTd.innerHTML = platformIcon(viewerPlatform);
-      tr.appendChild(platformTd);
-      const name = el("td");
-      name.appendChild(el("strong", "", viewer.nickname || viewer.uniqueId));
-      const meta = el(
-        "div",
-        "muted",
-        `@${viewer.uniqueId} · ${viewerPlatform.charAt(0).toUpperCase() + viewerPlatform.slice(1)}`,
-      );
-      name.appendChild(meta);
-      tr.appendChild(name);
-      tr.appendChild(el("td", "", String(viewer.points)));
-      tr.appendChild(el("td", "", String(viewer.messages)));
-      tr.appendChild(el("td", "", String(viewer.coins)));
-      tbody.appendChild(tr);
-    });
-    table.append(thead, tbody);
-    result.append(summary, table);
-    renderPointsCount();
-  }
-
-  $("points-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const name = $("points-username").value.trim().replace(/^@/, "").toLowerCase();
-    if (!name) return toast("Escribe un usuario de TikTok.", "error");
-    state.pointsUsername = name;
-    state.points.query = "";
-    $("points-search").value = "";
-    await loadPoints();
-  });
-
-  $("points-more").addEventListener("click", () => {
-    void loadMorePoints(POINTS_STEP);
-  });
-  $("points-all").addEventListener("click", () => {
-    void loadAllPoints();
-  });
-  $("points-less").addEventListener("click", () => {
-    state.points.rows = state.points.rows.slice(0, POINTS_PAGE);
-    state.points.offset = state.points.rows.length;
-    renderLeaderboard(state.points.rows, state.points.total);
-  });
-  let pointsSearchTimer = 0;
-  $("points-search").addEventListener("input", () => {
-    clearTimeout(pointsSearchTimer);
-    pointsSearchTimer = setTimeout(() => {
-      state.points.query = $("points-search").value.trim();
-      void loadPoints();
-    }, 250);
-  });
-
-  // Platform filter tabs
-  document.querySelectorAll("#points-platform-filter .platform-filter-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const platform = btn.dataset.platform || "";
-      state.pointsPlatform = platform;
-      document.querySelectorAll("#points-platform-filter .platform-filter-btn").forEach((other) => {
-        other.classList.toggle("is-active", other === btn);
-        other.setAttribute("aria-selected", other === btn ? "true" : "false");
-      });
-      void loadPoints();
-    });
-  });
-
-  $("points-settings-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (!state.pointsUsername) return;
-    const form = event.currentTarget;
-    const fields = [
-      ["pts-per-message", "Por mensaje", 0, 1000],
-      ["pts-message-cooldown", "Cooldown mensajes", 0, 86400],
-      ["pts-likes", "Likes por punto", 1, 100000],
-      ["pts-per-coin", "Puntos por moneda", 0, 1000],
-      ["pts-per-follow", "Por follow", 0, 100000],
-      ["pts-per-share", "Por share", 0, 100000],
-      ["pts-per-subscribe", "Por suscripción", 0, 100000],
-      ["pts-per-join", "Por entrada", 0, 100000],
-    ];
-    for (const [id, label, min, max] of fields) {
-      const raw = $(id).value.trim();
-      const val = Number(raw);
-      if (!raw || !Number.isFinite(val) || val < min || val > max) {
-        const message = `«${label}» debe ser un número entre ${min} y ${max}.`;
-        setFormState(form, "error", message);
-        $(id).focus();
-        return toast(message, "error");
-      }
-    }
-    const body = {
-      perMessage: Number($("pts-per-message").value),
-      messageCooldownSeconds: Number($("pts-message-cooldown").value),
-      likesPerPoint: Number($("pts-likes").value),
-      perCoin: Number($("pts-per-coin").value),
-      perFollow: Number($("pts-per-follow").value),
-      perShare: Number($("pts-per-share").value),
-      perSubscribe: Number($("pts-per-subscribe").value),
-      perJoin: Number($("pts-per-join").value),
-    };
-    setFormState(form, "saving", "Guardando reglas de puntos…");
-    try {
-      state.pointsSettings = await api(
-        `/api/sessions/${encodeURIComponent(state.pointsUsername)}/points/settings`,
-        { method: "PUT", body },
-      );
-      setFormState(form, "saved", "Reglas de puntos guardadas.");
-      toast("Reglas de puntos guardadas.", "ok");
-    } catch (error) {
-      setFormState(form, "error", error.message);
-      toast(error.message, "error");
-    }
-  });
-
-  $("points-reset").addEventListener("click", async (event) => {
-    if (!state.pointsUsername) return;
-    const platformMsg = state.pointsPlatform ? ` (plataforma: ${state.pointsPlatform})` : "";
-    if (!confirm(`¿Reiniciar todos los puntos de @${state.pointsUsername}${platformMsg}?`)) return;
-    const button = event.currentTarget;
-    const label = button.textContent;
-    button.disabled = true;
-    button.textContent = "Reiniciando…";
-    try {
-      const url = state.pointsPlatform
-        ? `/api/sessions/${encodeURIComponent(state.pointsUsername)}/points?platform=${encodeURIComponent(state.pointsPlatform)}`
-        : `/api/sessions/${encodeURIComponent(state.pointsUsername)}/points`;
-      await api(url, { method: "DELETE" });
-      await loadPoints();
-      toast("Ranking reiniciado.", "ok");
-    } catch (error) {
-      toast(error.message, "error");
-    } finally {
-      button.disabled = false;
-      button.textContent = label;
-    }
-  });
-
   // ---------- Appearance ----------
-  function applyAppearance() {
-    document.documentElement.dataset.compact = $("appearance-compact").checked ? "1" : "";
-    document.documentElement.dataset.hidetimes = $("appearance-timestamps").checked ? "" : "1";
-    const appearance = {
-      accent: document.documentElement.dataset.accent || "violet",
-      compact: $("appearance-compact").checked,
-    };
+  const THEME_KEY = "afklivedesk.theme";
+  const THEMES = ["light", "dark", "paper", "midnight", "forest", "ember", "contrast"];
+  const ACCENTS = ["slate", "copper", "indigo", "moss", "rose"];
+  const APPEARANCE_KEY = "multichat.appearance";
+
+  function normalizeTheme(value) {
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) return "dark";
+      if (trimmed.startsWith("{") || trimmed.startsWith('"')) {
+        try {
+          return normalizeTheme(JSON.parse(trimmed));
+        } catch {
+          /* fall through to literal parsing */
+        }
+      }
+      const lower = trimmed.toLowerCase();
+      if (lower === "claro") return "light";
+      if (lower === "oscuro" || lower === "night") return "dark";
+      return THEMES.includes(lower) ? lower : "dark";
+    }
+    if (value && typeof value === "object") {
+      return normalizeTheme(value.theme ?? value.mode ?? value.name);
+    }
+    return "dark";
+  }
+
+  function themeScheme(theme) {
+    return theme === "light" || theme === "paper" ? "light" : "dark";
+  }
+
+  function normalizeAccent(value) {
+    const accent = String(value || "slate").toLowerCase();
+    return ACCENTS.includes(accent) ? accent : "slate";
+  }
+
+  function readAppearance() {
     try {
-      localStorage.setItem("multichat.appearance", JSON.stringify(appearance));
+      return JSON.parse(localStorage.getItem(APPEARANCE_KEY) || "{}") || {};
+    } catch {
+      return {};
+    }
+  }
+
+  function getTheme() {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(THEME_KEY);
     } catch {
       /* private mode */
     }
+    const theme = normalizeTheme(raw);
+    if (raw != null && raw !== theme) {
+      try {
+        localStorage.setItem(THEME_KEY, theme);
+      } catch {
+        /* private mode */
+      }
+    }
+    return theme;
+  }
+
+  function themeColors() {
+    const cs = getComputedStyle(document.documentElement);
+    const out = {};
+    for (const name of [
+      "bg",
+      "surface",
+      "text",
+      "muted",
+      "faint",
+      "icon",
+      "accent",
+      "focus",
+      "live",
+      "danger",
+    ]) {
+      out[name] = cs.getPropertyValue(`--${name}`).trim();
+    }
+    return out;
+  }
+
+  function applyTheme(theme) {
+    const resolved = normalizeTheme(theme);
+    document.documentElement.dataset.theme = resolved;
+    document.documentElement.dataset.scheme = themeScheme(resolved);
+    window.dispatchEvent(new CustomEvent("afklivedesk:theme", { detail: resolved }));
+    window.dispatchEvent(new CustomEvent("afklivedesk:theme-resolved", { detail: themeColors() }));
+  }
+
+  function withThemeCrossfade(fn) {
+    const root = document.documentElement;
+    if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      root.classList.add("theme-anim");
+      fn();
+      window.setTimeout(() => root.classList.remove("theme-anim"), 260);
+      return;
+    }
+    fn();
+  }
+
+  function syncThemeChoice() {
+    const current = getTheme();
+    document.querySelectorAll("#theme-segmented [data-theme-choice]").forEach((button) => {
+      const active = button.dataset.themeChoice === current;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+  }
+
+  function setTheme(theme) {
+    if (!THEMES.includes(theme)) {
+      throw new Error(`Unknown theme: ${theme}`);
+    }
+    const next = normalizeTheme(theme);
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {
+      /* private mode */
+    }
+    withThemeCrossfade(() => applyTheme(next));
+    syncThemeChoice();
+  }
+
+  document.querySelectorAll("#theme-segmented [data-theme-choice]").forEach((button) => {
+    button.addEventListener("click", () => setTheme(button.dataset.themeChoice));
+  });
+  window.addEventListener("afklivedesk:theme", syncThemeChoice);
+  window.addEventListener("storage", (event) => {
+    if (event.key === null || event.key === THEME_KEY) {
+      applyTheme(getTheme());
+      syncThemeChoice();
+    }
+  });
+  syncThemeChoice();
+
+  function syncAccentChoice(accent) {
+    document.querySelectorAll("#accent-swatches [data-accent]").forEach((button) => {
+      button.classList.toggle("is-active", button.dataset.accent === accent);
+    });
+  }
+
+  function applyAppearance() {
+    const accent = normalizeAccent(document.documentElement.dataset.accent);
+    document.documentElement.dataset.accent = accent;
+    document.documentElement.dataset.compact = $("appearance-compact").checked ? "1" : "";
+    document.documentElement.dataset.hidetimes = $("appearance-timestamps").checked ? "" : "1";
+    const appearance = {
+      accent,
+      compact: $("appearance-compact").checked,
+      timestamps: $("appearance-timestamps").checked,
+    };
+    try {
+      localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance));
+    } catch {
+      /* private mode */
+    }
+    syncAccentChoice(accent);
     renderChat();
   }
 
   $("appearance-compact").addEventListener("change", applyAppearance);
   $("appearance-timestamps").addEventListener("change", applyAppearance);
+  $("appearance-reset")?.addEventListener("click", () => {
+    setTheme("dark");
+    document.documentElement.dataset.accent = "slate";
+    $("appearance-compact").checked = false;
+    $("appearance-timestamps").checked = true;
+    applyAppearance();
+    toast("Apariencia restablecida.", "ok");
+  });
+  $("account-identity-copy")?.addEventListener("click", async () => {
+    const text = accountIdentityLines().join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Identidades copiadas.", "ok");
+    } catch {
+      toast("No se pudieron copiar las identidades.", "error");
+    }
+  });
+  $("connections-retry")?.addEventListener("click", () => {
+    void retryDisconnectedPlatforms();
+  });
+  $("chat-settings-clear")?.addEventListener("click", () => {
+    $("chat-clear")?.click();
+    renderChatHistoryStatus();
+  });
+  $("audio-tab-test")?.addEventListener("click", async () => {
+    const status = $("audio-tab-test-status");
+    if (!getLocalPlaybackEnabled()) {
+      if (status) {
+        status.textContent =
+          "Esta pestaña no reproduce audio ahora. Activa la reproducción local o usa Probar salida en la app de escritorio.";
+      }
+      return;
+    }
+    try {
+      const context = new AudioContext();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      gain.gain.value = 0.05;
+      oscillator.frequency.value = 880;
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.28);
+      oscillator.addEventListener("ended", () => {
+        void context.close();
+      });
+      if (status) status.textContent = "Tono de prueba reproducido en esta pestaña.";
+    } catch (error) {
+      if (status) status.textContent = `No se pudo reproducir el tono: ${errorMessage(error)}`;
+    }
+  });
+  $("storage-open-media")?.addEventListener("click", async () => {
+    try {
+      const data = await api("/api/media/reveal", { method: "POST" });
+      toast(data?.directory ? "Carpeta de medios abierta." : "Carpeta de medios abierta.", "ok");
+      await refreshStorageSummary();
+    } catch (error) {
+      toast(`No se pudo abrir la carpeta de medios: ${errorMessage(error)}`, "error");
+    }
+  });
   document.querySelectorAll("#accent-swatches [data-accent]").forEach((button) => {
     button.addEventListener("click", () => {
-      document.documentElement.dataset.accent = button.dataset.accent;
-      document
-        .querySelectorAll("#accent-swatches [data-accent]")
-        .forEach((other) => other.classList.toggle("is-active", other === button));
+      document.documentElement.dataset.accent = normalizeAccent(button.dataset.accent);
       applyAppearance();
     });
   });
@@ -4058,36 +5854,64 @@
     const action = button.dataset.action;
     button.disabled = true;
     try {
+      const fromHome = Boolean(button.closest('[data-panel="inicio"]'));
       if (action === "tiktok-connect") {
-        const username = state.settings?.tiktok?.username || state.status?.tiktok?.channel || "";
+        const typed = (fromHome ? $("tiktok-username-input")?.value : $("tiktok-username")?.value) || "";
+        const username = (
+          typed.trim() ||
+          (fromHome ? "" : state.settings?.tiktok?.username || state.status?.tiktok?.channel || "")
+        ).trim();
         if (username) {
+          $("tiktok-username").value = username;
+          $("tiktok-username-input").value = username;
           state.status = await api("/api/multichat/tiktok", { method: "POST", body: { username } });
           renderStatus();
           toast("Conectando TikTok…", "ok");
         } else {
-          showView("config");
-          document.querySelector('#config-tabs [data-config-tab="cuentas"]')?.click();
-          $("tiktok-username").focus();
-          toast("Escribe tu usuario de TikTok para conectar.");
+          showView("inicio");
+          $("tiktok-username-input")?.focus();
+          toast("Escribe tu usuario de TikTok para conectar.", "error");
         }
       } else if (action === "tiktok-disconnect") {
         await api("/api/multichat/tiktok", { method: "DELETE" });
         await loadStatus();
         toast("TikTok desconectado.", "ok");
       } else if (action === "twitch-connect") {
+        const channel = (
+          (fromHome ? $("twitch-channel-input")?.value : $("twitch-channel")?.value) ||
+          state.settings?.twitch?.channel ||
+          ""
+        ).trim();
+        if (channel.length > 64) {
+          return toast("El canal de Twitch admite como máximo 64 caracteres.", "error");
+        }
+        const twitch = state.settings?.twitch || {};
+        if (fromHome && (channel !== (twitch.channel || "") || twitch.enabled === false)) {
+          state.settings = await api("/api/multichat/settings/twitch", {
+            method: "PUT",
+            body: {
+              clientId: twitch.clientId || $("twitch-client-id").value.trim(),
+              channel,
+              enabled: true,
+              autoConnect: twitch.autoConnect === true,
+            },
+          });
+          fillSettings();
+        }
         await api("/api/multichat/twitch", { method: "POST" });
-        await loadStatus();
+        await Promise.all([loadStatus(), loadSettings()]);
         toast("Conectando Twitch…", "ok");
       } else if (action === "twitch-disconnect") {
         await api("/api/multichat/twitch", { method: "DELETE" });
         await loadStatus();
         toast("Twitch desconectado.", "ok");
       } else if (action === "kick-connect") {
-        const channel =
-          $("kick-channel-input")?.value.trim() ||
-          $("kick-channel")?.value.trim() ||
-          state.settings?.kick?.channel ||
-          "";
+        const channel = (
+          (fromHome
+            ? $("kick-channel-input")?.value
+            : $("kick-channel")?.value || $("kick-channel-input")?.value) ||
+          (fromHome ? "" : state.settings?.kick?.channel || "")
+        ).trim();
         if (!channel) {
           showView("inicio");
           $("kick-channel-input")?.focus();
@@ -4101,11 +5925,12 @@
         await loadStatus();
         toast("Kick desconectado.", "ok");
       } else if (action === "youtube-connect") {
-        const source =
-          $("youtube-source-input")?.value.trim() ||
-          $("youtube-source")?.value.trim() ||
-          state.settings?.youtube?.source ||
-          "";
+        const source = (
+          (fromHome
+            ? $("youtube-source-input")?.value
+            : $("youtube-source")?.value || $("youtube-source-input")?.value) ||
+          (fromHome ? "" : state.settings?.youtube?.source || "")
+        ).trim();
         if (!source) {
           showView("inicio");
           $("youtube-source-input")?.focus();
@@ -4119,9 +5944,27 @@
         await loadStatus();
         toast("YouTube desconectado.", "ok");
       } else if (action === "obs-connect") {
+        const url = (
+          (fromHome ? $("obs-url-input")?.value : $("obs-url")?.value) ||
+          state.settings?.obs?.url ||
+          ""
+        ).trim();
+        if (fromHome) {
+          if (url && !/^wss?:\/\/[^\s]+$/i.test(url)) {
+            $("obs-url-input")?.focus();
+            return toast("La URL de OBS debe comenzar con ws:// o wss://.", "error");
+          }
+          const obs = state.settings?.obs || {};
+          if (obs.enabled !== true || (url && url !== (obs.url || ""))) {
+            state.settings = await api("/api/multichat/settings/obs", {
+              method: "PUT",
+              body: { enabled: true, ...(url ? { url } : {}) },
+            });
+            fillSettings();
+          }
+        }
         await api("/api/multichat/obs", { method: "POST" });
-        await loadStatus();
-        setTimeout(() => state.view === "obs" && loadScenes(), 1200);
+        await Promise.all([loadStatus(), loadSettings()]);
         toast("Conectando OBS…", "ok");
       } else if (action === "obs-disconnect") {
         await api("/api/multichat/obs", { method: "DELETE" });
@@ -4142,6 +5985,7 @@
     {
       id: "chat",
       label: "Chat",
+      description: "Mensajes en pantalla, caducidad y eventos que se mezclan con el chat.",
       path: "/overlays/chat.html",
       needsUsername: true,
       fields: [
@@ -4150,12 +5994,15 @@
         { key: "joins", label: "Entradas", kind: "switch", def: false },
         { key: "gifts", label: "Regalos", kind: "switch", def: false },
         { key: "follows", label: "Follows", kind: "switch", def: false },
+        { key: "shares", label: "Shares", kind: "switch", def: false },
+        { key: "subs", label: "Suscripciones", kind: "switch", def: false },
         { key: "multichat", label: "Feed multichat (sin sesión)", kind: "switch", def: true, always: true },
       ],
     },
     {
       id: "alerts",
       label: "Alertas",
+      description: "Qué alertas se muestran, el mínimo de monedas y cuánto duran.",
       path: "/overlays/alerts.html",
       needsUsername: true,
       fields: [
@@ -4170,6 +6017,7 @@
     {
       id: "goal",
       label: "Objetivo",
+      description: "Métrica, meta y etiqueta de la barra de objetivo.",
       path: "/overlays/goal.html",
       needsUsername: true,
       fields: [
@@ -4195,6 +6043,7 @@
     {
       id: "leaderboard",
       label: "Ranking",
+      description: "Qué ranking se muestra, cuántas posiciones y el título.",
       path: "/overlays/leaderboard.html",
       needsUsername: true,
       fields: [
@@ -4219,27 +6068,30 @@
     {
       id: "poll",
       label: "Encuesta",
+      description: "Ancho, tamaño, presentación, color de acento y cuánto permanece al cerrarse.",
       path: "/overlays/poll.html",
       needsUsername: false,
       fields: [
-        { key: "width", label: "Ancho (px)", kind: "number", def: 420, min: 280, max: 720 },
+        { key: "width", label: "Ancho (px)", kind: "number", def: 420, min: 280, max: 960 },
+        { key: "scale", label: "Tamaño (%)", kind: "number", def: 100, min: 60, max: 180 },
         {
-          key: "theme",
-          label: "Tema",
+          key: "place",
+          label: "Presentación",
           kind: "select",
-          def: "dark",
+          def: "bottom",
           options: [
-            ["dark", "Oscuro"],
-            ["light", "Claro"],
+            ["bottom", "Inferior"],
+            ["center", "Centro"],
           ],
         },
-        { key: "accent", label: "Acento (#hex)", kind: "text", def: "", max: 7, placeholder: "#3e63dd" },
+        { key: "accent", label: "Acento (#hex)", kind: "text", def: "", max: 7, placeholder: "#334155" },
         { key: "hideAfter", label: "Ocultar al cerrar (s)", kind: "number", def: 15, min: 0, max: 600 },
       ],
     },
     {
       id: "wheel",
       label: "Ruleta",
+      description: "Ruleta centrada, con tamaño, vueltas, tiempo del resultado y etiqueta.",
       path: "/overlays/wheel.html",
       needsUsername: false,
       fields: [
@@ -4255,7 +6107,7 @@
   // points and the /ws/multichat broadcast that feeds the previews and OBS Browser Sources.
   const OBS_TEST_USER = { username: "usuario_prueba", displayName: "Usuario de prueba" };
   const OBS_TEST_EVENTS = {
-    chat: { label: "Mensaje de chat", body: { type: "chat", message: "¡Este es un mensaje de prueba! 🔥" } },
+    chat: { label: "Mensaje de chat", body: { type: "chat", message: "¡Este es un mensaje de prueba!" } },
     gift: { label: "Regalo", body: { type: "gift", giftName: "Rose", giftCoins: 1, giftCount: 5 } },
     follow: { label: "Follow", body: { type: "follow" } },
     share: { label: "Share", body: { type: "share" } },
@@ -4282,6 +6134,30 @@
   }
 
   const OVERLAY_PARAMS_KEY = "multichat.overlayParams";
+  const OVERLAY_ORDER_KEY = "multichat.overlayOrder";
+
+  function loadOverlayOrder() {
+    try {
+      const saved = localStorage.getItem(OVERLAY_ORDER_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return OBS_OVERLAY_DEFS.map((def) => def.id);
+  }
+
+  function saveOverlayOrder(order) {
+    try {
+      localStorage.setItem(OVERLAY_ORDER_KEY, JSON.stringify(order));
+    } catch {
+      // storage is a convenience only
+    }
+  }
+
+  let overlayOrder = loadOverlayOrder();
 
   function coerceOverlayField(field, raw, fromStorage) {
     if (field.kind === "number") {
@@ -4347,6 +6223,7 @@
       if (!field.always && value === field.def) continue;
       params.set(field.key, field.kind === "switch" ? (value ? "1" : "0") : String(value));
     }
+    // OBS URL stays canonical: appearance is hydrated live, never encoded in the query.
     return params.toString();
   }
 
@@ -4365,85 +6242,836 @@
     return url.toString();
   }
 
+  // True when two preview URLs point at the same overlay with the same per-overlay options,
+  // differing only in ov_* appearance params (those are pushed live, never via reload).
+  function overlayUrlsDifferOnlyInAppearance(a, b) {
+    if (!a || !b) return false;
+    try {
+      const strip = (value) => {
+        const url = new URL(value, location.origin);
+        const ovKeys = [];
+        url.searchParams.forEach((_v, key) => {
+          if (key.startsWith("ov_")) ovKeys.push(key);
+        });
+        for (const key of ovKeys) url.searchParams.delete(key);
+        return `${url.pathname}?${[...url.searchParams.entries()]
+          .sort()
+          .map(([k, v]) => `${k}=${v}`)
+          .join("&")}`;
+      };
+      return strip(a) === strip(b);
+    } catch {
+      return false;
+    }
+  }
+
   function refreshOverlayPreview() {
     const demoSpin = $("obs-preview-demo-spin");
     if (demoSpin) demoSpin.hidden = state.obsPreviewOverlay !== "wheel" || wheelRows.length > 0;
-    if (state.view === "obs") setOverlayPreviewSrc(overlayPreviewUrl(state.obsPreviewOverlay));
+    if (state.view !== "obs") return;
+    const frame = $("obs-preview-frame");
+    const url = overlayPreviewUrl(state.obsPreviewOverlay);
+    // An appearance-only change must not reload the live preview: tokens already arrive via
+    // postMessage/settings.update, and reloading would drop in-flight events during tests.
+    // Keep the readiness bookkeeping aligned with the URL that would have been loaded.
+    if (frame && frame.dataset.loaded === "1" && overlayUrlsDifferOnlyInAppearance(frame.dataset.url, url)) {
+      frame.dataset.url = url;
+      frame.dataset.readyUrl = url;
+      return;
+    }
+    setOverlayPreviewSrc(url);
+  }
+
+  function selectObsPanelTab(tab, options = {}) {
+    const tabs = [...document.querySelectorAll("#obs-panel-tabs [data-obs-panel-tab]")];
+    const target = tabs.find((button) => button.dataset.obsPanelTab === tab) || tabs[0];
+    if (!target) return;
+    const name = target.dataset.obsPanelTab;
+    tabs.forEach((button) => {
+      const active = button === target;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+      button.tabIndex = active ? 0 : -1;
+    });
+    document.querySelectorAll("[data-obs-panel]").forEach((panel) => {
+      const active = panel.dataset.obsPanel === name;
+      panel.classList.toggle("is-active", active);
+      panel.hidden = !active;
+    });
+    if (options.focus) target.focus();
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  function renderSelectedOverlayPanel() {
+    const def = overlayDefinition(state.obsPreviewOverlay || "chat");
+    if (!def) return;
+    const title = $("obs-overlay-title");
+    if (title) title.textContent = def.label;
+    const note = $("obs-overlay-note");
+    if (note) {
+      note.textContent =
+        `${def.description} Estas opciones y la URL pertenecen solo a ${def.label}.` +
+        " La apariencia está en Colores, Cristal y Tamaño.";
+    }
+    const previewName = $("obs-preview-name");
+    if (previewName) previewName.textContent = def.label;
+    const appearanceTitle = $("ov-appearance-title");
+    if (appearanceTitle) appearanceTitle.textContent = `Apariencia de ${def.label}`;
+    const appearanceScope = $("ov-appearance-scope");
+    if (appearanceScope) {
+      appearanceScope.textContent = `Estos controles solo cambian ${def.label}. La vista previa se actualiza en vivo, sin recargar. Los overlays usan una superficie neutra fija que no cambia con el tema Claro/Oscuro de la app.`;
+    }
+    const urlNode = $("obs-overlay-url");
+    if (urlNode) {
+      const url = overlayUrl(def.id);
+      urlNode.textContent = url;
+      urlNode.title = url;
+    }
+    const badge = $("obs-overlay-badge");
+    if (badge) badge.dataset.customizedBadge = def.id;
+    applyOverlayBadges();
   }
 
   function renderOverlayControls() {
     const host = $("overlay-params");
     if (!host) return;
     host.replaceChildren();
-    for (const def of OBS_OVERLAY_DEFS) {
-      const details = document.createElement("details");
-      details.className = "overlay-param";
-      details.dataset.overlay = def.id;
-      details.open = def.id === state.obsPreviewOverlay;
-      const summary = document.createElement("summary");
-      summary.appendChild(el("span", "", def.label));
-      summary.appendChild(el("span", "overlay-param-tag", def.path.replace("/overlays/", "")));
-      const summaryBadge = el("span", "badge overlay-state-badge", "");
-      summaryBadge.dataset.customizedBadge = def.id;
-      summary.appendChild(summaryBadge);
-      summary.appendChild(el("span", "rule-block-chevron", "⌄"));
-      const body = el("div", "overlay-param-body");
-      for (const field of def.fields) {
-        const value = overlayParams[def.id][field.key];
-        const inputId = `ovp-${def.id}-${field.key}`;
-        if (field.kind === "switch") {
-          const label = el("label", "check");
-          const input = document.createElement("input");
-          input.type = "checkbox";
-          input.checked = value === true;
-          input.addEventListener("change", () => {
-            overlayParams[def.id][field.key] = input.checked;
-            saveOverlayParams();
-            scheduleOverlaySync();
-          });
-          label.append(input, el("span", "", field.label));
-          body.appendChild(label);
-          continue;
-        }
-        const label = el("label", "");
-        label.appendChild(document.createTextNode(field.label));
-        let input;
-        if (field.kind === "select") {
-          input = document.createElement("select");
-          for (const [optionValue, optionLabel] of field.options) {
-            const option = document.createElement("option");
-            option.value = optionValue;
-            option.textContent = optionLabel;
-            input.appendChild(option);
-          }
-          input.value = value;
-        } else {
-          input = document.createElement("input");
-          if (field.kind === "number") {
-            input.type = "number";
-            if (field.min !== undefined) input.min = String(field.min);
-            if (field.max !== undefined) input.max = String(field.max);
-            input.step = "1";
-          } else {
-            input.type = "text";
-            if (field.max) input.maxLength = field.max;
-          }
-          input.value = String(value);
-          if (field.placeholder) input.placeholder = field.placeholder;
-        }
+
+    const def = overlayDefinition(state.obsPreviewOverlay || "chat");
+    if (!def) return;
+    host.dataset.overlay = def.id;
+    const body = el("div", "overlay-param-body");
+    for (const field of def.fields) {
+      const value = overlayParams[def.id][field.key];
+      const inputId = `ovp-${def.id}-${field.key}`;
+      if (field.kind === "switch") {
+        const label = el("label", "check");
+        const input = document.createElement("input");
+        input.type = "checkbox";
         input.id = inputId;
+        input.checked = value === true;
         input.addEventListener("change", () => {
-          overlayParams[def.id][field.key] = coerceOverlayField(field, input.value, false);
+          overlayParams[def.id][field.key] = input.checked;
           saveOverlayParams();
           scheduleOverlaySync();
         });
-        label.appendChild(input);
+        label.append(input, el("span", "", field.label));
         body.appendChild(label);
+        continue;
       }
-      details.append(summary, body);
-      host.appendChild(details);
+      const label = el("label", "");
+      label.appendChild(document.createTextNode(field.label));
+      let input;
+      if (field.kind === "select") {
+        input = document.createElement("select");
+        for (const [optionValue, optionLabel] of field.options) {
+          const option = document.createElement("option");
+          option.value = optionValue;
+          option.textContent = optionLabel;
+          input.appendChild(option);
+        }
+        input.value = value;
+      } else {
+        input = document.createElement("input");
+        if (field.kind === "number") {
+          input.type = "number";
+          if (field.min !== undefined) input.min = String(field.min);
+          if (field.max !== undefined) input.max = String(field.max);
+          input.step = "1";
+        } else {
+          input.type = "text";
+          if (field.max) input.maxLength = field.max;
+        }
+        input.value = String(value);
+        if (field.placeholder) input.placeholder = field.placeholder;
+      }
+      input.id = inputId;
+      input.addEventListener("change", () => {
+        overlayParams[def.id][field.key] = coerceOverlayField(field, input.value, false);
+        saveOverlayParams();
+        scheduleOverlaySync();
+      });
+      label.appendChild(input);
+      body.appendChild(label);
     }
-    applyOverlayBadges();
+    host.appendChild(body);
+    renderSelectedOverlayPanel();
+  }
+
+  // ---------- Overlay Appearance (global parametric theme) ----------
+  function renderOverlayAppearanceControls() {
+    const appearance = state.overlayAppearance;
+
+    // Range inputs with value displays + paired numeric (stepper) inputs. Listeners are bound
+    // once (the dashboard cards are static markup); each render only syncs values.
+    function initRange(config) {
+      const input = $(config.id);
+      const valueEl = $(config.valueId);
+      if (!input || !valueEl) return;
+      const key = config.key;
+      const unset = (key === "maxWidth" || key === "maxHeight") && appearance[key] == null;
+      const val = (appearance[key] ?? (unset ? config.max : config.min / config.divisor)) * config.divisor;
+      input.value = String(Math.round(val));
+      valueEl.textContent = unset ? "Sin límite" : formatAppearanceRangeValue(config, input.value);
+      updateAppearanceRangeProgress(input);
+
+      if (appearanceListenersBound) return;
+
+      const saveAndApply = debounce(async () => {
+        const appearancePatch = { [key]: Number(input.value) / config.divisor };
+        const ok = await saveOverlayAppearance(appearancePatch);
+        if (!ok) {
+          renderOverlayAppearanceControls();
+          return;
+        }
+        applyAppearancePatch(appearancePatch);
+        broadcastAppearanceUpdate(appearancePatch);
+        refreshAppearanceSliders();
+      }, 150);
+
+      input.addEventListener("input", () => {
+        valueEl.textContent = formatAppearanceRangeValue(config, input.value);
+        updateAppearanceRangeProgress(input);
+        saveAndApply();
+      });
+    }
+
+    for (const config of APPEARANCE_RANGE_CONFIG) initRange(config);
+
+    // Accent tone color picker + text input sync
+    const ovAccent = $("ov-accent");
+    const ovAccentText = $("ov-accent-text");
+    ovAccent.value = appearance.accentTone;
+    ovAccentText.value = appearance.accentTone;
+
+    const saveAccent = debounce(async () => {
+      const value = ovAccent.value;
+      ovAccentText.value = value;
+      const ok = await saveOverlayAppearance({ accentTone: value });
+      if (!ok) {
+        renderOverlayAppearanceControls();
+        return;
+      }
+      applyAppearancePatch({ accentTone: value });
+      broadcastAppearanceUpdate({ accentTone: value });
+    }, 150);
+
+    if (!appearanceListenersBound) {
+      appearanceListenersBound = true;
+
+      document.querySelectorAll("#ov-overlay-select [data-overlay-key]").forEach((button) => {
+        button.addEventListener("click", () => setOverlayPreview(button.dataset.overlayKey));
+      });
+
+      for (const config of APPEARANCE_COLOR_CONFIG) {
+        const picker = $(config.pickerId);
+        const text = $(config.textId);
+        if (!picker || !text) continue;
+        const saveColor = debounce(async () => {
+          const value = picker.value;
+          text.value = value;
+          const patch = { [config.key]: value };
+          const ok = await saveOverlayAppearance(patch);
+          if (!ok) {
+            renderOverlayAppearanceControls();
+            return;
+          }
+          applyAppearancePatch(patch);
+          broadcastAppearanceUpdate(patch);
+        }, 150);
+        picker.addEventListener("input", saveColor);
+        text.addEventListener("input", () => {
+          if (/^#[0-9a-fA-F]{6}$/.test(text.value)) {
+            picker.value = text.value;
+            saveColor();
+          }
+        });
+        $(config.resetId)?.addEventListener("click", () => resetOverlayAppearanceProperty(config.key));
+      }
+
+      // Transparent background switch
+      const ovTransparent = $("ov-transparent");
+      ovTransparent.addEventListener("click", async () => {
+        const next = ovTransparent.getAttribute("aria-checked") !== "true";
+        ovTransparent.setAttribute("aria-checked", String(next));
+        const ok = await saveOverlayAppearance({ transparentBackground: next });
+        if (!ok) {
+          ovTransparent.setAttribute("aria-checked", String(!next));
+          renderOverlayAppearanceControls();
+          return;
+        }
+        applyAppearancePatch({ transparentBackground: next });
+        broadcastAppearanceUpdate({ transparentBackground: next });
+      });
+
+      ovAccent.addEventListener("input", saveAccent);
+      ovAccentText.addEventListener("input", () => {
+        if (/^#[0-9a-fA-F]{6}$/.test(ovAccentText.value)) {
+          ovAccent.value = ovAccentText.value;
+          saveAccent();
+        }
+      });
+
+      // Copy the fixed per-overlay URL (per-overlay params only) for the overlay shown in the
+      // single main preview ("Vista previa del overlay").
+      $("obs-copy-url")?.addEventListener("click", copySelectedOverlayUrl);
+      $("obs-overlay-copy")?.addEventListener("click", copySelectedOverlayUrl);
+      $("obs-open-url")?.addEventListener("click", openSelectedOverlayUrl);
+      $("obs-overlay-open")?.addEventListener("click", openSelectedOverlayUrl);
+      document.querySelectorAll("#obs-panel-tabs [data-obs-panel-tab]").forEach((button) => {
+        button.addEventListener("click", () => selectObsPanelTab(button.dataset.obsPanelTab));
+        button.addEventListener("keydown", (event) => {
+          const tabs = [...document.querySelectorAll("#obs-panel-tabs [data-obs-panel-tab]")];
+          const index = tabs.indexOf(button);
+          let next = -1;
+          if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+          else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+          else if (event.key === "Home") next = 0;
+          else if (event.key === "End") next = tabs.length - 1;
+          if (next < 0) return;
+          event.preventDefault();
+          const nextTab = tabs[next];
+          if (nextTab) selectObsPanelTab(nextTab.dataset.obsPanelTab, { focus: true });
+        });
+      });
+
+      // Per-property reset buttons on each dashboard card + the global "Restablecer todo".
+      for (const config of APPEARANCE_RANGE_CONFIG) {
+        if (config.resetId)
+          $(config.resetId)?.addEventListener("click", () => resetOverlayAppearanceProperty(config.key));
+      }
+      $("ov-reset-transparent")?.addEventListener("click", () =>
+        resetOverlayAppearanceProperty("transparentBackground"),
+      );
+      $("ov-reset-accent")?.addEventListener("click", () => resetOverlayAppearanceProperty("accentTone"));
+      $("ov-reset-all")?.addEventListener("click", resetOverlayAppearanceAll);
+
+      // Listen for appearance updates from other tabs/windows (BroadcastChannel)
+      if (window.BroadcastChannel) {
+        state.appearanceChannel = new BroadcastChannel("afklivedesk:appearance");
+        state.appearanceChannel.addEventListener("message", (event) => {
+          if (event.data?.source === "afklivedesk:appearance") {
+            applyAppearancePatch(event.data.appearance);
+          }
+        });
+      }
+    }
+
+    // Reflect current state in controls whose value lives outside the sliders
+    $("ov-transparent").setAttribute("aria-checked", String(appearance.transparentBackground));
+    for (const config of APPEARANCE_COLOR_CONFIG) {
+      const picker = $(config.pickerId);
+      const text = $(config.textId);
+      if (picker) picker.value = appearance[config.key] || picker.value;
+      if (text) text.value = appearance[config.key] || text.value;
+    }
+  }
+
+  function applyAppearancePatch(patch) {
+    const appearance = state.overlayAppearance;
+    const cleanPatch = sanitizeOverlayAppearancePatch(patch);
+    Object.assign(appearance, cleanPatch);
+
+    // Update UI controls
+    for (const config of APPEARANCE_RANGE_CONFIG) {
+      const key = config.key;
+      if (cleanPatch[key] !== undefined) {
+        const input = $(config.id);
+        const valueEl = $(config.valueId);
+        if (input && valueEl) {
+          const unset = cleanPatch[key] == null && (key === "maxWidth" || key === "maxHeight");
+          input.value = String(Math.round((unset ? config.max : cleanPatch[key]) * config.divisor));
+          valueEl.textContent = unset ? "Sin límite" : formatAppearanceRangeValue(config, input.value);
+          updateAppearanceRangeProgress(input);
+        }
+      }
+    }
+
+    if (cleanPatch.transparentBackground !== undefined) {
+      const ovTransparent = $("ov-transparent");
+      ovTransparent.setAttribute("aria-checked", String(cleanPatch.transparentBackground));
+    }
+
+    if (cleanPatch.accentTone) {
+      const ovAccent = $("ov-accent");
+      const ovAccentText = $("ov-accent-text");
+      ovAccent.value = cleanPatch.accentTone;
+      ovAccentText.value = cleanPatch.accentTone;
+    }
+
+    for (const config of APPEARANCE_COLOR_CONFIG) {
+      if (cleanPatch[config.key] === undefined) continue;
+      const picker = $(config.pickerId);
+      const text = $(config.textId);
+      if (picker) picker.value = cleanPatch[config.key];
+      if (text) text.value = cleanPatch[config.key];
+    }
+
+    // Refresh the copyable overlay URLs. The main OBS preview receives the patch live via
+    // postMessage and the OBS browser sources via settings.update on /ws/multichat, so the
+    // iframe is never reloaded here and in-flight test events survive an appearance change.
+    const frame = $("obs-preview-frame");
+    try {
+      frame?.contentWindow?.postMessage(
+        {
+          source: "afklivedesk:appearance",
+          overlay: state.overlaySelectedAppearance,
+          appearance: { ...cleanPatch },
+        },
+        location.origin,
+      );
+    } catch {
+      // Cross-origin, ignore
+    }
+    scheduleOverlaySync();
+  }
+
+  async function responseErrorMessage(response, fallback) {
+    try {
+      const body = await response.clone().json();
+      const message = body && typeof body.error === "string" ? body.error.trim() : "";
+      if (message) return message;
+    } catch {
+      const text = await response.text().catch(() => "");
+      if (text.trim()) return text.trim();
+    }
+    return `${fallback} (HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""})`;
+  }
+
+  let lastAppearanceSaveError = "";
+
+  function reportAppearanceSaveError(error) {
+    const message = errorMessage(error);
+    if (message !== lastAppearanceSaveError) {
+      console.error("AfkLiveDesk: overlay appearance save failed:", message);
+      lastAppearanceSaveError = message;
+    }
+    toast(`Error al guardar en servidor: ${message}`, "error", "overlay-appearance-save");
+  }
+
+  async function saveOverlayAppearance(patch) {
+    const cleanPatch = sanitizeOverlayAppearancePatch(patch);
+    if (!Object.keys(cleanPatch).length) return true;
+    const selected = state.overlaySelectedAppearance;
+    const nextProfile = { ...state.overlayProfiles[selected], ...cleanPatch };
+    try {
+      const res = await fetch(withToken("/api/multichat/settings/obs"), {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          appearance: cleanPatch,
+          overlayProfiles: { [selected]: nextProfile },
+        }),
+      });
+      if (!res.ok) throw new Error(await responseErrorMessage(res, "Error al guardar la apariencia"));
+      const settings = await res.json();
+      if (!settings || typeof settings !== "object" || !settings.obs) {
+        throw new Error("El servidor respondió sin los ajustes de OBS guardados.");
+      }
+      state.settings = settings;
+      state.overlayProfiles = hydrateOverlayProfiles(settings.obs.appearance, settings.obs.overlayProfiles);
+      state.overlayAppearance = { ...state.overlayProfiles[selected] };
+      lastAppearanceSaveError = "";
+      return true;
+    } catch (error) {
+      reportAppearanceSaveError(error);
+      return false;
+    }
+  }
+
+  async function saveOverlayProfiles(profiles) {
+    const res = await fetch(withToken("/api/multichat/settings/obs"), {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ overlayProfiles: profiles }),
+    });
+    if (!res.ok) throw new Error(await responseErrorMessage(res, "Error al guardar los perfiles"));
+    const settings = await res.json();
+    if (!settings || typeof settings !== "object" || !settings.obs) {
+      throw new Error("El servidor respondió sin los ajustes de OBS guardados.");
+    }
+    state.settings = settings;
+  }
+
+  function broadcastAppearanceUpdate(patch) {
+    // Debounce: avoid spamming postMessage/BroadcastChannel when user drags sliders rapidly
+    if (state.appearanceBroadcastDebounce) clearTimeout(state.appearanceBroadcastDebounce);
+    state.appearanceBroadcastDebounce = setTimeout(() => {
+      const message = {
+        source: "afklivedesk:appearance",
+        ...(!patch.overlayProfiles ? { overlay: state.overlaySelectedAppearance } : {}),
+        appearance: patch.overlayProfiles ? patch.overlayProfiles[state.overlaySelectedAppearance] : patch,
+        ...(patch.overlayProfiles ? { overlayProfiles: patch.overlayProfiles } : {}),
+      };
+      // Send to all iframes in the page (previews embedded in dashboard)
+      document.querySelectorAll("iframe").forEach((iframe) => {
+        try {
+          iframe.contentWindow?.postMessage(message, location.origin);
+        } catch {
+          // Cross-origin, ignore
+        }
+      });
+      // Also send to window.open() previews via BroadcastChannel
+      if (window.BroadcastChannel) {
+        const channel = new BroadcastChannel("afklivedesk:appearance");
+        channel.postMessage(message);
+        channel.close();
+      }
+    }, 50); // 50ms debounce
+  }
+
+  // ---- Overlay Appearance Presets ----
+  const PRESETS_STORAGE_KEY = "multichat.overlayPresets";
+  const PRESETS_VERSION = 1;
+
+  function hydrateOverlayPreset(preset) {
+    if (!preset || typeof preset !== "object") return null;
+    if (preset.overlays && typeof preset.overlays === "object") {
+      const profiles = {};
+      for (const key of OVERLAY_APPEARANCE_KEYS) {
+        profiles[key] = { ...DEFAULT_OVERLAY_APPEARANCE, ...sanitizeOverlayAppearancePatch(preset.overlays[key]) };
+      }
+      return { overlays: profiles };
+    }
+    const legacy = { ...DEFAULT_OVERLAY_APPEARANCE, ...sanitizeOverlayAppearancePatch(preset) };
+    return {
+      overlays: Object.fromEntries(OVERLAY_APPEARANCE_KEYS.map((key) => [key, { ...legacy }])),
+    };
+  }
+
+  function loadOverlayPresets() {
+    try {
+      const stored = localStorage.getItem(PRESETS_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed.version === PRESETS_VERSION && parsed.presets) {
+          state.overlayPresets = Object.fromEntries(
+            Object.entries(parsed.presets)
+              .map(([name, preset]) => [name, hydrateOverlayPreset(preset)])
+              .filter(([, preset]) => preset),
+          );
+        }
+      }
+    } catch {
+      state.overlayPresets = {};
+    }
+    // Also load from server if available
+    if (state.settings?.obs?.appearancePresets) {
+      state.overlayPresets = { ...state.overlayPresets, ...state.settings.obs.appearancePresets };
+    }
+  }
+
+  function saveOverlayPresetsToStorage() {
+    try {
+      localStorage.setItem(
+        PRESETS_STORAGE_KEY,
+        JSON.stringify({
+          version: PRESETS_VERSION,
+          presets: state.overlayPresets,
+          updatedAt: Date.now(),
+        }),
+      );
+    } catch (error) {
+      console.warn("No se pudieron guardar presets en localStorage:", error);
+    }
+  }
+
+  async function saveOverlayPresetsToServer() {
+    const res = await fetch(withToken("/api/multichat/settings/obs"), {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ appearancePresets: state.overlayPresets }),
+    });
+    if (!res.ok) throw new Error(await responseErrorMessage(res, "Error al guardar los presets"));
+  }
+
+  function renderOverlayPresetsDropdown() {
+    const select = $("ov-preset-select");
+    const applyBtn = $("ov-preset-apply");
+    const deleteBtn = $("ov-preset-delete");
+    if (!select) return;
+
+    const currentValue = select.value;
+    select.innerHTML = '<option value="" selected disabled>— Seleccionar preset —</option>';
+
+    const presetNames = Object.keys(state.overlayPresets).sort();
+    for (const name of presetNames) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      select.appendChild(option);
+    }
+
+    select.value = presetNames.includes(currentValue) ? currentValue : "";
+    const hasSelection = Boolean(select.value);
+    if (applyBtn) applyBtn.disabled = !hasSelection;
+    if (deleteBtn) deleteBtn.hidden = !hasSelection;
+  }
+
+  async function applyOverlayPreset(name) {
+    const preset = state.overlayPresets[name];
+    if (!preset) {
+      toast(`Preset "${name}" no encontrado.`, "error");
+      return;
+    }
+    if (state.presetApplyInFlight) return; // avoid duplicated requests/notifications on double click
+    const hydrated = hydrateOverlayPreset(preset);
+    if (!hydrated) {
+      toast(`Preset "${name}" inválido o vacío.`, "error");
+      return;
+    }
+    state.presetApplyInFlight = true;
+    try {
+      await saveOverlayProfiles(hydrated.overlays);
+      state.overlayProfiles = hydrated.overlays;
+      state.overlayAppearance = { ...state.overlayProfiles[state.overlaySelectedAppearance] };
+      applyAppearancePatch(state.overlayAppearance);
+      broadcastAppearanceUpdate({ overlayProfiles: hydrated.overlays });
+      toast(`Preset "${name}" aplicado.`, "ok");
+    } catch (error) {
+      reportAppearanceSaveError(error);
+    } finally {
+      state.presetApplyInFlight = false;
+      renderOverlayAppearanceControls();
+    }
+  }
+
+  async function saveOverlayPreset() {
+    const name = await window.afkPrompt({
+      title: "Guardar preset de apariencia",
+      message: "Escribe un nombre para el nuevo preset de apariencia de overlays.",
+      inputLabel: "Nombre del preset",
+      input: "Mi preset",
+      placeholder: "Mi preset",
+      confirmLabel: "Guardar preset",
+      requiredMessage: "Escribe un nombre para el preset.",
+    });
+    if (!name) return;
+    const trimmedName = name.trim();
+    if (!trimmedName) return;
+
+    if (state.overlayPresets[trimmedName]) {
+      const overwrite = await window.afkConfirm({
+        title: "Sobrescribir preset",
+        message: `El preset «${trimmedName}» ya existe. ¿Sobrescribir su configuración guardada?`,
+        confirmLabel: "Sobrescribir",
+        danger: true,
+      });
+      if (!overwrite) return;
+    }
+
+    state.overlayPresets[trimmedName] = {
+      overlays: Object.fromEntries(
+        OVERLAY_APPEARANCE_KEYS.map((key) => [key, { ...state.overlayProfiles[key] }]),
+      ),
+    };
+    saveOverlayPresetsToStorage();
+    void saveOverlayPresetsToServer().catch((error) =>
+      toast(`No se pudieron guardar los presets: ${errorMessage(error)}`, "error", "overlay-presets-save"),
+    );
+    renderOverlayPresetsDropdown();
+    toast(`Preset "${trimmedName}" guardado.`, "ok");
+  }
+
+  async function deleteOverlayPreset() {
+    const select = $("ov-preset-select");
+    const name = select?.value;
+    if (!name) return;
+    const confirmed = await window.afkConfirm({
+      title: "Eliminar preset",
+      message: `¿Eliminar el preset «${name}»? Esta acción no se puede deshacer.`,
+      confirmLabel: "Eliminar preset",
+      danger: true,
+    });
+    if (!confirmed) return;
+
+    delete state.overlayPresets[name];
+    saveOverlayPresetsToStorage();
+    void saveOverlayPresetsToServer().catch((error) =>
+      toast(`No se pudieron guardar los presets: ${errorMessage(error)}`, "error", "overlay-presets-save"),
+    );
+    renderOverlayPresetsDropdown();
+    toast(`Preset "${name}" eliminado.`, "ok");
+  }
+
+  function exportOverlayPresets() {
+    const data = {
+      version: PRESETS_VERSION,
+      exportedAt: new Date().toISOString(),
+      presets: state.overlayPresets,
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `afklivedesk-appearance-presets-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast("Presets exportados.", "ok");
+  }
+
+  function importOverlayPresets(file) {
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const data = JSON.parse(event.target.result);
+        if (!data.presets || typeof data.presets !== "object") {
+          throw new Error("Formato inválido: falta 'presets'");
+        }
+        let imported = 0;
+        let skipped = 0;
+        for (const [name, preset] of Object.entries(data.presets)) {
+          const clean = hydrateOverlayPreset(preset);
+          if (clean) {
+            if (state.overlayPresets[name]) {
+              const overwrite = await window.afkConfirm({
+                title: "Sobrescribir preset",
+                message: `El preset «${name}» ya existe. ¿Sobrescribir su configuración guardada con la del archivo?`,
+                confirmLabel: "Sobrescribir",
+                danger: true,
+              });
+              if (!overwrite) {
+                skipped++;
+                continue;
+              }
+            }
+            state.overlayPresets[name] = clean;
+            imported++;
+          }
+        }
+        saveOverlayPresetsToStorage();
+        await saveOverlayPresetsToServer();
+        renderOverlayPresetsDropdown();
+        toast(`Importados: ${imported}${skipped ? ` · Omitidos: ${skipped}` : ""}`, "ok");
+      } catch (error) {
+        toast(`Error al importar: ${error.message}`, "error");
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // ---- Standalone Appearance Export/Import (without presets) ----
+  function exportOverlayAppearance() {
+    const data = {
+      version: 1,
+      type: "appearance",
+      exportedAt: new Date().toISOString(),
+      appearance: state.overlayAppearance,
+      overlayProfiles: state.overlayProfiles,
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `afklivedesk-appearance-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast("Apariencia exportada.", "ok");
+  }
+
+  function importOverlayAppearance(file) {
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const data = JSON.parse(event.target.result);
+        if (data.type !== "appearance" || !data.appearance || typeof data.appearance !== "object") {
+          throw new Error("Formato inválido: debe ser un archivo de apariencia exportado por afklivedesk");
+        }
+        const appearance = data.appearance;
+        const clean = sanitizeOverlayAppearancePatch(appearance);
+        if (data.overlayProfiles && typeof data.overlayProfiles === "object") {
+          const profiles = hydrateOverlayProfiles(clean, data.overlayProfiles);
+          await saveOverlayProfiles(profiles);
+          state.overlayProfiles = profiles;
+          state.overlayAppearance = { ...profiles[state.overlaySelectedAppearance] };
+          applyAppearancePatch(state.overlayAppearance);
+          broadcastAppearanceUpdate({ overlayProfiles: profiles });
+          toast("Apariencia importada y aplicada.", "ok");
+          return;
+        }
+        // Validate supported fields (legacy base-theme-only exports have nothing to apply)
+        if (!Object.keys(clean).length) {
+          throw new Error("Apariencia incompleta: no contiene parámetros válidos");
+        }
+        const ok = await saveOverlayAppearance(clean);
+        if (!ok) {
+          return;
+        }
+        applyAppearancePatch(clean);
+        broadcastAppearanceUpdate(clean);
+        toast("Apariencia importada y aplicada.", "ok");
+      } catch (error) {
+        toast(`Error al importar apariencia: ${error.message}`, "error");
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function initOverlayPresetsUI() {
+    loadOverlayPresets();
+    renderOverlayPresetsDropdown();
+
+    const select = $("ov-preset-select");
+    const applyBtn = $("ov-preset-apply");
+    const saveBtn = $("ov-preset-save");
+    const deleteBtn = $("ov-preset-delete");
+    const exportBtn = $("ov-preset-export");
+    const importBtn = $("ov-preset-import");
+    const importFile = $("ov-preset-import-file");
+
+    // Standalone appearance export/import
+    const appearanceExportBtn = $("ov-appearance-export");
+    const appearanceImportBtn = $("ov-appearance-import");
+    const appearanceImportFile = $("ov-appearance-import-file");
+
+    select?.addEventListener("change", () => {
+      const hasValue = Boolean(select.value);
+      if (applyBtn) applyBtn.disabled = !hasValue;
+      if (deleteBtn) deleteBtn.hidden = !hasValue;
+    });
+
+    applyBtn?.addEventListener("click", () => applyOverlayPreset(select.value));
+    saveBtn?.addEventListener("click", saveOverlayPreset);
+    deleteBtn?.addEventListener("click", deleteOverlayPreset);
+    exportBtn?.addEventListener("click", exportOverlayPresets);
+    importBtn?.addEventListener("click", () => importFile?.click());
+    importFile?.addEventListener("change", (event) => {
+      const file = event.target.files?.[0];
+      if (file) importOverlayPresets(file);
+      importFile.value = "";
+    });
+
+    appearanceExportBtn?.addEventListener("click", exportOverlayAppearance);
+    appearanceImportBtn?.addEventListener("click", () => appearanceImportFile?.click());
+    appearanceImportFile?.addEventListener("change", (event) => {
+      const file = event.target.files?.[0];
+      if (file) importOverlayAppearance(file);
+      appearanceImportFile.value = "";
+    });
+  }
+
+  function openOverlayPreviewWithAppearance(overlayName) {
+    const params = new URLSearchParams();
+    params.set("username", state.settings?.tiktok?.username || state.status?.tiktok?.channel || "demo");
+    if (TOKEN) params.set("token", TOKEN);
+    // Keep the opened OBS URL canonical; appearance syncs live over WebSocket postMessage.
+    const url = `/overlays/${overlayName}.html?${params.toString()}`;
+    window.open(url, "_blank", "noopener,noreferrer,width=1280,height=720");
+  }
+
+  function copySelectedOverlayUrl() {
+    // The single live preview ("Vista previa del overlay") decides which overlay is copied.
+    const id = state.obsPreviewOverlay || "chat";
+    const url = overlayUrl(id);
+    navigator.clipboard
+      .writeText(url)
+      .then(() => toast("URL completa copiada.", "ok"))
+      .catch(() => toast("No se pudo copiar la URL.", "error"));
+  }
+
+  function openSelectedOverlayUrl() {
+    const id = state.obsPreviewOverlay || "chat";
+    openExternal(overlayUrl(id));
   }
 
   let overlaySyncTimer = null;
@@ -4457,6 +7085,7 @@
   }
 
   function syncOverlayPanel() {
+    renderSelectedOverlayPanel();
     renderOverlayUrls();
     refreshOverlayPreview();
   }
@@ -4510,9 +7139,27 @@
     frame.dataset.url = "";
     frame.dataset.loaded = "";
     frame.dataset.readyUrl = "";
+    if (previewScaleObserver) {
+      previewScaleObserver.disconnect();
+      previewScaleObserver = undefined;
+      previewScaleWatched = false;
+    }
     frame.setAttribute("src", "about:blank");
   }
 
+  window.addEventListener("pagehide", unloadOverlayPreview);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      unloadOverlayPreview();
+    } else if (state.view === "obs") {
+      mountOverlayPreview();
+    }
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && state.view === "obs") mountOverlayPreview();
+  });
+
+  let previewScaleObserver;
   let previewScaleWatched = false;
 
   function ensurePreviewScale() {
@@ -4521,14 +7168,19 @@
     const frame = $("obs-preview-frame");
     if (!box || !frame) return;
     previewScaleWatched = true;
-    const apply = (width) => {
-      if (width > 0) frame.style.setProperty("--scale", String(width / OBS_CANVAS_WIDTH));
+    const apply = (width, height) => {
+      if (width <= 0 || height <= 0) return;
+      const scale = Math.min(width / OBS_CANVAS_WIDTH, height / 1080);
+      frame.style.setProperty("--scale", String(scale));
+      frame.style.left = `${Math.max(0, (width - OBS_CANVAS_WIDTH * scale) / 2)}px`;
+      frame.style.top = `${Math.max(0, (height - 1080 * scale) / 2)}px`;
     };
-    apply(box.clientWidth);
+    apply(box.clientWidth, box.clientHeight);
     if (typeof ResizeObserver === "undefined") return;
-    new ResizeObserver((entries) => {
-      for (const entry of entries) apply(entry.contentRect.width);
-    }).observe(box);
+    previewScaleObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) apply(entry.contentRect.width, entry.contentRect.height);
+    });
+    previewScaleObserver.observe(box);
   }
 
   function mountOverlayPreview() {
@@ -4543,13 +7195,25 @@
   function setOverlayPreview(id) {
     if (!overlayDefinition(id)) return;
     state.obsPreviewOverlay = id;
+    if (OVERLAY_APPEARANCE_KEYS.includes(id)) {
+      state.overlaySelectedAppearance = id;
+      if (!state.overlayProfiles[id]) {
+        state.overlayProfiles[id] = { ...state.overlayAppearance };
+      }
+      state.overlayAppearance = { ...state.overlayProfiles[id] };
+      document.querySelectorAll("#ov-overlay-select [data-overlay-key]").forEach((button) => {
+        const active = button.dataset.overlayKey === id;
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-selected", String(active));
+      });
+      renderOverlayAppearanceControls();
+    }
     // The queue indicator only tracks the alerts overlay; reset it when leaving that tab.
     if (id !== "alerts") setAlertQueueCount(0);
     document.querySelectorAll("#obs-preview-tabs [data-overlay]").forEach((button) => {
       button.classList.toggle("is-active", button.dataset.overlay === id);
     });
-    const details = document.querySelector(`#overlay-params .overlay-param[data-overlay="${id}"]`);
-    if (details) details.open = true;
+    renderOverlayControls();
     const demoSpin = $("obs-preview-demo-spin");
     if (demoSpin) demoSpin.hidden = id !== "wheel" || wheelRows.length > 0;
     if (state.view === "obs") {
@@ -4591,7 +7255,7 @@
     }
     try {
       frame.contentWindow.postMessage(
-        { source: "tiklive:overlay-demo", overlay: "wheel", action: "spin" },
+        { source: "afklivedesk:overlay-demo", overlay: "wheel", action: "spin" },
         location.origin,
       );
       setOverlayTestStatus("Girando la ruleta de prueba…");
@@ -4606,13 +7270,18 @@
     list.replaceChildren();
     for (const def of OBS_OVERLAY_DEFS) {
       const url = overlayUrl(def.id);
-      const row = el("div", "url-row");
-      row.appendChild(el("span", "label", def.label));
+      const card = el("article", `overlay-url-card${def.id === state.obsPreviewOverlay ? " is-active" : ""}`);
+      const head = el("div", "overlay-url-head");
+      head.appendChild(el("strong", "", def.label));
       const badge = el("span", "badge overlay-state-badge", "");
       badge.dataset.customizedBadge = def.id;
-      row.appendChild(badge);
+      head.appendChild(badge);
+      card.appendChild(head);
+      card.appendChild(el("p", "overlay-url-desc", def.description));
       const code = el("code", "", url);
       code.title = url;
+      card.appendChild(code);
+      const actions = el("div", "overlay-url-actions");
       const copy = el("button", "btn btn-small", "Copiar URL");
       copy.type = "button";
       copy.addEventListener("click", () => {
@@ -4628,10 +7297,12 @@
       customize.type = "button";
       customize.addEventListener("click", () => {
         setOverlayPreview(def.id);
-        void openOverlayEditor(def.id);
+        selectObsPanelTab("opciones");
+        $("obs-overlay-title")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
-      row.append(code, copy, open, customize);
-      list.appendChild(row);
+      actions.append(copy, open, customize);
+      card.appendChild(actions);
+      list.appendChild(card);
     }
     applyOverlayBadges();
   }
@@ -4714,7 +7385,8 @@
     editor.disabled = true;
     editor.value = "Cargando el código del overlay…";
     renderOverlayEditorChrome();
-    modal.showModal();
+    const trigger = activeDialogTrigger();
+    showModalDialog(modal, trigger);
     try {
       const loaded = await loadOverlayEditorSource(id);
       overlayEditor.source = loaded.source;
@@ -4762,8 +7434,14 @@
 
   async function restoreOverlayCode() {
     if (!overlayEditor.name) return;
-    if (!window.confirm("Se eliminará tu versión personalizada y volverá el diseño original. ¿Continuar?"))
-      return;
+    const confirmed = await window.afkConfirm({
+      title: "Restaurar overlay original",
+      message:
+        "Se eliminará tu versión personalizada de este overlay y volverá el diseño original. ¿Continuar?",
+      confirmLabel: "Restaurar original",
+      danger: true,
+    });
+    if (!confirmed) return;
     const button = $("overlay-code-restore");
     if (button) button.disabled = true;
     try {
@@ -4824,7 +7502,10 @@
     const modal = $("overlay-code-modal");
     if (modal) {
       // Esc cancels the native dialog; keep unsynced edits by storing them first.
-      modal.addEventListener("close", () => syncOverlayCodeFromEditor());
+      modal.addEventListener("close", () => {
+        syncOverlayCodeFromEditor();
+        restoreDialogFocus(modal);
+      });
       modal.addEventListener("cancel", () => syncOverlayCodeFromEditor());
     }
   })();
@@ -4875,8 +7556,8 @@
     },
   ];
   const CONTINUOUS_SIM_COMMENTS = [
-    "¡Qué buen stream! 🔥",
-    "Saludos desde Monterrey 🇲🇽",
+    "¡Qué buen stream!",
+    "Saludos desde Monterrey",
     "¿Jugamos otra ronda?",
     "Ese clip fue increíble jajaja",
     "Primera vez por aquí, me quedo",
@@ -4938,8 +7619,9 @@
   }
 
   function continuousSimRate() {
-    const select = $("obs-continuous-rate");
-    const value = Number(select?.value);
+    const chatSelect = $("chat-continuous-rate");
+    const obsSelect = $("obs-continuous-rate");
+    const value = Number(chatSelect?.value || obsSelect?.value);
     return value === 3000 || value === 700 ? value : 1500;
   }
 
@@ -4997,12 +7679,18 @@
 
   function renderContinuousSimulation(running) {
     const toggle = $("obs-continuous-toggle");
+    const chatToggle = $("chat-continuous-toggle");
     const indicator = $("obs-continuous-indicator");
     const count = $("obs-continuous-count");
     if (toggle) {
       toggle.textContent = running ? "Detener prueba continua" : "Iniciar prueba continua";
       toggle.setAttribute("aria-pressed", String(running));
       toggle.classList.toggle("is-active", running);
+    }
+    if (chatToggle) {
+      chatToggle.textContent = running ? "Detener prueba" : "Prueba continua";
+      chatToggle.setAttribute("aria-pressed", String(running));
+      chatToggle.classList.toggle("is-active", running);
     }
     if (indicator) indicator.hidden = !running;
     if (count) count.textContent = String(continuousSimCount);
@@ -5134,7 +7822,7 @@
     if (state.obsPreviewOverlay === "alerts" && frame && frame.dataset.loaded && frame.contentWindow) {
       try {
         frame.contentWindow.postMessage(
-          { source: "tiklive:overlay-control", overlay: "alerts", action },
+          { source: "afklivedesk:overlay-control", overlay: "alerts", action },
           location.origin,
         );
       } catch {
@@ -5163,7 +7851,7 @@
   window.addEventListener("message", (event) => {
     if (event.origin !== location.origin) return;
     const data = event.data;
-    if (data && data.source === "tiklive:alerts" && data.overlay === "alerts") {
+    if (data && data.source === "afklivedesk:alerts" && data.overlay === "alerts") {
       setAlertQueueCount(Number(data.queueLength) || 0);
     }
   });
@@ -5210,6 +7898,29 @@
       const muted = tts ? tts.muted === true : false;
       mute.textContent = muted ? "Reanudar" : "Silenciar";
       mute.dataset.ttsControl = muted ? "unmute" : "mute";
+    }
+    const chatPending = $("chat-tts-pending");
+    if (chatPending) {
+      chatPending.textContent = String(pending);
+      chatPending.hidden = pending <= 0;
+    }
+    const chatMute = $("chat-tts-mute");
+    if (chatMute) {
+      const muted = tts ? tts.muted === true : false;
+      chatMute.textContent = muted ? "Reanudar TTS" : "Silenciar";
+      chatMute.dataset.ttsControl = muted ? "unmute" : "mute";
+    }
+    const chatStatus = $("chat-tts-status");
+    if (chatStatus) {
+      chatStatus.textContent = !tts
+        ? ""
+        : tts.muted
+          ? "TTS silenciado"
+          : tts.speakingText
+            ? "TTS sonando"
+            : pending > 0
+              ? `${pending} en cola`
+              : "";
     }
   }
 
@@ -5264,6 +7975,7 @@
         }
         const voice = el("input", "tts-profile-voice");
         voice.placeholder = "voz (piper:… o nombre)";
+        voice.setAttribute("aria-label", `Voz para ${label}`);
         voice.value = profile.voice || "";
         const rate = el("input", "tts-profile-rate");
         rate.type = "number";
@@ -5271,6 +7983,7 @@
         rate.max = "2";
         rate.step = "0.1";
         rate.placeholder = "vel.";
+        rate.setAttribute("aria-label", `Velocidad para ${label}`);
         if (profile.rate !== undefined) rate.value = String(profile.rate);
         const volume = el("input", "tts-profile-volume");
         volume.type = "number";
@@ -5278,6 +7991,7 @@
         volume.max = "1";
         volume.step = "0.05";
         volume.placeholder = "vol.";
+        volume.setAttribute("aria-label", `Volumen para ${label}`);
         if (profile.volume !== undefined) volume.value = String(profile.volume);
         row.append(name, voice, rate, volume);
         return row;
@@ -5379,7 +8093,7 @@
         const tile = el("div", "soundboard-tile");
         tile.style.setProperty(
           "--pad-color",
-          /^#[0-9a-fA-F]{6}$/.test(pad.color || "") ? pad.color : "#7c5cff",
+          /^#[0-9a-fA-F]{6}$/.test(pad.color || "") ? pad.color : "#334155",
         );
         const play = el("button", "pad-play");
         play.type = "button";
@@ -5390,11 +8104,11 @@
           el("span", "pad-meta", `${pad.volume}%${pad.shortcut ? ` · ${pad.shortcut}` : ""}`),
         );
         const controls = el("div", "pad-controls");
-        const edit = el("button", "pad-edit", "✎");
+        const edit = el("button", "pad-edit", spriteIcon("mod-pencil", 12));
         edit.type = "button";
         edit.dataset.padEdit = pad.id;
         edit.title = "Editar pad";
-        const remove = el("button", "pad-remove", "✕");
+        const remove = el("button", "pad-remove", spriteIcon("mod-trash", 12));
         remove.type = "button";
         remove.dataset.padRemove = pad.id;
         remove.title = "Eliminar pad";
@@ -5439,7 +8153,7 @@
     form.hidden = false;
     $("pad-label").value = pad ? pad.label : "";
     $("pad-category").value = pad?.category || "";
-    $("pad-color").value = /^#[0-9a-fA-F]{6}$/.test(pad?.color || "") ? pad.color : "#7c5cff";
+    $("pad-color").value = /^#[0-9a-fA-F]{6}$/.test(pad?.color || "") ? pad.color : "#334155";
     $("pad-url").value = pad?.url || "";
     const volume = pad ? pad.volume : 80;
     $("pad-volume").value = String(volume);
@@ -5595,6 +8309,25 @@
     }
     const continuousRate = $("obs-continuous-rate");
     if (continuousRate) continuousRate.addEventListener("change", setContinuousSimulationRate);
+    const chatContinuous = $("chat-continuous-toggle");
+    if (chatContinuous) {
+      chatContinuous.addEventListener("click", () => {
+        if (continuousSimTimer) stopContinuousSimulation(false);
+        else startContinuousSimulation();
+      });
+    }
+    const chatRate = $("chat-continuous-rate");
+    if (chatRate) {
+      chatRate.addEventListener("change", () => {
+        if (continuousRate) continuousRate.value = chatRate.value;
+        setContinuousSimulationRate();
+      });
+    }
+    if (continuousRate && chatRate) {
+      continuousRate.addEventListener("change", () => {
+        chatRate.value = continuousRate.value;
+      });
+    }
     const demoSpin = $("obs-preview-demo-spin");
     if (demoSpin) demoSpin.addEventListener("click", requestWheelPreviewSpin);
     window.addEventListener("pagehide", () => stopContinuousSimulation(true));
@@ -5643,6 +8376,7 @@
   })();
 
   function renderOverlayLinks() {
+    renderSelectedOverlayPanel();
     renderOverlayUrls();
     refreshOverlayPreview();
     const audio = $("audio-links");
@@ -5675,7 +8409,7 @@
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "tiklive-multichat-settings.json";
+    anchor.download = "afklivedesk-multichat-settings.json";
     anchor.click();
     URL.revokeObjectURL(url);
   });
@@ -5687,6 +8421,28 @@
     node.hidden = !text;
     node.dataset.state = status || "";
     node.textContent = text || "";
+  }
+
+  const BACKUP_HISTORY_KEY = "afklivedesk.lastBackup";
+  function updateBackupLocationHint(filename, timestamp = Date.now()) {
+    const node = $("backup-location-hint");
+    const safeName = String(filename ?? "").split(/[\\/]/).pop().slice(0, 200);
+    if (!node || !safeName) return;
+    node.textContent = `Último archivo de respaldo: ${safeName} · ${new Date(timestamp).toLocaleString("es-MX")}. La ruta absoluta se oculta por privacidad.`;
+    try {
+      localStorage.setItem(BACKUP_HISTORY_KEY, JSON.stringify({ filename: safeName, timestamp }));
+    } catch {
+      // The current page still shows this backup even if browser storage is unavailable.
+    }
+  }
+
+  try {
+    const previousBackup = JSON.parse(localStorage.getItem(BACKUP_HISTORY_KEY) || "null");
+    if (previousBackup && typeof previousBackup.filename === "string" && Number.isFinite(previousBackup.timestamp)) {
+      updateBackupLocationHint(previousBackup.filename, previousBackup.timestamp);
+    }
+  } catch {
+    // Keep the privacy-safe empty hint when local storage is unavailable or malformed.
   }
 
   $("backup-export").addEventListener("click", async () => {
@@ -5710,10 +8466,11 @@
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = match ? match[1] : "tiklive-backup.zip";
+      anchor.download = match ? match[1] : "afklivedesk-backup.zip";
       anchor.click();
       URL.revokeObjectURL(url);
       setBackupNote("saved", `Respaldo descargado como ${anchor.download}.`);
+      updateBackupLocationHint(anchor.download);
       toast("Respaldo exportado.", "ok");
     } catch (error) {
       setBackupNote("error", errorMessage(error));
@@ -5729,11 +8486,15 @@
     const file = event.target.files && event.target.files[0];
     event.target.value = "";
     if (!file) return;
-    const ok = window.confirm(
-      `Vas a restaurar el respaldo "${file.name}".\n\n` +
-        "Se reemplazarán ajustes, reglas, contadores, soundboard, ruleta, recompensas, puntos, audios y overlays personalizados. " +
-        "El estado actual queda guardado primero en una copia de seguridad en el servidor.\n\n¿Continuar?",
-    );
+    const ok = await window.afkConfirm({
+      title: "Restaurar respaldo",
+      message:
+        `Vas a restaurar el respaldo «${file.name}». Se reemplazarán ajustes, reglas, contadores, soundboard, ruleta, ` +
+        "puntos, audios y overlays personalizados. El estado actual queda guardado primero en una " +
+        "copia de seguridad en el servidor.",
+      confirmLabel: "Restaurar respaldo",
+      danger: true,
+    });
     if (!ok) return;
     const button = $("backup-import");
     button.disabled = true;
@@ -5763,6 +8524,7 @@
           ? `${restored} archivos restaurados. ${data.reloadError}`
           : `${restored} archivos restaurados y recargados en caliente.`,
       );
+      updateBackupLocationHint(file.name);
       toast(`Respaldo restaurado (${restored} archivos).`, "ok");
     } catch (error) {
       setBackupNote("error", errorMessage(error));
@@ -5780,6 +8542,13 @@
       ? ""
       : date.toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" });
   };
+  const updateDateTime = (timestamp) => {
+    if (!timestamp) return "Sin consultas en esta sesión";
+    return new Date(timestamp).toLocaleString("es-MX", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+  };
 
   function stopUpdatesPoll() {
     if (state.updatesPollTimer) {
@@ -5793,11 +8562,34 @@
     stopUpdatesPoll();
     panel.replaceChildren();
 
-    // ---- fila de control: canal + buscar ----
+    const PUBLISHER = "vxnez";
+    const CHANNEL_LABEL = { stable: "Estable", canary: "Canary" };
     let lastDownload = null;
+    let installedVersion = state.serverVersion || "";
+    const lastChecks = { stable: null, canary: null };
+
+    const facts = el("dl", "update-facts");
+    const versionValue = el("dd", "", installedVersion ? labelInstalled(installedVersion) : "Consultando…");
+    const channelValue = el("dd", "", installedChannelText(installedVersion));
+    const publisherValue = el("dd");
+    const publisherLink = el("a", "", PUBLISHER);
+    publisherLink.href = `https://github.com/${PUBLISHER}`;
+    publisherLink.target = "_blank";
+    publisherLink.rel = "noreferrer";
+    publisherValue.append(publisherLink);
+    const followedValue = el("dd", "", followedChannel() === "canary" ? "Canary" : "Estable");
+    facts.append(
+      fact("Versión instalada", versionValue),
+      fact("Canal de la instalación", channelValue),
+      fact("Cuenta que publica", publisherValue),
+      fact("Canal que sigues", followedValue),
+    );
+
     const controls = el("div", "update-controls");
     const channelLabel = el("label", "field-label", "Canal de actualizaciones");
     const channel = document.createElement("select");
+    channel.id = "update-channel";
+    channelLabel.htmlFor = "update-channel";
     channel.className = "input update-channel";
     for (const [value, label] of [
       ["stable", "Estable"],
@@ -5808,33 +8600,147 @@
       option.textContent = label;
       channel.appendChild(option);
     }
-    channel.value = state.settings && state.settings.updateChannel === "canary" ? "canary" : "stable";
-    const checkButton = el("button", "btn btn-small", "Buscar actualizaciones");
+    channel.value = followedChannel();
+    const channelBadge = el("span", "badge update-channel-badge", CHANNEL_LABEL[channel.value] || "Estable");
+    const checkMeta = el("p", "update-meta", `Última consulta: ${updateDateTime(state.lastUpdateCheckAt)}`);
+    const checkButton = el("button", "btn btn-small", "Buscar en ambos canales");
     checkButton.type = "button";
-    controls.append(channelLabel, channel, checkButton);
+    controls.append(channelLabel, channel, channelBadge, checkButton);
 
-    // ---- zona de progreso + resultado ----
+    const switchHost = el("div", "update-switch");
     const progress = el("div", "update-progress");
     progress.hidden = true;
     const progressFill = el("span", "update-progress-fill");
     const progressText = el("span", "update-progress-text", "");
     progress.append(progressFill, progressText);
     const result = el("div", "update-result");
-    panel.append(controls, progress, result);
+    panel.append(facts, controls, checkMeta, switchHost, progress, result);
+
+    function fact(label, value) {
+      const item = el("div");
+      item.append(el("dt", "", label), value);
+      return item;
+    }
+
+    function followedChannel() {
+      return state.settings && state.settings.updateChannel === "canary" ? "canary" : "stable";
+    }
+
+    function channelOfVersion(version) {
+      const text = String(version || "")
+        .trim()
+        .replace(/^v/i, "");
+      if (/^canary-/i.test(text)) return "canary";
+      if (/^stable-/i.test(text)) return "stable";
+      return "";
+    }
+
+    function labelInstalled(version) {
+      const text = String(version || "").trim();
+      if (!text) return "";
+      if (/^v\d/i.test(text) || /^canary-/i.test(text) || /^stable-/i.test(text)) return text;
+      return `v${text}`;
+    }
+
+    function installedChannelText(version) {
+      const text = String(version || "").trim();
+      if (!text) return "Consultando…";
+      const found = channelOfVersion(text);
+      if (found) return CHANNEL_LABEL[found];
+      return `La versión ${labelInstalled(text)} no indica un canal`;
+    }
+
+    function paintInstalled(version) {
+      if (!version) return;
+      installedVersion = version;
+      versionValue.textContent = labelInstalled(version);
+      channelValue.textContent = installedChannelText(version);
+    }
+
+    function channelHasRelease(check) {
+      return Boolean(check && check.latestTag && !(check.error && !check.latestTag));
+    }
+
+    function paintSwitch() {
+      switchHost.replaceChildren();
+      const installed = channelOfVersion(installedVersion);
+      const followed = followedChannel();
+      const notes = [];
+      const actions = el("div", "card-actions wrap");
+      if (!lastChecks.stable && !lastChecks.canary) return;
+
+      for (const target of ["stable", "canary"]) {
+        if (followed === target) continue;
+        const check = lastChecks[target];
+        const button = el("button", "btn btn-small", `Cambiar a ${CHANNEL_LABEL[target]}`);
+        button.type = "button";
+        if (!channelHasRelease(check)) {
+          button.disabled = true;
+          const reason =
+            check && check.error
+              ? check.error
+              : `El canal ${CHANNEL_LABEL[target]} no tiene una versión publicada.`;
+          notes.push(`No se puede cambiar a ${CHANNEL_LABEL[target]}: ${reason}`);
+        } else {
+          button.addEventListener("click", () => void saveFollowedChannel(target, true));
+        }
+        actions.append(button);
+      }
+
+      if (installed === "canary") {
+        notes.unshift(
+          channelHasRelease(lastChecks.stable)
+            ? "Esta instalación es Canary. Puedes cambiar a Estable " +
+              "porque ese canal tiene una versión publicada."
+            : "Esta instalación es Canary. El cambio a Estable queda bloqueado " +
+              "mientras ese canal no tenga una versión publicada.",
+        );
+      } else if (installed === "stable") {
+        notes.unshift(
+          channelHasRelease(lastChecks.canary)
+            ? "Esta instalación es Estable. Puedes cambiar a Canary " +
+              "porque ese canal tiene una versión publicada."
+            : "Esta instalación es Estable. El cambio a Canary queda bloqueado " +
+              "mientras ese canal no tenga una versión publicada.",
+        );
+      } else if (installedVersion) {
+        notes.unshift(
+          "La versión instalada no dice si pertenece a Estable o Canary. " +
+            "Puedes seguir un canal solo si ese canal tiene una versión publicada.",
+        );
+      }
+
+      for (const note of notes) switchHost.append(el("p", "card-note", note));
+      if (actions.childNodes.length) switchHost.append(actions);
+    }
+
+    async function saveFollowedChannel(next, announce) {
+      const data = await api("/api/updates/channel", { method: "PUT", body: { channel: next } });
+      const saved = data.updateChannel === "canary" ? "canary" : "stable";
+      if (state.settings) state.settings.updateChannel = saved;
+      channel.value = saved;
+      channelBadge.textContent = CHANNEL_LABEL[saved];
+      followedValue.textContent = CHANNEL_LABEL[saved];
+      paintSwitch();
+      if (announce) toast(`Canal de actualizaciones: ${CHANNEL_LABEL[saved]}.`, "ok");
+      return saved;
+    }
 
     channel.addEventListener("change", async () => {
-      try {
-        const data = await api("/api/updates/channel", { method: "PUT", body: { channel: channel.value } });
-        if (state.settings) state.settings.updateChannel = data.updateChannel ?? channel.value;
-        result.replaceChildren(
-          el(
-            "p",
-            "card-note",
-            `Canal "${data.updateChannel ?? channel.value}" guardado. Pulsa Buscar actualizaciones.`,
-          ),
+      const requested = channel.value === "canary" ? "canary" : "stable";
+      const check = lastChecks[requested];
+      if (check && !channelHasRelease(check)) {
+        channel.value = followedChannel();
+        toast(
+          `No se puede seguir ${CHANNEL_LABEL[requested]}: ese canal no tiene una versión publicada.`,
+          "error",
         );
-        toast(`Canal de actualizaciones: ${data.updateChannel ?? channel.value}.`, "ok");
+        return;
+      }
+      try {
+        await saveFollowedChannel(requested, true);
       } catch (error) {
+        channel.value = followedChannel();
         toast(`No se pudo guardar el canal: ${errorMessage(error)}`, "error");
       }
     });
@@ -5869,9 +8775,15 @@
       progressText.textContent = text;
     }
 
+    function checksumSummary(download) {
+      return download.checksumVerified
+        ? `SHA-256 verificado: ${download.sha256}`
+        : `SHA-256 calculado: ${download.sha256}. GitHub no publicó un checksum para comparar.`;
+    }
+
     /** Abre la carpeta temporal con el instalador ya descargado, resaltando el archivo. */
     async function openInstallerFolder(button, filePath) {
-      const bridge = window.tikliveDesktop;
+      const bridge = window.afklivedeskDesktop;
       const original = button.textContent;
       button.disabled = true;
       button.textContent = "Abriendo…";
@@ -5893,7 +8805,7 @@
     }
 
     function offerInstall(buttonHost) {
-      const bridge = window.tikliveDesktop;
+      const bridge = window.afklivedeskDesktop;
       if (bridge && typeof bridge.installUpdatePackage === "function" && lastDownload) {
         const wrapper = el("div", "update-install-actions");
         const install = el("button", "btn btn-primary", "Instalar ahora");
@@ -5914,7 +8826,10 @@
         });
         const openFolderBtn = el("button", "btn btn-small", "Abrir carpeta");
         openFolderBtn.type = "button";
-        openFolderBtn.addEventListener("click", () => void openInstallerFolder(openFolderBtn, lastDownload.filePath));
+        openFolderBtn.addEventListener(
+          "click",
+          () => void openInstallerFolder(openFolderBtn, lastDownload.filePath),
+        );
         wrapper.append(install, openFolderBtn);
         wrapper.append(el("span", "card-note", "Se cerrará la aplicación al instalar."));
         buttonHost.append(wrapper);
@@ -5922,13 +8837,17 @@
         const wrapper = el("div", "update-install-actions");
         const openFolderBtn = el("button", "btn btn-small btn-primary", "Abrir carpeta del instalador");
         openFolderBtn.type = "button";
-        openFolderBtn.addEventListener("click", () => void openInstallerFolder(openFolderBtn, lastDownload.filePath));
+        openFolderBtn.addEventListener(
+          "click",
+          () => void openInstallerFolder(openFolderBtn, lastDownload.filePath),
+        );
         wrapper.append(openFolderBtn);
         wrapper.append(
           el(
             "span",
             "card-note",
-            `Instalador descargado: ${lastDownload.filePath}. Ejecútalo manualmente para actualizar.`,
+            `Instalador descargado: ${lastDownload.filePath}. Ejecútalo manualmente para actualizar. ` +
+              "Instalar ahora solo está disponible en la app de escritorio.",
           ),
         );
         buttonHost.append(wrapper);
@@ -5972,24 +8891,38 @@
         if (s.status === "downloaded") {
           lastDownload = s;
           stopUpdatesPoll();
-          setProgress(true, 100, `Instalador listo: ${s.assetName} (${updateMb(s.size)})`);
+          setProgress(
+            true,
+            100,
+            `Instalador listo: ${s.assetName} (${updateMb(s.size)}) · ${s.checksumVerified ? "checksum verificado" : "checksum no publicado"}`,
+          );
           const card = el("div", "update-card update-available");
           const host = el("div", "card-actions wrap");
-          card.append(el("strong", "", `Descarga completa (${s.tag})`), host);
+          const checksum = el("p", "update-checksum", checksumSummary(s));
+          checksum.title = s.sha256;
+          card.append(el("strong", "", `Descarga completa (${s.tag})`), checksum, host);
           showCard(card);
           offerInstall(host);
           return;
         }
         if (s.status === "error") {
-          finishError(`Error al ${s.phase === "download" ? "descargar" : "comprobar"}: ${s.message ?? "desconocido"}`);
+          finishError(
+            `Error al ${s.phase === "download" ? "descargar" : "comprobar"}: ${s.message ?? "desconocido"}`,
+          );
           return;
         }
         if (s.status === "checking" || s.status === "idle" || lastStatus === "downloading") {
           if (Date.now() > deadline) {
-            finishError("La descarga no arrancó a tiempo. Vuelve a buscar actualizaciones e inténtalo otra vez.");
+            finishError(
+              "La descarga no arrancó a tiempo. Vuelve a buscar actualizaciones e inténtalo otra vez.",
+            );
             return;
           }
-          setProgress(true, 0, s.status === "checking" ? "Comprobando la última versión en GitHub…" : "Preparando descarga…");
+          setProgress(
+            true,
+            0,
+            s.status === "checking" ? "Comprobando la última versión en GitHub…" : "Preparando descarga…",
+          );
           return;
         }
         finishError(`Estado de descarga desconocido: ${s.status ?? "desconocido"}`);
@@ -5998,29 +8931,24 @@
       tick();
     }
 
-    /** Muestra una versión sin anteponer `v` cuando ya lleva prefijo (`v0.6.0` o `canary-...`). */
+    /** Muestra una versión sin anteponer `v` cuando ya lleva prefijo (`v0.6.0`, `canary-...` o `stable-...`). */
     function labelVersion(value) {
-      const text = String(value ?? "").trim();
-      if (!text) return "";
-      if (/^v\d/i.test(text) || /^canary-/i.test(text)) return text;
-      return `v${text}`;
+      return labelInstalled(value);
     }
 
-    function renderCheck(r) {
-      lastDownload = null;
-      setProgress(false);
-      if (r.error && !r.latestTag) {
+    function channelCard(r) {
+      const label = CHANNEL_LABEL[r.channel] || r.channel;
+      if (r.error && (!r.latestTag || !r.available)) {
         const card = el("div", "update-card update-error");
-        card.append(el("strong", "", "No se pudo comprobar el canal"), el("p", "", r.error));
-        showCard(card);
-        return;
+        card.append(el("strong", "", `Canal ${label}`), el("p", "", r.error));
+        return card;
       }
       if (!r.available) {
         const card = el("div", "update-card update-latest");
         const head = el("div", "update-latest-head");
         head.append(
-          el("span", "update-latest-icon", "✓"),
-          el("strong", "", "Ya tienes la última versión disponible"),
+          el("span", "update-latest-icon", spriteIcon("mod-check", 12)),
+          el("strong", "", `${label}: al día con la versión publicada`),
         );
         card.append(
           head,
@@ -6029,16 +8957,15 @@
             "p",
             "card-note",
             r.latestTag
-              ? `Última versión del canal ${r.channel}: ${labelVersion(r.latestTag)}.`
-              : `El canal ${r.channel} aún no tiene versiones publicadas.`,
+              ? `Última versión del canal ${label}: ${labelVersion(r.latestTag)}.`
+              : `El canal ${label} aún no tiene versiones publicadas.`,
           ),
         );
-        showCard(card);
-        return;
+        return card;
       }
       const card = el("div", "update-card update-available");
       const title = el("div", "update-card-title");
-      title.append(el("strong", "", `Nueva versión: ${r.latestTag}`));
+      title.append(el("strong", "", `${label}: nueva versión ${r.latestTag}`));
       const published = updateDate(r.publishedAt);
       title.append(
         el(
@@ -6066,14 +8993,29 @@
             `Instalador: ${r.assetName}${r.assetSize ? ` (${updateMb(r.assetSize)})` : ""} · desde tu versión ${r.currentVersion}`,
           ),
         );
+        card.append(
+          el(
+            "p",
+            "update-checksum",
+            r.expectedSha256
+              ? "SHA-256 publicado por GitHub; se verificará antes de habilitar la instalación."
+              : "GitHub no publicó un SHA-256; se calculará la huella, pero no se podrá comparar.",
+          ),
+        );
       }
+      if (r.source)
+        card.append(el("p", "update-meta", `Origen de la publicación: ${r.source === "gh" ? "GitHub CLI" : "GitHub API"}.`));
       const actions = el("div", "card-actions wrap");
-      const start = el("button", "btn btn-small btn-primary", "Descargar e instalar actualización");
+      const start = el("button", "btn btn-small btn-primary", `Descargar actualización de ${label}`);
       start.type = "button";
       start.addEventListener("click", async () => {
         start.disabled = true;
         try {
-          await withRetry(() => api("/api/updates/install", { method: "POST" }), 1, 800);
+          await withRetry(
+            () => api(`/api/updates/install?channel=${encodeURIComponent(r.channel)}`, { method: "POST" }),
+            1,
+            800,
+          );
           pollInstallStatus(start);
         } catch (error) {
           if (error.status === 409) {
@@ -6085,48 +9027,72 @@
         }
       });
       actions.append(start);
+      if (!window.afklivedeskDesktop) {
+        actions.append(
+          el(
+            "span",
+            "card-note",
+            "La descarga funciona en el navegador. Instalar ahora pide la app de escritorio.",
+          ),
+        );
+      }
       card.append(actions);
-      showCard(card);
+      return card;
     }
 
-    checkButton.addEventListener("click", async () => {
+    function renderBothChecks() {
+      lastDownload = null;
+      setProgress(false);
+      const host = el("div", "update-channel-results");
+      for (const name of ["stable", "canary"]) {
+        const check = lastChecks[name];
+        if (check) host.append(channelCard(check));
+      }
+      showCard(host);
+      paintSwitch();
+    }
+
+    async function checkBothChannels() {
       checkButton.disabled = true;
-      showCard(el("p", "card-note", "Consultando GitHub…"));
+      showCard(el("p", "card-note", "Consultando Estable y Canary en GitHub…"));
       try {
-        const result = await withRetry(() =>
-          api(`/api/updates/check?channel=${encodeURIComponent(channel.value)}`),
+        // El servidor rechaza una segunda comprobación mientras la primera sigue abierta.
+        lastChecks.stable = await withRetry(() => api("/api/updates/check?channel=stable"));
+        lastChecks.canary = await withRetry(() => api("/api/updates/check?channel=canary"));
+        paintInstalled(
+          lastChecks.stable.currentVersion || lastChecks.canary.currentVersion || installedVersion,
         );
-        renderCheck(result);
-        if (result && !result.available && !result.error) {
-          toast(
-            `Ya tienes la última versión disponible (${labelVersion(result.currentVersion)}).`,
-            "ok",
-          );
-        }
+        state.lastUpdateCheckAt = Date.now();
+        renderBothChecks();
       } catch (error) {
+        state.lastUpdateCheckAt = Date.now();
         showCard(
           el("div", "update-card update-error", `No se pudo contactar el servidor: ${errorMessage(error)}`),
         );
       } finally {
+        checkMeta.textContent = `Última consulta: ${updateDateTime(state.lastUpdateCheckAt)}`;
         checkButton.disabled = false;
       }
-    });
+    }
+
+    checkButton.addEventListener("click", () => void checkBothChannels());
 
     // Al abrir el panel se retoma una descarga en curso: el servidor conserva el estado,
     // así que no hay que obligar al usuario a volver a pulsar nada.
-    const idleHint = el(
-      "p",
-      "card-note",
-      "Elige el canal y pulsa «Buscar actualizaciones» para comparar con GitHub.",
-    );
     try {
       const current = await api("/api/updates/status");
       if (current.status === "downloaded") {
         lastDownload = current;
-        setProgress(true, 100, `Instalador listo: ${current.assetName} (${updateMb(current.size)})`);
+        setProgress(
+          true,
+          100,
+          `Instalador listo: ${current.assetName} (${updateMb(current.size)}) · ${current.checksumVerified ? "checksum verificado" : "checksum no publicado"}`,
+        );
         const card = el("div", "update-card update-available");
         const host = el("div", "card-actions wrap");
-        card.append(el("strong", "", `Descarga completa (${current.tag})`), host);
+        const checksum = el("p", "update-checksum", checksumSummary(current));
+        checksum.title = current.sha256;
+        card.append(el("strong", "", `Descarga completa (${current.tag})`), checksum, host);
         showCard(card);
         offerInstall(host);
         return;
@@ -6146,17 +9112,15 @@
         return;
       }
     } catch {
-      // Sin respuesta del estado: se muestra la pista normal; Buscar dará el error real.
+      // Sin respuesta del estado: la consulta de canales dará el error real.
     }
-    showCard(idleHint);
+    await checkBothChannels();
   }
 
-  // ---------- Panel Interactividad: encuestas, ruleta y tienda de canjes ----------
+  // ---------- Panel Interactividad: encuestas y ruleta ----------
   let pollLive = null;
   let wheelRows = [];
-  let shopRewards = [];
-  let shopHistory = [];
-  const WHEEL_PALETTE = ["#e5484d", "#3e63dd", "#30a46c", "#f5ae99", "#8e4ec6", "#0091ff"];
+  const WHEEL_PALETTE = ["#334155", "#475569", "#64748b", "#1e293b", "#475569", "#64748b"];
 
   function renderPollPanel() {
     const badge = $("poll-state-badge");
@@ -6169,8 +9133,7 @@
         : "Encuesta cerrada"
       : "Sin encuesta";
     if (!has) {
-      status.textContent =
-        "Crea una encuesta y el chat vota respondiendo con el número o la palabra clave. El overlay se actualiza solo.";
+      status.textContent = "El chat vota con el número o la palabra clave.";
     } else {
       const total = pollLive.totalVotes;
       const lines = pollLive.options
@@ -6199,21 +9162,14 @@
 
   async function loadInteractivity() {
     try {
-      const [poll, wheel, shop] = await Promise.all([
-        api("/api/poll"),
-        api("/api/wheel"),
-        api("/api/rewards"),
-      ]);
+      const [poll, wheel] = await Promise.all([api("/api/poll"), api("/api/wheel")]);
       pollLive = poll.poll ?? null;
       wheelRows = Array.isArray(wheel.segments) ? wheel.segments.map((segment) => ({ ...segment })) : [];
-      shopRewards = Array.isArray(shop.rewards) ? shop.rewards : [];
-      shopHistory = Array.isArray(shop.history) ? shop.history : [];
     } catch (error) {
       toast(String(error), "error");
     }
     renderPollPanel();
     renderWheelRows();
-    renderShop();
     refreshOverlayPreview();
   }
 
@@ -6335,12 +9291,14 @@
     key.maxLength = 16;
     key.placeholder = "clave (opcional)";
     key.autocomplete = "off";
+    key.setAttribute("aria-label", "Clave de la opción (opcional)");
     const label = el("input");
     label.className = "poll-option-label";
     label.maxLength = 80;
     label.placeholder = "Texto de la opción";
     label.required = true;
     label.autocomplete = "off";
+    label.setAttribute("aria-label", "Texto de la opción");
     row.append(key, label);
     host.appendChild(row);
   }
@@ -6396,168 +9354,6 @@
     }
   }
 
-  function renderShop() {
-    const host = $("reward-list");
-    if (!host) return;
-    $("reward-count-badge").textContent =
-      `${shopRewards.length} recompensa${shopRewards.length === 1 ? "" : "s"}`;
-    host.textContent = "";
-    if (shopRewards.length === 0) {
-      host.appendChild(el("p", "empty", "Sin recompensas todavía."));
-    } else {
-      for (const reward of shopRewards) {
-        const row = el("div", "reward-row");
-        const main = el("div");
-        main.appendChild(el("span", "reward-title", `${reward.title} — ${reward.cost} pts`));
-        const bits = [
-          reward.command ? `!${reward.command}` : reward.keyword ? `!canjear ${reward.keyword}` : "",
-          reward.cooldownSec ? `cooldown ${reward.cooldownSec}s` : "",
-          reward.spinWheel ? "gira ruleta" : "",
-          reward.enabled === false ? "oculta" : "",
-        ].filter(Boolean);
-        main.appendChild(
-          el("span", "reward-meta", bits.join(" · ") || "se canjea con !canjear por su título"),
-        );
-        row.appendChild(main);
-        const actions = el("div", "card-actions");
-        const test = el("button", "btn btn-small", "Probar");
-        test.type = "button";
-        test.addEventListener("click", () => void redeemReward(reward.id));
-        const edit = el("button", "btn btn-small", "Editar");
-        edit.type = "button";
-        edit.addEventListener("click", () => fillRewardForm(reward));
-        const remove = el("button", "btn btn-small btn-danger", "Borrar");
-        remove.type = "button";
-        remove.addEventListener("click", () => void removeReward(reward.id));
-        actions.append(test, edit, remove);
-        row.appendChild(actions);
-        host.appendChild(row);
-      }
-    }
-    renderRewardHistory();
-  }
-
-  function renderRewardHistory() {
-    const table = $("reward-history");
-    if (!table) return;
-    const body = table.querySelector("tbody");
-    body.textContent = "";
-    $("reward-history-empty").hidden = shopHistory.length > 0;
-    for (const item of shopHistory.slice().reverse().slice(0, 25)) {
-      const when = new Date(item.at);
-      const tr = el("tr");
-      tr.append(
-        el("td", "", when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })),
-        el("td", "", item.nickname || item.userId),
-        el("td", "", item.rewardTitle),
-        el("td", "", String(item.cost)),
-      );
-      body.appendChild(tr);
-    }
-  }
-
-  function fillRewardForm(reward) {
-    $("reward-editing").value = reward.id;
-    $("reward-title").value = reward.title;
-    $("reward-cost").value = String(reward.cost);
-    $("reward-command").value = reward.command || "";
-    $("reward-keyword").value = reward.keyword || "";
-    $("reward-cooldown").value = String(reward.cooldownSec || 0);
-    $("reward-tts").value = reward.ttsTemplate || "";
-    $("reward-enabled").checked = reward.enabled !== false;
-    $("reward-spin").checked = reward.spinWheel === true;
-    $("reward-cancel").hidden = false;
-    $("reward-title").focus();
-  }
-
-  function resetRewardForm() {
-    $("reward-editing").value = "";
-    $("reward-form").reset();
-    $("reward-cost").value = "100";
-    $("reward-cooldown").value = "0";
-    $("reward-enabled").checked = true;
-    $("reward-cancel").hidden = true;
-  }
-
-  async function loadShopState() {
-    try {
-      const shop = await api("/api/rewards");
-      shopRewards = Array.isArray(shop.rewards) ? shop.rewards : [];
-      shopHistory = Array.isArray(shop.history) ? shop.history : [];
-      renderShop();
-    } catch {
-      /* loadInteractivity surfaces the error when the view is opened */
-    }
-  }
-
-  async function saveRewardNow(event) {
-    event.preventDefault();
-    const id = $("reward-editing").value;
-    const command = String($("reward-command").value || "")
-      .trim()
-      .replace(/^!/, "");
-    const keyword = String($("reward-keyword").value || "").trim();
-    const tts = String($("reward-tts").value || "").trim();
-    const body = {
-      title: String($("reward-title").value || "").trim(),
-      cost: Math.max(1, Math.round(Number($("reward-cost").value) || 0)),
-      cooldownSec: Math.max(0, Math.round(Number($("reward-cooldown").value) || 0)),
-      enabled: $("reward-enabled").checked,
-      ...(id ? { id } : {}),
-      ...(command ? { command } : {}),
-      ...(keyword ? { keyword } : {}),
-      ...(tts ? { ttsTemplate: tts } : {}),
-      ...($("reward-spin").checked ? { spinWheel: true } : {}),
-    };
-    if (!body.title) {
-      toast("Ponle un título a la recompensa.", "error");
-      return;
-    }
-    try {
-      await api("/api/rewards", { method: "POST", body });
-      resetRewardForm();
-      await loadShopState();
-      toast("Recompensa guardada.", "ok");
-    } catch (error) {
-      toast(String(error), "error");
-    }
-  }
-
-  async function removeReward(id) {
-    try {
-      await api(`/api/rewards/${id}`, { method: "DELETE" });
-      if ($("reward-editing").value === id) resetRewardForm();
-      await loadShopState();
-      toast("Recompensa eliminada.", "ok");
-    } catch (error) {
-      toast(String(error), "error");
-    }
-  }
-
-  function rewardReasonText(outcome) {
-    if (outcome.reason === "insufficient") return `puntos insuficientes (saldo ${outcome.balance})`;
-    if (outcome.reason === "cooldown") return `en enfriamiento, reintenta en ${outcome.retrySec}s`;
-    if (outcome.reason === "unknown-user") return "el espectador no existe aún en el ranking";
-    if (outcome.reason === "disabled") return "la recompensa está deshabilitada";
-    if (outcome.reason === "no-points") return "el ranking de puntos no está disponible";
-    return outcome.reason || "error";
-  }
-
-  async function redeemReward(id) {
-    try {
-      const outcome = await api(`/api/rewards/${id}/redeem`, {
-        method: "POST",
-        body: { userId: "dashboard", nickname: "Panel" },
-      });
-      if (outcome.ok)
-        toast(`Canje de prueba: -${outcome.redemption.cost} pts (quedan ${outcome.remaining}).`, "ok");
-      else toast(`No se pudo canjear: ${rewardReasonText(outcome)}.`, "error");
-      await loadShopState();
-    } catch (error) {
-      toast(String(error), "error");
-    }
-  }
-
   function wireInteractivity() {
     $("poll-form").addEventListener("submit", (event) => void startPoll(event));
     $("poll-add-option").addEventListener("click", addPollOptionRow);
@@ -6566,15 +9362,23 @@
     $("wheel-add-segment").addEventListener("click", addWheelRow);
     $("wheel-save").addEventListener("click", () => void saveWheel(false));
     $("wheel-spin").addEventListener("click", () => void spinWheelNow());
-    $("reward-form").addEventListener("submit", (event) => void saveRewardNow(event));
-    $("reward-cancel").addEventListener("click", resetRewardForm);
   }
 
   // ---------- HUD flotante (overlay transparente) ----------
   // La configuración vive en el shell de escritorio (`hud-config.json`) y se gestiona con
   // los comandos `hud_get_config`, `hud_save_config`, `hud_refresh`, `hud_restart` y
   // `hud_reset_defaults`.
-  const HUD_FILTER_KEYS = ["viewers", "chat", "gifts", "follows", "subscriptions", "shares", "special"];
+  const HUD_FILTER_KEYS = [
+    "platforms",
+    "viewers",
+    "likes",
+    "chat",
+    "gifts",
+    "follows",
+    "subscriptions",
+    "shares",
+    "special",
+  ];
   const HUD_PRESET_KEYS = ["topleft", "topright", "bottomleft", "bottomright"];
   const HUD_CODE_TABS = ["html", "css", "js"];
   let hudConfig = null;
@@ -6587,14 +9391,14 @@
   function hudInvoke(command, args) {
     if (!IS_DESKTOP_APP)
       throw new Error("El HUD flotante solo se puede configurar desde la app de escritorio.");
-    return window.__tikliveTauri.invoke(command, args);
+    return window.__afklivedeskTauri.invoke(command, args);
   }
 
-  // Los helpers compartidos viven en el bundle del cliente (`/tiklive.js`). Si el bundle
+  // Los helpers compartidos viven en el bundle del cliente (`/afklivedesk.js`). Si el bundle
   // no está disponible se usan las alternativas locales de abajo.
   function loadHudHelpers() {
     if (!hudHelpersPromise) {
-      hudHelpersPromise = import("/tiklive.js")
+      hudHelpersPromise = import("/afklivedesk.js")
         .then((mod) => ({
           positionForPreset: typeof mod.hudPositionForPreset === "function" ? mod.hudPositionForPreset : null,
           baseTemplate:
@@ -6792,7 +9596,8 @@
       toast("Valores predeterminados restaurados.", "ok");
       await loadHudConfig();
     } catch (error) {
-      $("hud-status").textContent = `No se pudieron restaurar los valores por defecto: ${errorMessage(error)}`;
+      $("hud-status").textContent =
+        `No se pudieron restaurar los valores por defecto: ${errorMessage(error)}`;
       toast(`No se pudieron restaurar los valores por defecto: ${errorMessage(error)}`, "error");
     }
   }
@@ -6812,31 +9617,96 @@
 
   // El overlay puede moverse, cerrarse o mostrarse solo (minimizar la app): la vista
   // refresca el estado real mientras está abierta para que el badge no mienta.
+  // Con Tauri se escucha el push del shell (`hud:config-updated` y `hud:opacity`);
+  // el polling de 3 s queda solo como respaldo si no hay API de eventos.
   let hudSyncTimer = null;
+  let hudSyncActive = false;
+  let hudSyncToken = 0;
+  const hudUnlisteners = [];
+
+  function applyHudState(config) {
+    if (!config || typeof config !== "object") return;
+    const visible = config.visible === true;
+    const badge = $("hud-state-badge");
+    if (badge) badge.textContent = visible ? "Activo" : "Inactivo";
+    const visibleBox = $("hud-visible");
+    if (visibleBox && visibleBox.checked !== visible) visibleBox.checked = visible;
+    hudConfig = { ...(hudConfig || {}), ...config };
+  }
+
+  function applyHudOpacity(value) {
+    const opacity = boundedNumber(value, 0.05, 1, 0.85);
+    const input = $("hud-opacity");
+    if (input && Number(input.value) !== opacity) input.value = String(opacity);
+    updateHudOpacityLabel(opacity);
+  }
 
   function stopHudSync() {
+    hudSyncActive = false;
+    hudSyncToken += 1;
     if (hudSyncTimer) {
       clearInterval(hudSyncTimer);
       hudSyncTimer = null;
     }
+    for (const pending of hudUnlisteners.splice(0)) {
+      Promise.resolve(pending)
+        .then((unlisten) => {
+          if (typeof unlisten === "function") unlisten();
+        })
+        .catch(() => {});
+    }
   }
 
-  function startHudSync() {
-    if (!IS_DESKTOP_APP || hudSyncTimer) return;
+  function startHudFallbackPolling() {
+    if (hudSyncTimer || !hudSyncActive) return;
     hudSyncTimer = setInterval(async () => {
       try {
         const config = await hudInvoke("hud_get_config");
-        const badge = $("hud-state-badge");
-        if (badge) badge.textContent = config.visible ? "Activo" : "Inactivo";
-        const visibleBox = $("hud-visible");
-        if (visibleBox && visibleBox.checked !== Boolean(config.visible)) {
-          visibleBox.checked = Boolean(config.visible);
-          hudConfig = config;
-        }
+        applyHudState(config);
+        applyHudOpacity(config.opacity);
       } catch {
         stopHudSync();
       }
     }, 3000);
+  }
+
+  function startHudSync() {
+    if (!IS_DESKTOP_APP || hudSyncActive) return;
+    hudSyncActive = true;
+    const token = hudSyncToken;
+    const listen = window.__TAURI__?.event?.listen;
+    if (typeof listen !== "function") {
+      startHudFallbackPolling();
+      return;
+    }
+    const subscribe = (name, handler) =>
+      Promise.resolve()
+        .then(() =>
+          listen(name, (event) => {
+            if (!hudSyncActive || hudSyncToken !== token) return;
+            handler(event?.payload);
+          }),
+        )
+        .then((unlisten) => {
+          if (typeof unlisten !== "function") return false;
+          if (!hudSyncActive || hudSyncToken !== token) {
+            try {
+              unlisten();
+            } catch {
+              /* la ventana ya se descargó */
+            }
+            return true;
+          }
+          hudUnlisteners.push(unlisten);
+          return true;
+        })
+        .catch(() => false);
+    Promise.all([
+      subscribe("hud:config-updated", applyHudState),
+      subscribe("hud:opacity", applyHudOpacity),
+    ]).then((results) => {
+      if (!results.some(Boolean) && hudSyncActive && hudSyncToken === token) startHudFallbackPolling();
+    });
   }
 
   async function applyHudPreset(preset) {
@@ -6870,7 +9740,10 @@
   }
 
   function wireHudPanel() {
-    $("hud-save").addEventListener("click", (event) => void hudBusy(event.currentTarget, "Guardando…", saveHudConfig));
+    $("hud-save").addEventListener(
+      "click",
+      (event) => void hudBusy(event.currentTarget, "Guardando…", saveHudConfig),
+    );
     $("hud-refresh").addEventListener(
       "click",
       (event) => void hudBusy(event.currentTarget, "Refrescando…", refreshHud),
@@ -6918,10 +9791,14 @@
   }
 
   // ---------- Go Live (modulo RTMP de TikTok, solo escritorio) ----------
-  const GOLIVE_LS_PATH = "tiklive.golive.cookiesPath";
+  const GOLIVE_LS_PATH = "afklivedesk.golive.cookiesPath";
   const goliveState = {
     busy: false,
     streaming: false,
+    relayDegraded: false,
+    relayDetail: "",
+    closePending: false,
+    heartbeatLost: false,
     capabilities: null,
     session: null,
     dual: false,
@@ -6929,7 +9806,59 @@
     sdk: null,
     sdkBusy: false,
     sdkNote: "",
+    safety: null,
+    safetyError: "",
+    safetyBusy: false,
+    safetyAt: 0,
+    topicsLoaded: false,
+    topicsSource: "",
+    topicsLoadSeq: 0,
+    categoryItems: [],
+    categoryResults: [],
+    selectedCategory: null,
+    categoryActiveIndex: -1,
+    gameResults: [],
+    gameActiveIndex: -1,
+    gameSearchTimer: null,
+    gameSearchSeq: 0,
+    gameId: null,
+    gameName: "",
   };
+
+  const GOLIVE_LOCAL_CATEGORIES = [
+    { categoryId: 100, name: "Anime y cómics" },
+    { categoryId: 101, name: "Programas" },
+    { categoryId: 102, name: "Belleza y cuidado" },
+    { categoryId: 103, name: "Juegos" },
+    { categoryId: 104, name: "Comedia" },
+    { categoryId: 105, name: "Vida diaria" },
+    { categoryId: 106, name: "Familia" },
+    { categoryId: 107, name: "Relaciones" },
+    { categoryId: 108, name: "Drama" },
+    { categoryId: 109, name: "Moda" },
+    { categoryId: 110, name: "Lipsync" },
+    { categoryId: 111, name: "Comida" },
+    { categoryId: 112, name: "Deportes" },
+    { categoryId: 113, name: "Animales" },
+    { categoryId: 114, name: "Sociedad" },
+    { categoryId: 115, name: "Automóviles" },
+    { categoryId: 116, name: "Educación" },
+    { categoryId: 117, name: "Fitness y salud" },
+    { categoryId: 118, name: "Tecnología" },
+    { categoryId: 119, name: "Canto y baile" },
+  ];
+  const GOLIVE_LOCAL_TOPICS = [
+    { hashtagId: "5", name: "Juegos" },
+    { hashtagId: "6", name: "Música" },
+    { hashtagId: "42", name: "Charla y entrevistas" },
+    { hashtagId: "9", name: "Belleza y moda" },
+    { hashtagId: "3", name: "Baile" },
+    { hashtagId: "13", name: "Fitness y deportes" },
+    { hashtagId: "4", name: "Comida" },
+    { hashtagId: "43", name: "Noticias y eventos" },
+    { hashtagId: "45", name: "Educación" },
+  ];
+  const GOLIVE_TOPIC_CATEGORY_IDS = { "3": 119, "4": 111, "5": 103, "6": 119, "45": 116 };
 
   // Shared sanitizer: strips control characters, collapses whitespace, truncates.
   function clipText(value, max) {
@@ -6947,17 +9876,19 @@
     return text;
   }
 
+  const GOLIVE_FFMPEG_ENV_EXAMPLE = 'setx AFKLIVEDESK_FFMPEG_PATH "C:\\ruta\\a\\ffmpeg.exe"';
+
   const GOLIVE_SOURCE_MESSAGES = {
-    file_read: (s) => `No se pudo leer ${clipText(s.path || "el archivo", 80)}.`,
+    file_read: () => "No se pudo leer el archivo de cookies.",
     bad_json: (s) =>
       s.line
         ? `El archivo de cookies no es JSON válido (línea ${s.line}${s.column ? `, columna ${s.column}` : ""}).`
         : `El archivo de cookies no es JSON válido${s.stage ? ` (${clipText(s.stage, 40)})` : ""}.`,
     no_tiktok_cookies: () => "El archivo no contiene cookies de TikTok.",
-    missing_session_cookie: () => "Falta la cookie de sesión (sessionid). Vuelve a exportar las cookies.",
+    missing_session_cookie: () => "Falta una cookie de sesión válida (sessionid o sid_tt). Vuelve a exportar las cookies desde TikTok.",
     expired: (s) => `La cookie ${clipText(s.name || "de sesión", 40)} ha caducado. Vuelve a exportarlas.`,
     client_config: () => "No se pudo obtener la configuración del cliente de TikTok.",
-    sign: (s) => `El firmado de la petición falló${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
+    sign: () => "El firmado de la petición falló. Revisa el SDK de TikTok e inténtalo de nuevo.",
     network: (s) => `Fallo de red${s.stage ? ` (${clipText(s.stage, 40)})` : ""}. Revisa tu conexión.`,
     api: (s) =>
       `La API de TikTok devolvió el código ${s.code || "?"}${s.stage ? ` (${clipText(s.stage, 40)})` : ""}${
@@ -6980,20 +9911,25 @@
     multi_stream_not_allowed: () => "Esta cuenta no permite la transmisión doble.",
     missing_field: (s) => `Falta el campo obligatorio: ${clipText(s.field || "?", 40)}.`,
     bad_push_url: () => "La URL de emisión no tiene un formato RTMP con clave.",
-    sdk_not_found: (s) =>
-      `Falta el SDK de firmado (webmssdk.js): sin él no se puede firmar alguna petición de TikTok. Copialo a la carpeta vendor de la aplicación o define TIKLIVE_WEBMSSDK_PATH.${
-        s.checked ? ` Buscado en: ${clipText(s.checked, 120)}.` : ""
-      }`,
-    sdk_read: (s) => `No se pudo leer el SDK de firmado: ${clipText(s.path || "?", 80)}.`,
+    sdk_not_found: () =>
+      "Falta el SDK de firmado (webmssdk.js). Colócalo en la carpeta vendor de la aplicación o define AFKLIVEDESK_WEBMSSDK_PATH.",
+    sdk_read: () => "No se pudo leer el SDK de firmado.",
     sdk_ready: (s) => `El SDK de firmado está cargado (${Number(s.bytes || 0)} bytes).`,
-    sdk_unreadable: (s) =>
-      `El SDK de firmado existe pero no se puede leer: ${clipText(s.path || "?", 80)}.`,
-    js: (s) => `El SDK de TikTok falló${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
+    sdk_unreadable: () => "El SDK de firmado existe, pero no se puede leer.",
+    js: () => "El SDK de TikTok falló. Actualízalo e inténtalo de nuevo.",
     bad_result: () => "El SDK devolvió un resultado ilegible.",
     no_tokens: () => "TikTok no devolvió tokens de emisión.",
     ffmpeg_not_found: () =>
-      "Hace falta ffmpeg.exe para el relé RTMP local y no se encontró junto a la aplicación ni en PATH. Define TIKLIVE_FFMPEG_PATH con su ruta absoluta.",
-    spawn_failed: (s) => `No se pudo iniciar el relé RTMP${s.reason ? `: ${clipText(s.reason, 80)}` : ""}.`,
+      "No hay una compilación válida de ffmpeg.exe 64-bit para el relé RTMP. Vuelve a extraer o instala ffmpeg.exe x64 en %LOCALAPPDATA%\\AFK LiveDesk; si está en otra carpeta, define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
+    ffmpeg_invalid: () =>
+      "ffmpeg.exe está corrupto, truncado o no es PE/x64. Se apartó el binario local inválido en cuarentena; vuelve a extraer o reemplaza ffmpeg.exe por una compilación x64 válida en %LOCALAPPDATA%\\AFK LiveDesk, o define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
+    spawn_failed: () => "No se pudo iniciar el relé RTMP local.",
+    port_in_use: () =>
+      "El puerto local del relé RTMP ya está ocupado. Cierra la otra aplicación o relé que lo use y vuelve a intentarlo.",
+    exited_early: () =>
+      "ffmpeg se cerró antes de abrir el relé local. Revisa la configuración de OBS y que los puertos locales estén libres.",
+    listen_timeout: () =>
+      "ffmpeg no abrió el relé local a tiempo. Inténtalo de nuevo o revisa si otro proceso ocupa el puerto.",
     already_running: () => "Ya hay una sesión de RTMP TikTok en curso.",
     invalid_target: () => "El destino del relé no está permitido.",
     // Sesion de login.rs (QR, LIVE Studio, ventana nativa)
@@ -7002,10 +9938,8 @@
     qr_denied: () => "La autorización del código QR fue cancelada en el teléfono.",
     cancelled: () => "Se canceló el inicio de sesión por QR.",
     no_qr_session: () => "No hay un código QR activo. Genera uno primero.",
-    no_session_cookies: () =>
-      "TikTok no devolvió la cookie de sesión. Prueba el método del navegador.",
-    studio_not_found: () =>
-      "No se encontró ninguna sesión de TikTok LIVE Studio en las carpetas habituales.",
+    no_session_cookies: () => "TikTok no devolvió la cookie de sesión. Prueba el método del navegador.",
+    studio_not_found: () => "No se encontró ninguna sesión de TikTok LIVE Studio en las carpetas habituales.",
     studio_locked: () =>
       "El archivo de sesión de LIVE Studio está en uso. Cierra TikTok LIVE Studio e inténtalo de nuevo.",
     studio_encrypted: () =>
@@ -7014,12 +9948,13 @@
     browser_window: () => "No se pudo abrir la ventana de inicio de sesión de TikTok.",
     browser_closed: () => "La ventana de inicio de sesión se cerró sin completar la sesión.",
     browser_timeout: () => "La ventana de inicio de sesión expiró sin una sesión activa.",
-    file_write: (s) => `No se pudo guardar la sesión${s.path ? ` en ${clipText(s.path, 80)}` : ""}.`,
+    file_write: () => "No se pudo guardar la sesión en el almacenamiento local.",
     no_app_data_dir: () => "No se pudo resolver la carpeta de datos de la aplicación.",
   };
 
   const GOLIVE_TOP_MESSAGES = {
     already_active: "Ya hay una transmisión de TikTok activa en este servidor.",
+    transition_in_progress: "Ya hay una operación de TikTok en curso. Espera a que termine y vuelve a intentarlo.",
     no_active_room: "No hay una transmisión activa para actualizar en vivo.",
     auth: "Las cookies de TikTok no son válidas o han caducado.",
     room: "No se pudo abrir la sala en TikTok.",
@@ -7054,14 +9989,608 @@
     if (sourceKind && GOLIVE_SOURCE_MESSAGES[sourceKind]) return GOLIVE_SOURCE_MESSAGES[sourceKind](source);
     if (kind && GOLIVE_TOP_MESSAGES[kind]) return GOLIVE_TOP_MESSAGES[kind];
     if (kind) return `La operación falló (${clipText(kind, 40)}).`;
-    return errorMessage(err);
+    return "Ocurrió un error inesperado en la operación de TikTok.";
   }
 
   function goliveInvoke(command, args) {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri) {
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri) {
       return Promise.reject(new Error("RTMP TikTok solo está disponible en la aplicación de escritorio."));
     }
-    return window.__tikliveTauri.invoke(command, args);
+    return window.__afklivedeskTauri.invoke(command, args);
+  }
+
+  function goliveFieldNote(nodeId, text, isError) {
+    const node = $(nodeId);
+    if (!node) return;
+    node.textContent = text;
+    node.classList.toggle("is-error", Boolean(isError));
+    node.classList.toggle("is-live", Boolean(text));
+  }
+
+  function goliveCurrentCookiesPath() {
+    const input = $("golive-cookies");
+    const typed = ((input && input.value) || "").trim();
+    return typed || goliveReadPath();
+  }
+
+  function goliveCurrentRegion() {
+    const regionSel = $("golive-region");
+    return ((regionSel && regionSel.value) || "").trim();
+  }
+
+  function goliveSelectedGameId() {
+    const hidden = $("golive-game");
+    const direct = ((hidden && hidden.value) || "").trim();
+    if (/^[1-9]\d{0,15}$/.test(direct)) return Number(direct);
+    const search = $("golive-game-search");
+    const typed = ((search && search.value) || "").trim();
+    const manual = /^[1-9]\d{0,15}$/.test(typed) ? typed : "";
+    if (manual) {
+      const id = Number(manual);
+      goliveState.gameId = id;
+      goliveState.gameName = "";
+      return id;
+    }
+    return null;
+  }
+
+  function goliveCloseGameMenu() {
+    const menu = $("golive-game-menu");
+    const search = $("golive-game-search");
+    if (menu) {
+      menu.hidden = true;
+      menu.replaceChildren();
+    }
+    if (search) {
+      search.setAttribute("aria-expanded", "false");
+      search.removeAttribute("aria-activedescendant");
+    }
+    goliveState.gameActiveIndex = -1;
+  }
+
+  function goliveUpdateActiveGameOption() {
+    const menu = $("golive-game-menu");
+    const search = $("golive-game-search");
+    if (!menu) return;
+    const buttons = [...menu.querySelectorAll(".golive-combobox-option")];
+    buttons.forEach((button, index) => {
+      const active = index === goliveState.gameActiveIndex;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+      if (active) {
+        if (button.id) search?.setAttribute("aria-activedescendant", button.id);
+        button.scrollIntoView?.({ block: "nearest" });
+      }
+    });
+    if (goliveState.gameActiveIndex < 0) search?.removeAttribute("aria-activedescendant");
+  }
+
+  function goliveRenderGameMenu(games) {
+    const menu = $("golive-game-menu");
+    const search = $("golive-game-search");
+    if (!menu) return;
+    menu.replaceChildren();
+    goliveState.gameActiveIndex = -1;
+    if (!games.length) {
+      menu.hidden = true;
+      search?.setAttribute("aria-expanded", "false");
+      search?.removeAttribute("aria-activedescendant");
+      return;
+    }
+    games.forEach((game, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "golive-combobox-option";
+      button.id = `golive-game-opt-${index}`;
+      button.dataset.index = String(index);
+      button.setAttribute("role", "option");
+      button.setAttribute("aria-selected", "false");
+      const name = document.createElement("span");
+      name.textContent = game.name;
+      const id = document.createElement("span");
+      id.className = "golive-combobox-option-id";
+      id.textContent = String(game.id);
+      button.append(name, id);
+      menu.append(button);
+    });
+    menu.hidden = false;
+    search?.setAttribute("aria-expanded", "true");
+  }
+
+  function goliveRenderGameRecs(games) {
+    const host = $("golive-game-recs");
+    if (!host) return;
+    host.replaceChildren();
+    if (!games.length) {
+      host.hidden = true;
+      return;
+    }
+    games.forEach((game) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "golive-game-chip";
+      button.textContent = game.name;
+      button.title = `game_tag_id ${game.id}`;
+      button.addEventListener("click", () => goliveChooseGame(game));
+      host.appendChild(button);
+    });
+    host.hidden = false;
+  }
+
+  function goliveChooseGame(game) {
+    if (!game) return;
+    const id = Number(game.id);
+    if (!Number.isInteger(id) || id < 1) return;
+    goliveState.gameId = id;
+    goliveState.gameName = String(game.name || "");
+    const hidden = $("golive-game");
+    if (hidden) hidden.value = String(id);
+    const search = $("golive-game-search");
+    if (search) {
+      search.value = goliveState.gameName || String(id);
+      search.removeAttribute("aria-activedescendant");
+    }
+    goliveCloseGameMenu();
+    goliveFieldNote(
+      "golive-game-status",
+      `Juego seleccionado: ${goliveState.gameName || "ID " + id} (game_tag_id ${id}).`,
+      false,
+    );
+  }
+
+  function goliveSetManualGameInput() {
+    const search = $("golive-game-search");
+    const hidden = $("golive-game");
+    const raw = ((search && search.value) || "").trim();
+    const numeric = /^[1-9]\d{0,15}$/.test(raw);
+    if (hidden) hidden.value = numeric ? raw : "";
+    if (numeric) {
+      goliveState.gameId = Number(raw);
+      goliveState.gameName = "";
+    } else {
+      goliveState.gameId = null;
+      goliveState.gameName = "";
+    }
+    return raw;
+  }
+
+  async function goliveSearchGames(query) {
+    const seq = ++goliveState.gameSearchSeq;
+    goliveState.gameResults = [];
+    goliveCloseGameMenu();
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri) {
+      goliveFieldNote(
+        "golive-game-status",
+        "La búsqueda en vivo solo está disponible en la app de escritorio; escribe el ID numérico manualmente.",
+        false,
+      );
+      return;
+    }
+    const path = goliveCurrentCookiesPath();
+    if (!path) {
+      goliveFieldNote(
+        "golive-game-status",
+        "Indica la ruta de cookies.json para buscar juegos; puedes escribir el ID numérico manualmente.",
+        false,
+      );
+      return;
+    }
+    goliveFieldNote(
+      "golive-game-status",
+      query ? "Buscando juegos en TikTok..." : "Cargando recomendaciones de TikTok...",
+      false,
+    );
+    try {
+      const region = goliveCurrentRegion();
+      const response = await goliveInvoke("tiktok_search_games", {
+        cookiesPath: path,
+        query: query,
+        ...(region ? { region: region } : {}),
+      });
+      if (seq !== goliveState.gameSearchSeq) return;
+      const games = Array.isArray(response && response.games) ? response.games : [];
+      goliveState.gameResults = games;
+      const note = response && response.message ? ` ${clipText(String(response.message), 160)}` : "";
+      if (!games.length) {
+        goliveCloseGameMenu();
+        goliveFieldNote(
+          "golive-game-status",
+          query
+            ? `Sin coincidencias para «${clipText(query, 60)}».${note} Puedes escribir el game_tag_id manualmente.`
+            : `TikTok no devolvió recomendaciones.${note}`,
+          false,
+        );
+        return;
+      }
+      goliveFieldNote(
+        "golive-game-status",
+        `${games.length} juego(s) encontrado(s). Usa las flechas y Enter o haz clic en una sugerencia.${note}`,
+        false,
+      );
+      const visible = games.slice(0, 30);
+      goliveRenderGameMenu(visible);
+      goliveRenderGameRecs(visible.slice(0, 8));
+    } catch (err) {
+      if (seq !== goliveState.gameSearchSeq) return;
+      goliveCloseGameMenu();
+      goliveFieldNote(
+        "golive-game-status",
+        `No se pudo buscar en TikTok: ${describeGoLiveError(err)} Puedes escribir el game_tag_id manualmente.`,
+        true,
+      );
+    }
+  }
+
+  function goliveHandleGameInput() {
+    const raw = goliveSetManualGameInput();
+    if (goliveState.gameSearchTimer) clearTimeout(goliveState.gameSearchTimer);
+    goliveState.gameSearchTimer = null;
+    if (raw.length < 2) {
+      if (/^[1-9]\d*$/.test(raw)) {
+        goliveState.gameSearchSeq++;
+        goliveCloseGameMenu();
+        goliveFieldNote("golive-game-status", `ID manual: ${raw} (sin nombre verificado).`, false);
+        return;
+      }
+      goliveState.gameSearchTimer = setTimeout(() => {
+        goliveState.gameSearchTimer = null;
+        void goliveSearchGames("");
+      }, 120);
+      return;
+    }
+    if (/^[1-9]\d*$/.test(raw)) {
+      goliveFieldNote(
+        "golive-game-status",
+        `ID manual: ${raw}. También puedes elegir una sugerencia de la lista.`,
+        false,
+      );
+    }
+    goliveState.gameSearchTimer = setTimeout(() => {
+      goliveState.gameSearchTimer = null;
+      void goliveSearchGames(raw);
+    }, 280);
+  }
+
+  function goliveHandleGameKeydown(event) {
+    const menu = $("golive-game-menu");
+    const open = menu && !menu.hidden;
+    const count = goliveState.gameResults.length;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!open || !count) return;
+      event.preventDefault();
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      const current = goliveState.gameActiveIndex;
+      const next = current < 0 ? (delta > 0 ? 0 : count - 1) : (current + delta + count) % count;
+      goliveState.gameActiveIndex = next;
+      goliveUpdateActiveGameOption();
+      return;
+    }
+    if (event.key === "Enter") {
+      if (open && goliveState.gameActiveIndex >= 0 && goliveState.gameResults[goliveState.gameActiveIndex]) {
+        event.preventDefault();
+        goliveChooseGame(goliveState.gameResults[goliveState.gameActiveIndex]);
+      }
+      return;
+    }
+    if (event.key === "Escape" && open) {
+      event.preventDefault();
+      goliveCloseGameMenu();
+    }
+  }
+
+  function goliveBuildCategoryItems(topics, fromTikTok) {
+    if (fromTikTok) {
+      const live = [];
+      for (const topic of topics) {
+        if (!topic || typeof topic !== "object") continue;
+        const hashtagId = String(topic.hashtagId || topic.hashtag_id || "").trim();
+        const name = clipText(String(topic.name || ""), 120);
+        if (!/^[1-9]\d{0,11}$/.test(hashtagId) || !name) continue;
+        if (live.some((item) => item.hashtagId === hashtagId)) continue;
+        live.push({
+          name,
+          hashtagId,
+          categoryId: GOLIVE_TOPIC_CATEGORY_IDS[hashtagId] || null,
+          source: "tiktok",
+        });
+      }
+      return live.sort((a, b) => a.name.localeCompare(b.name, "es"));
+    }
+    const items = GOLIVE_LOCAL_CATEGORIES.map((category) => ({
+      ...category,
+      hashtagId: "",
+      source: "local",
+    }));
+    for (const topic of GOLIVE_LOCAL_TOPICS) {
+      const categoryId = GOLIVE_TOPIC_CATEGORY_IDS[topic.hashtagId] || null;
+      const existing = categoryId ? items.find((item) => item.categoryId === categoryId) : null;
+      if (existing && !existing.hashtagId) {
+        existing.hashtagId = topic.hashtagId;
+      } else {
+        items.push({ ...topic, categoryId, source: "local" });
+      }
+    }
+    for (const topic of topics) {
+      if (!topic || typeof topic !== "object") continue;
+      const hashtagId = String(topic.hashtagId || topic.hashtag_id || "").trim();
+      const name = clipText(String(topic.name || ""), 120);
+      if (!/^[1-9]\d{0,11}$/.test(hashtagId) || !name) continue;
+      const existing = items.find((item) => item.hashtagId === hashtagId);
+      if (existing) {
+        existing.name = name;
+        existing.source = "tiktok";
+      } else {
+        items.push({
+          name,
+          hashtagId,
+          categoryId: GOLIVE_TOPIC_CATEGORY_IDS[hashtagId] || null,
+          source: "tiktok",
+        });
+      }
+    }
+    return items.sort((a, b) => a.name.localeCompare(b.name, "es"));
+  }
+
+  function goliveSetCategoryCatalog(topics, fromTikTok) {
+    const previous = goliveState.selectedCategory;
+    goliveState.categoryItems = goliveBuildCategoryItems(topics, fromTikTok === true);
+    goliveState.selectedCategory =
+      previous &&
+      goliveState.categoryItems.find(
+        (item) => item.categoryId === previous.categoryId && item.hashtagId === previous.hashtagId,
+      );
+    const search = $("golive-category-search");
+    const categoryId = $("golive-category");
+    const topicId = $("golive-topic");
+    if (search) {
+      if (goliveState.selectedCategory) search.value = goliveState.selectedCategory.name;
+      else if (previous) search.value = "";
+    }
+    if (categoryId)
+      categoryId.value = goliveState.selectedCategory?.categoryId
+        ? String(goliveState.selectedCategory.categoryId)
+        : "";
+    if (topicId) topicId.value = goliveState.selectedCategory?.hashtagId || "";
+  }
+
+  function goliveSetCategorySource(source) {
+    const badge = $("golive-topic-source");
+    if (!badge) return;
+    const fromTikTok = source === "live" || source === "cache" || source === "stale";
+    badge.textContent = fromTikTok ? "Catálogo de TikTok" : "Respaldo local";
+    badge.dataset.source = fromTikTok ? "tiktok" : "local";
+    badge.title =
+      source === "stale"
+        ? "Se muestra la última copia de TikTok disponible."
+        : fromTikTok
+          ? "Temas oficiales de TikTok."
+          : "Respaldo local mientras TikTok no entrega su catálogo.";
+  }
+
+  function goliveCloseCategoryMenu() {
+    const menu = $("golive-category-menu");
+    const search = $("golive-category-search");
+    if (menu) {
+      menu.hidden = true;
+      menu.replaceChildren();
+    }
+    if (search) {
+      search.setAttribute("aria-expanded", "false");
+      search.removeAttribute("aria-activedescendant");
+    }
+    goliveState.categoryActiveIndex = -1;
+    goliveState.categoryResults = [];
+  }
+
+  function goliveRenderCategoryMenu(query) {
+    const menu = $("golive-category-menu");
+    const search = $("golive-category-search");
+    if (!menu || !search) return;
+    const terms = String(query || "")
+      .trim()
+      .toLocaleLowerCase("es")
+      .split(/\s+/)
+      .filter(Boolean);
+    const matches = goliveState.categoryItems
+      .filter((item) => {
+        const searchable = `${item.name} ${item.categoryId || ""} ${item.hashtagId || ""}`.toLocaleLowerCase(
+          "es",
+        );
+        return terms.every((term) => searchable.includes(term));
+      })
+      .slice(0, 40);
+    goliveState.categoryResults = matches;
+    goliveState.categoryActiveIndex = -1;
+    menu.replaceChildren();
+    if (!matches.length) {
+      const empty = document.createElement("div");
+      empty.className = "form-note";
+      empty.textContent = "No hay categorías que coincidan.";
+      menu.appendChild(empty);
+    } else {
+      matches.forEach((item, index) => {
+        const option = document.createElement("button");
+        option.id = `golive-category-option-${index}`;
+        option.className = "golive-combobox-option";
+        option.type = "button";
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", String(Boolean(
+          goliveState.selectedCategory &&
+            goliveState.selectedCategory.categoryId === item.categoryId &&
+            goliveState.selectedCategory.hashtagId === item.hashtagId,
+        )));
+        option.dataset.index = String(index);
+        const label = document.createElement("span");
+        label.textContent = item.name;
+        const ids = document.createElement("span");
+        ids.className = "golive-combobox-option-id";
+        ids.textContent = [
+          item.categoryId ? `cat. ${item.categoryId}` : "",
+          item.hashtagId ? `tema ${item.hashtagId}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        option.append(label, ids);
+        menu.appendChild(option);
+      });
+    }
+    menu.hidden = false;
+    search.setAttribute("aria-expanded", "true");
+    search.removeAttribute("aria-activedescendant");
+  }
+
+  function goliveChooseCategory(item) {
+    if (!item) return;
+    goliveState.selectedCategory = item;
+    const search = $("golive-category-search");
+    const categoryId = $("golive-category");
+    const topicId = $("golive-topic");
+    if (search) search.value = item.name;
+    if (categoryId) categoryId.value = item.categoryId ? String(item.categoryId) : "";
+    if (topicId) topicId.value = item.hashtagId || "";
+    goliveCloseCategoryMenu();
+  }
+
+  function goliveHandleCategoryInput(event) {
+    goliveState.selectedCategory = null;
+    const categoryId = $("golive-category");
+    const topicId = $("golive-topic");
+    if (categoryId) categoryId.value = "";
+    if (topicId) topicId.value = "";
+    goliveRenderCategoryMenu(event.currentTarget.value);
+  }
+
+  function goliveSetActiveCategory(index) {
+    const menu = $("golive-category-menu");
+    const search = $("golive-category-search");
+    if (!menu || !search) return;
+    goliveState.categoryActiveIndex = index;
+    search.setAttribute("aria-activedescendant", `golive-category-option-${index}`);
+    menu.querySelectorAll("[data-index]").forEach((option, optionIndex) => {
+      option.classList.toggle("is-active", optionIndex === index);
+    });
+    const activeOption = menu.querySelector(`[data-index="${index}"]`);
+    if (activeOption) activeOption.scrollIntoView({ block: "nearest" });
+  }
+
+  function goliveHandleCategoryKeydown(event) {
+    const menu = $("golive-category-menu");
+    const open = menu && !menu.hidden;
+    const count = goliveState.categoryResults.length;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!open || !count) {
+        event.preventDefault();
+        goliveRenderCategoryMenu($("golive-category-search").value);
+        if (goliveState.categoryResults.length) {
+          goliveSetActiveCategory(event.key === "ArrowDown" ? 0 : goliveState.categoryResults.length - 1);
+        }
+        return;
+      }
+      event.preventDefault();
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      const current = goliveState.categoryActiveIndex;
+      const next = current < 0 ? (delta > 0 ? 0 : count - 1) : (current + delta + count) % count;
+      goliveSetActiveCategory(next);
+      return;
+    }
+    if (event.key === "Enter" && open && goliveState.categoryActiveIndex >= 0) {
+      event.preventDefault();
+      goliveChooseCategory(goliveState.categoryResults[goliveState.categoryActiveIndex]);
+      return;
+    }
+    if (event.key === "Escape" && open) {
+      event.preventDefault();
+      goliveCloseCategoryMenu();
+    }
+  }
+
+  async function goliveLoadTopics(forceRefresh) {
+    if (!$("golive-category-search")) return;
+    const sequence = ++goliveState.topicsLoadSeq;
+    const refreshButton = $("golive-topic-refresh");
+    if (!goliveState.categoryItems.length) {
+      goliveSetCategoryCatalog(GOLIVE_LOCAL_TOPICS, false);
+      goliveSetCategorySource("fallback");
+    }
+    const path = goliveCurrentCookiesPath();
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri || !path) {
+      if (sequence !== goliveState.topicsLoadSeq) return;
+      if (refreshButton) {
+        refreshButton.disabled = false;
+        refreshButton.textContent = "Actualizar catálogo";
+      }
+      goliveSetCategoryCatalog(GOLIVE_LOCAL_TOPICS, false);
+      goliveState.topicsSource = "fallback";
+      goliveSetCategorySource("fallback");
+      goliveFieldNote(
+        "golive-topic-status",
+        path
+          ? "El catálogo de TikTok solo se consulta en la app de escritorio."
+          : "Inicia sesión para consultar el catálogo de TikTok.",
+        false,
+      );
+      return;
+    }
+    if (refreshButton) {
+      refreshButton.disabled = true;
+      refreshButton.textContent = "Consultando…";
+    }
+    goliveFieldNote(
+      "golive-topic-status",
+      forceRefresh ? "Actualizando el catálogo de TikTok…" : "Consultando el catálogo de TikTok…",
+      false,
+    );
+    try {
+      const region = goliveCurrentRegion();
+      const response = await goliveInvoke("tiktok_room_topics", {
+        cookiesPath: path,
+        ...(region ? { region: region } : {}),
+        ...(forceRefresh ? { refresh: true } : {}),
+      });
+      if (sequence !== goliveState.topicsLoadSeq) return;
+      const topics = Array.isArray(response && response.topics) ? response.topics : [];
+      const source = String((response && response.source) || "fallback");
+      const fromTikTok = source === "live" || source === "cache" || source === "stale";
+      goliveSetCategoryCatalog(
+        fromTikTok && topics.length ? topics : GOLIVE_LOCAL_TOPICS,
+        fromTikTok && topics.length > 0,
+      );
+      goliveState.topicsLoaded = fromTikTok && topics.length > 0;
+      goliveState.topicsSource = fromTikTok && topics.length ? source : "fallback";
+      goliveSetCategorySource(goliveState.topicsSource);
+      const message = response && response.message ? clipText(String(response.message), 180) : "";
+      if (message) {
+        goliveFieldNote("golive-topic-status", message, false);
+      } else if (fromTikTok && topics.length) {
+        goliveFieldNote(
+          "golive-topic-status",
+          `${topics.length} temas del catálogo de TikTok.`,
+          false,
+        );
+      } else {
+        goliveFieldNote(
+          "golive-topic-status",
+          "TikTok no entregó temas; se muestran las categorías y temas locales.",
+          false,
+        );
+      }
+    } catch {
+      if (sequence !== goliveState.topicsLoadSeq) return;
+      goliveSetCategoryCatalog(GOLIVE_LOCAL_TOPICS, false);
+      goliveState.topicsLoaded = false;
+      goliveState.topicsSource = "fallback";
+      goliveSetCategorySource("fallback");
+      goliveFieldNote(
+        "golive-topic-status",
+        "No se pudo consultar TikTok. Se mantienen las categorías y temas locales; puedes volver a intentar.",
+        true,
+      );
+    } finally {
+      if (sequence === goliveState.topicsLoadSeq && refreshButton) {
+        refreshButton.disabled = false;
+        refreshButton.textContent = "Actualizar catálogo";
+      }
+    }
   }
 
   function goliveSetStatus(stateKey, text) {
@@ -7089,7 +10618,11 @@
     if (chipGo) chipGo.classList.toggle("is-off", !caps.canGoLive);
     if (capDot) capDot.dataset.state = caps.canGoLive ? "live" : "error";
     const chipMulti = $("golive-chip-multi");
-    if (chipMulti) chipMulti.hidden = !caps.allowMultiStream;
+    if (chipMulti) {
+      // The scene=1 probe (parity con TikTokStreamKeyGenerator) can unlock the badge even
+      // when the plain create_info flag stayed false; an explicit false never hides it.
+      chipMulti.hidden = !caps.allowMultiStream && caps.allowMultiStreamScene !== true;
+    }
     const chipRaw = $("golive-chip-raw");
     if (chipRaw) {
       const raw = caps.rawStatus === null || caps.rawStatus === undefined ? "" : String(caps.rawStatus);
@@ -7122,6 +10655,12 @@
 
   // Diagnóstico del puente: por qué una acción está bloqueada. El comando solo
   // devuelve nombres y estados, nunca valores de cookies, tokens ni claves RTMP.
+  function goliveFfmpegStatus(d) {
+    if (!d) return "";
+    if (typeof d.ffmpegStatus === "string") return d.ffmpegStatus;
+    return d.ffmpeg ? "found" : "missing";
+  }
+
   function goliveRenderDiagnostics() {
     const box = $("golive-diagnostics");
     if (!box) return;
@@ -7135,15 +10674,11 @@
     const signer = d.signer && typeof d.signer === "object" ? d.signer : {};
     const signerLabels = { ready: "presente", missing: "ausente", unreadable: "ilegible" };
     const facts = [];
-    facts.push(`Archivo de cookies: ${clipText(cookies.path || "sin ruta", 90)}${cookies.exists ? "" : " (no existe)"}.`);
+    facts.push(`Archivo de cookies: cookies.json${cookies.exists ? "" : " (no existe)"}.`);
     if (cookies.failure) {
       facts.push(`Sesión: ${clipText(String(cookies.failure), 60)}.`);
     } else {
-      facts.push(
-        `Sesión: ${clipText(cookies.sessionMarker || "sin cookie de sesión", 40)}${
-          cookies.cookieCount ? ` (${cookies.cookieCount} cookies de TikTok)` : ""
-        }.`,
-      );
+      facts.push(`Sesión: ${clipText(cookies.sessionMarker || "sin cookie de sesión", 40)}.`);
     }
     facts.push(
       signer.state === "ready"
@@ -7153,15 +10688,77 @@
           )} KB).`
         : `SDK de firmado: ${signerLabels[String(signer.state)] || clipText(signer.state || "desconocido", 30)}.`,
     );
-    facts.push(`ffmpeg para el relé: ${d.ffmpeg ? clipText(d.ffmpeg, 70) : "no encontrado"}.`);
-    if (Array.isArray(d.dualPorts) && d.dualPorts.length) facts.push(`Puertos del relé: ${d.dualPorts.join(" / ")}.`);
-    if (d.activeRoomId) facts.push(`Sala registrada por la aplicación: ${clipText(d.activeRoomId, 24)}.`);
+    const ffmpegStatus = goliveFfmpegStatus(d);
+    if (ffmpegStatus === "found") {
+      facts.push(
+        `ffmpeg para el relé: encontrado${d.ffmpeg ? ` (origen: ${clipText(String(d.ffmpeg), 70)})` : ""}.`,
+      );
+      if (d.ffmpegPath) {
+        facts.push(`Ruta de ffmpeg: ${clipText(String(d.ffmpegPath), 160)}.`);
+      }
+    } else {
+      facts.push(
+        `ffmpeg para el relé: ${ffmpegStatus === "invalid" ? "binario inválido" : "no encontrado"}.`,
+      );
+      if (d.ffmpegError) facts.push(`Detalle: ${clipText(String(d.ffmpegError), 180)}.`);
+      if (d.ffmpegPath) facts.push(`Ruta descartada: ${clipText(String(d.ffmpegPath), 160)}.`);
+      facts.push(
+        "Recuperación: vuelve a extraer o coloca un ffmpeg.exe PE/x64 válido junto a la aplicación o en %LOCALAPPDATA%\\AFK LiveDesk; si está en otra carpeta, define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
+      );
+    }
+    facts.push(`WebView2: ${d.webview2 ? "instalado" : "faltante"}.`);
+    facts.push(`Visual C++ Redistributable x64: ${d.vcRedistX64 ? "instalado" : "faltante"}.`);
+    if (Array.isArray(d.dualPorts) && d.dualPorts.length)
+      facts.push(`Puertos del relé: ${d.dualPorts.join(" / ")}.`);
+    const relays = d.relays && typeof d.relays === "object" ? d.relays : null;
+    if (relays) {
+      const expectsPortrait = Boolean(
+        (goliveState.session && goliveState.session.isDual) || relays.portraitFailure,
+      );
+      if (relays.landscapeFailure) {
+        facts.push(`Relé horizontal: ${goliveRelayFailureDetail(relays.landscapeFailure)}`);
+      } else if (relays.landscapeActive) {
+        facts.push("Relé horizontal: escuchando.");
+      } else if (d.activeRoomId && !d.closePending) {
+        facts.push("Relé horizontal: inactivo.");
+      }
+      if (relays.portraitFailure) {
+        facts.push(`Relé vertical: ${goliveRelayFailureDetail(relays.portraitFailure)}`);
+      } else if (relays.portraitActive) {
+        facts.push("Relé vertical: escuchando.");
+      } else if (d.activeRoomId && !d.closePending && expectsPortrait) {
+        facts.push("Relé vertical: inactivo.");
+      }
+    }
+    if (d.activeRoomId) {
+      facts.push(`Sala registrada por la aplicación: ${clipText(d.activeRoomId, 24)}.`);
+      if (d.closePending) {
+        facts.push("Cierre de la sala: pendiente; pulsa Detener para reintentar.");
+        facts.push("Latido de la sala: detenido mientras el cierre está pendiente.");
+      } else if (d.heartbeatAlive === true) {
+        facts.push("Latido de la sala: activo.");
+      } else if (d.heartbeatAlive === false) {
+        facts.push("Latido de la sala: agotado o fallido; TikTok pudo haber cerrado el directo.");
+      }
+    }
     facts.forEach((fact) => box.appendChild(el("p", "golive-diagnostic-line", fact)));
+    if (ffmpegStatus !== "found") {
+      const copy = el(
+        "button",
+        "btn btn-small golive-diagnostic-action",
+        "Copiar variable de ffmpeg",
+      );
+      copy.type = "button";
+      copy.addEventListener("click", () =>
+        goliveCopy(GOLIVE_FFMPEG_ENV_EXAMPLE, "AFKLIVEDESK_FFMPEG_PATH"),
+      );
+      box.appendChild(copy);
+    }
     box.hidden = false;
   }
 
   async function goliveDiagnose(path) {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri) return;
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri) return;
     try {
       goliveState.diagnostics = await goliveInvoke("tiktok_golive_diagnostics", {
         cookiesPath: path || "",
@@ -7171,6 +10768,111 @@
       goliveState.diagnostics = null;
     }
     goliveRenderDiagnostics();
+  }
+
+  // "streaming" era solo un espejo local: si TikTok cerraba la sala vacía (OBS nunca empujó)
+  // o el heartbeat desistía, la UI seguía mostrando "En directo" con relés muertos. Este
+  // sondeo reconcilia el flag contra la verdad viva que reporta el puente: sala activa + relés.
+  const GOLIVE_POLL_MS = 5000;
+  function goliveRelayFailureDetail(failure) {
+    const f = failure && typeof failure === "object" ? failure : null;
+    const code =
+      f && f.exitCode !== undefined && f.exitCode !== null && Number.isFinite(Number(f.exitCode))
+        ? `, código ${Number(f.exitCode)}`
+        : "";
+    const detail = f && f.detail ? `: ${clipText(String(f.detail), 140)}` : "";
+    return `detenido${code}${detail}.`;
+  }
+
+  function goliveRelayStoppedLabel(kind, failure) {
+    return `Relé ${kind} ${goliveRelayFailureDetail(failure)}`;
+  }
+
+  function goliveRelayHealth() {
+    const relays = goliveState.diagnostics && goliveState.diagnostics.relays;
+    if (!relays) return { known: false, degraded: false, detail: "" };
+    const expectsPortrait = Boolean(
+      (goliveState.session && goliveState.session.isDual) || relays.portraitFailure,
+    );
+    const problems = [];
+    if (!relays.landscapeActive) {
+      problems.push(goliveRelayStoppedLabel("horizontal", relays.landscapeFailure));
+    }
+    if (expectsPortrait && !relays.portraitActive) {
+      problems.push(goliveRelayStoppedLabel("vertical", relays.portraitFailure));
+    }
+    return { known: true, degraded: problems.length > 0, detail: problems.join(" ") };
+  }
+
+  async function golivePollLiveState() {
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri || goliveState.busy) return;
+    const input = $("golive-cookies");
+    let diag = null;
+    try {
+      diag = await goliveInvoke("tiktok_golive_diagnostics", {
+        cookiesPath: input ? input.value.trim() : "",
+      });
+    } catch {
+      return; // El sidecar todavía no expone el comando: nada que reconciliar.
+    }
+    if (goliveState.busy) return;
+    goliveState.diagnostics = diag;
+    const roomAlive = Boolean(diag && diag.activeRoomId);
+    const closePending = Boolean(roomAlive && diag && diag.closePending);
+    const heartbeatLost = Boolean(
+      roomAlive && !closePending && diag && diag.heartbeatAlive === false,
+    );
+    const relayHealth = goliveRelayHealth();
+    // Cierre pendiente: los relés ya se detuvieron a propósito y el registro de sala se
+    // conserva para reintentar Detener, así que no es un relé degradado ni un latido roto.
+    const relayDegraded = roomAlive && !closePending && relayHealth.known && relayHealth.degraded;
+    const relayDetail = relayDegraded ? relayHealth.detail : "";
+    const wasStreaming = goliveState.streaming;
+    const changed =
+      roomAlive !== wasStreaming ||
+      closePending !== Boolean(goliveState.closePending) ||
+      heartbeatLost !== Boolean(goliveState.heartbeatLost) ||
+      relayDegraded !== Boolean(goliveState.relayDegraded) ||
+      relayDetail !== String(goliveState.relayDetail || "");
+    goliveState.closePending = closePending;
+    goliveState.heartbeatLost = heartbeatLost;
+    goliveState.relayDegraded = relayDegraded;
+    goliveState.relayDetail = relayDetail;
+    if (!changed) {
+      if (roomAlive) {
+        goliveRenderDiagnostics();
+        goliveRenderPorts();
+        goliveRenderGuide();
+        goliveRenderSession();
+      }
+      return;
+    }
+    goliveState.streaming = roomAlive;
+    if (roomAlive) {
+      if (closePending) {
+        goliveSetError(
+          "El cierre de la sala en TikTok quedó pendiente: los relés locales ya están detenidos. Pulsa Detener para reintentar el cierre o finaliza el DIRECTO desde TikTok o TikTok LIVE Studio.",
+        );
+      } else if (relayDegraded) {
+        goliveSetError(
+          `La sala sigue abierta en TikTok, pero los relés RTMP locales dejaron de funcionar.${relayDetail ? ` ${relayDetail}` : ""} Detén la transmisión y vuelve a iniciarla con OBS conectado.`,
+        );
+      } else if (heartbeatLost) {
+        goliveSetError(
+          "El latido de la sala se agotó o falló; TikTok pudo haber cerrado el directo. Pulsa Detener para reintentar el cierre y vuelve a iniciarla revisando OBS.",
+        );
+      } else if (!wasStreaming) {
+        goliveSetError("");
+      }
+      goliveRefresh();
+      return;
+    }
+    goliveState.session = null;
+    goliveSetError(
+      "La aplicación ya no tiene una sala activa: TikTok terminó el directo (el relé no recibió señal de " +
+        "OBS) o se detuvo desde otra parte. Revisa la guía de conexión con OBS y vuelve a iniciar.",
+    );
+    goliveRefresh();
   }
 
   // --- SDK local de firmado (webmssdk.js): origen real + refresco manual. ---
@@ -7197,7 +10899,7 @@
   }
 
   async function goliveRefreshSdk() {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri) return;
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri) return;
     try {
       goliveState.sdk = await goliveInvoke("tiktok_sdk_status", {});
     } catch {
@@ -7222,7 +10924,7 @@
   };
 
   async function goliveSdkSync() {
-    if (!IS_DESKTOP_APP || !window.__tikliveTauri || goliveState.sdkBusy) return;
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri || goliveState.sdkBusy) return;
     goliveState.sdkBusy = true;
     goliveState.sdkNote = "Actualizando SDK...";
     const btn = $("golive-sdk-sync");
@@ -7234,6 +10936,12 @@
         const kb = Math.max(1, Math.round(Number(r.bytes || 0) / 1024));
         const fp = clipText(String(r.fingerprint || "").slice(0, 10), 12);
         goliveState.sdkNote = `SDK actualizado desde ${clipText(r.urlHost || "TikTok", 40)} (${kb} KB, huella ${fp}).`;
+        const loginBtn = $("golive-sdk-login");
+        if (loginBtn) loginBtn.hidden = true;
+      } else if (r && r.warning) {
+        goliveState.sdkNote = `Aviso: ${r.warning} Puedes abrir el inicio de sesión o reintentar.`;
+        const loginBtn = $("golive-sdk-login");
+        if (loginBtn) loginBtn.hidden = false;
       } else {
         goliveState.sdkNote = "SDK ya al día: la caché local es reciente.";
       }
@@ -7241,11 +10949,11 @@
       const kind = err && typeof err === "object" ? String(err.kind || "network") : "network";
       // no_url now carries a concrete `detail` from Rust (window state, probe counts,
       // page scan), so the panel says why instead of repeating a generic sentence.
-      const detail =
-        err && typeof err === "object" && err.detail ? clipText(String(err.detail), 160) : "";
-      const base =
-        GOLIVE_SDK_SYNC_ERRORS[kind] || `No se pudo actualizar el SDK (${clipText(kind, 40)}).`;
-      goliveState.sdkNote = detail ? `${base} Detalle: ${detail}.` : base;
+      const base = GOLIVE_SDK_SYNC_ERRORS[kind] || `No se pudo actualizar el SDK (${clipText(kind, 40)}).`;
+      const detail = err && typeof err === "object" && err.detail ? clipText(String(err.detail), 180) : "";
+      goliveState.sdkNote = detail ? `${base} Detalle: ${detail}` : base;
+      const loginBtn = $("golive-sdk-login");
+      if (loginBtn && (kind === "no_url" || kind === "timeout")) loginBtn.hidden = false;
     } finally {
       goliveState.sdkBusy = false;
       if (btn) btn.disabled = false;
@@ -7254,17 +10962,253 @@
     void goliveDiagnose(goliveReadPath());
   }
 
+  // ---------- Go Live: panel de seguridad (lista eco de violaciones) ----------
+  // Adaptador de solo lectura de /webcast/eco/violation_list/: si la cuenta no expone la
+  // lista desde el cliente web, la tarjeta queda en estado de error explícito y no toca el
+  // resto del flujo. Solo se muestran textos sanitizados y fechas, nunca ids crudos ni URLs.
+  async function goliveSafetyRefresh() {
+    if (!IS_DESKTOP_APP || !window.__afklivedeskTauri || goliveState.safetyBusy) return;
+    const path = goliveReadPath();
+    if (!path) {
+      goliveState.safetyError = "Necesitas una sesión de TikTok (cookies.json) para consultar la seguridad.";
+      goliveRenderSafety();
+      return;
+    }
+    goliveState.safetyBusy = true;
+    goliveRenderSafety();
+    try {
+      goliveState.safety = await goliveInvoke("tiktok_safety_status", { cookiesPath: path });
+      goliveState.safetyError = "";
+      goliveState.safetyAt = Date.now();
+    } catch (err) {
+      goliveState.safety = null;
+      goliveState.safetyError = describeGoLiveError(err);
+    } finally {
+      goliveState.safetyBusy = false;
+      goliveRenderSafety();
+    }
+  }
+
+  function goliveFormatEpoch(seconds) {
+    const n = Number(seconds);
+    if (!Number.isFinite(n) || n <= 0) return "—";
+    return new Date(n * 1000).toLocaleString("es-MX", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  function goliveRenderSafety() {
+    const statusLine = $("golive-safety-status");
+    const table = $("golive-safety-table");
+    const button = $("golive-safety-refresh");
+    if (button) {
+      button.disabled = goliveState.safetyBusy || !goliveReadPath();
+      button.textContent = goliveState.safetyBusy ? "Consultando..." : "Consultar";
+    }
+    if (!statusLine || !table) return;
+    if (goliveState.safetyBusy) {
+      statusLine.textContent = "Consultando violaciones activas e históricas...";
+      table.hidden = true;
+      return;
+    }
+    if (goliveState.safetyError) {
+      statusLine.textContent = `No se pudo leer la lista de seguridad: ${clipText(goliveState.safetyError, 180)}`;
+      table.hidden = true;
+      return;
+    }
+    const s = goliveState.safety;
+    if (!s) {
+      statusLine.textContent = "Sin consultar todavía.";
+      table.hidden = true;
+      return;
+    }
+    const active = Number(s.activeCount || 0);
+    const history = Number(s.historyCount || 0);
+    const age = goliveState.safetyAt ? ` · hace ${timeAgo(goliveState.safetyAt)}` : "";
+    statusLine.textContent =
+      `${active} activa${active === 1 ? "" : "s"} · ${history} histórica${history === 1 ? "" : "s"}` +
+      `${s.isEea ? " · cuenta EEA" : ""}${age}.`;
+    const tbody = table.querySelector("tbody");
+    if (tbody) tbody.textContent = "";
+    const rows = Array.isArray(s.records) ? s.records.slice(0, 24) : [];
+    if (!rows.length) {
+      table.hidden = true;
+      return;
+    }
+    rows.forEach((r) => {
+      const tr = document.createElement("tr");
+      if (r && r.active) tr.dataset.active = "true";
+      const cells = [
+        r ? clipText(String(r.room || "—"), 40) : "—",
+        r ? clipText(String(r.violation || "—"), 60) : "—",
+        r ? clipText(String(r.reason || "—"), 60) : "—",
+        goliveFormatEpoch(r && r.startTime),
+        goliveFormatEpoch(r && r.endTime),
+      ];
+      cells.forEach((text) => {
+        const td = document.createElement("td");
+        td.textContent = text;
+        tr.appendChild(td);
+      });
+      if (tbody) tbody.appendChild(tr);
+    });
+    table.hidden = false;
+  }
+
+  // ---------- Go Live: guía guiada de configuración ----------
+  // Se pinta desde el estado ya existente (sesión → SDK → ffmpeg → elegibilidad → OBS →
+  // iniciar): cada paso pendiente enlaza con una acción que ya existe en la interfaz.
+  function goliveGuideSteps() {
+    const path = goliveReadPath();
+    const caps = goliveState.capabilities;
+    const diag = goliveState.diagnostics;
+    const sdkReport = goliveState.sdk;
+    const signer = sdkReport && sdkReport.signer ? sdkReport.signer : null;
+    const sdkReady = Boolean(signer && signer.state === "ready");
+    const steps = [];
+    steps.push({
+      state: path ? "ok" : "pend",
+      label: "Sesión de TikTok",
+      detail: path ? "Sesión lista." : "QR, LIVE Studio o la ventana de inicio de sesión.",
+      action: path ? "" : "session",
+      actionLabel: "Abrir acceso",
+    });
+    steps.push({
+      state: sdkReady ? "ok" : "pend",
+      label: "SDK de firmado",
+      detail: sdkReady
+        ? `Presente, origen: ${GOLIVE_SDK_ORIGINS[String((signer && signer.origin) || "")] || "local"}.`
+        : "Pulsa Actualizar SDK.",
+      action: sdkReady ? "" : "sdk",
+      actionLabel: "Actualizar SDK",
+    });
+    const ffmpegStatus = goliveFfmpegStatus(diag);
+    const ffmpegOk = ffmpegStatus === "found";
+    steps.push({
+      state: diag ? (ffmpegOk ? "ok" : "error") : "pend",
+      label: "ffmpeg",
+      detail: !diag
+        ? "Se comprueba solo."
+        : ffmpegOk
+          ? `Listo (${clipText(diag.ffmpeg || "local", 40)}).`
+          : ffmpegStatus === "invalid"
+            ? "El ffmpeg encontrado no es válido. Coloca un ffmpeg.exe x64 o define AFKLIVEDESK_FFMPEG_PATH."
+            : "Falta ffmpeg.exe x64. Colócalo junto a la app o define AFKLIVEDESK_FFMPEG_PATH.",
+      action: diag && !ffmpegOk ? "ffmpeg" : "",
+      actionLabel: diag && !ffmpegOk ? "Copiar variable" : "",
+    });
+    steps.push({
+      state: caps ? (caps.canGoLive ? "ok" : "error") : "pend",
+      label: "Elegibilidad",
+      detail: caps
+        ? caps.canGoLive
+          ? caps.allowMultiStreamScene === false
+            ? "Puede iniciar, sin doble formato."
+            : "La cuenta puede iniciar DIRECTO."
+          : `Bloqueada: ${goliveBlockedLabel(caps.blockedReason)}.`
+        : "Verifica la cuenta después de la sesión.",
+      action: caps && !caps.canGoLive ? "" : "check",
+      actionLabel: "Verificar",
+    });
+    const closePending = Boolean(goliveState.closePending);
+    const heartbeatLost = Boolean(goliveState.heartbeatLost);
+    steps.push({
+      state: goliveState.streaming && !closePending ? "ok" : "pend",
+      label: "Salidas de OBS",
+      detail: "19350 landscape y 19351 portrait. H.264 + AAC.",
+      action: "",
+      actionLabel: "",
+    });
+    const relayHealth = goliveRelayHealth();
+    steps.push({
+      state: closePending
+        ? "pend"
+        : goliveState.streaming
+          ? heartbeatLost || relayHealth.degraded
+            ? "error"
+            : "ok"
+          : "pend",
+      label: "Iniciar",
+      detail: closePending
+        ? "El cierre de la sala quedó pendiente. Pulsa Detener o ciérrala en TikTok."
+        : goliveState.streaming
+          ? (() => {
+              if (relayHealth.degraded) {
+                return "La sala está abierta, pero un relé local se detuvo. Detén y vuelve a iniciar.";
+              }
+              if (heartbeatLost) {
+                return "El latido de la sala falló. Pulsa Detener y vuelve a iniciar.";
+              }
+              return "Sala abierta y relés escuchando.";
+            })()
+          : "Con OBS listo, pulsa Iniciar transmisión.",
+      action: goliveState.streaming ? "" : "start",
+      actionLabel: "Iniciar",
+    });
+    return steps;
+  }
+
+  function goliveRenderGuide() {
+    const list = $("golive-guide");
+    if (!list) return;
+    list.textContent = "";
+    const steps = goliveGuideSteps();
+    const currentIndex = steps.findIndex((step) => step.state !== "ok");
+    const current = currentIndex >= 0 ? steps[currentIndex] : null;
+    steps.forEach((step, index) => {
+      const li = document.createElement("li");
+      li.className = "golive-guide-step";
+      li.dataset.state = step.state;
+      li.title = step.detail;
+      if (index === currentIndex) li.dataset.current = "true";
+      li.appendChild(el("span", "golive-guide-dot"));
+      li.lastChild.dataset.state = step.state;
+      const wrap = el("div", "golive-guide-body");
+      wrap.appendChild(el("strong", "", step.label));
+      li.appendChild(wrap);
+      list.appendChild(li);
+    });
+    const now = $("golive-guide-now");
+    if (now) now.textContent = current ? current.detail : "Listo para transmitir.";
+    const action = $("golive-guide-action");
+    if (action) {
+      if (current && current.action) {
+        action.hidden = false;
+        action.textContent = current.actionLabel;
+        action.dataset.goliveGuide = current.action;
+      } else {
+        action.hidden = true;
+        action.removeAttribute("data-golive-guide");
+      }
+    }
+  }
+
   function goliveRenderPorts() {
     const live = goliveState.streaming;
     const dual = Boolean(live && goliveState.session && goliveState.session.isDual);
+    // Los relés ffmpeg son la verdad: si el diagnóstico está disponible, el estado sale de él
+    // (hijos ya reaperados) y no del flag de streaming, que solo refleja la intención de la UI.
+    const relays = goliveState.diagnostics && goliveState.diagnostics.relays;
     const rows = [
-      ["landscape", live, "Horizontal"],
-      ["portrait", dual, "Vertical"],
+      ["landscape", relays ? Boolean(relays.landscapeActive) : live, "Horizontal"],
+      ["portrait", relays ? Boolean(relays.portraitActive) : dual, "Vertical"],
     ];
     rows.forEach((row) => {
       const stateText = document.querySelector(`[data-port-state="${row[0]}"]`);
       const dot = document.querySelector(`.status-dot[data-port="${row[0]}"]`);
-      if (stateText) stateText.textContent = row[1] ? "Escuchando" : "Inactivo";
+      const failure = relays && typeof relays === "object" ? relays[`${row[0]}Failure`] : null;
+      if (stateText) {
+        stateText.textContent = row[1] ? "Escuchando" : failure ? "Detenido" : "Inactivo";
+        if (failure && !row[1] && failure.detail) {
+          stateText.title = clipText(String(failure.detail), 140);
+        } else {
+          stateText.removeAttribute("title");
+        }
+      }
       if (dot) dot.dataset.state = row[1] ? "live" : "idle";
     });
   }
@@ -7296,25 +11240,46 @@
     if (stop) stop.disabled = busy || !streaming;
     const dual = $("golive-dual");
     if (dual) {
-      // El doble formato siempre está disponible: TikTok decide al crear la sala
-      // (data.multi_stream_url), así que la opción nunca se bloquea por create_info.
-      dual.disabled = busy || streaming;
+      // El doble formato siempre estaba disponible pre-creación (TikTok decide al crear la
+      // sala), salvo que la sonda game/basic/create_info?scene=1 —parity con
+      // TikTokStreamKeyGenerator— reporte allow_multi_stream explícitamente en false: entonces
+      // pedirlo solo crearía una sala horizontal huérfana de segunda señal, así que se apaga.
+      const scene = caps ? caps.allowMultiStreamScene : undefined;
+      if (scene === false && !streaming) goliveState.dual = false;
+      dual.disabled = busy || streaming || scene === false;
       dual.setAttribute("aria-checked", goliveState.dual ? "true" : "false");
       dual.classList.toggle("is-on", goliveState.dual);
+      const hint = $("golive-dual-hint");
+      if (hint) {
+        hint.textContent =
+          scene === false
+            ? "TikTok no habilitó el doble formato en esta cuenta. La sala se creará solo en horizontal."
+            : scene === true
+              ? "TikTok habilitó el doble formato: al crear la sala se pedirá también la señal vertical."
+              : "Pide la señal vertical al crear la sala. Si TikTok no la concede, sigue en horizontal.";
+      }
     }
+    const closePending = Boolean(goliveState.closePending);
+    const heartbeatLost = Boolean(goliveState.heartbeatLost);
+    const canUpdate = streaming && !closePending;
     const updateBtn = $("golive-update");
     if (updateBtn) {
-      updateBtn.hidden = !streaming;
-      updateBtn.disabled = busy || !streaming;
+      updateBtn.hidden = !canUpdate;
+      updateBtn.disabled = busy || !canUpdate;
     }
     const updateHint = $("golive-update-hint");
-    if (updateHint) updateHint.hidden = !streaming;
+    if (updateHint) updateHint.hidden = !canUpdate;
     goliveRenderChips();
     goliveRenderPorts();
     goliveRenderSession();
     goliveRenderDiagnostics();
+    goliveRenderGuide();
+    goliveRenderSafety();
     if (!busy) {
-      if (streaming) goliveSetStatus("live", "En directo");
+      if (streaming && closePending) goliveSetStatus("waiting", "Cierre pendiente");
+      else if (streaming && goliveState.relayDegraded) goliveSetStatus("error", "Relé detenido");
+      else if (streaming && heartbeatLost) goliveSetStatus("error", "Latido agotado");
+      else if (streaming) goliveSetStatus("live", "En directo");
       else if (caps && caps.canGoLive) goliveSetStatus("waiting", "Listo para iniciar");
       else if (caps) goliveSetStatus("error", "Cuenta no habilitada");
       else goliveSetStatus("idle", "Sin verificar");
@@ -7362,17 +11327,31 @@
       return;
     }
     goliveSavePath(path);
+    void goliveLoadTopics();
     goliveSetStatus("connecting", "Comprobando elegibilidad...");
-    const caps = await goliveInvoke("tiktok_check_eligibility", { cookiesPath: path });
+    const regionSel = $("golive-region");
+    const region = ((regionSel && regionSel.value) || "").trim();
+    const caps = await goliveInvoke("tiktok_check_eligibility", {
+      cookiesPath: path,
+      ...(region ? { region: region } : {}),
+    });
     goliveState.capabilities = {
       canGoLive: Boolean(caps && caps.canGoLive),
       allowMultiStream: Boolean(caps && caps.allowMultiStream),
+      // Tri-state: true/false solo cuando la sonda scene=1 respondió; null = sin datos.
+      allowMultiStreamScene:
+        caps && typeof caps.allowMultiStreamScene === "boolean" ? caps.allowMultiStreamScene : null,
       rawStatus: caps && caps.rawStatus !== undefined ? caps.rawStatus : null,
       blockedReason: caps && caps.blockedReason ? String(caps.blockedReason) : null,
     };
     if (!goliveState.capabilities.canGoLive) {
-      goliveSetError(`No se puede iniciar el DIRECTO: ${goliveBlockedLabel(goliveState.capabilities.blockedReason)}.`);
+      goliveSetError(
+        `No se puede iniciar el DIRECTO: ${goliveBlockedLabel(goliveState.capabilities.blockedReason)}.`,
+      );
       void goliveDiagnose(path);
+    } else {
+      // Cuenta apta: refresca también el panel de seguridad (violaciones activas/históricas).
+      void goliveSafetyRefresh();
     }
   }
 
@@ -7389,19 +11368,36 @@
       goliveSetError("El título de la transmisión es obligatorio.");
       return;
     }
-    const catSelect = $("golive-category");
-    const rawCat = ((catSelect && catSelect.value) || "").trim();
-    const categoryId = Number(rawCat);
-    if (!rawCat || !Number.isInteger(categoryId) || categoryId < 1) {
+    const category = goliveState.selectedCategory;
+    if (!category || (!category.categoryId && !category.hashtagId)) {
       goliveSetError("Selecciona una categoría para iniciar la transmisión.");
       return;
     }
     goliveSavePath(path);
-    const config = { title: title, dualLayout: goliveState.dual, categoryId: categoryId };
+    const config = { title: title, dualLayout: goliveState.dual };
+    if (category.categoryId) config.categoryId = category.categoryId;
+    if (category.hashtagId) config.topicId = category.hashtagId;
+    // TikTok receives only the existing room fields; category and topic ids come from this one selection.
+    const gameTagId = goliveSelectedGameId();
+    const gameSearchText = (($("golive-game-search") && $("golive-game-search").value) || "").trim();
+    if (gameTagId === null && gameSearchText) {
+      goliveSetError("Elige un juego de las sugerencias o escribe un game_tag_id numérico válido.");
+      return;
+    }
+    if (gameTagId !== null) config.gameTagId = gameTagId;
+    config.ageRestricted = $("golive-age")?.checked === true;
+    config.genReplay = $("golive-replay")?.checked === true;
+    const regionSel = $("golive-region");
+    const region = ((regionSel && regionSel.value) || "").trim();
+    if (region) config.region = region;
     goliveSetStatus("connecting", "Abriendo la sala en TikTok...");
     try {
       const session = await goliveInvoke("tiktok_start_stream", { cookiesPath: path, config: config });
       goliveState.streaming = true;
+      goliveState.closePending = false;
+      goliveState.heartbeatLost = false;
+      goliveState.relayDegraded = false;
+      goliveState.relayDetail = "";
       goliveState.session = session || null;
       if (goliveState.dual && session && session.isDual === false) {
         goliveSetError(
@@ -7423,6 +11419,12 @@
   }
 
   async function goliveUpdateLive() {
+    if (goliveState.closePending) {
+      goliveSetError(
+        "El cierre de la sala está pendiente. Pulsa Detener para reintentar el cierre o finaliza el DIRECTO desde TikTok.",
+      );
+      return;
+    }
     if (!goliveState.streaming) {
       goliveSetError("Inicia una transmisión para actualizar el título y la categoría en vivo.");
       return;
@@ -7433,22 +11435,35 @@
       goliveSetError("El título de la transmisión es obligatorio.");
       return;
     }
-    const catSelect = $("golive-category");
-    const rawCat = ((catSelect && catSelect.value) || "").trim();
-    const categoryId = Number(rawCat);
-    if (!rawCat || !Number.isInteger(categoryId) || categoryId < 1) {
+    const category = goliveState.selectedCategory;
+    if (!category || (!category.categoryId && !category.hashtagId)) {
       goliveSetError("Selecciona una categoría para actualizar la transmisión.");
       return;
     }
     goliveState.busy = true;
     goliveSetError("");
     goliveRefresh();
+    const payload = { title: title };
+    if (category.categoryId) payload.categoryId = category.categoryId;
+    // El ID de juego también se puede mover en vivo (room/update acepta game_tag_id).
+    const gameTagId = goliveSelectedGameId();
+    const gameSearchText = (($("golive-game-search") && $("golive-game-search").value) || "").trim();
+    if (gameTagId === null && gameSearchText) {
+      goliveState.busy = false;
+      goliveRefresh();
+      goliveSetError("Elige un juego de las sugerencias o escribe un game_tag_id numérico válido.");
+      return;
+    }
+    if (gameTagId !== null) payload.gameTagId = gameTagId;
     try {
-      await goliveInvoke("tiktok_update_stream", { title: title, categoryId: categoryId });
-      toast("Título y categoría actualizados en vivo.", "ok");
+      await goliveInvoke("tiktok_update_stream", payload);
+      const updated = ["el título"];
+      if (category.categoryId) updated.push("la categoría");
+      if (gameTagId !== null) updated.push("el juego");
+      toast(`${updated.join(", ")} ${updated.length === 1 ? "actualizado" : "actualizados"} en vivo.`, "ok");
     } catch (err) {
       goliveSetError(
-        `No se pudo actualizar el título y la categoría en vivo: ${describeGoLiveError(err)} La transmisión y los relés siguen activos.`,
+        `No se pudieron actualizar los datos en vivo: ${describeGoLiveError(err)} La transmisión y los relés siguen activos.`,
       );
       toast("No se pudo actualizar en vivo; el directo sigue activo.", "warn");
     } finally {
@@ -7459,20 +11474,37 @@
 
   async function goliveStop() {
     const result = await goliveInvoke("tiktok_stop_stream", {});
-    goliveState.streaming = false;
-    goliveState.session = null;
-    goliveState.capabilities = null;
     const stopped = result && typeof result.relaysStopped === "number" ? result.relaysStopped : 0;
-    if (result && result.roomId && result.roomFinished === false) {
+    const stillOpen = Boolean(result && result.roomId && result.roomFinished === false);
+    if (stillOpen) {
+      // El backend conserva el registro de sala para reintentar el cierre: la UI sigue
+      // en modo transmisión (Detener habilitado, Iniciar bloqueado) hasta confirmarlo.
+      goliveState.streaming = true;
+      goliveState.closePending = true;
+      goliveState.heartbeatLost = false;
+      goliveState.relayDegraded = false;
+      goliveState.relayDetail = "";
       const reason = result.finishReason ? ` (${clipText(String(result.finishReason), 200)})` : "";
       goliveSetError(
-        `El relé local se detuvo${stopped ? ` (procesos cerrados: ${stopped})` : ""}, pero TikTok no cerró la sala${reason}. Finaliza el DIRECTO desde TikTok o TikTok LIVE Studio.`,
+        `El relé local se detuvo${stopped ? ` (procesos cerrados: ${stopped})` : ""}, pero TikTok no cerró la sala${reason}. Pulsa Detener de nuevo para reintentar el cierre o finaliza el DIRECTO desde TikTok o TikTok LIVE Studio.`,
       );
-      toast("Relé detenido. La sala de TikTok quedó abierta.", "warn");
-    } else if (result && result.roomFinished) {
+      toast("Relé detenido. El cierre de la sala en TikTok quedó pendiente.", "warn");
+      return;
+    }
+    goliveState.streaming = false;
+    goliveState.closePending = false;
+    goliveState.heartbeatLost = false;
+    goliveState.relayDegraded = false;
+    goliveState.relayDetail = "";
+    goliveState.session = null;
+    goliveState.capabilities = null;
+    if (result && result.roomFinished) {
       toast("Transmisión detenida y sala cerrada en TikTok.", "ok");
     } else {
-      toast(stopped > 0 ? `Transmisión detenida. Relés cerrados: ${stopped}.` : "Transmisión detenida.", "ok");
+      toast(
+        stopped > 0 ? `Transmisión detenida. Relés cerrados: ${stopped}.` : "Transmisión detenida.",
+        "ok",
+      );
     }
   }
 
@@ -7499,16 +11531,17 @@
 
   function goliveCopy(text, label) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard
-        .writeText(text)
-        .then(() => goliveCopyDone(label), () => goliveCopyFallback(text, label));
+      navigator.clipboard.writeText(text).then(
+        () => goliveCopyDone(label),
+        () => goliveCopyFallback(text, label),
+      );
       return;
     }
     goliveCopyFallback(text, label);
   }
 
   // ---------- Go Live: modos de obtención de sesión (QR / LIVE Studio / navegador) ----------
-  const GOLIVE_LS_MODE = "tiklive.golive.method";
+  const GOLIVE_LS_MODE = "afklivedesk.golive.method";
   const goliveLogin = {
     qrTimer: 0,
     browserTimer: 0,
@@ -7553,7 +11586,8 @@
     }
     // The QR window owns the same backend slot as the login window; keep polling it
     // while the panel that started it stays visible.
-    const keepsBrowserFlow = mode === "browser" || (mode === "qr" && goliveLogin.noteId === "golive-qr-state");
+    const keepsBrowserFlow =
+      mode === "browser" || (mode === "qr" && goliveLogin.noteId === "golive-qr-state");
     if (!keepsBrowserFlow) {
       goliveStopBrowserPoll();
       goliveLogin.browserActive = false;
@@ -7708,13 +11742,66 @@
     if (!IS_DESKTOP_APP) {
       if (note) note.hidden = false;
       if (desktop) desktop.hidden = true;
-      goliveRenderPorts();
-      return;
     }
     const pathInput = $("golive-cookies");
-    if (pathInput) pathInput.value = goliveReadPath();
-    void goliveDiagnose(pathInput ? pathInput.value : "");
-    void goliveRefreshSdk();
+    if (IS_DESKTOP_APP) {
+      if (pathInput) pathInput.value = goliveReadPath();
+      void goliveDiagnose(pathInput ? pathInput.value : "");
+      void goliveRefreshSdk();
+      void golivePollLiveState();
+      setInterval(() => void golivePollLiveState(), GOLIVE_POLL_MS);
+    }
+    void goliveLoadTopics();
+    if (pathInput) {
+      pathInput.addEventListener("change", () => void goliveLoadTopics());
+    }
+    const categorySearch = $("golive-category-search");
+    if (categorySearch) {
+      categorySearch.addEventListener("focus", () => {
+        const selected = goliveState.selectedCategory;
+        const query = selected && categorySearch.value === selected.name ? "" : categorySearch.value;
+        goliveRenderCategoryMenu(query);
+      });
+      categorySearch.addEventListener("input", goliveHandleCategoryInput);
+      categorySearch.addEventListener("keydown", goliveHandleCategoryKeydown);
+    }
+    const categoryMenu = $("golive-category-menu");
+    if (categoryMenu) {
+      categoryMenu.addEventListener("click", (event) => {
+        const option =
+          event.target && event.target.closest ? event.target.closest("[data-index]") : null;
+        if (!option) return;
+        const index = Number(option.dataset.index);
+        if (Number.isInteger(index)) goliveChooseCategory(goliveState.categoryResults[index]);
+      });
+    }
+    const categoryRefresh = $("golive-topic-refresh");
+    if (categoryRefresh) categoryRefresh.addEventListener("click", () => void goliveLoadTopics(true));
+    const regionSelect = $("golive-region");
+    if (regionSelect) regionSelect.addEventListener("change", () => void goliveLoadTopics(false));
+    const gameSearch = $("golive-game-search");
+    if (gameSearch) {
+      gameSearch.addEventListener("input", goliveHandleGameInput);
+      gameSearch.addEventListener("keydown", goliveHandleGameKeydown);
+      gameSearch.addEventListener("focus", () => {
+        if (!gameSearch.value.trim()) void goliveSearchGames("");
+      });
+    }
+    const gameMenu = $("golive-game-menu");
+    if (gameMenu) {
+      gameMenu.addEventListener("click", (event) => {
+        const option = event.target && event.target.closest ? event.target.closest("[data-index]") : null;
+        if (!option) return;
+        const index = Number(option.dataset.index);
+        if (Number.isInteger(index)) goliveChooseGame(goliveState.gameResults[index]);
+      });
+    }
+    document.addEventListener("click", (event) => {
+      const box = $("golive-game-box");
+      if (box && event.target && !box.contains(event.target)) goliveCloseGameMenu();
+      const categoryBox = $("golive-category-box");
+      if (categoryBox && event.target && !categoryBox.contains(event.target)) goliveCloseCategoryMenu();
+    });
     document.querySelectorAll("[data-golive-mode]").forEach((tab) => {
       tab.addEventListener("click", () => goliveSetMode(tab.dataset.goliveMode || "cookies"));
     });
@@ -7748,6 +11835,31 @@
     if (updateLive) updateLive.addEventListener("click", () => void goliveUpdateLive());
     const sdkSyncBtn = $("golive-sdk-sync");
     if (sdkSyncBtn) sdkSyncBtn.addEventListener("click", () => void goliveSdkSync());
+    const sdkLoginBtn = $("golive-sdk-login");
+    if (sdkLoginBtn) {
+      sdkLoginBtn.addEventListener("click", () => {
+        void goliveRunCommand(goliveBrowserOpen);
+        void goliveSdkSync();
+      });
+    }
+    const safetyBtn = $("golive-safety-refresh");
+    if (safetyBtn) safetyBtn.addEventListener("click", () => void goliveSafetyRefresh());
+    // Delegación de la guía: cada paso enlaza con la acción que ya existe arriba.
+    const guide = document.querySelector(".golive-guide-card");
+    if (guide) {
+      guide.addEventListener("click", (event) => {
+        const btn = event.target && event.target.closest ? event.target.closest("[data-golive-guide]") : null;
+        if (!btn) return;
+        const action = btn.dataset.goliveGuide;
+        if (action === "sdk") void goliveSdkSync();
+        else if (action === "session") goliveSetMode("qr");
+        else if (action === "check") void goliveRunCommand(goliveCheck);
+        else if (action === "start") void goliveRunCommand(goliveStart);
+        else if (action === "ffmpeg")
+          goliveCopy(GOLIVE_FFMPEG_ENV_EXAMPLE, "AFKLIVEDESK_FFMPEG_PATH");
+      });
+    }
+    if (goliveReadPath()) void goliveSafetyRefresh();
     const dual = $("golive-dual");
     if (dual) {
       dual.addEventListener("click", () => {
@@ -7757,7 +11869,9 @@
       });
     }
     document.querySelectorAll("[data-copy-rtmp]").forEach((button) => {
-      button.addEventListener("click", () => goliveCopy(button.dataset.copyRtmp || "", button.dataset.copyLabel));
+      button.addEventListener("click", () =>
+        goliveCopy(button.dataset.copyRtmp || "", button.dataset.copyLabel),
+      );
     });
     goliveRefresh();
   }
@@ -7766,205 +11880,29 @@
     goliveRefresh();
   }
 
-  // ---------- Reglas clasicas (motor de acciones de TikTok) ----------
-  const CLASSIC_TRIGGER_LABELS = {
-    gift: "Regalo",
-    follow: "Follow",
-    share: "Share",
-    subscribe: "Suscripción",
-    chat: "Chat",
-    join: "Entrada",
-    likes: "Likes",
-  };
-  const CLASSIC_STEP_LABELS = {
-    sound: "Sonido",
-    media: "Media",
-    speak: "Voz",
-    obsScene: "Escena OBS",
-    webhook: "Webhook",
-    counter: "Contador",
-    obs: "Acción OBS",
-  };
-  const CLASSIC_ROLE_LABELS = {
-    everyone: "todos",
-    followers: "seguidores",
-    friends: "amigos",
-    subscribers: "suscriptores",
-    moderators: "moderadores",
-  };
-
-  const classicState = { revision: 0, rules: [], loading: false };
-
-  function classicTriggerSummary(trigger) {
-    const kind = trigger && trigger.kind ? String(trigger.kind) : "";
-    const label = CLASSIC_TRIGGER_LABELS[kind] || "Evento";
-    const parts = [label];
-    if (kind === "gift") {
-      if (trigger.giftName) parts.push(clipText(trigger.giftName, 24));
-      if (trigger.minCoins) parts.push(`mín. ${trigger.minCoins} coins`);
-    } else if (kind === "chat") {
-      if (trigger.match === "command" && trigger.text) parts.push(`comando ${trigger.text}`);
-      else if (trigger.match === "contains" && trigger.text) parts.push(`contiene "${clipText(trigger.text, 24)}"`);
-      else if (trigger.match === "any") parts.push("cualquier mensaje");
-      if (trigger.from && trigger.from !== "everyone") parts.push(CLASSIC_ROLE_LABELS[trigger.from] || trigger.from);
-    } else if (kind === "subscribe" && trigger.tier) {
-      parts.push(String(trigger.tier));
-    } else if (kind === "likes" && trigger.every) {
-      parts.push(`cada ${trigger.every}`);
-    }
-    return parts.join(" · ");
-  }
-
-  function classicStepsSummary(steps) {
-    if (!Array.isArray(steps) || steps.length === 0) return "Sin acciones";
-    return steps
-      .map((step) => {
-        const label = CLASSIC_STEP_LABELS[step && step.kind] || "Acción";
-        if (step.kind === "speak" && step.text) return `${label} "${clipText(step.text, 30)}"`;
-        if (step.kind === "obsScene" && step.scene) return `${label} ${clipText(step.scene, 24)}`;
-        if (step.kind === "counter" && step.key) return `${label} ${clipText(step.key, 24)}`;
-        return label;
-      })
-      .join(", ");
-  }
-
-  async function loadClassicRules() {
-    if (classicState.loading) return;
-    classicState.loading = true;
-    const list = $("classic-rule-list");
-    try {
-      const data = await api("/api/rules");
-      classicState.revision = Number(data && data.revision) || 0;
-      classicState.rules = Array.isArray(data && data.rules) ? data.rules : [];
-      renderClassicRules();
-    } catch (err) {
-      classicState.rules = [];
-      if (list) {
-        list.textContent = "";
-        list.appendChild(el("p", "empty", `No se pudieron leer las reglas: ${errorMessage(err)}`));
-      }
-    } finally {
-      classicState.loading = false;
-    }
-  }
-
-  function renderClassicRules() {
-    const list = $("classic-rule-list");
-    if (!list) return;
-    list.textContent = "";
-    if (classicState.rules.length === 0) {
-      list.appendChild(el("p", "empty", "No hay reglas clásicas. Créalas en el editor completo."));
-      return;
-    }
-    classicState.rules.forEach((rule) => {
-      const row = el("div", "classic-rule");
-      if (rule.enabled) row.classList.add("is-enabled");
-      const head = el("div", "classic-rule-head");
-      head.appendChild(el("span", "classic-rule-name", clipText(rule.name || rule.id, 60)));
-      head.appendChild(el("span", "chat-tag", classicTriggerSummary(rule.trigger)));
-      const toggle = el("button", "switch-btn");
-      if (rule.enabled) toggle.classList.add("is-on");
-      toggle.type = "button";
-      toggle.setAttribute("role", "switch");
-      toggle.setAttribute("aria-checked", rule.enabled ? "true" : "false");
-      toggle.setAttribute("aria-label", `Activar o desactivar la regla ${rule.name || rule.id}`);
-      toggle.addEventListener("click", () => {
-        void saveClassicRules(
-          classicState.rules.map((other) => {
-            if (other.id !== rule.id) return other;
-            const next = Object.assign({}, other);
-            next.enabled = !other.enabled;
-            return next;
-          }),
-        );
-      });
-      head.appendChild(toggle);
-      row.appendChild(head);
-      row.appendChild(el("p", "classic-rule-steps", classicStepsSummary(rule.steps)));
-      const actions = el("div", "card-actions wrap");
-      const test = el("button", "btn btn-small", "Probar");
-      test.type = "button";
-      test.addEventListener("click", () => {
-        const username = overlayUsername() || "usuario_prueba";
-        test.textContent = "Enviando...";
-        test.disabled = true;
-        api(`/api/rules/${encodeURIComponent(rule.id)}/test`, { method: "POST", body: { username: username } })
-          .then(() => toast(`Prueba enviada: ${clipText(rule.name || rule.id, 40)}`, "ok"))
-          .catch((err) => toast(errorMessage(err), "error"))
-          .finally(() => {
-            test.textContent = "Probar";
-            test.disabled = false;
-          });
-      });
-      actions.appendChild(test);
-      const remove = el("button", "btn btn-small", "Eliminar");
-      remove.type = "button";
-      remove.addEventListener("click", () => {
-        if (!window.confirm(`¿Eliminar la regla "${rule.name || rule.id}"?`)) return;
-        void saveClassicRules(classicState.rules.filter((other) => other.id !== rule.id));
-      });
-      actions.appendChild(remove);
-      row.appendChild(actions);
-      list.appendChild(row);
-    });
-  }
-
-  async function putClassicRules(rules) {
-    try {
-      return await api("/api/rules", { method: "PUT", body: { revision: classicState.revision, rules: rules } });
-    } catch (err) {
-      if (err && err.status === 409) {
-        // Conflict: another writer advanced the revision. Refresh and retry once.
-        const fresh = await api("/api/rules");
-        classicState.revision = Number(fresh && fresh.revision) || 0;
-        return api("/api/rules", { method: "PUT", body: { revision: classicState.revision, rules: rules } });
-      }
-      throw err;
-    }
-  }
-
-  async function saveClassicRules(rules) {
-    const status = $("classic-rule-status");
-    try {
-      if (status) status.textContent = "Guardando...";
-      await putClassicRules(rules);
-      await loadClassicRules();
-      if (status) status.textContent = "Guardado.";
-    } catch (err) {
-      if (status) status.textContent = `Error: ${errorMessage(err)}`;
-      await loadClassicRules();
-    }
-  }
-
-  function wireClassicRules() {
-    const reload = $("classic-rule-reload");
-    if (reload) reload.addEventListener("click", () => void loadClassicRules());
-    const nuevo = $("classic-rule-new");
-    if (nuevo) {
-      nuevo.addEventListener("click", () => {
-        window.open("/actions.html", "_blank", "noopener");
-      });
-    }
-  }
-
   // ---------- Boot ----------
   async function boot() {
+    applyTheme(getTheme());
+    syncThemeChoice();
     // Restore appearance toggles from localStorage.
     try {
-      const saved = JSON.parse(localStorage.getItem("multichat.appearance") || "{}");
+      const saved = readAppearance();
       $("appearance-compact").checked = saved.compact === true;
       $("appearance-timestamps").checked = saved.timestamps !== false;
-      if (saved.accent) {
-        document.querySelectorAll("#accent-swatches [data-accent]").forEach((button) => {
-          button.classList.toggle("is-active", button.dataset.accent === saved.accent);
-        });
-      }
+      document.documentElement.dataset.accent = normalizeAccent(saved.accent);
+      document.documentElement.dataset.compact = saved.compact === true ? "1" : "";
+      document.documentElement.dataset.hidetimes = saved.timestamps === false ? "1" : "";
+      syncAccentChoice(document.documentElement.dataset.accent);
     } catch {
       /* ignore */
     }
-    applyAppearance();
     await loadStatus();
     await loadSettings();
+    void loadInstalledBuild();
+    applyAppearance();
+    renderAccountIdentity();
+    renderChatHistoryStatus();
+    void refreshStorageSummary();
     void window.AFKUpdateNotice?.init({ onDetails: () => showView("updates") });
     await loadHistory();
     await loadEventCatalog();
@@ -7985,10 +11923,15 @@
     renderOverlayLinks();
     void refreshOverlayCustomizations();
     mountGoLive();
-    wireClassicRules();
+    // Reflect the deep-linked view (or Inicio) in the header, sidebar and document title.
+    showView(state.view, { history: location.hash ? "replace" : "none" });
     setInterval(() => {
       if (document.visibilityState === "visible" && !state.serverOnline) loadStatus();
     }, 15000);
+    // Keep the health lines (uptime, last event, retries) fresh without a server push.
+    setInterval(() => {
+      if (document.visibilityState === "visible" && state.status && state.view === "inicio") renderStatus();
+    }, 10000);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") loadStatus();
     });

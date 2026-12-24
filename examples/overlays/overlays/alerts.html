@@ -22,7 +22,7 @@
       body {
         margin: 0;
         height: 100%;
-        background: transparent;
+        background: var(--ov-root-bg);
         font-family: var(--font-ui);
         overflow: hidden;
       }
@@ -46,12 +46,12 @@
         position: relative;
         display: flex;
         align-items: center;
-        width: var(--layout-alerts-width);
+        width: min(var(--layout-alerts-width), var(--ov-max-width));
         max-width: 100%;
-        height: var(--layout-alerts-height);
-        max-height: 88px;
-        padding: 9px 14px 9px 11px;
-        border-radius: 18px;
+        height: min(calc(var(--layout-alerts-height) * var(--ov-font-scale)), var(--ov-max-height));
+        max-height: min(calc(88px * var(--ov-font-scale)), var(--ov-max-height));
+        padding: calc(8px * var(--ov-density)) calc(12px * var(--ov-density));
+        border-radius: var(--ov-border-radius);
         /* The gift/event art leans out of the frame (see .alert-art); the card
            itself must not clip it. */
         overflow: visible;
@@ -114,7 +114,7 @@
         stroke-linecap: round;
       }
       .timer-track {
-        stroke: rgba(255, 255, 255, 0.08);
+        stroke: var(--studio-border-soft);
         stroke-width: 2;
       }
       .timer-progress {
@@ -138,7 +138,7 @@
         align-items: center;
         column-gap: 12px;
         row-gap: 2px;
-        width: 100%;
+        width: calc(100% - 4px);
         min-width: 0;
       }
       .alert-art {
@@ -188,7 +188,7 @@
         border-radius: 50%;
         object-fit: cover;
         border: 1px solid var(--studio-border-strong);
-        background: #1b1e24;
+        background: var(--studio-surface-soft);
       }
       .alert .art-fallback {
         display: grid;
@@ -199,11 +199,11 @@
         border: 1px solid var(--studio-border-strong);
         color: var(--studio-text);
         font-family: var(--font-ui);
-        font-size: 17px;
+        font-size: calc(17px * var(--ov-font-scale));
         font-weight: 700;
         line-height: 1;
         text-shadow: none;
-        background: color-mix(in srgb, var(--studio-alert-accent) 20%, #1b1e24);
+        background: color-mix(in srgb, var(--studio-alert-accent) 20%, var(--studio-surface-strong));
       }
       .alert-emblem {
         position: absolute;
@@ -215,9 +215,9 @@
         width: 22px;
         height: 22px;
         border-radius: 50%;
-        color: #0e0f13;
+        color: var(--studio-on-accent);
         background: var(--studio-alert-accent);
-        box-shadow: 0 0 0 2px rgba(14, 15, 19, 0.94);
+        box-shadow: 0 0 0 2px var(--studio-surface-strong);
       }
       .alert-emblem svg {
         display: block;
@@ -237,7 +237,7 @@
         background: color-mix(in srgb, var(--studio-alert-accent) 9%, transparent);
         color: var(--studio-alert-accent);
         font-family: var(--font-ui);
-        font-size: 10px;
+        font-size: calc(10px * var(--ov-font-scale));
         font-weight: 700;
         line-height: 1.3;
         letter-spacing: 0.12em;
@@ -258,7 +258,7 @@
         width: auto;
         margin: 0;
         color: var(--studio-text);
-        font-size: clamp(15px, 1.4vw, 17px);
+        font-size: calc(clamp(15px, 1.4vw, 17px) * var(--ov-font-scale));
         font-weight: 700;
         line-height: 1.25;
         letter-spacing: 0;
@@ -277,7 +277,7 @@
         max-width: min(120px, 28vw);
         color: var(--studio-muted);
         font-family: var(--font-numeric);
-        font-size: 12.5px;
+        font-size: calc(12.5px * var(--ov-font-scale));
         font-weight: 600;
         line-height: 1.2;
         font-variant-numeric: tabular-nums;
@@ -297,15 +297,15 @@
         padding: 2px 9px;
         border-radius: var(--radius-pill);
         border: 1px solid color-mix(in srgb, var(--studio-alert-accent) 45%, transparent);
-        background: color-mix(in srgb, var(--studio-alert-accent) 14%, rgba(14, 15, 19, 0.55));
-        color: color-mix(in srgb, var(--studio-alert-accent) 85%, #fff);
+        background: color-mix(in srgb, var(--studio-alert-accent) 14%, var(--studio-surface-strong));
+        color: var(--studio-text);
         font-family: var(--font-numeric);
-        font-size: 14px;
+        font-size: calc(14px * var(--ov-font-scale));
         font-weight: 800;
         line-height: 1.25;
         letter-spacing: 0.02em;
         font-variant-numeric: tabular-nums;
-        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+        text-shadow: var(--glass-text-shadow);
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
         pointer-events: none;
       }
@@ -349,19 +349,6 @@
       }
       .alert[data-type="subscribe"] .alert-art :is(img.avatar, .art-fallback) {
         animation: tl-icon-pulse 0.6s var(--ease-out) 0.5s 1;
-      }
-      /* Subscribe: soft specular sheen sweeping the card outline once. */
-      .alert[data-type="subscribe"]::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        z-index: 3;
-        border-radius: inherit;
-        pointer-events: none;
-        background: linear-gradient(115deg, transparent 44%, rgba(255, 255, 255, 0.16) 50%, transparent 56%);
-        background-size: 240% 100%;
-        background-position: 140% 0;
-        animation: tl-spec-flash 1.15s var(--ease-soft) 0.5s 1 both;
       }
       @keyframes tl-art-pop {
         0% {
@@ -407,14 +394,7 @@
           rotate: 6deg;
         }
       }
-      @keyframes tl-spec-flash {
-        0% {
-          background-position: 140% 0;
-        }
-        100% {
-          background-position: -60% 0;
-        }
-      }
+
       @keyframes tl-alert-countdown {
         from {
           stroke-dashoffset: 0;
@@ -507,13 +487,30 @@
   <body>
     <div id="stage" role="status" aria-live="polite" aria-atomic="true"></div>
     <script type="module">
-      import { safeHttpUrl, giftArt, finiteNumber } from "/overlays/overlays-fx.js";
+      import { safeHttpUrl, giftArt, finiteNumber, parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from "/overlays/overlays-fx.js";
 
       const params = new URLSearchParams(location.search);
       // Optional layout override: ?layout=vertical|horizontal (auto-detects otherwise).
       const layout = params.get("layout");
       if (layout === "vertical" || layout === "portrait") document.documentElement.classList.add("is-portrait");
       else if (layout === "horizontal" || layout === "landscape") document.documentElement.classList.add("is-landscape");
+
+      // Parse and apply parametric overlay appearance from URL params.
+      const appearance = parseOverlayAppearanceFromUrl(params);
+      applyOverlayAppearance(document.documentElement, appearance);
+      document.documentElement.dataset.ovTransparent = appearance.transparentBackground ? "true" : "false";
+
+      // Listen for live appearance updates from the dashboard (via /ws/multichat).
+      const cleanupAppearanceSync = syncOverlayAppearanceFromServer((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+      });
+
+      // Listen for live appearance updates from the dashboard via postMessage (preview iframe).
+      const cleanupPostMessageSync = listenForAppearancePostMessage((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+      });
 
       // Numeric option with a default; a missing or non-numeric value falls back to `def`.
       const numParam = (k, def) =>
@@ -577,13 +574,13 @@
 
       // Four clearly distinct event skins (accent, emblem, kicker, entrance).
       const ALERT_TYPES = {
-        gift: { cls: "gift", kicker: "Regalo", icon: ICONS.gift, accent: "#ffd166" },
-        follow: { cls: "follow", kicker: "Nuevo seguidor", icon: ICONS.follow, accent: "#5ee7ff" },
-        share: { cls: "share", kicker: "Compartió", icon: ICONS.share, accent: "#86efac" },
-        subscribe: { cls: "subscribe", kicker: "Suscripción", icon: ICONS.subscribe, accent: "#f0abfc" },
-        bits: { cls: "bits", kicker: "Bits", icon: ICONS.bits, accent: "#ffd166" },
-        raid: { cls: "raid", kicker: "Raid", icon: ICONS.raid, accent: "#5ee7ff" },
-        alert: { cls: "gift", kicker: "Alerta", icon: ICONS.alert, accent: "#ffd166" },
+        gift: { cls: "gift", kicker: "Regalo", icon: ICONS.gift, accent: "var(--glass-gold)" },
+        follow: { cls: "follow", kicker: "Nuevo seguidor", icon: ICONS.follow, accent: "var(--glass-cyan)" },
+        share: { cls: "share", kicker: "Compartió", icon: ICONS.share, accent: "var(--glass-green)" },
+        subscribe: { cls: "subscribe", kicker: "Suscripción", icon: ICONS.subscribe, accent: "var(--glass-violet)" },
+        bits: { cls: "bits", kicker: "Bits", icon: ICONS.bits, accent: "var(--glass-gold)" },
+        raid: { cls: "raid", kicker: "Raid", icon: ICONS.raid, accent: "var(--glass-cyan)" },
+        alert: { cls: "gift", kicker: "Alerta", icon: ICONS.alert, accent: "var(--glass-gold)" },
       };
 
       // ---- Alert queue, cancelable so the dashboard can skip or clear alerts ----
@@ -620,7 +617,7 @@
         if (window.parent === window) return;
         try {
           window.parent.postMessage(
-            { source: "tiklive:alerts", overlay: "alerts", queueLength: queue.length },
+            { source: "afklivedesk:alerts", overlay: "alerts", queueLength: queue.length },
             location.origin,
           );
         } catch {
@@ -670,7 +667,9 @@
         const svg = el.querySelector(".timer-ring");
         if (!svg || !w || !h) return;
         const inset = 2.5;
-        const rx = Math.max(0, Math.min(15.5, Math.min(w, h) / 2 - inset));
+        const radiusToken = getComputedStyle(el).borderRadius;
+        const configuredRadius = Number.parseFloat(radiusToken) || 0;
+        const rx = Math.max(0, Math.min(configuredRadius, Math.min(w, h) / 2 - inset));
         svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
         for (const rect of svg.querySelectorAll("rect")) {
           rect.setAttribute("x", String(inset));
@@ -960,7 +959,7 @@
       window.addEventListener("message", (event) => {
         if (event.origin !== location.origin) return;
         const data = event.data;
-        if (data && data.source === "tiklive:overlay-control" && data.overlay === "alerts")
+        if (data && data.source === "afklivedesk:overlay-control" && data.overlay === "alerts")
           handleControl(data.action);
       });
 
@@ -991,9 +990,9 @@
 
       async function connect(username) {
         // Only the single-session mode needs the browser client; `?multichat=1` works even
-        // when /tiklive.js is missing or stale.
-        const { TikLive } = await import("/tiklive.js");
-        const live = new TikLive({ username, events: ["gift", "follow", "subscribe", "share"] });
+        // when /afklivedesk.js is missing or stale.
+        const { AfkLiveDesk } = await import("/afklivedesk.js");
+        const live = new AfkLiveDesk({ username, events: ["gift", "follow", "subscribe", "share"] });
 
         live.on("gift", (e) => {
           if (!e) return;

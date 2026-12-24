@@ -233,7 +233,7 @@ export type GoalUser = typeof GoalUser.Type;
 
 /** One target inside a goal, e.g. "15 / 100 Roses". */
 export const GoalItem = Schema.Struct({
-  /** `gift` when the target counts gifts of one kind. `other` for target types tiklive doesn't name. */
+  /** `gift` when the target counts gifts of one kind. `other` for target types afklivedesk doesn't name. */
   kind: Schema.Literals(["gift", "other"]),
   giftId: Schema.optionalKey(Count),
   giftName: Schema.optionalKey(Schema.String),

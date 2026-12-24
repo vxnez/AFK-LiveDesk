@@ -11,19 +11,22 @@ import path from "node:path";
 import {
   compareVersions,
   isNewerTag,
+  parseContractTag,
   parseSemver,
   pickInstaller,
   selectRelease,
+  semverFromSlug,
   stripV,
   UpdateService,
   type GithubRelease,
   type UpdateInstallState,
 } from "./updates.ts";
 
-const asset = (name: string, size = 1024, base = "https://example.invalid/") => ({
+const asset = (name: string, size = 1024, base = "https://example.invalid/", digest?: string) => ({
   name,
   size,
   browser_download_url: `${base}${name}`,
+  ...(digest ? { digest } : {}),
 });
 
 const release = (
@@ -56,6 +59,24 @@ describe("version helpers", () => {
     expect(compareVersions("2.0.0", "v2.0.0+build")).toBe(0);
     expect(compareVersions("beta", "alpha")).toBe(1);
   });
+
+  it("parseContractTag parses channel, date, slug and time", () => {
+    expect(parseContractTag("canary-20261223-1-2-0-c315985-1045")).toEqual({
+      channel: "canary",
+      date: "20261223",
+      slug: "1-2-0-c315985",
+      time: "1045",
+      stamp: "20261223-1045",
+    });
+    expect(parseContractTag("stable-20261223-release-candidate-0900")?.channel).toBe("stable");
+    expect(parseContractTag("canary-20261202-0800")).toBeNull();
+    expect(parseContractTag("v0.7.0")).toBeNull();
+  });
+
+  it("semverFromSlug reads a leading major-minor-patch", () => {
+    expect(semverFromSlug("1-2-0-c315985")).toBe("1.2.0");
+    expect(semverFromSlug("release-candidate")).toBeNull();
+  });
 });
 
 describe("isNewerTag", () => {
@@ -84,13 +105,53 @@ describe("isNewerTag", () => {
   it("canary remoto sobre build estable sin tag canary: fallback seguro => notificar", () => {
     expect(isNewerTag("canary-20261217-2026", "0.6.0", "canary")).toBe(true);
   });
+
+  it("canary run-number tags compare numerically, not as text", () => {
+    expect(isNewerTag("canary-10", "canary-5", "canary")).toBe(true);
+    expect(isNewerTag("canary-5", "canary-10", "canary")).toBe(false);
+    expect(isNewerTag("canary-7", "canary-7", "canary")).toBe(false);
+  });
+
+  it("contract canary tags compare by timestamp and beat stable builds", () => {
+    expect(
+      isNewerTag("canary-20261223-1-2-0-c315985-1045", "canary-20261222-1-2-0-c315985-2359", "canary"),
+    ).toBe(true);
+    expect(
+      isNewerTag("canary-20261222-1-2-0-c315985-2359", "canary-20261222-1-2-0-c315985-2359", "canary"),
+    ).toBe(false);
+    expect(
+      isNewerTag("canary-20261223-1-2-0-c315985-1045", "stable-20261220-1-2-0-c315985-1000", "canary"),
+    ).toBe(true);
+    expect(
+      isNewerTag("stable-20261223-1-2-0-c315985-1045", "canary-20261220-1-2-0-c315985-1000", "canary"),
+    ).toBe(false);
+    expect(isNewerTag("canary-20261223-1-2-0-c315985-1045", "0.6.0", "canary")).toBe(true);
+  });
+
+  it("contract stable tags compare slug semver and timestamp", () => {
+    expect(
+      isNewerTag("stable-20261223-1-2-0-c315985-1045", "stable-20261222-1-2-0-c315985-2359", "stable"),
+    ).toBe(true);
+    expect(
+      isNewerTag("stable-20261223-1-2-0-c315985-1045", "stable-20261223-1-2-0-c315985-1045", "stable"),
+    ).toBe(false);
+    expect(
+      isNewerTag("stable-20261223-1-3-0-c315985-1045", "stable-20261224-1-2-0-c315985-1045", "stable"),
+    ).toBe(true);
+    expect(isNewerTag("stable-20261223-1-2-0-c315985-1045", "1.2.0", "stable")).toBe(false);
+    expect(isNewerTag("stable-20261223-1-3-0-c315985-1045", "1.2.0", "stable")).toBe(true);
+    expect(isNewerTag("stable-20261223-custom-build-1045", "1.2.0", "stable")).toBe(true);
+    expect(
+      isNewerTag("canary-20261223-1-3-0-c315985-1045", "stable-20261223-1-2-0-c315985-1045", "stable"),
+    ).toBe(false);
+  });
 });
 
 describe("selectRelease / pickInstaller", () => {
   const releases: ReadonlyArray<GithubRelease> = [
-    release("canary-20261202-0800", true, [asset("tiklive-canary-setup.exe")]),
-    release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 2048), asset("tiklive-0.7.0.msi", 2000)]),
-    release("v0.6.0", false, [asset("tiklive-0.6.0.msi")]),
+    release("canary-20261202-0800", true, [asset("afklivedesk-canary-setup.exe")]),
+    release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 2048), asset("afklivedesk-0.7.0.msi", 2000)]),
+    release("v0.6.0", false, [asset("afklivedesk-0.6.0.msi")]),
   ];
 
   it("stable skips pre-releases and takes the newest stable", () => {
@@ -100,6 +161,20 @@ describe("selectRelease / pickInstaller", () => {
   it("canary only follows canary pre-releases", () => {
     expect(selectRelease(releases, "canary")?.tag_name).toBe("canary-20261202-0800");
     expect(selectRelease([release("v0.7.0", false, [asset("x.exe")])], "canary")).toBeUndefined();
+  });
+
+  it("recognizes contract stable and canary tags", () => {
+    const contractReleases: ReadonlyArray<GithubRelease> = [
+      release("stable-20261223-1-2-0-c315985-1045", false, [asset("stable-setup.exe")]),
+      release("canary-20261223-1-2-1-c315985-1100", true, [asset("canary-setup.exe")]),
+      release("v0.7.0", false, [asset("legacy-setup.exe")]),
+    ];
+    expect(selectRelease(contractReleases, "stable")?.tag_name).toBe(
+      "stable-20261223-1-2-0-c315985-1045",
+    );
+    expect(selectRelease(contractReleases, "canary")?.tag_name).toBe(
+      "canary-20261223-1-2-1-c315985-1100",
+    );
   });
 
   it("prefers *-setup.exe, then .msi, then any .exe", () => {
@@ -116,7 +191,7 @@ describe("UpdateService.check", () => {
   it("reports an update with full metadata when the channel release is newer", async () => {
     const service = new UpdateService({
       currentVersion: "0.6.0",
-      listReleases: async () => [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 5555)])],
+      listReleases: async () => [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 5555)])],
     });
     const result = await service.check("stable");
     expect(result.available).toBe(true);
@@ -124,16 +199,43 @@ describe("UpdateService.check", () => {
     expect(result.latestTag).toBe("v0.7.0");
     expect(result.publishedAt).toBe("2026-12-01T10:00:00Z");
     expect(result.notes).toBe("Notas de v0.7.0");
-    expect(result.assetName).toBe("tiklive-0.7.0-setup.exe");
+    expect(result.assetName).toBe("afklivedesk-0.7.0-setup.exe");
     expect(result.assetSize).toBe(5555);
-    expect(result.downloadUrl).toBe("https://example.invalid/tiklive-0.7.0-setup.exe");
+    expect(result.downloadUrl).toBe("https://example.invalid/afklivedesk-0.7.0-setup.exe");
     expect(result.error).toBeUndefined();
+  });
+
+  it("exposes a published SHA-256 digest for download verification", async () => {
+    const expectedSha256 = "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";
+    const service = new UpdateService({
+      currentVersion: "0.6.0",
+      listReleases: async () => [
+        release("v0.7.0", false, [
+          asset("afklivedesk-0.7.0-setup.exe", 3, "https://example.invalid/", `sha256:${expectedSha256}`),
+        ]),
+      ],
+    });
+    expect((await service.check("stable")).expectedSha256).toBe(expectedSha256);
+  });
+
+  it("does not offer an installer with a malformed published checksum", async () => {
+    const service = new UpdateService({
+      currentVersion: "0.6.0",
+      listReleases: async () => [
+        release("v0.7.0", false, [
+          asset("afklivedesk-0.7.0-setup.exe", 3, "https://example.invalid/", "sha256:invalid"),
+        ]),
+      ],
+    });
+    const result = await service.check("stable");
+    expect(result.available).toBe(false);
+    expect(result.error).toContain("checksum SHA-256 inválido");
   });
 
   it("up to date when versions match", async () => {
     const service = new UpdateService({
       currentVersion: "0.7.0",
-      listReleases: async () => [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe")])],
+      listReleases: async () => [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe")])],
     });
     const result = await service.check("stable");
     expect(result.available).toBe(false);
@@ -144,7 +246,7 @@ describe("UpdateService.check", () => {
     const service = new UpdateService({
       currentVersion: "canary-20261217-2026",
       listReleases: async () => [
-        release("canary-20261217-2026", true, [asset("tiklive-canary-setup.exe")]),
+        release("canary-20261217-2026", true, [asset("afklivedesk-canary-setup.exe")]),
       ],
     });
     const result = await service.check("canary");
@@ -174,7 +276,7 @@ describe("UpdateService.check", () => {
     const service = new UpdateService({
       currentVersion: "0.6.0",
       fetchFn: async () => new Response("{}", { status: 401 }),
-      runGh: async () => [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe")])],
+      runGh: async () => [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe")])],
     });
     const result = await service.check("stable");
     expect(result.available).toBe(true);
@@ -207,7 +309,7 @@ describe("UpdateService.check", () => {
         attempts++;
         if (attempts === 1) throw new Error("Network timeout");
         return new Response(
-          JSON.stringify([release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 1024)])]),
+          JSON.stringify([release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 1024)])]),
           {
             status: 200,
             headers: { "content-type": "application/json" },
@@ -231,7 +333,7 @@ describe("UpdateService.check", () => {
       listReleases: async () => {
         checkCount++;
         await new Promise((resolve) => setTimeout(resolve, 50));
-        return [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 1024)])];
+        return [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 1024)])];
       },
     });
     const [r1, r2] = await Promise.all([service.check("stable"), service.check("stable")]);
@@ -244,7 +346,7 @@ describe("UpdateService.check", () => {
   it("check returns checking=false after completion", async () => {
     const service = new UpdateService({
       currentVersion: "0.6.0",
-      listReleases: async () => [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 1024)])],
+      listReleases: async () => [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 1024)])],
     });
     expect(service.checking).toBe(false);
     const promise = service.check("stable");
@@ -265,11 +367,11 @@ describe("UpdateService.install", () => {
     });
 
   const newerReleases = async () => [
-    release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 9, "https://download.invalid/")]),
+    release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 9, "https://download.invalid/")]),
   ];
 
   const inTemp = async <T>(fn: (dir: string) => Promise<T>): Promise<T> => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "tiklive-updates-test-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "afklivedesk-updates-test-"));
     try {
       return await fn(dir);
     } finally {
@@ -298,12 +400,71 @@ describe("UpdateService.install", () => {
       const final = await service.install("stable");
       expect(final.status).toBe("downloaded");
       if (final.status !== "downloaded") throw new Error("unreachable");
-      expect(final.filePath).toBe(path.join(tmpDir, "tiklive-0.7.0-setup.exe"));
+      expect(final.filePath).toBe(path.join(tmpDir, "afklivedesk-0.7.0-setup.exe"));
       expect(final.size).toBe(9);
       const content = await readFile(final.filePath);
       expect(content.byteLength).toBe(9);
       expect(states.some((s) => s.status === "downloading")).toBe(true);
       expect(service.state).toBe(final);
+    });
+  });
+
+  it("verifies the GitHub SHA-256 before marking the installer ready", async () => {
+    await inTemp(async (tmpDir) => {
+      const expectedSha256 = "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";
+      const service = new UpdateService({
+        currentVersion: "0.6.0",
+        listReleases: async () => [
+          release("v0.7.0", false, [
+            asset(
+              "afklivedesk-0.7.0-setup.exe",
+              3,
+              "https://download.invalid/",
+              `sha256:${expectedSha256}`,
+            ),
+          ]),
+        ],
+        tmpDir,
+        fetchFn: async () =>
+          new Response(streamBody([new Uint8Array([1, 2, 3])]), {
+            status: 200,
+            headers: { "content-length": "3" },
+          }),
+      });
+      const final = await service.install("stable");
+      expect(final.status).toBe("downloaded");
+      if (final.status !== "downloaded") throw new Error("unreachable");
+      expect(final.checksumVerified).toBe(true);
+      expect(final.sha256).toBe(expectedSha256);
+    });
+  });
+
+  it("rejects and removes an installer whose published SHA-256 does not match", async () => {
+    await inTemp(async (tmpDir) => {
+      const service = new UpdateService({
+        currentVersion: "0.6.0",
+        listReleases: async () => [
+          release("v0.7.0", false, [
+            asset(
+              "afklivedesk-0.7.0-setup.exe",
+              3,
+              "https://download.invalid/",
+              `sha256:${"0".repeat(64)}`,
+            ),
+          ]),
+        ],
+        tmpDir,
+        fetchFn: async () =>
+          new Response(streamBody([new Uint8Array([1, 2, 3])]), {
+            status: 200,
+            headers: { "content-length": "3" },
+          }),
+      });
+      const final = await service.install("stable");
+      expect(final.status).toBe("error");
+      if (final.status !== "error") throw new Error("unreachable");
+      expect(final.message).toContain("SHA-256");
+      expect(await readFile(path.join(tmpDir, "afklivedesk-0.7.0-setup.exe")).catch(() => undefined)).toBeUndefined();
     });
   });
 
@@ -365,7 +526,7 @@ describe("UpdateService.install", () => {
   it("installing when nothing is newer fails in the check phase", async () => {
     const service = new UpdateService({
       currentVersion: "0.7.0",
-      listReleases: async () => [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe")])],
+      listReleases: async () => [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe")])],
     });
     const final = await service.install("stable");
     expect(final.status).toBe("error");
@@ -394,7 +555,7 @@ describe("UpdateService.install", () => {
       expect(attempts).toBe(2);
       expect(final.status).toBe("downloaded");
       if (final.status !== "downloaded") throw new Error("unreachable");
-      expect(final.filePath).toBe(path.join(tmpDir, "tiklive-0.7.0-setup.exe"));
+      expect(final.filePath).toBe(path.join(tmpDir, "afklivedesk-0.7.0-setup.exe"));
     });
   });
 
@@ -476,7 +637,7 @@ describe("UpdateService.install", () => {
   it("a cached up-to-date check does not block a later fresh check after a new release", async () => {
     await inTemp(async (tmpDir) => {
       let current: () => ReadonlyArray<GithubRelease> = () => [
-        release("v0.6.0", false, [asset("tiklive-0.6.0-setup.exe")]),
+        release("v0.6.0", false, [asset("afklivedesk-0.6.0-setup.exe")]),
       ];
       const service = new UpdateService({
         currentVersion: "0.6.0",
@@ -491,7 +652,7 @@ describe("UpdateService.install", () => {
       const stale = await service.check("stable");
       expect(stale.available).toBe(false);
       // A newer release appears; install must re-check (no usable cache) and download it.
-      current = () => [release("v0.7.0", false, [asset("tiklive-0.7.0-setup.exe", 9, "https://download.invalid/")])];
+      current = () => [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 9, "https://download.invalid/")])];
       const final = await service.install("stable");
       expect(final.status).toBe("downloaded");
       if (final.status !== "downloaded") throw new Error("unreachable");

@@ -4,37 +4,39 @@
     http://localhost:8080/overlays/poll.html
   Reads GET /api/poll on load, then live `poll.update` messages from /ws/multichat.
   Hides itself when there is no poll; shows animated bars, votes and a countdown.
+  Uses a fixed neutral glass surface that does not follow the desktop app theme.
   Options:
     &demo=1         loop a sample poll locally (no server needed)
-    &theme=dark     dark | light                (default dark)
-    &accent=#ff4f8b bar gradient start color    (default #ff4f8b)
-    &width=420      card width in px, 280-720   (default 420)
+    &accent=#334155 bar color                     (default #334155)
+    &width=420      card width in px, 280-960   (default 420)
+    &scale=100      card size in percent, 60-180 (default 100)
+    &place=bottom   bottom or center             (default bottom)
     &hideAfter=15   seconds the result stays on screen after closing, 0 = keep (default 15)
     &token=…        if the server requires one
 -->
 <html>
   <head>
     <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
     <title>AFK LiveDesk · poll</title>
+    <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
       :root {
-        --accent: #ff4f8b;
-        --accent-2: #ffd166;
-        --card: rgba(16, 16, 22, 0.78);
-        --text: #ffffff;
-        --muted: rgba(255, 255, 255, 0.65);
-        --track: rgba(255, 255, 255, 0.14);
-      }
-      .light {
-        --card: rgba(255, 255, 255, 0.92);
-        --text: #16161d;
-        --muted: rgba(22, 22, 29, 0.6);
-        --track: rgba(22, 22, 29, 0.1);
+        color-scheme: only light;
+        --accent: var(--ov-accent-tone);
+        --success: #86c9a4;
+        --danger: #e69a9a;
+        --card: var(--studio-surface);
+        --text: var(--studio-text);
+        --muted: var(--studio-muted);
+        --track: rgba(226, 232, 240, 0.16);
+        --shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
       }
       html,
       body {
         margin: 0;
-        background: transparent;
+        background: transparent !important;
+        background-color: transparent !important;
         font-family:
           system-ui,
           -apple-system,
@@ -43,23 +45,45 @@
         color: var(--text);
       }
       .poll {
+        --scale: 1;
         position: fixed;
         inset: auto 16px 16px 16px;
-        max-width: var(--w, 420px);
+        width: min(var(--w, 420px), var(--ov-max-width));
+        max-width: calc(100vw - 32px);
+        max-height: var(--ov-max-height);
         margin: 0 auto;
-        padding: 14px 16px 12px;
-        border-radius: 16px;
-        background: var(--card);
-        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+        padding: calc(14px * var(--ov-density)) calc(16px * var(--ov-density)) calc(12px * var(--ov-density));
+        border-radius: var(--ov-border-radius);
+        background: var(--studio-surface);
+        border: 1px solid var(--studio-border);
+        box-shadow: var(--glass-shadow);
+        backdrop-filter: blur(var(--glass-blur));
+        box-sizing: border-box;
+        transform: scale(var(--scale));
+        transform-origin: bottom center;
         transition:
           opacity 0.35s ease,
           transform 0.35s ease;
       }
+      .poll[data-place="center"] {
+        inset: auto;
+        top: 50%;
+        left: 50%;
+        right: auto;
+        bottom: auto;
+        margin: 0;
+        transform: translate(-50%, -50%) scale(var(--scale));
+        transform-origin: center center;
+      }
       .poll.hidden,
       .poll.gone {
         opacity: 0;
-        transform: translateY(12px);
+        transform: scale(var(--scale)) translateY(12px);
         pointer-events: none;
+      }
+      .poll[data-place="center"].hidden,
+      .poll[data-place="center"].gone {
+        transform: translate(-50%, calc(-50% + 12px)) scale(var(--scale));
       }
       .poll.gone {
         display: none;
@@ -73,18 +97,18 @@
       }
       .title {
         font-weight: 700;
-        font-size: 18px;
+        font-size: calc(18px * var(--ov-font-scale));
         line-height: 1.25;
       }
       .timer {
         font-variant-numeric: tabular-nums;
         font-weight: 700;
-        font-size: 15px;
-        color: var(--accent-2);
+        font-size: calc(15px * var(--ov-font-scale));
+        color: var(--muted);
         white-space: nowrap;
       }
       .closed .timer {
-        color: #44d17a;
+        color: var(--success);
       }
       .opt {
         margin: 8px 0;
@@ -92,7 +116,7 @@
       .meta {
         display: flex;
         justify-content: space-between;
-        font-size: 14px;
+        font-size: calc(14px * var(--ov-font-scale));
         font-weight: 600;
         margin-bottom: 3px;
       }
@@ -120,15 +144,15 @@
         height: 100%;
         width: 0;
         border-radius: 7px;
-        background: linear-gradient(90deg, var(--accent), var(--accent-2));
+        background: var(--accent);
         transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
       }
       .opt.winner .fill {
-        background: linear-gradient(90deg, #44d17a, #b5ff7a);
+        background: var(--success);
       }
       .foot {
         margin-top: 9px;
-        font-size: 12.5px;
+        font-size: calc(12.5px * var(--ov-font-scale));
         color: var(--muted);
         display: flex;
         justify-content: space-between;
@@ -152,11 +176,19 @@
       </div>
     </div>
     <script type="module">
+      import { parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from "/overlays/overlays-fx.js";
+
       const params = new URLSearchParams(location.search);
       const demo = params.get("demo") === "1";
-      const width = Math.min(720, Math.max(280, Number(params.get("width")) || 420));
+      const width = Math.min(960, Math.max(280, Number(params.get("width")) || 420));
+      const scale = Math.min(180, Math.max(60, Number(params.get("scale")) || 100)) / 100;
+      const place = params.get("place") === "center" ? "center" : "bottom";
       const hideAfter = Math.min(600, Math.max(0, Number(params.get("hideAfter") ?? 15) || 0));
-      const accent = /^#[0-9a-fA-F]{6}$/.test(params.get("accent") ?? "") ? params.get("accent") : "#ff4f8b";
+
+      // Parse and apply parametric overlay appearance from URL params.
+      const appearance = parseOverlayAppearanceFromUrl(params);
+      applyOverlayAppearance(document.documentElement, appearance);
+      document.documentElement.dataset.ovTransparent = appearance.transparentBackground ? "true" : "false";
 
       const card = document.getElementById("poll");
       const titleEl = document.getElementById("title");
@@ -165,15 +197,26 @@
       const totalEl = document.getElementById("total");
       const hintEl = document.getElementById("hint");
       card.style.setProperty("--w", `${width}px`);
-      card.style.setProperty("--accent", accent);
-      if (params.get("theme") === "light") document.body.classList.add("light");
+      card.style.setProperty("--scale", String(scale));
+      card.dataset.place = place;
+      // Use accent from appearance if no explicit accent param provided
+      const explicitAccent = /^#[0-9a-fA-F]{6}$/.test(params.get("accent") ?? "") ? params.get("accent") : "";
+      card.style.setProperty("--accent", explicitAccent || appearance.accentTone || "#334155");
 
-      function lighten(hex, amount) {
-        const num = Number.parseInt(hex.slice(1), 16);
-        const mix = (c) => Math.round(c + (255 - c) * amount);
-        return `rgb(${mix((num >> 16) & 255)}, ${mix((num >> 8) & 255)}, ${mix(num & 255)})`;
-      }
-      card.style.setProperty("--accent-2", lighten(accent, 0.45));
+      // Listen for live appearance updates from the dashboard (via /ws/multichat).
+      const cleanupAppearanceSync = syncOverlayAppearanceFromServer((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        // Update explicit accent if it was set
+        if (!explicitAccent) card.style.setProperty("--accent", newAppearance.accentTone);
+      });
+
+      // Listen for live appearance updates from the dashboard via postMessage (preview iframe).
+      const cleanupPostMessageSync = listenForAppearancePostMessage((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        if (!explicitAccent) card.style.setProperty("--accent", newAppearance.accentTone);
+      });
 
       let poll = null;
       let rows = [];

@@ -1,5 +1,5 @@
 /**
- * Bridge to the optional `tiklive-native` Rust binary (`crates/tiklive-native`).
+ * Bridge to the optional `afklivedesk-native` Rust binary (`crates/afklivedesk-native`).
  *
  * The server works fully without it: this module only resolves whether the accelerated
  * engine exists (once, cached) and runs its JSON/CLI subcommands. Exit-code contract,
@@ -20,7 +20,7 @@ const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const PACKAGE_ROOT =
   basename(MODULE_DIR) === "native" ? join(MODULE_DIR, "..", "..") : join(MODULE_DIR, "..");
 const REPO_ROOT = join(PACKAGE_ROOT, "..", "..");
-const NATIVE_EXE = process.platform === "win32" ? "tiklive-native.exe" : "tiklive-native";
+const NATIVE_EXE = process.platform === "win32" ? "afklivedesk-native.exe" : "afklivedesk-native";
 // Packaged installs (Tauri `externalBin`) put the native binary next to the standalone
 // server executable. In dev, `process.execPath` is bun itself, so this candidate simply
 // never exists and the workspace `target/` lookups below win.
@@ -28,7 +28,7 @@ const EXEC_DIR = dirname(process.execPath);
 
 /** Thrown when the native binary is absent or could not be launched at all. */
 export class NativeUnavailableError extends Error {
-  constructor(message = "tiklive-native is not available") {
+  constructor(message = "afklivedesk-native is not available") {
     super(message);
     this.name = "NativeUnavailableError";
   }
@@ -43,14 +43,14 @@ export const resetNativeBinaryCache = (): void => {
 
 /**
  * Path to the native binary, or undefined when disabled/absent. Order:
- * `TIKLIVE_NATIVE_BIN` → `packages/server/bin/` (legacy packaged installs) → sibling of
+ * `AFKLIVEDESK_NATIVE_BIN` → `packages/server/bin/` (legacy packaged installs) → sibling of
  * the running executable (Tauri packaged install) → workspace `target/release|debug/`
- * (development builds). `TIKLIVE_NATIVE_DISABLED=1` skips all.
+ * (development builds). `AFKLIVEDESK_NATIVE_DISABLED=1` skips all.
  */
 export const nativeBinaryPath = (): string | undefined => {
   if (cachedBinary !== undefined) return cachedBinary ?? undefined;
-  const disabled = process.env.TIKLIVE_NATIVE_DISABLED?.trim();
-  const explicit = process.env.TIKLIVE_NATIVE_BIN?.trim();
+  const disabled = process.env.AFKLIVEDESK_NATIVE_DISABLED?.trim();
+  const explicit = process.env.AFKLIVEDESK_NATIVE_BIN?.trim();
   let found: string | null = null;
   if (disabled !== "1" && disabled !== "true") {
     const candidates = explicit
@@ -146,12 +146,12 @@ export const nativeErrorFrom = (result: NativeRunResult, fallback: string): stri
 };
 
 export const nativeTempPath = (prefix: string, extension: string): string =>
-  join(tmpdir(), `tiklive-${prefix}-${randomUUID()}.${extension}`);
+  join(tmpdir(), `afklivedesk-${prefix}-${randomUUID()}.${extension}`);
 
 export const readFileBytes = async (path: string): Promise<Uint8Array> =>
   new Uint8Array(await readFile(path));
 
-// ---- TLNB bundle container (mirror of crates/tiklive-native/src/bundle.rs) ----
+// ---- TLNB bundle container (mirror of crates/afklivedesk-native/src/bundle.rs) ----
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();

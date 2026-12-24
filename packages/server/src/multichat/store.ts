@@ -11,8 +11,9 @@ import {
   MultichatSettings,
   UnifiedRuleSet,
   type Platform,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import * as Schema from "effect/Schema";
+import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -50,6 +51,49 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 export { isObject };
 
+function mergeObs(raw: unknown): unknown {
+  const defaults = DEFAULT_MULTICHAT_SETTINGS.obs;
+  if (!isObject(raw)) return defaults;
+  const appearanceRaw = isObject(raw.appearance) ? raw.appearance : {};
+  const profilesRaw = isObject(raw.overlayProfiles) ? raw.overlayProfiles : {};
+  const legacy = { ...defaults.appearance, ...appearanceRaw };
+  const overlayProfiles: Record<string, unknown> = {};
+  for (const key of ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"]) {
+    overlayProfiles[key] = {
+      ...legacy,
+      ...(isObject(profilesRaw[key]) ? profilesRaw[key] : {}),
+    };
+  }
+  const presetsRaw = isObject(raw.appearancePresets) ? raw.appearancePresets : {};
+  const appearancePresets: Record<string, unknown> = {};
+  for (const [name, preset] of Object.entries(presetsRaw)) {
+    if (!isObject(preset)) continue;
+    if (isObject(preset.overlays)) {
+      const overlays: Record<string, unknown> = {};
+      for (const key of ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"]) {
+        overlays[key] = isObject(preset.overlays[key])
+          ? { ...legacy, ...preset.overlays[key] }
+          : { ...legacy };
+      }
+      appearancePresets[name] = { overlays };
+    } else {
+      const flat = { ...legacy, ...preset };
+      appearancePresets[name] = {
+        overlays: Object.fromEntries(
+          ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"].map((key) => [key, { ...flat }]),
+        ),
+      };
+    }
+  }
+  return {
+    ...defaults,
+    ...raw,
+    appearance: legacy,
+    overlayProfiles,
+    appearancePresets,
+  };
+}
+
 function mergeSettings(raw: unknown): unknown {
   if (!isObject(raw)) return DEFAULT_MULTICHAT_SETTINGS;
   const defaults = DEFAULT_MULTICHAT_SETTINGS;
@@ -67,7 +111,7 @@ function mergeSettings(raw: unknown): unknown {
     kick: merge("kick", defaults.kick),
     youtube: merge("youtube", defaults.youtube),
     chat: merge("chat", defaults.chat),
-    obs: merge("obs", defaults.obs),
+    obs: mergeObs(raw.obs),
     // The policy is merged field by field: partial older files keep the other defaults.
     tts:
       ttsRaw === undefined
@@ -99,7 +143,7 @@ async function backupInvalid(path: string, now: number): Promise<void> {
 
 export async function writeJson(path: string, value: unknown): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  const temp = `${path}.${process.pid}.tmp`;
+  const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
   await rename(temp, path);
 }
@@ -108,6 +152,7 @@ export class MultichatSettingsStore {
   #path: string | undefined;
   #value: MultichatSettings;
   #listeners = new Set<(settings: MultichatSettings) => void>();
+  #write = Promise.resolve();
 
   private constructor(path: string | undefined, value: MultichatSettings) {
     this.#path = path;
@@ -127,7 +172,7 @@ export class MultichatSettingsStore {
       return new MultichatSettingsStore(path, parsed);
     } catch (cause) {
       if (isObject(await readJson(path).catch(() => undefined))) await backupInvalid(path, Date.now());
-      console.warn("TikLive Multichat: could not read settings; using defaults.", cause);
+      console.warn("AfkLiveDesk Multichat: could not read settings; using defaults.", cause);
       return new MultichatSettingsStore(path, DEFAULT_MULTICHAT_SETTINGS);
     }
   }
@@ -137,10 +182,23 @@ export class MultichatSettingsStore {
   }
 
   async save(settings: MultichatSettings): Promise<MultichatSettings> {
-    this.#value = settings;
-    if (this.#path) await writeJson(this.#path, settings);
-    for (const listener of this.#listeners) listener(settings);
-    return settings;
+    const normalized = decodeSettings({ ...settings, obs: mergeObs(settings.obs) });
+    const write = this.#write.catch(() => undefined).then(async () => {
+      if (this.#path) await writeJson(this.#path, normalized);
+      this.#value = normalized;
+    });
+    this.#write = write;
+    try {
+      await write;
+    } catch (cause) {
+      console.error("AfkLiveDesk Multichat: could not persist settings.", {
+        path: this.#path,
+        cause,
+      });
+      throw cause;
+    }
+    for (const listener of this.#listeners) listener(normalized);
+    return normalized;
   }
 
   async update(patch: Partial<MultichatSettings>): Promise<MultichatSettings> {
@@ -188,14 +246,14 @@ export class UnifiedRulesStore {
         try {
           await writeJson(path, next);
         } catch (cause) {
-          console.warn("TikLive Multichat: could not persist migrated unified rules.", cause);
+          console.warn("AfkLiveDesk Multichat: could not persist migrated unified rules.", cause);
         }
         return new UnifiedRulesStore(path, next);
       }
       return new UnifiedRulesStore(path, parsed);
     } catch (cause) {
       if (isObject(await readJson(path).catch(() => undefined))) await backupInvalid(path, Date.now());
-      console.warn("TikLive Multichat: could not read unified rules; using an empty set.", cause);
+      console.warn("AfkLiveDesk Multichat: could not read unified rules; using an empty set.", cause);
       return new UnifiedRulesStore(path, DEFAULT_UNIFIED_RULES);
     }
   }
@@ -205,17 +263,47 @@ export class UnifiedRulesStore {
   }
 
   async replace(revision: number, rules: UnifiedRuleSet["rules"]): Promise<UnifiedRuleSet> {
-    if (revision !== this.#value.revision) {
-      throw new Error(`Rules changed elsewhere (current revision ${this.#value.revision}).`);
-    }
-    const next: UnifiedRuleSet = { revision: this.#value.revision + 1, rules };
-    const write = this.#write
-      .catch(() => undefined)
-      .then(() => (this.#path ? writeJson(this.#path, next) : Promise.resolve()));
-    this.#write = write;
+    const write = this.#write.catch(() => undefined).then(async () => {
+      if (revision !== this.#value.revision) {
+        throw new Error(`Rules changed elsewhere (current revision ${this.#value.revision}).`);
+      }
+      const next: UnifiedRuleSet = { revision: this.#value.revision + 1, rules };
+      if (this.#path) await writeJson(this.#path, next);
+      this.#value = next;
+      return next;
+    });
+    this.#write = write.then(
+      () => undefined,
+      () => undefined,
+    );
+    return write;
+  }
+
+  /** Points rule steps and intro sounds that used `from` at `to`. */
+  async rewriteMediaUrl(from: string, to: string): Promise<void> {
+    const write = this.#write.catch(() => undefined).then(async () => {
+      let changed = false;
+      const rules = this.#value.rules.map((rule) => {
+        const steps = rule.steps.map((step) => {
+          if (!("url" in step) || step.url !== from) return step;
+          changed = true;
+          return { ...step, url: to };
+        });
+        const intro =
+          rule.introSound && rule.introSound.url === from ? { ...rule.introSound, url: to } : rule.introSound;
+        if (intro !== rule.introSound) changed = true;
+        return { ...rule, steps, ...(intro ? { introSound: intro } : {}) };
+      });
+      if (!changed) return;
+      const next: UnifiedRuleSet = { revision: this.#value.revision + 1, rules };
+      if (this.#path) await writeJson(this.#path, next);
+      this.#value = next;
+    });
+    this.#write = write.then(
+      () => undefined,
+      () => undefined,
+    );
     await write;
-    this.#value = next;
-    return next;
   }
 
   /** Re-reads the unified rules file into memory (used by backup import). */

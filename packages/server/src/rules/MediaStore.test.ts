@@ -3,7 +3,7 @@
  * lookups behind `/media/<file>`.
  */
 import { describe, expect, it } from "@effect/vitest";
-import { MAX_MEDIA_BYTES } from "@tiklive/contracts";
+import { MAX_MEDIA_BYTES } from "@afklivedesk/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { access, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
@@ -15,7 +15,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /** A fresh directory, removed when the scope closes. */
 const tempDir = Effect.acquireRelease(
-  Effect.promise(() => mkdtemp(join(tmpdir(), "tiklive-media-"))),
+  Effect.promise(() => mkdtemp(join(tmpdir(), "afklivedesk-media-"))),
   (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
 );
 
@@ -202,23 +202,34 @@ describe("MediaStore on disk", () => {
     ),
   );
 
-  it.effect("renames an item without changing its file, and keeps the name across a restart", () =>
+  it.effect("renames the file on disk and keeps the new name across a restart", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const dir = yield* tempDir;
-        const item = yield* withFileStore(dir, (store) =>
+        const renamedItem = yield* withFileStore(dir, (store) =>
           Effect.gen(function* () {
             const added = yield* store.add("Recording 1.wav", "audio/wav", PNG);
             const renamed = yield* store.rename(added.id, "  Big\u0007 laugh  ");
-            expect(Option.getOrUndefined(renamed)).toEqual({ ...added, name: "Big laugh" });
+            expect(Option.getOrUndefined(renamed)).toEqual({
+              ...added,
+              name: "Big laugh",
+              url: "/media/Big-laugh.wav",
+            });
+            expect(yield* fileExists(join(dir, "media", `${added.id}.wav`))).toBe(false);
+            expect(yield* fileExists(join(dir, "media", "Big-laugh.wav"))).toBe(true);
+            expect(Option.isNone(yield* store.resolve(`${added.id}.wav`))).toBe(true);
+            expect(Option.isSome(yield* store.resolve("Big-laugh.wav"))).toBe(true);
+            const located = Option.getOrUndefined(yield* store.locate(added.id));
+            expect(located?.path).toBe(join(dir, "media", "Big-laugh.wav"));
+            expect(located?.directory).toBe(join(dir, "media"));
             expect(Option.isNone(yield* store.rename("0123456789abcdef", "x"))).toBe(true);
-            return added;
+            return Option.getOrThrow(renamed);
           }),
         );
         yield* withFileStore(dir, (store) =>
           Effect.gen(function* () {
-            expect(yield* store.list).toEqual([{ ...item, name: "Big laugh" }]);
-            expect(Option.isSome(yield* store.resolve(item.url.slice("/media/".length)))).toBe(true);
+            expect(yield* store.list).toEqual([renamedItem]);
+            expect(Option.isSome(yield* store.resolve("Big-laugh.wav"))).toBe(true);
           }),
         );
       }),
@@ -286,7 +297,7 @@ describe("MediaStore when uploads are disabled", () => {
       const error = yield* Effect.flip(store.add("x", "image/png", PNG));
       expect(error).toMatchObject({
         reason: "disabled",
-        message: "Uploads need a data directory. Start tiklive with --data-dir <dir>.",
+        message: "Uploads need a data directory. Start afklivedesk with --data-dir <dir>.",
       });
       expect(yield* store.list).toEqual([]);
       expect(yield* store.remove("anything")).toBe(false);

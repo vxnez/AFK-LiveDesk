@@ -12,7 +12,9 @@
 // "could not open the room" with no way to tell the two apart.
 //
 // Standard layout returns two credentials (landscape URL + stream key). Dual layout
-// additionally returns the portrait pair, taken from `stream_url.multi_stream_url`.
+// additionally returns the portrait pair: `stream_url.rtmp_push_url` is the portrait
+// (vertical) canvas, and the sibling `multi_stream_url` carries the landscape
+// (horizontal) canvas.
 //
 // Privacy rule: rtmp_push_url values contain the stream key, so they are never placed
 // in error messages (RoomError variants carry only field names and status codes), the
@@ -40,6 +42,29 @@ const STAGE_CREATE: &str = "create";
 const STAGE_FINISH: &str = "finish";
 const STAGE_PING: &str = "ping";
 const STAGE_UPDATE: &str = "update";
+const STAGE_ANCHOR: &str = "anchor";
+const STAGE_ROOM_INFO: &str = "room_info";
+
+/// Hard ceiling for any webcast response body so a malformed or hostile reply cannot
+/// force unbounded buffering. Oversized bodies reuse the existing `bad_json` kind so
+/// the frontend needs no new message.
+const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+/// Fallback deadline for calls that do not pass an explicit per-request timeout.
+const DEFAULT_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Lifecycle states the `room/ping/anchor/` endpoint moves a creator session through.
+/// Live Studio itself drives these: 2 keeps the room living (heartbeat), 3 pauses it
+/// (viewers see the pause card, the room stays open and resumable), 4 ends it. 4 is
+/// also the last-resort variant the finish ladder sends when it has a stream id.
+pub const ANCHOR_STATUS_LIVING: i64 = 2;
+pub const ANCHOR_STATUS_PAUSE: i64 = 3;
+pub const ANCHOR_STATUS_FINISH: i64 = 4;
+
+/// Room lifecycle values carried by `room/info` (same numbering as the anchor states).
+/// 2 = currently living, 4 = already finished. Anything else is reported verbatim and
+/// treated as unknown by the caller.
+pub const ROOM_STATUS_LIVING: i64 = 2;
+pub const ROOM_STATUS_FINISHED: i64 = 4;
 
 /// Errors for the room lifecycle. Same shape as SignerError: a `kind` tag for the
 /// frontend plus sanitized Display text.
@@ -91,6 +116,12 @@ pub struct AccountCapabilities {
     /// carries response text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked_reason: Option<&'static str>,
+    /// `allow_multi_stream` as reported by the live-studio probe
+    /// `game/basic/create_info?scene=1` (the signal the TikTok web client syncs its Dual
+    /// Layout switch from on refresh). `None` means the probe returned no usable value:
+    /// advisory signal only, never a hard gate on room/create (create decides for real).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_multi_stream_scene: Option<bool>,
 }
 
 /// Parameters for a new room. Frontend-facing in phase 3, hence Deserialize.
@@ -104,8 +135,23 @@ pub struct RoomConfig {
     /// Validated like `category_id`: non-positive values are dropped, never forwarded.
     #[serde(default)]
     pub game_tag_id: Option<i64>,
+    /// Webcast topic (hashtag) id sent as `hashtag_id` on room/create — what makes the
+    /// room discoverable under a topic feed (5 = Gaming, 6 = Music, 42 = Chat, ...).
+    /// Only digits survive; anything else is dropped rather than sent.
+    #[serde(default)]
+    pub topic_id: Option<String>,
+    /// ISO 3166-1 alpha-2 region applied as `priority_region` to every webcast request of
+    /// this session (same param the web studio client carries). Two ASCII letters only.
+    #[serde(default)]
+    pub region: Option<String>,
     #[serde(default)]
     pub dual_layout: bool,
+    /// Ask TikTok to keep a replay of the room (`gen_replay`).
+    #[serde(default)]
+    pub gen_replay: bool,
+    /// Mark the room as age restricted (`age_restricted`).
+    #[serde(default)]
+    pub age_restricted: bool,
 }
 
 /// Fields accepted when updating an active room in place.
@@ -198,10 +244,38 @@ fn encode_component(value: &str) -> String {
     out
 }
 
+/// Session-wide `priority_region`, set from the Go LIVE config (RoomConfig.region and the
+/// eligibility check) and then carried by every webcast call of this process, exactly as
+/// the web studio client keeps one region per session. Single-account desktop app: the
+/// last caller wins. Poisoned locks are tolerated (the region is advisory, never a secret).
+static PRIORITY_REGION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Validate a region for `priority_region`: exactly two ASCII letters, uppercased (what
+/// TikTok's own clients send); anything else is None.
+fn normalize_region(region: Option<&str>) -> Option<String> {
+    region.map(str::trim).and_then(|value| {
+        let chars: Vec<char> = value.chars().collect();
+        if chars.len() == 2 && chars.iter().all(char::is_ascii_alphabetic) {
+            Some(value.to_ascii_uppercase())
+        } else {
+            None
+        }
+    })
+}
+
+/// Store a validated region for subsequent webcast calls; `None` (or any value that is not
+/// two ASCII letters) clears it. Uppercase is what TikTok's own clients send.
+pub fn set_priority_region(region: Option<&str>) {
+    let normalized = normalize_region(region);
+    if let Ok(mut slot) = PRIORITY_REGION.lock() {
+        *slot = normalized;
+    }
+}
+
 /// Web-wide parameters every webcast call carries. Mirrors the browser session that
 /// produced the cookies; keep them in sync with the signer's expected shape.
 fn common_params() -> Vec<(&'static str, String)> {
-    vec![
+    let mut params = vec![
         ("aid", "1988".to_string()),
         ("app_name", "webcast_mate".to_string()),
         ("version_code", "1.0.0".to_string()),
@@ -212,13 +286,19 @@ fn common_params() -> Vec<(&'static str, String)> {
         ("browser_name", "Chrome".to_string()),
         ("browser_online", "true".to_string()),
         ("tz_name", "America/Mexico_City".to_string()),
-    ]
+    ];
+    if let Ok(slot) = PRIORITY_REGION.lock() {
+        if let Some(region) = slot.as_ref() {
+            params.push(("priority_region", region.clone()));
+        }
+    }
+    params
 }
 
 /// Full endpoint URL on the standard webcast base: common params + endpoint extras,
 /// percent-encoded. This exact string is what gets signed, so it must be built once
 /// per request.
-fn build_url(path: &str, extra: &[(&str, String)]) -> String {
+pub(crate) fn build_url(path: &str, extra: &[(&str, String)]) -> String {
     build_url_on(WEBCAST_BASE, path, extra)
 }
 
@@ -260,7 +340,7 @@ fn try_sign(url: &str, user_agent: &str) -> (String, Vec<signer::SignerHeader>, 
 }
 
 /// Reads a string at a JSON path.
-fn string_at(body: &Value, path: &[&str]) -> Option<String> {
+pub(crate) fn string_at(body: &Value, path: &[&str]) -> Option<String> {
     let mut node = body.get(path[0])?;
     for key in &path[1..] {
         node = node.get(*key)?;
@@ -330,6 +410,33 @@ pub(crate) fn sanitize_hint(raw: &str) -> String {
     }
 }
 
+/// Normalizes display-only text from TikTok payloads: replaces control/whitespace runs
+/// with single spaces, trims, and caps at `max_chars` characters. Callers only pass
+/// display fields (topic names, game tags, moderation copy), never credentials.
+pub(crate) fn sanitize_display_text(raw: &str, max_chars: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(256));
+    for ch in raw.chars() {
+        if ch.is_control() || ch.is_whitespace() {
+            if !out.is_empty() && !out.ends_with(' ') {
+                out.push(' ');
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    let trimmed = out.trim_end();
+    if trimmed.chars().count() > max_chars {
+        trimmed
+            .chars()
+            .take(max_chars)
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 /// Human explanation carried by a rejected webcast body, if any. Field order follows what
 /// live probes actually returned (`status_msg`, then `data.prompts`, `data.message`).
 fn rejection_hint(body: &Value) -> String {
@@ -369,7 +476,7 @@ fn has_challenge(body: &Value) -> bool {
 /// Signed request + execution returning the parsed JSON body. Non-zero webcast
 /// `status_code` values are classified here so every caller reports the real reason:
 /// an unusable session, a verification challenge, or a plain API rejection.
-async fn webcast_json(
+pub(crate) async fn webcast_json(
     client: &reqwest::Client,
     method: reqwest::Method,
     url: &str,
@@ -379,11 +486,18 @@ async fn webcast_json(
     webcast_request(client, method, url, user_agent, stage, None, None).await
 }
 
+fn parse_webcast_body(bytes: &[u8], stage: &'static str) -> Result<Value, RoomError> {
+    if bytes.len() > MAX_RESPONSE_BYTES {
+        return Err(RoomError::BadJson { stage });
+    }
+    serde_json::from_slice(bytes).map_err(|_| RoomError::BadJson { stage })
+}
+
 /// Same transport with two finish-ladder options: a form-encoded body (webcast write
 /// endpoints often read parameters from the body, not the query) and a per-request
 /// timeout, so a rejected variant cannot stall the whole stop flow behind the default
 /// connect timeout. The signed URL stays the query URL; the body is never signed.
-async fn webcast_request(
+pub(crate) async fn webcast_request(
     client: &reqwest::Client,
     method: reqwest::Method,
     url: &str,
@@ -404,9 +518,7 @@ async fn webcast_request(
             request = request.form(fields);
         }
     }
-    if let Some(limit) = timeout {
-        request = request.timeout(limit);
-    }
+    request = request.timeout(timeout.unwrap_or(DEFAULT_REQUEST_TIMEOUT));
     for header in &headers {
         request = request.header(header.name.as_str(), header.value.as_str());
     }
@@ -421,10 +533,25 @@ async fn webcast_request(
             stage,
         });
     }
-    let body: Value = response
-        .json()
+    let mut response = response;
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_RESPONSE_BYTES as u64)
+    {
+        return Err(RoomError::BadJson { stage });
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|_| RoomError::BadJson { stage })?;
+        .map_err(|_| RoomError::BadJson { stage })?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+            return Err(RoomError::BadJson { stage });
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let body = parse_webcast_body(&bytes, stage)?;
     if let Some(error) = rejection_error(&body, stage) {
         return Err(error);
     }
@@ -454,7 +581,7 @@ fn rejection_error(body: &Value, stage: &'static str) -> Option<RoomError> {
 
 /// Reads a boolean-ish flag at a JSON path. Webcast mixes `true`, `1` and `"1"` for
 /// the same switch, so all three count.
-fn flag_at(body: &Value, path: &[&str]) -> Option<bool> {
+pub(crate) fn flag_at(body: &Value, path: &[&str]) -> Option<bool> {
     let mut node = body.get(path[0])?;
     for key in &path[1..] {
         node = node.get(*key)?;
@@ -494,7 +621,10 @@ fn object_present(body: &Value, path: &[&str]) -> bool {
 /// `block_status`, `webcast_ls_access_status`, `live_scenario`, `push_stream_info`, ...).
 /// Eligibility is therefore derived from the gating fields, and an explicit capability
 /// flag still wins when a build does send one.
-fn parse_capabilities(body: &Value) -> Result<AccountCapabilities, RoomError> {
+fn parse_capabilities(
+    body: &Value,
+    multi_scene: Option<bool>,
+) -> Result<AccountCapabilities, RoomError> {
     let raw_status = body
         .get("status_code")
         .and_then(Value::as_i64)
@@ -593,26 +723,53 @@ fn parse_capabilities(body: &Value) -> Result<AccountCapabilities, RoomError> {
         allow_multi_stream,
         raw_status,
         blocked_reason,
+        allow_multi_stream_scene: multi_scene,
     })
 }
 
+fn is_push_url_text(text: &str) -> bool {
+    text.starts_with("rtmp://") || text.starts_with("rtmps://")
+}
+
 /// Split an rtmp push URL into (base-with-trailing-slash, stream-key). The key is the
-/// final path segment; query and fragment are dropped (they are short-lived signing
-/// parameters that ffmpeg does not need on TikTok webcast).
+/// final path segment, and it KEEPS the query/fragment: TikTok signs the push URL with
+/// parameters on `rtmp_push_url`, and an ffmpeg target without them gets rejected by the
+/// ingest server (the relay child dies seconds after spawning). The search for the final
+/// slash runs only over the path portion so slashes inside the query cannot corrupt the
+/// split. Only canonical `rtmp://` / `rtmps://` URLs with a non-empty host, at least one
+/// app segment and a non-empty key segment are accepted; whitespace and control bytes
+/// are rejected outright.
 fn split_push_url(raw: &str) -> Option<(String, String)> {
-    let path = raw.split(['?', '#']).next()?;
-    if !path.starts_with("rtmp") {
+    if raw.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
         return None;
     }
-    let idx = path.rfind('/')?;
-    let base = &path[..idx];
-    let key = &path[idx + 1..];
-    // base is scheme://host/app...: it must keep a host plus at least one app
-    // segment after the authority so rtmp://host (no key) is rejected.
-    let after_authority = base.split_once("//")?.1;
-    if key.is_empty() || !after_authority.contains('/') {
+    let scheme_len = if raw.starts_with("rtmp://") {
+        7
+    } else if raw.starts_with("rtmps://") {
+        8
+    } else {
+        return None;
+    };
+    let path_end = raw.find(['?', '#']).unwrap_or(raw.len());
+    let path_portion = &raw[..path_end];
+    let authority_end = path_portion[scheme_len..].find('/')? + scheme_len;
+    let host = &raw[scheme_len..authority_end];
+    if host.is_empty() {
         return None;
     }
+    let idx = path_portion.rfind('/')?;
+    if idx < authority_end {
+        return None;
+    }
+    let base_path = &raw[authority_end..idx];
+    if !base_path.split('/').any(|segment| !segment.is_empty()) {
+        return None;
+    }
+    if idx + 1 >= path_end {
+        return None;
+    }
+    let base = &raw[..idx];
+    let key = &raw[idx + 1..];
     Some((format!("{base}/"), key.to_string()))
 }
 
@@ -627,20 +784,20 @@ fn collect_multi_urls(node: &Value) -> Vec<String> {
             value
                 .get(*key)
                 .and_then(Value::as_str)
-                .filter(|text| text.starts_with("rtmp"))
+                .filter(|text| is_push_url_text(text))
                 .map(str::to_string)
         })
     }
 
     fn from_value(value: &Value) -> Option<String> {
         match value {
-            Value::String(text) if text.starts_with("rtmp") => Some(text.clone()),
+            Value::String(text) if is_push_url_text(text) => Some(text.clone()),
             Value::Object(_) => own_push_url(value).or_else(|| {
                 value
                     .get("default_resolution")
                     .and_then(|nested| nested.get("rtmp_push_url"))
                     .and_then(Value::as_str)
-                    .filter(|text| text.starts_with("rtmp"))
+                    .filter(|text| is_push_url_text(text))
                     .map(str::to_string)
             }),
             _ => None,
@@ -648,7 +805,8 @@ fn collect_multi_urls(node: &Value) -> Vec<String> {
     }
 
     let mut out = Vec::new();
-    // Real shape: the portrait stream is its own stream object, same keys as stream_url.
+    // Real shape: the sibling landscape stream is its own stream object, same keys as
+    // stream_url.
     if let Some(url) = own_push_url(node) {
         out.push(url);
         return out;
@@ -750,8 +908,10 @@ fn extract_stream_id(data: &Value) -> Option<String> {
 }
 
 /// Pure parser for a room/create body: the 2-value standard set or the 4-value dual
-/// set. Landscape comes from `data.stream_url.rtmp_push_url`; the portrait pair lives in the
-/// sibling object `data.multi_stream_url` (older builds nest it inside `stream_url`).
+/// set. In a standard (single-layout) body `data.stream_url.rtmp_push_url` is the
+/// landscape pair. In a dual body TikTok makes the main `stream_url.rtmp_push_url` the
+/// portrait (vertical) canvas and puts the landscape (horizontal) pair in the sibling
+/// `multi_stream_url` object (older builds nest it inside `stream_url`).
 fn parse_stream_credentials(body: &Value) -> Result<StreamCredentials, RoomError> {
     let status_code = body
         .get("status_code")
@@ -791,16 +951,24 @@ fn parse_stream_credentials(body: &Value) -> Result<StreamCredentials, RoomError
         }
     }
 
-    let Some(landscape_raw) = primary.or_else(|| multi.first().cloned()) else {
-        return Err(RoomError::MissingField {
-            field: "stream_url.rtmp_push_url",
-        });
+    let (landscape_raw, portrait_raw) = match primary {
+        Some(primary) => match multi.iter().find(|url| **url != primary).cloned() {
+            // Dual: main stream_url is the portrait canvas; the first distinct multi
+            // entry is the landscape canvas.
+            Some(distinct) => (distinct, Some(primary)),
+            // Standard single layout: the main stream_url is the landscape pair.
+            None => (primary, None),
+        },
+        None => {
+            let Some(landscape) = multi.first().cloned() else {
+                return Err(RoomError::MissingField {
+                    field: "stream_url.rtmp_push_url",
+                });
+            };
+            let portrait = multi.iter().find(|url| **url != landscape).cloned();
+            (landscape, portrait)
+        }
     };
-
-    // Portrait: the first multi entry that is a different push URL from landscape
-    // (when multi holds both, entry 1 is portrait; when rtmp_push_url was used for
-    // landscape, scan for the non-matching one).
-    let portrait_raw = multi.iter().find(|url| **url != landscape_raw).cloned();
 
     let (landscape_url, landscape_key) =
         split_push_url(&landscape_raw).ok_or(RoomError::BadPushUrl)?;
@@ -822,11 +990,19 @@ fn parse_stream_credentials(body: &Value) -> Result<StreamCredentials, RoomError
     })
 }
 
-/// GET create_info and parse the account's go-live capabilities.
+/// GET create_info and parse the account's go-live capabilities. A valid `region` is
+/// remembered for the session (sent as `priority_region` on subsequent webcast calls, the
+/// same parameter the web studio client carries). Then the dual-layout switch is probed
+/// best-effort on `game/basic/create_info?scene=1`, the endpoint the web client syncs its
+/// Dual Layout checkbox from on refresh. A failed probe never hides eligibility:
+/// `allow_multi_stream_scene` simply stays `None` and room/create alone decides whether
+/// the portrait pair actually arrives.
 pub async fn check_eligibility(
     client: &reqwest::Client,
     user_agent: &str,
+    region: Option<&str>,
 ) -> Result<AccountCapabilities, RoomError> {
+    set_priority_region(region);
     let url = build_url("/webcast/room/create_info/", &[]);
     let body = webcast_json(
         client,
@@ -836,7 +1012,45 @@ pub async fn check_eligibility(
         STAGE_CREATE_INFO,
     )
     .await?;
-    parse_capabilities(&body)
+    let multi_scene = probe_allow_multi_stream(client, user_agent).await;
+    parse_capabilities(&body, multi_scene)
+}
+
+/// Stage label for the secondary scene=1 probe (kept out of the create_info error space).
+const STAGE_SCENE_PROBE: &str = "create_info_scene";
+
+/// Pure extraction of `data.allow_multi_stream` from a scene=1 body. Anything other than
+/// a zero status with a boolean/1/0/"true"/"false" flag yields None (the caller keeps the
+/// create-time behavior instead of guessing).
+fn parse_scene_flags(body: &Value) -> Option<bool> {
+    if body.get("status_code").and_then(Value::as_i64) != Some(0) {
+        return None;
+    }
+    flag_at(body, &["data", "allow_multi_stream"])
+}
+
+async fn probe_allow_multi_stream(
+    client: &reqwest::Client,
+    user_agent: &str,
+) -> Option<bool> {
+    let url = build_url(
+        "/webcast/game/basic/create_info/",
+        &[("scene", "1".to_string())],
+    );
+    match webcast_request(
+        client,
+        reqwest::Method::GET,
+        &url,
+        user_agent,
+        STAGE_SCENE_PROBE,
+        None,
+        Some(std::time::Duration::from_secs(6)),
+    )
+    .await
+    {
+        Ok(body) => parse_scene_flags(&body),
+        Err(_) => None,
+    }
 }
 
 /// Longest title forwarded to webcast. TikTok caps broadcast titles around 80 chars;
@@ -890,11 +1104,182 @@ pub(crate) async fn ping_live_room(
     }
 }
 
-/// POST room/create. `multi_stream_scene=1` is added when the UI requested the dual
-/// layout. The account is never pre-rejected here: create_info does not expose a
-/// multi-stream switch, and gating the call on its flags blocked dual rooms that the
-/// create response would have granted. Whether the portrait pair exists is decided by
-/// the response alone (`data.multi_stream_url`), which is the authoritative signal.
+/// Query and form halves of an anchor ping, split out so the shape stays testable.
+/// Both ids travel in the query (the signature covers exactly that URL, the same
+/// pairing `room/create` established) and are repeated in the form body, which is where
+/// the Live Studio flow posts them. `status` is body-only: it must never diverge from
+/// the lifecycle constant the caller picked.
+fn anchor_params<'a>(room_id: &'a str, stream_id: &'a str, status: i64) -> (Vec<(&'a str, String)>, Vec<(&'a str, String)>) {
+    let query = vec![("room_id", room_id.to_string()), ("stream_id", stream_id.to_string())];
+    let form = vec![
+        ("status", status.to_string()),
+        ("room_id", room_id.to_string()),
+        ("stream_id", stream_id.to_string()),
+    ];
+    (query, form)
+}
+
+/// POST `room/ping/anchor/`: the creator-lifecycle signal (see ANCHOR_STATUS_*). A
+/// non-zero status_code is a rejection and propagates typed (Api / SessionInvalid /
+/// Challenge), so pause/resume callers can tell "TikTok refuses this transition" apart
+/// from "the session died". Never logs URLs, tokens or cookies.
+pub(crate) async fn anchor_room_status(
+    client: &reqwest::Client,
+    user_agent: &str,
+    room_id: &str,
+    stream_id: &str,
+    status: i64,
+) -> Result<(), RoomError> {
+    let (query_extra, form_body) = anchor_params(room_id, stream_id, status);
+    let url = build_url("/webcast/room/ping/anchor/", &query_extra);
+    webcast_request(
+        client,
+        reqwest::Method::POST,
+        &url,
+        user_agent,
+        STAGE_ANCHOR,
+        Some(form_body.as_slice()),
+        Some(FINISH_ATTEMPT_TIMEOUT),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Pause the live room on TikTok's side (anchor status 3). The room stays open and can
+/// be resumed; accounts or sessions that do not allow the transition get a typed Api
+/// rejection and the caller must not treat the session as paused.
+pub async fn pause_live_room(
+    client: &reqwest::Client,
+    user_agent: &str,
+    room_id: &str,
+    stream_id: &str,
+) -> Result<(), RoomError> {
+    anchor_room_status(client, user_agent, room_id, stream_id, ANCHOR_STATUS_PAUSE).await
+}
+
+/// Resume a paused room (anchor status 2), returning it to the living state.
+pub async fn resume_live_room(
+    client: &reqwest::Client,
+    user_agent: &str,
+    room_id: &str,
+    stream_id: &str,
+) -> Result<(), RoomError> {
+    anchor_room_status(client, user_agent, room_id, stream_id, ANCHOR_STATUS_LIVING).await
+}
+
+/// Paused-session heartbeat: the same anchor ping (status 3) Live Studio keeps sending
+/// while a room is paused, best-effort with the exact failure policy of
+/// [ping_live_room]: transient misses return false, a dead session or a challenge
+/// returns Err so the loop stops.
+pub(crate) async fn ping_paused_room(
+    client: &reqwest::Client,
+    user_agent: &str,
+    room_id: &str,
+    stream_id: &str,
+) -> Result<bool, RoomError> {
+    match anchor_room_status(client, user_agent, room_id, stream_id, ANCHOR_STATUS_PAUSE).await {
+        Ok(()) => Ok(true),
+        Err(err @ RoomError::SessionInvalid { .. }) | Err(err @ RoomError::Challenge { .. }) => {
+            Err(err)
+        }
+        Err(_) => Ok(false),
+    }
+}
+
+/// Pull the lifecycle `status` out of a room/info body: `data.room.status` first (the
+/// standard shape), then `data.status` (the create-style flat shape). Absent or
+/// non-numeric payloads read as unknown (None), never as an error.
+fn parse_room_status(body: &Value) -> Option<i64> {
+    let data = body.get("data")?;
+    data.get("room")
+        .and_then(|room| room.get("status"))
+        .and_then(Value::as_i64)
+        .or_else(|| data.get("status").and_then(Value::as_i64))
+}
+
+/// GET `room/info?room_id=...`: the authoritative server-side state of a room, used to
+/// verify an end actually landed. Status_code rejections propagate as typed errors (the
+/// caller reads them as "unverified", not "still open"); a status-0 body is parsed by
+/// [parse_room_status]. Read-only, sanitized by construction.
+pub async fn fetch_room_status(
+    client: &reqwest::Client,
+    user_agent: &str,
+    room_id: &str,
+) -> Result<Option<i64>, RoomError> {
+    let url = build_url("/webcast/room/info/", &[("room_id", room_id.to_string())]);
+    let body = webcast_json(client, reqwest::Method::GET, &url, user_agent, STAGE_ROOM_INFO).await?;
+    Ok(parse_room_status(&body))
+}
+
+/// Topic ids arrive as strings from the UI catalog; only digit runs survive (max 12 chars,
+/// never leading zeros beyond the id itself). Anything else is dropped rather than sent.
+fn sanitize_topic(topic: &Option<String>) -> Option<String> {
+    let trimmed = topic.as_deref()?.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 12
+        || !trimmed.chars().all(|c| c.is_ascii_digit())
+        || trimmed.starts_with('0')
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+/// Room-create fields shared by both wire shapes: the user's title/ids plus the flags the
+/// web Go LIVE page posts (topic `hashtag_id` for discoverability, `live_studio`/
+/// `game_bitrate_type`/`screenshot_cover_status` for the studio pipeline, explicit
+/// `multi_stream_scene` for the dual layout). Pure and secret-free by construction: nothing
+/// here touches URLs, cookies or keys.
+fn create_fields(config: &RoomConfig, title: String) -> Vec<(&'static str, String)> {
+    let mut fields: Vec<(&'static str, String)> = vec![("title", title)];
+    if let Some(category_id) = config.category_id.filter(|id| *id > 0) {
+        fields.push(("category_id", category_id.to_string()));
+    }
+    if let Some(game_tag_id) = config.game_tag_id.filter(|id| *id > 0) {
+        fields.push(("game_tag_id", game_tag_id.to_string()));
+    }
+    if let Some(hashtag_id) = sanitize_topic(&config.topic_id) {
+        fields.push(("hashtag_id", hashtag_id));
+    }
+    fields.push((
+        "multi_stream_scene",
+        if config.dual_layout { "1" } else { "0" }.to_string(),
+    ));
+    fields.push(("live_studio", "1".to_string()));
+    fields.push(("game_bitrate_type", "high".to_string()));
+    fields.push(("screenshot_cover_status", "1".to_string()));
+    fields.push((
+        "gen_replay",
+        if config.gen_replay { "true" } else { "false" }.to_string(),
+    ));
+    fields.push((
+        "age_restricted",
+        if config.age_restricted { "1" } else { "0" }.to_string(),
+    ));
+    fields.push(("close_room_when_close_stream", "true".to_string()));
+    if config.dual_layout {
+        fields.push(("multi_stream_source", "1".to_string()));
+    }
+    fields.push(("is_group_live_session", "false".to_string()));
+    fields.push(("rtc_net_enabled", "false".to_string()));
+    fields
+}
+
+/// Whether a failed studio-shape attempt may be followed by the legacy query shape.
+/// Only a webcast rejection of the request itself (non-zero status_code, which means the
+/// room was never created) is safe to retry: a network, HTTP-status, challenge or parse
+/// failure could have created the room already, and a second POST would orphan a twin.
+fn should_retry_legacy(err: &RoomError) -> bool {
+    matches!(err, RoomError::Api { .. })
+}
+
+/// POST room/create. `multi_stream_scene` is sent explicitly (1 when the UI requested the
+/// dual layout). The account is never pre-rejected here: whether the portrait pair exists is
+/// decided by the response alone (`data.multi_stream_url`), which is the authoritative
+/// signal. Two wire shapes are tried: the current web-studio one (signed query with common
+/// params only, create fields in the form body — the shape whose topic/dual flags actually
+/// reach the room) and, only after a clean API rejection, the legacy all-in-query shape kept
+/// for older edges.
 pub async fn create_live_room(
     client: &reqwest::Client,
     user_agent: &str,
@@ -903,26 +1288,36 @@ pub async fn create_live_room(
     // Validate before touching the network: an empty title is the user's error, not an
     // API failure, and non-positive ids are dropped rather than sent to webcast.
     let title = sanitize_title(&config.title).ok_or(RoomError::InvalidTitle)?;
-    let mut extra: Vec<(&str, String)> = vec![("title", title)];
-    if let Some(category_id) = config.category_id.filter(|id| *id > 0) {
-        extra.push(("category_id", category_id.to_string()));
-    }
-    if let Some(game_tag_id) = config.game_tag_id.filter(|id| *id > 0) {
-        extra.push(("game_tag_id", game_tag_id.to_string()));
-    }
-    if config.dual_layout {
-        extra.push(("multi_stream_scene", "1".to_string()));
-    }
+    let fields = create_fields(config, title);
 
-    let url = build_url("/webcast/room/create/", &extra);
-    let body = webcast_json(
+    let studio_url = build_url("/webcast/room/create/", &[]);
+    let studio_attempt = webcast_request(
         client,
         reqwest::Method::POST,
-        &url,
+        &studio_url,
         user_agent,
         STAGE_CREATE,
+        Some(&fields),
+        None,
     )
-    .await?;
+    .await;
+
+    let body = match studio_attempt {
+        Ok(body) => body,
+        Err(err) if should_retry_legacy(&err) => {
+            let url = build_url("/webcast/room/create/", &fields);
+            webcast_json(
+                client,
+                reqwest::Method::POST,
+                &url,
+                user_agent,
+                STAGE_CREATE,
+            )
+            .await?
+        }
+        Err(err) => return Err(err),
+    };
+
     let credentials = parse_stream_credentials(&body)?;
     // A dual request TikTok answers without the portrait pair degrades to landscape-only:
     // the room already exists, so failing here would leave it orphaned on TikTok. The
@@ -1072,6 +1467,11 @@ struct FinishAttempt {
     in_query: bool,
     /// Include the `stream_id` parameter alongside `room_id`.
     with_stream_id: bool,
+    /// Skip this shape entirely when the session has no stream id (the anchor ping has
+    /// nothing to address without one).
+    requires_stream_id: bool,
+    /// Some(status): POST this anchor `status` in the form body (the studio end signal).
+    anchor_status: Option<i64>,
     /// Include the `enter_from=webcast_ls` parameter.
     with_enter_from: bool,
 }
@@ -1096,23 +1496,30 @@ fn finish_attempts() -> Vec<FinishAttempt> {
         ("post-close", "/webcast/room/close/"),
         ("get-query", "/webcast/room/finish/"),
         ("post-host-variant", "/webcast/room/finish/"),
+        ("post-anchor-finish", "/webcast/room/ping/anchor/"),
     ];
     WEB.iter()
-        .map(|(label, path)| FinishAttempt {
-            label,
-            base: match *label {
-                "post-host-variant" => "https://www.tiktok.com",
-                _ => WEBCAST_BASE,
-            },
-            path,
-            method: if *label == "get-query" {
-                reqwest::Method::GET
-            } else {
-                reqwest::Method::POST
-            },
-            in_query: *label != "post-form",
-            with_stream_id: *label == "post-query-stream",
-            with_enter_from: *label == "post-query-stream",
+        .map(|(label, path)| {
+            let anchor = *label == "post-anchor-finish";
+            FinishAttempt {
+                label,
+                base: match *label {
+                    "post-host-variant" => "https://www.tiktok.com",
+                    _ => WEBCAST_BASE,
+                },
+                path,
+                method: if *label == "get-query" {
+                    reqwest::Method::GET
+                } else {
+                    reqwest::Method::POST
+                },
+                // The anchor ping reads its ids from the form body (Live Studio's shape).
+                in_query: *label != "post-form" && !anchor,
+                with_stream_id: *label == "post-query-stream" || anchor,
+                requires_stream_id: anchor,
+                anchor_status: if anchor { Some(ANCHOR_STATUS_FINISH) } else { None },
+                with_enter_from: *label == "post-query-stream",
+            }
         })
         .collect()
 }
@@ -1143,6 +1550,12 @@ pub async fn finish_live_room(
     let mut first_code: Option<i64> = None;
     let mut first_typed: Option<RoomError> = None;
     for attempt in finish_attempts() {
+        // The anchor finish (and any shape that declares it) cannot address a room
+        // without the stream id webcast paired at create time; skip rather than send
+        // an unpaired call the validator would reject anyway.
+        if attempt.requires_stream_id && stream_id.is_none() {
+            continue;
+        }
         let mut ids: Vec<(&str, String)> = vec![("room_id", room_id.to_string())];
         if attempt.with_stream_id {
             if let Some(value) = stream_id {
@@ -1152,12 +1565,27 @@ pub async fn finish_live_room(
         if attempt.with_enter_from {
             ids.push(("enter_from", "webcast_ls".to_string()));
         }
-        let query_extra: Vec<(&str, String)> = if attempt.in_query {
-            ids.clone()
+        // The anchor ping mirrors Live Studio exactly: the ids ride both the signed
+        // query and the form body, which additionally carries the lifecycle status.
+        let form_body: Vec<(&str, String)> = match attempt.anchor_status {
+            Some(status) => {
+                let mut body = ids.clone();
+                body.push(("status", status.to_string()));
+                body
+            }
+            None => {
+                if attempt.in_query {
+                    Vec::new()
+                } else {
+                    ids.clone()
+                }
+            }
+        };
+        let query_extra: Vec<(&str, String)> = if attempt.anchor_status.is_some() || attempt.in_query {
+            ids
         } else {
             Vec::new()
         };
-        let form_body: Vec<(&str, String)> = if attempt.in_query { Vec::new() } else { ids };
         let url = build_url_on(attempt.base, attempt.path, &query_extra);
         match webcast_request(
             client,
@@ -1269,14 +1697,171 @@ mod tests {
         assert!(url.contains("&tz_name=America%2FMexico_City"));
     }
 
+    fn config(title: &str, dual: bool) -> RoomConfig {
+        RoomConfig {
+            title: title.to_string(),
+            category_id: None,
+            game_tag_id: None,
+            topic_id: None,
+            region: None,
+            dual_layout: dual,
+            gen_replay: false,
+            age_restricted: false,
+        }
+    }
+
+    #[test]
+    fn create_fields_carries_topic_dual_and_studio_defaults() {
+        let mut base = config("Hola", true);
+        base.category_id = Some(103);
+        base.game_tag_id = Some(1234);
+        base.topic_id = Some("5".to_string());
+        let fields = create_fields(&base, "Hola".to_string());
+        let get = |name: &str| {
+            fields
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.clone())
+        };
+        assert_eq!(get("title").as_deref(), Some("Hola"));
+        assert_eq!(get("hashtag_id").as_deref(), Some("5"));
+        assert_eq!(get("multi_stream_scene").as_deref(), Some("1"));
+        assert_eq!(get("multi_stream_source").as_deref(), Some("1"));
+        assert_eq!(get("live_studio").as_deref(), Some("1"));
+        assert_eq!(get("game_bitrate_type").as_deref(), Some("high"));
+        assert_eq!(get("category_id").as_deref(), Some("103"));
+        assert_eq!(get("game_tag_id").as_deref(), Some("1234"));
+        assert_eq!(get("gen_replay").as_deref(), Some("false"));
+        assert_eq!(get("age_restricted").as_deref(), Some("0"));
+        // Nothing secret-shaped can appear here: the builder takes no URLs or cookies.
+        assert!(fields.iter().all(|(_, value)| !value.contains("rtmp")));
+    }
+
+    #[test]
+    fn create_fields_sends_age_and_replay_when_enabled() {
+        let mut selected = config("Hola", false);
+        selected.gen_replay = true;
+        selected.age_restricted = true;
+        let fields = create_fields(&selected, "Hola".to_string());
+        let get = |name: &str| {
+            fields
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.clone())
+        };
+        assert_eq!(get("gen_replay").as_deref(), Some("true"));
+        assert_eq!(get("age_restricted").as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn create_fields_binds_selected_hashtag_and_game_tag() {
+        let mut selected = config("Directo", false);
+        selected.topic_id = Some("42".to_string());
+        selected.game_tag_id = Some(5655);
+        let fields = create_fields(&selected, "Directo".to_string());
+        let get = |name: &str| {
+            fields
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        assert_eq!(get("hashtag_id"), Some("42"));
+        assert_eq!(get("game_tag_id"), Some("5655"));
+        assert_eq!(get("category_id"), None);
+    }
+
+    #[test]
+    fn create_fields_drops_invalid_ids_and_single_layout_extras() {
+        let mut base = config("x", false);
+        base.category_id = Some(0);
+        base.game_tag_id = Some(-2);
+        base.topic_id = Some("rose".to_string());
+        let fields = create_fields(&base, "x".to_string());
+        let names: Vec<&str> = fields.iter().map(|(key, _)| *key).collect();
+        assert!(!names.contains(&"category_id"));
+        assert!(!names.contains(&"game_tag_id"));
+        assert!(!names.contains(&"hashtag_id"));
+        assert!(!names.contains(&"multi_stream_source"));
+        assert_eq!(
+            fields
+                .iter()
+                .find(|(key, _)| *key == "multi_stream_scene")
+                .map(|(_, value)| value.as_str()),
+            Some("0")
+        );
+    }
+
+    #[test]
+    fn sanitize_topic_accepts_only_digit_ids() {
+        assert_eq!(sanitize_topic(&Some(" 42 ".to_string())).as_deref(), Some("42"));
+        assert_eq!(sanitize_topic(&Some("0".to_string())), None);
+        assert_eq!(sanitize_topic(&Some("05".to_string())), None);
+        assert_eq!(sanitize_topic(&Some("5x".to_string())), None);
+        assert_eq!(sanitize_topic(&Some("".to_string())), None);
+        assert_eq!(sanitize_topic(&None), None);
+    }
+
+    #[test]
+    fn normalize_region_rules() {
+        assert_eq!(normalize_region(Some(" mx ")).as_deref(), Some("MX"));
+        assert_eq!(normalize_region(Some("US")).as_deref(), Some("US"));
+        assert_eq!(normalize_region(Some("MEX")), None);
+        assert_eq!(normalize_region(Some("1x")), None);
+        assert_eq!(normalize_region(None), None);
+    }
+
+    #[test]
+    fn scene_probe_parses_only_zero_status_with_boolean_flag() {
+        assert_eq!(
+            parse_scene_flags(&json!({ "status_code": 0, "data": { "allow_multi_stream": true } })),
+            Some(true)
+        );
+        assert_eq!(
+            parse_scene_flags(&json!({ "status_code": 0, "data": { "allow_multi_stream": "false" } })),
+            Some(false)
+        );
+        assert_eq!(
+            parse_scene_flags(&json!({ "status_code": 7, "data": { "allow_multi_stream": true } })),
+            None
+        );
+        assert_eq!(parse_scene_flags(&json!({ "status_code": 0, "data": {} })), None);
+    }
+
+    #[test]
+    fn legacy_create_retry_only_after_clean_api_rejection() {
+        assert!(should_retry_legacy(&RoomError::Api {
+            code: 8,
+            stage: "create",
+            hint: String::new(),
+        }));
+        // Anything that could hide a created room must not trigger a second POST.
+        assert!(!should_retry_legacy(&RoomError::Network { stage: "create" }));
+        assert!(!should_retry_legacy(&RoomError::Http {
+            status: 500,
+            stage: "create"
+        }));
+        assert!(!should_retry_legacy(&RoomError::BadJson { stage: "create" }));
+        assert!(!should_retry_legacy(&RoomError::SessionInvalid {
+            code: 20003,
+            stage: "create"
+        }));
+        assert!(!should_retry_legacy(&RoomError::Challenge { stage: "create" }));
+        assert!(!should_retry_legacy(&RoomError::InvalidTitle));
+    }
+
     #[test]
     fn split_push_url_separates_base_and_key() {
         let (base, key) = split_push_url(LANDSCAPE).unwrap();
         assert_eq!(base, "rtmp://p11-webcast-rtmp.tiktokv.com/stream-010/");
-        assert_eq!(key, "land-key-abcdef");
+        assert_eq!(key, "land-key-abcdef?x-expires=90");
         assert!(split_push_url("https://not-rtmp/x/y").is_none());
         assert!(split_push_url("rtmp://host/app/").is_none());
         assert!(split_push_url("rtmp://hostkeyonly").is_none());
+        // A signed push URL keeps its query inside the key so push_target can rebuild the
+        // exact ingest URL; slashes inside the query must not move the split point.
+        let (base, key) = split_push_url("rtmp://p.live.com/live-app/abc?signature=x%2Fy&t=1").unwrap();
+        assert_eq!(base, "rtmp://p.live.com/live-app/");
+        assert_eq!(key, "abc?signature=x%2Fy&t=1");
     }
 
     /// create_info body as returned by the live probes: no `data.user`, no capability flags,
@@ -1307,7 +1892,7 @@ mod tests {
 
     #[test]
     fn parse_capabilities_reads_the_real_create_info_shape() {
-        let caps = parse_capabilities(&realistic_create_info()).unwrap();
+        let caps = parse_capabilities(&realistic_create_info(), None).unwrap();
         assert!(caps.can_go_live, "real payload must not read as ineligible");
         assert!(
             caps.allow_multi_stream,
@@ -1321,13 +1906,13 @@ mod tests {
     fn parse_capabilities_reports_why_an_account_cannot_go_live() {
         let mut banned = realistic_create_info();
         banned["data"]["ban_status"]["is_ban"] = json!(true);
-        let caps = parse_capabilities(&banned).unwrap();
+        let caps = parse_capabilities(&banned, None).unwrap();
         assert!(!caps.can_go_live);
         assert_eq!(caps.blocked_reason, Some("banned"));
 
         // The shape that produced the reported symptom: status 0 with nothing in data.
         let empty = json!({ "status_code": 0, "data": {} });
-        let caps = parse_capabilities(&empty).unwrap();
+        let caps = parse_capabilities(&empty, None).unwrap();
         assert!(!caps.can_go_live);
         assert_eq!(caps.blocked_reason, Some("empty_payload"));
 
@@ -1336,18 +1921,18 @@ mod tests {
             "status_code": 0,
             "data": { "can_go_live": false, "push_stream_info": { "1": {} } }
         });
-        let caps = parse_capabilities(&explicit_off).unwrap();
+        let caps = parse_capabilities(&explicit_off, None).unwrap();
         assert!(!caps.can_go_live);
         assert_eq!(caps.blocked_reason, Some("api_flag_off"));
 
         // No push profiles and no grant flag: nothing says this account may publish.
         let no_access = json!({ "status_code": 0, "data": { "live_status": 4 } });
-        let caps = parse_capabilities(&no_access).unwrap();
+        let caps = parse_capabilities(&no_access, None).unwrap();
         assert!(!caps.can_go_live);
         assert_eq!(caps.blocked_reason, Some("no_live_access"));
 
         let rejected = json!({ "status_code": 4009, "status_msg": "internal error", "data": {} });
-        let error = parse_capabilities(&rejected).unwrap_err();
+        let error = parse_capabilities(&rejected, None).unwrap_err();
         assert!(matches!(
             error,
             RoomError::Api {
@@ -1375,26 +1960,37 @@ mod tests {
 
     #[test]
     fn create_credentials_read_the_real_room_payload() {
-        // Probed shape: `data` IS the room (id_str at the top level) and the portrait pair is
-        // the sibling object `data.multi_stream_url`, not a key inside stream_url.
+        // Probed shape: `data` IS the room (id_str at the top level). In dual layout the
+        // main `stream_url.rtmp_push_url` is the portrait (vertical) canvas; the sibling
+        // `data.multi_stream_url` object carries the landscape (horizontal) canvas.
         let body = json!({
             "status_code": 0,
             "data": {
                 "id_str": "7456123456789012345",
                 "status": 1,
                 "stream_status": 0,
-                "stream_url": { "rtmp_push_url": LANDSCAPE, "resolution_name": "SD" },
-                "multi_stream_url": { "rtmp_push_url": PORTRAIT, "resolution_name": "HD" },
+                "stream_url": { "rtmp_push_url": PORTRAIT, "resolution_name": "SD" },
+                "multi_stream_url": { "rtmp_push_url": LANDSCAPE, "resolution_name": "HD" },
                 "multi_stream_scene": 1
             }
         });
         let creds = parse_stream_credentials(&body).unwrap();
         assert_eq!(creds.room_id, "7456123456789012345");
         assert!(creds.is_dual());
-        assert_eq!(creds.landscape_stream_key, "land-key-abcdef");
+        // Horizontal output must use the landscape key from multi_stream_url.
+        assert_eq!(
+            creds.landscape_rtmp_url,
+            "rtmp://p11-webcast-rtmp.tiktokv.com/stream-010/"
+        );
+        assert_eq!(creds.landscape_stream_key, "land-key-abcdef?x-expires=90");
+        // Vertical output must use the portrait key from the main stream_url.
+        assert_eq!(
+            creds.portrait_rtmp_url.as_deref(),
+            Some("rtmp://p11-webcast-rtmp.tiktokv.com/stream-020/")
+        );
         assert_eq!(
             creds.portrait_stream_key.as_deref(),
-            Some("port-key-987654")
+            Some("port-key-987654?x-expires=90")
         );
     }
 
@@ -1428,7 +2024,7 @@ mod tests {
             creds.landscape_rtmp_url,
             "rtmp://p11-webcast-rtmp.tiktokv.com/stream-010/"
         );
-        assert_eq!(creds.landscape_stream_key, "land-key-abcdef");
+        assert_eq!(creds.landscape_stream_key, "land-key-abcdef?x-expires=90");
         assert!(creds.portrait_rtmp_url.is_none());
         assert!(creds.portrait_stream_key.is_none());
         assert!(!creds.is_dual());
@@ -1441,10 +2037,10 @@ mod tests {
             "data": {
                 "room": { "id": 12345 },
                 "stream_url": {
-                    "rtmp_push_url": LANDSCAPE,
+                    "rtmp_push_url": PORTRAIT,
                     "multi_stream_url": [
-                        { "rtmp_push_url": LANDSCAPE },
-                        { "default_resolution": { "rtmp_push_url": PORTRAIT } }
+                        { "rtmp_push_url": PORTRAIT },
+                        { "default_resolution": { "rtmp_push_url": LANDSCAPE } }
                     ]
                 }
             }
@@ -1453,12 +2049,17 @@ mod tests {
         assert_eq!(creds.room_id, "12345");
         assert!(creds.is_dual());
         assert_eq!(
+            creds.landscape_rtmp_url,
+            "rtmp://p11-webcast-rtmp.tiktokv.com/stream-010/"
+        );
+        assert_eq!(creds.landscape_stream_key, "land-key-abcdef?x-expires=90");
+        assert_eq!(
             creds.portrait_rtmp_url.as_deref(),
             Some("rtmp://p11-webcast-rtmp.tiktokv.com/stream-020/")
         );
         assert_eq!(
             creds.portrait_stream_key.as_deref(),
-            Some("port-key-987654")
+            Some("port-key-987654?x-expires=90")
         );
     }
 
@@ -1478,10 +2079,10 @@ mod tests {
         });
         let creds = parse_stream_credentials(&object_form).unwrap();
         // No rtmp_push_url: multi[0] becomes landscape.
-        assert_eq!(creds.landscape_stream_key, "land-key-abcdef");
+        assert_eq!(creds.landscape_stream_key, "land-key-abcdef?x-expires=90");
         assert_eq!(
             creds.portrait_stream_key.as_deref(),
-            Some("port-key-987654")
+            Some("port-key-987654?x-expires=90")
         );
         assert_eq!(creds.room_id, "99");
 
@@ -1625,13 +2226,18 @@ mod tests {
 
     #[test]
     fn room_config_wire_shape_is_camel_case() {
-        let config: RoomConfig =
-            serde_json::from_str(r#"{"title":"hola","categoryId":3,"dualLayout":true}"#).unwrap();
-        assert_eq!(config.category_id, Some(3));
-        assert_eq!(config.game_tag_id, None, "gameTagId is optional");
+        let config: RoomConfig = serde_json::from_str(
+            r#"{"title":"hola","categoryId":103,"topicId":"5","gameTagId":1234,"region":"MX","dualLayout":true}"#,
+        )
+        .unwrap();
+        assert_eq!(config.category_id, Some(103));
+        assert_eq!(config.topic_id.as_deref(), Some("5"));
+        assert_eq!(config.game_tag_id, Some(1234));
+        assert_eq!(config.region.as_deref(), Some("MX"));
         assert!(config.dual_layout);
         // Unknown keys are rejected so frontend typos fail fast in phase 3.
         assert!(serde_json::from_str::<RoomConfig>(r#"{"title":"h","foo":1}"#).is_err());
+        assert!(serde_json::from_str::<RoomConfig>(r#"{"title":"h","hashtagId":"5"}"#).is_err());
     }
 
     #[test]
@@ -1747,6 +2353,7 @@ mod tests {
                 "post-close",
                 "get-query",
                 "post-host-variant",
+                "post-anchor-finish",
             ]
         );
         assert_eq!(attempts[0].base, "https://webcast.tiktok.com");
@@ -1758,6 +2365,56 @@ mod tests {
         assert!(attempts[2].with_stream_id && attempts[2].with_enter_from);
         assert_eq!(attempts[3].path, "/webcast/room/close/");
         assert_eq!(attempts[4].method, reqwest::Method::GET);
+        // The studio-native end signal is last, needs a stream id, and posts status 4.
+        let anchor = &attempts[6];
+        assert_eq!(anchor.path, "/webcast/room/ping/anchor/");
+        assert_eq!(anchor.method, reqwest::Method::POST);
+        assert!(anchor.requires_stream_id);
+        assert!(anchor.with_stream_id);
+        assert!(!anchor.in_query);
+        assert_eq!(anchor.anchor_status, Some(ANCHOR_STATUS_FINISH));
+        // The other shapes never carry an anchor status.
+        assert!(attempts[..6].iter().all(|a| a.anchor_status.is_none()));
+        assert!(attempts[..6].iter().all(|a| !a.requires_stream_id));
+    }
+
+    #[test]
+    fn anchor_params_pair_ids_in_query_and_status_in_body() {
+        let (query, form) = anchor_params("772", "991", ANCHOR_STATUS_PAUSE);
+        assert_eq!(query.len(), 2);
+        assert!(query
+            .iter()
+            .any(|(k, v)| *k == "room_id" && v == "772"));
+        assert!(query
+            .iter()
+            .any(|(k, v)| *k == "stream_id" && v == "991"));
+        // The status is body-only and stringified exactly as the form encoder emits it.
+        assert!(!query.iter().any(|(k, _)| *k == "status"));
+        assert!(form.iter().any(|(k, v)| *k == "status" && v == "3"));
+        assert!(form.iter().any(|(k, v)| *k == "room_id" && v == "772"));
+        assert!(form.iter().any(|(k, v)| *k == "stream_id" && v == "991"));
+        // Nothing credential-shaped ever appears in either half.
+        let rendered = format!("{query:?}{form:?}");
+        for banned in ["token", "cookie", "rtmp", "key", "signature"] {
+            assert!(!rendered.to_lowercase().contains(banned));
+        }
+    }
+
+    #[test]
+    fn room_status_parses_nested_then_flat_then_unknown() {
+        // The standard room/info shape carries the lifecycle under data.room.
+        let nested = serde_json::json!({ "data": { "room": { "status": ROOM_STATUS_FINISHED } } });
+        assert_eq!(parse_room_status(&nested), Some(ROOM_STATUS_FINISHED));
+        // The create-style flat shape keeps it directly under data.
+        let flat = serde_json::json!({ "data": { "status": ROOM_STATUS_LIVING } });
+        assert_eq!(parse_room_status(&flat), Some(ROOM_STATUS_LIVING));
+        // A room block without a numeric status, or no data at all, reads as unknown.
+        assert_eq!(parse_room_status(&serde_json::json!({ "data": { "room": {} } })), None);
+        assert_eq!(parse_room_status(&serde_json::json!({})), None);
+        assert_eq!(
+            parse_room_status(&serde_json::json!({ "data": { "status": "x" } })),
+            None
+        );
     }
 
     #[test]
@@ -1778,5 +2435,59 @@ mod tests {
         // A non-numeric stream id is dropped, the URL still builds.
         let url = finish_url_for_webview("123", Some("x?y")).expect("room id is numeric");
         assert!(!url.contains("stream_id"));
+    }
+
+    #[test]
+    fn split_push_url_requires_canonical_scheme_host_app_and_key() {
+        let (base, key) = split_push_url("rtmps://host.example/app/key?x=1#frag").unwrap();
+        assert_eq!(base, "rtmps://host.example/app/");
+        assert_eq!(key, "key?x=1#frag");
+        let (base, key) = split_push_url("rtmp://host.example/app/sub/key#frag").unwrap();
+        assert_eq!(base, "rtmp://host.example/app/sub/");
+        assert_eq!(key, "key#frag");
+        for bad in [
+            "rtmpfoo://host/app/key",
+            "rtmp:///app/key",
+            "rtmp://host//key",
+            "rtmp://host/app/?x=1",
+            "rtmp://host/app/key with space",
+            "rtmp://host/app/key\n",
+            "rtmp://host/app/key\u{0007}",
+            "http://host/app/key",
+        ] {
+            assert!(split_push_url(bad).is_none(), "must reject {bad:?}");
+        }
+        assert!(!is_push_url_text("http://host/app/key"));
+        assert!(!is_push_url_text("rtmpfoo://host/app/key"));
+        assert!(is_push_url_text("rtmp://host/app/key"));
+        assert!(is_push_url_text("rtmps://host/app/key"));
+    }
+
+    #[test]
+    fn parse_webcast_body_rejects_oversized_and_invalid_payloads() {
+        let valid = parse_webcast_body(br#"{"status_code":0}"#, "create_info").unwrap();
+        assert_eq!(valid["status_code"], 0);
+        assert!(matches!(
+            parse_webcast_body(b"not json", "create_info").unwrap_err(),
+            RoomError::BadJson { stage: "create_info" }
+        ));
+        let oversized = vec![b' '; MAX_RESPONSE_BYTES + 1];
+        assert!(matches!(
+            parse_webcast_body(&oversized, "create_info").unwrap_err(),
+            RoomError::BadJson { stage: "create_info" }
+        ));
+    }
+
+    #[test]
+    fn sanitize_display_text_collapses_controls_and_caps_chars() {
+        assert_eq!(
+            sanitize_display_text("  Hola\n\tmundo\u{0007}  ", 120),
+            "Hola mundo"
+        );
+        assert_eq!(sanitize_display_text(" \n\t ", 120), "");
+        let long: String = std::iter::repeat('ñ').take(150).collect();
+        let capped = sanitize_display_text(&long, 120);
+        assert_eq!(capped.chars().count(), 120);
+        assert!(!capped.chars().any(char::is_control));
     }
 }

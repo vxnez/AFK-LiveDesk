@@ -17,7 +17,7 @@ import {
   sanitizeTtsNickname,
   TEMPLATE_VARIABLES,
   type TemplateVariable,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 
 /** Per-streamer counters that rules need across events. Mutated by `evaluate`. */
 export interface EngineState {

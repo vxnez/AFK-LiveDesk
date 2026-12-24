@@ -12,7 +12,7 @@ import type {
   UnifiedChatEvent,
   UnifiedMessageFragment,
   UnifiedUser,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 import type { WebSocketFactory, WebSocketLike } from "./TwitchClient.ts";
 
 const IRC_URL = "wss://irc-ws.chat.twitch.tv:443";

@@ -7,7 +7,7 @@ Place the signing asset here for local development and packaged builds:
 
 Resolution order used by `signer.rs`:
 
-1. `TIKLIVE_WEBMSSDK_PATH` environment variable (absolute path to the file)
+1. `AFKLIVEDESK_WEBMSSDK_PATH` environment variable (absolute path to the file)
 2. `webmssdk.js` next to the running executable (packaged app)
 3. this `vendor/` directory (development checkout)
 

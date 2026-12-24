@@ -2,8 +2,8 @@
  * One streamer's session: keeps a TikTok connection alive across stream
  * restarts, tracks running stats, and fans events out to subscribers.
  */
-import type { FiredAction, LiveEvent, SessionState, SessionStats, SessionStatus } from "@tiklive/contracts";
-import { demoEvents, LiveConnection, type RoomStatus, type TikTokWeb } from "@tiklive/core";
+import type { FiredAction, LiveEvent, SessionState, SessionStats, SessionStatus } from "@afklivedesk/contracts";
+import { demoEvents, LiveConnection, type RoomStatus, type TikTokWeb } from "@afklivedesk/core";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";

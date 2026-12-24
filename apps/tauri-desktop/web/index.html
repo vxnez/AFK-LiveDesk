@@ -1,39 +1,280 @@
 <!doctype html>
-<html lang="es">
+<html lang="es-MX">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>AFK LiveDesk</title>
+    <script>
+      try {
+        let t = localStorage.getItem("afklivedesk.theme");
+        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
+        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
+        const themes = { light: 1, dark: 1, paper: 1, midnight: 1, forest: 1, ember: 1, contrast: 1 };
+        t = String(t || "dark").toLowerCase();
+        if (t === "claro") t = "light";
+        if (t === "oscuro" || t === "night" || t === "system" || !themes[t]) t = "dark";
+        document.documentElement.dataset.theme = t;
+        document.documentElement.dataset.scheme = t === "light" || t === "paper" ? "light" : "dark";
+      } catch {
+        document.documentElement.dataset.theme = "dark";
+        document.documentElement.dataset.scheme = "dark";
+      }
+    </script>
     <style>
-      * { box-sizing: border-box; }
-      body { font-family: "Instrument Sans", system-ui, -apple-system, sans-serif; margin: 0; padding: 2rem; background: #121319; color: #e2e1eb; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-      .container { max-width: 600px; width: 100%; text-align: center; }
-      .spinner { width: 48px; height: 48px; border: 4px solid #33343b; border-top-color: #b6c4ff; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 1.5rem; }
-      @keyframes spin { to { transform: rotate(360deg); } }
-      h1 { font-size: 1.5rem; font-weight: 600; margin: 0 0 0.5rem; }
-      .status { color: #c4c5d5; font-size: 0.95rem; margin-bottom: 1.5rem; min-height: 1.5em; }
-      .details { background: #1a1b22; border: 1px solid #444652; border-radius: 6px; padding: 1rem; margin: 1rem 0; text-align: left; font-family: "Spline Sans Mono", ui-monospace, SFMono-Regular, monospace; font-size: 0.8rem; color: #c4c5d5; max-height: 200px; overflow: auto; white-space: pre-wrap; display: none; }
-      .details.visible { display: block; }
-      .error { color: #e6a2a2; }
-      .success { color: #8fd3ae; }
-      .warning { color: #e8c48b; }
-      button { background: #3455b9; color: #ffffff; border: 1px solid rgba(182, 196, 255, 0.3); padding: 0.75rem 1.5rem; border-radius: 6px; font-size: 1rem; font-weight: 600; cursor: pointer; transition: background 0.12s cubic-bezier(0.2, 0, 0, 1), transform 0.1s; margin-top: 1rem; display: none; }
-      button:hover { background: #4a6bcf; }
-      button:active { transform: scale(0.98); }
-      button.visible { display: inline-block; }
-      button:disabled { background: #282a30; color: #8e909e; cursor: not-allowed; }
-      .port-badge { display: inline-block; background: #282a30; color: #b6c4ff; padding: 0.2rem 0.6rem; border-radius: 4px; font-family: "Spline Sans Mono", ui-monospace, monospace; font-size: 0.85rem; margin-left: 0.5rem; }
+      @font-face {
+        font-family: "Instrument Sans";
+        src: url("./fonts/instrumentsans-latin.woff2") format("woff2");
+        font-weight: 400 700;
+        font-style: normal;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Spline Sans Mono";
+        src: url("./fonts/splinesansmono-latin.woff2") format("woff2");
+        font-weight: 400 700;
+        font-style: normal;
+        font-display: swap;
+      }
+      :root {
+        color-scheme: dark;
+        --bg: #0f1216;
+        --workspace: #14191f;
+        --surface: #1a2028;
+        --raised: #222a34;
+        --field: #11161c;
+        --border: #2b3542;
+        --border-strong: #6b7a8d;
+        --text: #eef2f7;
+        --muted: #a9b5c4;
+        --faint: #8f9caf;
+        --accent: #85ced1;
+        --accent-hover: #a5dde0;
+        --on-accent: #082629;
+        --accent-soft: rgba(133, 206, 209, 0.14);
+        --success: #7bd3a0;
+        --warning: #e6c06a;
+        --danger: #ff9a9a;
+        --surface-glass: rgba(26, 32, 40, 0.86);
+        --border-glass: rgba(255, 255, 255, 0.09);
+        --radius: 16px;
+        --radius-md: 12px;
+        --radius-sm: 10px;
+        --blur-md: 12px;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.24), 0 18px 48px rgba(0, 0, 0, 0.36);
+        --font: "Instrument Sans", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+        --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+      }
+      :root[data-theme="light"],
+      :root[data-scheme="light"] {
+        color-scheme: light;
+        --bg: #f5f7fa;
+        --workspace: #eef2f6;
+        --surface: #ffffff;
+        --raised: #f8fafc;
+        --field: #ffffff;
+        --border: #d3dbe5;
+        --border-strong: #7c8a9c;
+        --text: #0f172a;
+        --muted: #445165;
+        --faint: #5c6878;
+        --accent: #165c63;
+        --accent-hover: #12484e;
+        --on-accent: #ffffff;
+        --accent-soft: #e3f1f2;
+        --success: #166534;
+        --warning: #8a4b0f;
+        --danger: #b42318;
+        --surface-glass: rgba(255, 255, 255, 0.86);
+        --border-glass: rgba(15, 23, 42, 0.1);
+        --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 16px 40px rgba(15, 23, 42, 0.1);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font-family: var(--font);
+        margin: 0;
+        padding: 2rem;
+        background:
+          radial-gradient(ellipse at 50% 0%, var(--accent-soft), transparent 58%),
+          var(--bg);
+        color: var(--text);
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+      }
+      .container {
+        max-width: 440px;
+        width: 100%;
+        text-align: center;
+        padding: 2rem 1.75rem 1.75rem;
+        background: var(--surface-glass);
+        border: 1px solid var(--border-glass);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+        -webkit-backdrop-filter: blur(var(--blur-md)) saturate(140%);
+        backdrop-filter: blur(var(--blur-md)) saturate(140%);
+      }
+      .kicker {
+        margin: 0 0 10px;
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 0.68rem;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+      .spinner {
+        width: 40px;
+        height: 40px;
+        border: 2px solid var(--border);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: spin 0.9s linear infinite;
+        margin: 0 auto 1.35rem;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      h1 {
+        font-size: 1.5rem;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        margin: 0 0 0.35rem;
+      }
+      .status {
+        color: var(--muted);
+        font-size: 0.92rem;
+        margin-bottom: 1.1rem;
+        min-height: 1.5em;
+      }
+      .details {
+        background: var(--field);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 0.85rem 0.95rem;
+        margin: 0.9rem 0 0;
+        text-align: left;
+        font-family: var(--font-mono);
+        font-size: 0.76rem;
+        line-height: 1.5;
+        color: var(--muted);
+        max-height: 200px;
+        overflow: auto;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        display: none;
+      }
+      .details.visible {
+        display: block;
+      }
+      .error {
+        color: var(--danger);
+      }
+      .success {
+        color: var(--success);
+      }
+      .warning {
+        color: var(--warning);
+      }
+      button {
+        background: var(--accent);
+        color: var(--on-accent);
+        border: 1px solid transparent;
+        padding: 0.62rem 1.25rem;
+        border-radius: var(--radius-sm);
+        font: inherit;
+        font-size: 0.9rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition:
+          background 0.12s cubic-bezier(0.2, 0, 0, 1),
+          transform 0.1s;
+        margin-top: 0.9rem;
+        display: none;
+      }
+      button:hover {
+        background: var(--accent-hover);
+      }
+      button:active {
+        transform: scale(0.98);
+      }
+      button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      button.visible {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .footer {
+        margin-top: 1rem;
+        color: var(--faint);
+        font-family: var(--font-mono);
+        font-size: 0.68rem;
+        letter-spacing: 0.04em;
+      }
+      @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        :root {
+          --surface-glass: #1a2028;
+        }
+        :root[data-theme="light"],
+        :root[data-scheme="light"] {
+          --surface-glass: #ffffff;
+        }
+      }
+      @media (prefers-reduced-transparency: reduce) {
+        :root {
+          --surface-glass: #1a2028;
+        }
+        :root[data-theme="light"],
+        :root[data-scheme="light"] {
+          --surface-glass: #ffffff;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .spinner {
+          animation: none;
+        }
+        button {
+          transition: none;
+        }
+      }
     </style>
   </head>
   <body>
-    <div class="container">
-      <div class="spinner" id="spinner"></div>
-      <h1>AFK LiveDesk</h1>
-      <div class="status" id="status">Iniciando servidor local…</div>
-      <div class="details" id="details"></div>
-      <button id="retryBtn" onclick="retry()">Reintentar</button>
-    </div>
+    <main class="container" aria-labelledby="splash-title">
+      <p class="kicker">Aplicación de escritorio</p>
+      <div class="spinner" id="spinner" role="progressbar" aria-label="Iniciando servidor local"></div>
+      <h1 id="splash-title">AFK LiveDesk</h1>
+      <div class="status" id="status" role="status">Iniciando servidor local…</div>
+      <div class="details" id="details" role="log" aria-label="Detalles del arranque"></div>
+      <button id="retryBtn" type="button">Reintentar</button>
+      <p class="footer">Multichat y overlays para OBS Studio</p>
+    </main>
     <script>
       let pollInterval = null;
+
+      function stopPolling() {
+        if (pollInterval !== null) {
+          clearInterval(pollInterval);
+          pollInterval = null;
+        }
+      }
+
+      function startPolling() {
+        if (pollInterval === null) pollInterval = setInterval(pollStatus, 1000);
+      }
 
       /**
        * Tauri v2 exposes the IPC through `__TAURI__.core.invoke`; the internal channel is
@@ -53,7 +294,7 @@
           const result = await tauriInvoke('get_server_boot_status');
           updateUI(result);
         } catch (e) {
-          console.error('Error polling boot status:', e);
+          console.error('Error al consultar el estado de arranque:', e);
           showFailure('No se pudo consultar el servidor local', e);
         }
       }
@@ -70,7 +311,7 @@
         retryBtn.disabled = false;
         detailsEl.classList.add('visible');
         const message = error && error.message ? error.message : String(error ?? '');
-        detailsEl.textContent = message ? `✗ Error: ${message}` : '';
+        detailsEl.textContent = message ? `Error: ${message}` : '';
       }
 
       function updateUI(status) {
@@ -101,6 +342,7 @@
           statusText = 'Servidor listo. Cargando panel…';
           statusClass = 'success';
           spinner.style.display = 'none';
+          stopPolling();
           // The dashboard window will open automatically
         } else if (status.port > 0) {
           statusText = `Servidor iniciado en puerto ${status.port}. Verificando salud…`;
@@ -119,13 +361,13 @@
           detailsLines.push(`Puerto: ${status.port}`);
         }
         if (status.healthy) {
-          detailsLines.push('✓ Health check OK');
+          detailsLines.push('Verificación de salud correcta');
         }
         if (status.exited) {
-          detailsLines.push(`✗ Proceso terminado (código: ${status.exit_code ?? 'desconocido'})`);
+          detailsLines.push(`Proceso terminado (código: ${status.exit_code ?? 'desconocido'})`);
         }
         if (status.error) {
-          detailsLines.push(`✗ Error: ${status.error}`);
+          detailsLines.push(`Error: ${status.error}`);
         }
         if (status.output) {
           detailsLines.push('--- Salida del servidor ---');
@@ -150,22 +392,26 @@
         try {
           await tauriInvoke('retry_server_start');
           // Reset polling to catch the new boot
+          startPolling();
           pollStatus();
         } catch (e) {
-          console.error('Retry failed:', e);
+          console.error('Error al reintentar:', e);
           showFailure('Error al reintentar', e);
         }
       }
 
       // Start polling
       document.addEventListener('DOMContentLoaded', () => {
+        document.getElementById('retryBtn').addEventListener('click', retry);
         pollStatus();
-        pollInterval = setInterval(pollStatus, 1000);
+        startPolling();
       });
+
+      window.addEventListener('beforeunload', stopPolling);
 
       // Also listen for the server port to be ready (dashboard will open)
       window.addEventListener('message', (event) => {
-        if (event.data?.type === 'tiklive:server-ready') {
+        if (event.data?.type === 'afklivedesk:server-ready') {
           document.getElementById('status').textContent = 'Servidor listo. Redirigiendo…';
           document.getElementById('status').className = 'status success';
           document.getElementById('spinner').style.display = 'none';

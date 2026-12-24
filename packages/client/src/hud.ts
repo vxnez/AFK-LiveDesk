@@ -11,8 +11,12 @@
 
 /** Filters that decide what the HUD overlay is allowed to show. */
 export interface HudFilters {
+  /** Show the platforms that are connected right now. */
+  platforms: boolean;
   /** Show the per-platform viewer counters. */
   viewers: boolean;
+  /** Show like totals. TikTok reports them; another network appears when it sends likes. */
+  likes: boolean;
   /** Show chat messages. */
   chat: boolean;
   /** Show gifts, gift subscriptions and bits. */
@@ -23,7 +27,7 @@ export interface HudFilters {
   subscriptions: boolean;
   /** Show shares. */
   shares: boolean;
-  /** Show everything else (raids, joins, likes, questions, stream end...). */
+  /** Show everything else (raids, joins, questions, stream end...). */
   special: boolean;
 }
 
@@ -64,7 +68,9 @@ export interface HudConfig {
 
 /** Every filter the HUD understands. */
 export const HUD_FILTER_KEYS = [
+  "platforms",
   "viewers",
+  "likes",
   "chat",
   "gifts",
   "follows",
@@ -78,7 +84,9 @@ export type HudFilterKey = (typeof HUD_FILTER_KEYS)[number];
 
 /** Spanish label of every HUD filter, as shown in the dashboard. */
 export const HUD_FILTER_LABELS: Readonly<Record<HudFilterKey, string>> = {
-  viewers: "Espectadores por plataforma",
+  platforms: "Plataformas en vivo",
+  viewers: "Espectadores",
+  likes: "Likes",
   chat: "Mensajes de chat",
   gifts: "Regalos",
   follows: "Follows",
@@ -107,7 +115,9 @@ export const HUD_DEFAULT_CONFIG: HudConfig = {
   opacity: 0.85,
   alwaysOnTop: true,
   filters: {
+    platforms: true,
     viewers: true,
+    likes: true,
     chat: true,
     gifts: true,
     follows: true,
@@ -164,6 +174,7 @@ const EVENT_BUCKETS: Readonly<Record<string, HudFilterKey>> = {
   subscribe: "subscriptions",
   resubscribe: "subscriptions",
   share: "shares",
+  like: "likes",
 };
 
 /**
@@ -179,6 +190,60 @@ export function hudEventBucket(type: string): HudFilterKey {
  */
 export function hudEventAllowed(filters: HudFilters, type: string): boolean {
   return filters[hudEventBucket(type)] !== false;
+}
+
+const VIEWER_COUNT_EVENT_TYPES: readonly string[] = ["viewers", "viewerCount", "viewersUpdate"];
+
+/**
+ * Whether an event type only carries a viewer counter. These events drive the header
+ * counters and have no user behind them, so they never render as feed rows.
+ */
+export function isViewerCountEvent(type: string): boolean {
+  return VIEWER_COUNT_EVENT_TYPES.includes(type);
+}
+
+/**
+ * Like batches update the header total. They stay out of the feed so a TikTok like
+ * burst cannot push the chat out of the HUD.
+ */
+export function isLikeEvent(type: string): boolean {
+  return type === "like";
+}
+
+/**
+ * Whether an event of the given type may appear as a feed row in the HUD. Viewer-count
+ * and like events are always excluded: those filters control the header counters, not the feed.
+ */
+export function hudFeedAllowed(filters: HudFilters, type: string): boolean {
+  return !isViewerCountEvent(type) && !isLikeEvent(type) && hudEventAllowed(filters, type);
+}
+
+const DISPLAY_NAME_FIELDS = [
+  "nickname",
+  "displayName",
+  "username",
+  "uniqueId",
+  "name",
+  "userName",
+] as const;
+
+/**
+ * Pick the most readable name from a user payload. Empty and whitespace-only fields are
+ * skipped, so a genuine user never falls back to the placeholder while any name field
+ * is available.
+ */
+export function hudDisplayName(user: unknown, fallback = "Alguien"): string {
+  if (typeof user === "object" && user !== null) {
+    const source = user as Record<string, unknown>;
+    for (const field of DISPLAY_NAME_FIELDS) {
+      const value = source[field];
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (trimmed.length > 0) return trimmed;
+      }
+    }
+  }
+  return fallback;
 }
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
@@ -210,7 +275,9 @@ export function normalizeHudConfig(raw: unknown): HudConfig {
     typeof source.filters === "object" && source.filters !== null ? source.filters : {}
   ) as Record<string, unknown>;
   const filters: HudFilters = {
+    platforms: boolOr(rawFilters.platforms, HUD_DEFAULT_CONFIG.filters.platforms),
     viewers: boolOr(rawFilters.viewers, HUD_DEFAULT_CONFIG.filters.viewers),
+    likes: boolOr(rawFilters.likes, HUD_DEFAULT_CONFIG.filters.likes),
     chat: boolOr(rawFilters.chat, HUD_DEFAULT_CONFIG.filters.chat),
     gifts: boolOr(rawFilters.gifts, HUD_DEFAULT_CONFIG.filters.gifts),
     follows: boolOr(rawFilters.follows, HUD_DEFAULT_CONFIG.filters.follows),

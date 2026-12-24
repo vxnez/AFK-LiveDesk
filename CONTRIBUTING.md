@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. tiklive is small, so the most useful contributions are focused fixes, decoders for
+Thanks for helping. afklivedesk is small, so the most useful contributions are focused fixes, decoders for
 new TikTok message types, and clear docs. For larger changes, open an issue first so we can agree on the approach.
 
 Also read [AGENTS.md](AGENTS.md). It covers the repo layout, TypeScript and Effect conventions, and the rules
@@ -11,8 +11,8 @@ the code relies on (no signing services, dependency-free client, protocol change
 You need [Bun](https://bun.sh) 1.4.3 or newer. The version is pinned in `package.json`.
 
 ```sh
-git clone https://github.com/talkaboutdesign/tiklive
-cd tiklive
+git clone https://github.com/vxnez/AFK-LiveDesk
+cd AFK-LiveDesk
 bun install
 bun run dev               # http://localhost:8080 with the example overlays
 ```
@@ -62,7 +62,7 @@ The protocol is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md). It has its o
 
 ## Adding a new event type
 
-For example, a TikTok message that tiklive doesn't normalize yet:
+For example, a TikTok message that afklivedesk doesn't normalize yet:
 
 1. **Schema.** Add a `Schema.Struct` in `packages/contracts/src/events.ts` with `type: Schema.tag("name")`, the common
    `timestamp` and `msgId` fields, and the event's own fields. Add it to the `LiveEvent` union, then export its type.
@@ -76,7 +76,7 @@ For example, a TikTok message that tiklive doesn't normalize yet:
 4. **Session stats.** If the event should count toward `SessionStats`, update `handleEvent` in
    `packages/server/src/Session.ts` and document the stat in PROTOCOL.md.
 5. **Docs.** Add the type to the event table in `docs/PROTOCOL.md` and in [docs/user/library.md](docs/user/library.md#events).
-6. **Client.** The client types come from `packages/contracts`, so `TikLive.on("name", ...)` gets the new type automatically.
+6. **Client.** The client types come from `packages/contracts`, so `AfkLiveDesk.on("name", ...)` gets the new type automatically.
    The dashboard's test buttons and the overlays only change if you want them to use the event.
 
 ## Dependencies
@@ -88,15 +88,14 @@ For example, a TikTok message that tiklive doesn't normalize yet:
 
 ## Releasing
 
-Contributors add a changeset in any PR that changes the published `tiklive` package: run `bun run changeset`, pick
-the bump (patch, minor or major), write a one-line summary, and commit the generated `.changeset/*.md` file.
-
-Only the maintainer merges to `main`. Merged changesets go out in the next nightly (`tiklive@nightly`), built at
-most every six hours, and the maintainer promotes a nightly to a stable release. See [docs/operations/release.md](docs/operations/release.md).
+Development lands on `canary`. The maintainer validates and pushes it with `bun run sync:canary`, and promotes it
+to `main` with `bun run promote:stable`. Installers are published only through explicit release commands or GitHub
+Actions, using tags in the `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` contract. See
+[docs/operations/release.md](docs/operations/release.md).
 
 ## Reporting problems
 
-Open a GitHub issue. Include the tiklive version (`tiklive --version`), the runtime (Bun or Node and its version),
+Open a GitHub issue. Include the afklivedesk version (`afklivedesk --version`), the runtime (Bun or Node and its version),
 the username you followed (or whether it was offline), and the relevant log lines from the server. Don't include
 cookies, tokens, or captured TikTok traffic.
 

@@ -5,7 +5,7 @@
  * no client secret is shipped or requested. The user approves the app in their
  * browser and the app polls Twitch until the authorization completes.
  */
-import type { PlatformAccount } from "@tiklive/contracts";
+import type { PlatformAccount } from "@afklivedesk/contracts";
 
 export const TWITCH_ID_BASE = "https://id.twitch.tv";
 export const TWITCH_API_BASE = "https://api.twitch.tv";
@@ -308,6 +308,38 @@ export interface EventSubSubscription {
   readonly type: string;
   readonly version: string;
   readonly status: string;
+}
+
+export interface TwitchStreamSnapshot {
+  readonly live: boolean;
+  readonly viewerCount?: number;
+}
+
+/** Current live state from Helix. An empty list means the channel is offline. */
+export async function fetchTwitchStream(
+  clientId: string,
+  accessToken: string,
+  userId: string,
+  fetchImpl: Fetch = fetch,
+): Promise<TwitchStreamSnapshot> {
+  const response = await fetchImpl(
+    `${TWITCH_API_BASE}/helix/streams?user_id=${encodeURIComponent(userId)}`,
+    { headers: helixHeaders(clientId, accessToken) },
+  );
+  const body = await readJson(response);
+  if (!response.ok) {
+    throw new TwitchHttpError(
+      response.status,
+      errorMessage(body, `Twitch stream lookup failed (${response.status})`),
+    );
+  }
+  const first = objectValue(arrayValue(objectValue(body)?.data)[0]);
+  if (!first) return { live: false };
+  const viewers = first.viewer_count;
+  return {
+    live: true,
+    ...(typeof viewers === "number" && Number.isFinite(viewers) ? { viewerCount: viewers } : {}),
+  };
 }
 
 export async function createEventSubSubscription(

@@ -1,7 +1,7 @@
 import { defaultClientConditions, defaultServerConditions, defineConfig } from "vite-plus";
 
 /** Resolves workspace packages to their TypeScript source instead of built `dist/`. */
-const SOURCE_CONDITION = "@tiklive/source";
+const SOURCE_CONDITION = "@afklivedesk/source";
 
 export default defineConfig({
   resolve: {

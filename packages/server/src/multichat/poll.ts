@@ -8,7 +8,7 @@
  * `!poll <key>`, case insensitive. State is intentionally in-memory: a poll
  * only matters while it is live.
  */
-import type { CreatePollRequest, Platform, PollState, UnifiedEvent } from "@tiklive/contracts";
+import type { CreatePollRequest, Platform, PollState, UnifiedEvent } from "@afklivedesk/contracts";
 import { randomBytes } from "node:crypto";
 
 export interface PollManagerOptions {

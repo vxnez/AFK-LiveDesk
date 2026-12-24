@@ -7,7 +7,7 @@
  * `<script type="module">` block. `parseSource` extracts them and leaves token markers in
  * the template; `assembleSource` puts the user's CSS/JS back into those markers (or, if a
  * marker was deleted, appends the block before `</body>`), so the saved overlay keeps the
- * `/tiklive.js` connection script working.
+ * `/afklivedesk.js` connection script working.
  */
 import * as Effect from "effect/Effect";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -32,8 +32,8 @@ export interface OverlaySource {
   readonly js: string;
 }
 
-const CSS_TOKEN = "/*__TIKLIVE_CSS__*/";
-const JS_TOKEN = "//__TIKLIVE_JS__";
+const CSS_TOKEN = "/*__AFKLIVEDESK_CSS__*/";
+const JS_TOKEN = "//__AFKLIVEDESK_JS__";
 const STYLE_RE = /(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/i;
 const MODULE_SCRIPT_RE = /(<script\b[^>]*\stype\s*=\s*["']module["'][^>]*>)([\s\S]*?)(<\/script\s*>)/i;
 

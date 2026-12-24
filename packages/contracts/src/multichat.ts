@@ -326,6 +326,8 @@ export const PlatformStatus = Schema.Struct({
   state: ConnectionState,
   account: Schema.optionalKey(PlatformAccount),
   channel: Schema.optionalKey(Schema.String),
+  /** Live-room identity. Changes whenever the session opens a new TikTok room. */
+  roomId: Schema.optionalKey(Schema.String),
   /** Scopes Twitch granted; empty for TikTok. */
   scopes: Schema.Array(Schema.String),
   /** Active EventSub subscription types, when applicable. */
@@ -335,8 +337,89 @@ export const PlatformStatus = Schema.Struct({
   error: Schema.optionalKey(Schema.String),
   warnings: Schema.Array(Schema.String),
   reconnectAttempts: Schema.optionalKey(Count),
+  /** True only when the platform reported that the channel is live. Chat connected is not enough. */
+  live: Schema.optionalKey(Schema.Boolean),
+  /** Latest viewer count the platform actually reported. Absent when it has not reported one. */
+  viewerCount: Schema.optionalKey(Count),
 });
 export type PlatformStatus = typeof PlatformStatus.Type;
+
+/**
+ * Legacy overlay base theme. Accepted so saved settings and older clients still decode, but
+ * overlays and the floating HUD always render with a fixed neutral glass surface and ignore it.
+ */
+export const OverlayBaseTheme = Schema.Literals(["light", "dark", "auto"]);
+export type OverlayBaseTheme = typeof OverlayBaseTheme.Type;
+
+export const OverlayKey = Schema.Literals(["chat", "alerts", "goal", "leaderboard", "poll", "wheel"]);
+export type OverlayKey = typeof OverlayKey.Type;
+
+
+/**
+ * Parametric overlay appearance configuration.
+ * All numeric fields are clamped to their valid ranges by the normalization helper.
+ */
+export const OverlayAppearance = Schema.Struct({
+  /** Deprecated and ignored by overlays (kept for saved-settings compatibility). */
+  baseTheme: Schema.optionalKey(OverlayBaseTheme),
+  /** Overall opacity of the overlay canvas (0-1). Applied to the root element. */
+  opacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  /** Card/panel surface alpha (0-1). Controls translucency of glass surfaces. */
+  translucentSurface: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  /** When true, the overlay canvas is transparent (for OBS Browser Source). */
+  transparentBackground: Schema.optionalKey(Schema.Boolean),
+  /** Backdrop blur strength in pixels (0-100). 0 disables glass blur. */
+  glassBlur: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  /** Border radius in pixels (0-50) for cards, panels, and alert bubbles. */
+  borderRadius: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 50 }))),
+  /** Border opacity (0-1) for glass surface borders. */
+  borderOpacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  /** Shadow intensity (0-1) for elevation and depth. */
+  shadowIntensity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  /** Density/padding scale (0.5-2). 1 = default spacing; <1 = compact; >1 = spacious. */
+  density: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0.5, maximum: 2 }))),
+  /** Global font scale multiplier (0.75-1.5). */
+  fontScale: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0.75, maximum: 1.5 }))),
+  /** Restrained accent tone as a CSS color string (e.g. "#334155"). No gradients. */
+  accentTone: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  /** Overlay canvas background color (hex). */
+  backgroundColor: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  /** Glass surface color (hex). */
+  surfaceColor: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  /** Primary text color (hex). */
+  textColor: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  /** Secondary/muted text color (hex). */
+  mutedTextColor: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  /** Glass border color (hex). */
+  borderColor: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  /** Background transparency (0-1), independent from the transparent-canvas switch. */
+  backgroundTransparency: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  /** Optional overlay-specific canvas width in pixels; null restores the default size. */
+  maxWidth: Schema.optionalKey(
+    Schema.NullOr(Schema.Finite.check(Schema.isBetween({ minimum: 200, maximum: 2000 }))),
+  ),
+  /** Optional overlay-specific canvas height in pixels; null restores the default size. */
+  maxHeight: Schema.optionalKey(
+    Schema.NullOr(Schema.Finite.check(Schema.isBetween({ minimum: 160, maximum: 2000 }))),
+  ),
+});
+export type OverlayAppearance = typeof OverlayAppearance.Type;
+
+export const OverlayAppearanceProfiles = Schema.Struct({
+  chat: Schema.optionalKey(OverlayAppearance),
+  alerts: Schema.optionalKey(OverlayAppearance),
+  goal: Schema.optionalKey(OverlayAppearance),
+  leaderboard: Schema.optionalKey(OverlayAppearance),
+  poll: Schema.optionalKey(OverlayAppearance),
+  wheel: Schema.optionalKey(OverlayAppearance),
+});
+export type OverlayAppearanceProfiles = typeof OverlayAppearanceProfiles.Type;
+
+/** One preset contains the complete set of per-overlay appearance profiles. */
+export const OverlayAppearancePreset = Schema.Struct({
+  overlays: Schema.optionalKey(OverlayAppearanceProfiles),
+});
+export type OverlayAppearancePreset = typeof OverlayAppearancePreset.Type;
 
 export const ObsStatus = Schema.Struct({
   state: Schema.Literals(["disconnected", "connecting", "connected", "error"]),
@@ -345,6 +428,10 @@ export const ObsStatus = Schema.Struct({
   scenes: Schema.Array(Schema.String),
   error: Schema.optionalKey(Schema.String),
   connectedSince: Schema.optionalKey(Count),
+  /** Persisted overlay appearance, included so overlays can hydrate their initial state. */
+  appearance: Schema.optionalKey(OverlayAppearance),
+  /** Persisted per-overlay profiles, included for live overlay hydration. */
+  overlayProfiles: Schema.optionalKey(OverlayAppearanceProfiles),
 });
 export type ObsStatus = typeof ObsStatus.Type;
 
@@ -359,6 +446,35 @@ export const TtsQueueState = Schema.Struct({
 });
 export type TtsQueueState = typeof TtsQueueState.Type;
 
+/** Real counters for one platform during the current server session. */
+export const PlatformSessionStats = Schema.Struct({
+  platform: Platform,
+  /** True once the platform was live at least once in this session. */
+  live: Schema.Boolean,
+  events: Count,
+  chat: Count,
+  gifts: Count,
+  coins: Count,
+  likes: Count,
+  follows: Count,
+  shares: Count,
+  joins: Count,
+  subs: Count,
+  giftSubs: Count,
+  bits: Count,
+  raids: Count,
+  raidViewers: Count,
+  questions: Count,
+  /** Null until the platform reports a viewer count. */
+  peakViewers: Schema.NullOr(Count),
+});
+export type PlatformSessionStats = typeof PlatformSessionStats.Type;
+
+export const MultichatSessionStats = Schema.Struct({
+  platforms: Schema.Array(PlatformSessionStats),
+});
+export type MultichatSessionStats = typeof MultichatSessionStats.Type;
+
 export const MultichatStatus = Schema.Struct({
   tiktok: PlatformStatus,
   twitch: PlatformStatus,
@@ -367,6 +483,8 @@ export const MultichatStatus = Schema.Struct({
   obs: ObsStatus,
   /** Absent while no TTS queue state has been reported yet. */
   tts: Schema.optionalKey(TtsQueueState),
+  /** Session counters. Absent on older servers. */
+  stats: Schema.optionalKey(MultichatSessionStats),
   serverTime: Count,
 });
 export type MultichatStatus = typeof MultichatStatus.Type;
@@ -414,6 +532,13 @@ export const MultichatStatusMessage = Schema.Struct({
   type: Schema.tag("status"),
   status: MultichatStatus,
 });
+export const MultichatRoomReset = Schema.Struct({
+  type: Schema.tag("room.reset"),
+  platform: Platform,
+  roomId: Schema.String,
+  reason: Schema.Literals(["room-opened", "room-reconnected", "manual"]),
+});
+export type MultichatRoomReset = typeof MultichatRoomReset.Type;
 export const MultichatActionMessage = Schema.Struct({
   type: Schema.tag("action"),
   source: Platform,
@@ -533,20 +658,6 @@ export const MultichatWheelSpin = Schema.Struct({
 });
 export type MultichatWheelSpin = typeof MultichatWheelSpin.Type;
 
-export const MultichatServerMessage = Schema.Union([
-  MultichatHello,
-  MultichatSnapshot,
-  MultichatEvents,
-  MultichatStatusMessage,
-  MultichatActionMessage,
-  MultichatOverlayControl,
-  MultichatSoundboardPlay,
-  MultichatPollUpdate,
-  MultichatWheelSpin,
-  MultichatErrorMessage,
-]).pipe(Schema.toTaggedUnion("type"));
-export type MultichatServerMessage = typeof MultichatServerMessage.Type;
-
 // ---- settings ----
 
 export const TwitchSettings = Schema.Struct({
@@ -598,6 +709,14 @@ export const ObsSettings = Schema.Struct({
   /** The password itself is stored in the encrypted secret store, never here. */
   hasPassword: Schema.Boolean,
   autoConnect: Schema.Boolean,
+  /** Parametric overlay appearance settings. All fields optional; absent = defaults. */
+  appearance: Schema.optionalKey(OverlayAppearance),
+  /** Per-overlay appearance profiles; omitted legacy values hydrate as defaults for every key. */
+  overlayProfiles: Schema.optionalKey(OverlayAppearanceProfiles),
+  /** Saved overlay appearance presets. Key = preset name, value = OverlayAppearance object. */
+  appearancePresets: Schema.optionalKey(
+    Schema.Record(Schema.String, OverlayAppearancePreset),
+  ),
 });
 export type ObsSettings = typeof ObsSettings.Type;
 
@@ -654,7 +773,7 @@ export type TtsSettings = typeof TtsSettings.Type;
 export const AlertLanguage = Schema.Literals(["es-MX", "en"]);
 export type AlertLanguage = typeof AlertLanguage.Type;
 
-/** Release channel the in-app updater follows: stable tags (`v*`) or canary pre-releases. */
+/** Release channel the in-app updater follows: stable releases (`stable-*`, legacy `v*`) or canary pre-releases. */
 export const UpdateChannel = Schema.Literals(["stable", "canary"]);
 export type UpdateChannel = typeof UpdateChannel.Type;
 
@@ -693,7 +812,34 @@ export const DEFAULT_MULTICHAT_SETTINGS: MultichatSettings = {
     timestamps: true,
     compact: false,
   },
-  obs: { enabled: false, url: "ws://127.0.0.1:4455", hasPassword: false, autoConnect: false },
+  obs: {
+    enabled: false,
+    url: "ws://127.0.0.1:4455",
+    hasPassword: false,
+    autoConnect: false,
+    appearance: {
+      // Legacy field kept in defaults so existing persisted settings stay compatible; ignored by overlays.
+      baseTheme: "auto",
+      opacity: 1,
+      translucentSurface: 0.86,
+      transparentBackground: true,
+      glassBlur: 20,
+      borderRadius: 16,
+      borderOpacity: 0.14,
+      shadowIntensity: 0.12,
+      density: 1,
+      fontScale: 1,
+      accentTone: "#334155",
+      backgroundColor: "#121216",
+      surfaceColor: "#121216",
+      textColor: "#f2f4f7",
+      mutedTextColor: "#abb2bd",
+      borderColor: "#ffffff",
+      backgroundTransparency: 0,
+    },
+    overlayProfiles: {},
+    appearancePresets: {},
+  },
   tts: {
     enabled: true,
     policy: { maxChars: 180, dedupeWindowSec: 10 },
@@ -737,16 +883,59 @@ export const SaveYouTubeSettingsRequest = Schema.Struct({
 });
 export type SaveYouTubeSettingsRequest = typeof SaveYouTubeSettingsRequest.Type;
 
+/** Broadcast when multichat settings change (appearance, presets, etc.). */
+export const MultichatSettingsUpdate = Schema.Struct({
+  type: Schema.tag("settings.update"),
+  /** The updated settings object (partial - only changed fields). */
+  settings: Schema.optionalKey(MultichatSettings),
+  /** Specific appearance settings if only appearance changed. */
+  appearance: Schema.optionalKey(OverlayAppearance),
+  /** Per-overlay profile update. */
+  overlayProfiles: Schema.optionalKey(OverlayAppearanceProfiles),
+  /** Specific appearance presets if only presets changed. */
+  appearancePresets: Schema.optionalKey(Schema.Record(Schema.String, OverlayAppearancePreset)),
+});
+export type MultichatSettingsUpdate = typeof MultichatSettingsUpdate.Type;
+
+export const MultichatServerMessage = Schema.Union([
+  MultichatHello,
+  MultichatSnapshot,
+  MultichatEvents,
+  MultichatStatusMessage,
+  MultichatRoomReset,
+  MultichatActionMessage,
+  MultichatOverlayControl,
+  MultichatSoundboardPlay,
+  MultichatPollUpdate,
+  MultichatWheelSpin,
+  MultichatSettingsUpdate,
+  MultichatErrorMessage,
+]).pipe(Schema.toTaggedUnion("type"));
+export type MultichatServerMessage = typeof MultichatServerMessage.Type;
+
+/**
+ * Partial update for OBS settings and overlay appearance. Every field is optional so the
+ * dashboard can send small patches (an appearance slider, a preset, auto-connect) without
+ * resending the OBS connection fields; omitted fields keep their saved values.
+ */
 export const SaveObsSettingsRequest = Schema.Struct({
-  enabled: Schema.Boolean,
-  url: Schema.String.check(
-    Schema.isMaxLength(512),
-    Schema.isPattern(/^wss?:\/\/[^\s]+$/i, { expected: "a ws:// or wss:// URL" }),
+  enabled: Schema.optionalKey(Schema.Boolean),
+  url: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isMaxLength(512),
+      Schema.isPattern(/^wss?:\/\/[^\s]+$/i, { expected: "a ws:// or wss:// URL" }),
+    ),
   ),
   /** New password. Omit to keep the saved one. */
   password: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
   clearPassword: Schema.optionalKey(Schema.Boolean),
-  autoConnect: Schema.Boolean,
+  autoConnect: Schema.optionalKey(Schema.Boolean),
+  /** Parametric overlay appearance settings. All fields optional; absent = keep current. */
+  appearance: Schema.optionalKey(OverlayAppearance),
+  /** Replace or partially update per-overlay appearance profiles. */
+  overlayProfiles: Schema.optionalKey(OverlayAppearanceProfiles),
+  /** Presets of full overlay appearance configurations. Key = preset name, value = OverlayAppearance object. */
+  appearancePresets: Schema.optionalKey(Schema.Record(Schema.String, OverlayAppearancePreset)),
 });
 export type SaveObsSettingsRequest = typeof SaveObsSettingsRequest.Type;
 
@@ -880,65 +1069,13 @@ export const SaveWheelRequest = Schema.Struct({
 });
 export type SaveWheelRequest = typeof SaveWheelRequest.Type;
 
-/** A points-shop item, persisted in `<dataDir>/multichat/rewards.json`. */
-export const ChannelReward = Schema.Struct({
-  id: PadId,
-  title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60)),
-  /** Points cost, debited atomically from the viewer's balance. */
-  cost: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000000 })),
-  /** Exact chat command (without `!`) that redeems this reward. */
-  command: Schema.optionalKey(PollVoteKey),
-  /** Alternative keyword matched after `!canjear` / `!redeem`. */
-  keyword: Schema.optionalKey(PollVoteKey),
-  /** Per-viewer cooldown in seconds between redemptions. */
-  cooldownSec: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 86400 })),
-  enabled: Schema.Boolean,
-  /** Soundboard pad played on redemption. */
-  soundboardId: Schema.optionalKey(PadId),
-  /** TTS sentence; `{nickname}`, `{title}` and `{cost}` are substituted. */
-  ttsTemplate: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
-  /** Spin the prize wheel when redeemed. */
-  spinWheel: Schema.optionalKey(Schema.Boolean),
-});
-export type ChannelReward = typeof ChannelReward.Type;
-
-/** Body of `POST /api/rewards`. Without `id` the server assigns one. */
-export const SaveRewardRequest = Schema.Struct({
-  ...ChannelReward.fields,
-  id: Schema.optionalKey(PadId),
-});
-export type SaveRewardRequest = typeof SaveRewardRequest.Type;
-
-/** One redemption, kept in the persisted history (bounded). */
-export const RewardRedemption = Schema.Struct({
-  id: Schema.String,
-  rewardId: PadId,
-  rewardTitle: Schema.String,
-  userId: Schema.String,
-  nickname: Schema.String,
-  cost: Count,
-  at: Schema.Number,
-  source: Schema.Literals(["chat", "manual"]),
-});
-export type RewardRedemption = typeof RewardRedemption.Type;
-
-/** Body of `POST /api/rewards/:id/redeem` (manual test redemption). */
-export const RedeemRewardRequest = Schema.Struct({
-  userId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
-  nickname: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
-});
-export type RedeemRewardRequest = typeof RedeemRewardRequest.Type;
-
-/** Response of `GET /api/rewards`. */
-export const RewardShopState = Schema.Struct({
-  rewards: Schema.Array(ChannelReward),
-  history: Schema.Array(RewardRedemption),
-});
-export type RewardShopState = typeof RewardShopState.Type;
-
 // ---- unified rules (TikTok + Twitch, server-side OBS actions) ----
 
 const TriggerText = Schema.String.check(Schema.isMaxLength(100));
+/** Gift ids arrive as numbers from TikTok and are normalized to decimal strings. */
+const GiftId = Schema.String.check(Schema.isPattern(/^\d{1,20}$/));
+/** Non-negative integer diamond cost (TikTok gift catalog prices). */
+const DiamondCost = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10_000_000 }));
 
 export const UnifiedRuleTrigger = Schema.Struct({
   /** Empty means every normalized event type below. */
@@ -971,6 +1108,22 @@ export const UnifiedRuleTrigger = Schema.Struct({
   tier: Schema.optionalKey(Schema.String),
   /** Only this gift name, case-insensitive, when the platform provides one. */
   giftName: Schema.optionalKey(TriggerText),
+  /**
+   * Only this exact gift id (`UnifiedGift.id`, decimal string; TikTok Rose = 5655).
+   * Complements `giftName`: when both are set, both must pass. Legacy single-gift field.
+   */
+  giftId: Schema.optionalKey(GiftId),
+  /**
+   * Exact gift ids that trigger this rule. One rule/audio can map to several gifts
+   * (many-to-one). Combined with the legacy `giftId` (deduplicated) during evaluation.
+   */
+  giftIds: Schema.optionalKey(Schema.Array(GiftId).check(Schema.isMaxLength(200))),
+  /**
+   * Informational snapshot of the diamond tier the gift selection came from.
+   * `giftIds` stays the source of truth for matching: refreshing the catalog never changes
+   * which gifts a saved rule fires for. Evaluation ignores this field.
+   */
+  diamondTier: Schema.optionalKey(DiamondCost),
   /** Only events from this platform username, case-insensitive. */
   username: Schema.optionalKey(TriggerText),
   /** Only actions by moderators. */
@@ -1007,6 +1160,8 @@ export const UnifiedRule = Schema.Struct({
   introSound: Schema.optionalKey(SoundStep),
   cooldown: Schema.optionalKey(Count),
   userCooldown: Schema.optionalKey(Count),
+  /** Explicit precedence when several rules match the same event (higher wins, default 0). */
+  priority: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))),
 });
 export type UnifiedRule = typeof UnifiedRule.Type;
 
@@ -1035,6 +1190,8 @@ export const SimulateEventRequest = Schema.Struct({
   displayName: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
   message: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
   giftName: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
+  /** Exact gift id for the simulated gift (`UnifiedGift.id`), e.g. 5655 = Rose. */
+  giftId: Schema.optionalKey(GiftId),
   giftCount: Schema.optionalKey(SimulationInt(10_000)),
   giftCoins: Schema.optionalKey(SimulationInt(1_000_000_000)),
   /**
@@ -1075,10 +1232,22 @@ export const SimulatedAction = Schema.Struct({
 });
 export type SimulatedAction = typeof SimulatedAction.Type;
 
+export const RuleGiftOverlap = Schema.Struct({
+  giftId: GiftId,
+  giftName: Schema.optionalKey(TriggerText),
+  /** Shared diamond tier when every overlapping rule was saved with the same tier metadata. */
+  diamondTier: Schema.optionalKey(DiamondCost),
+  ruleIds: Schema.Array(Schema.String),
+  ruleNames: Schema.Array(Schema.String),
+});
+export type RuleGiftOverlap = typeof RuleGiftOverlap.Type;
+
 export const SimulateEventResult = Schema.Struct({
   event: UnifiedEvent,
   actions: Schema.Array(SimulatedAction),
   matched: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** Enabled rules that target the same gift id, surfaced as explicit overlap warnings. */
+  conflicts: Schema.optionalKey(Schema.Array(RuleGiftOverlap)),
 });
 export type SimulateEventResult = typeof SimulateEventResult.Type;
 
@@ -1098,6 +1267,7 @@ export type EventCatalogParameterId =
   | "maxCount"
   | "tier"
   | "giftName"
+  | "giftId"
   | "moderatorsOnly";
 
 export type EventCatalogActionKind = "sound" | "speak" | "media" | "obsScene" | "obs" | "counter" | "webhook";
@@ -1106,7 +1276,7 @@ export interface EventCatalogParameter {
   readonly id: EventCatalogParameterId;
   readonly label: string;
   readonly help: string;
-  readonly type: "text" | "number" | "checkbox";
+  readonly type: "text" | "number" | "checkbox" | "gift";
   readonly unit?: string;
   readonly placeholder?: string;
   readonly min?: number;
@@ -1204,9 +1374,9 @@ export const EVENT_CATALOG: EventCatalog = {
       description: "Un espectador envía un regalo o una donación en la transmisión.",
       supportedPlatforms: ["tiktok", "kick", "youtube"],
       compatibility: "shared",
-      parameters: ["giftName", "minCount", "maxCount", "minAmount", "maxAmount", "username"],
+      parameters: ["giftId", "giftName", "minCount", "maxCount", "minAmount", "maxAmount", "username"],
       actions: TEXT_ACTIONS,
-      examples: [{ giftName: "Rosa", minCount: 5 }, { minAmount: 100 }],
+      examples: [{ giftId: "5655", minCount: 5 }, { giftName: "Rosa", minCount: 5 }, { minAmount: 100 }],
       limitations: [
         "El valor usa la unidad que informa cada plataforma (diamantes en TikTok, puntos en Kick, importe en YouTube). No se convierte entre plataformas.",
         "Twitch no tiene un evento de regalo equivalente.",
@@ -1491,6 +1661,12 @@ export const EVENT_CATALOG_PARAMETERS: Readonly<Record<EventCatalogParameterId, 
     type: "text",
     placeholder: "por ejemplo: Rosa",
     maxLength: 100,
+  },
+  giftId: {
+    id: "giftId",
+    label: "Regalos específicos",
+    help: "Uno o varios regalos del catálogo real de TikTok (por ejemplo, Rosa = 5655). Puedes seleccionar varios para reutilizar el mismo audio o marcar uno de forma exclusiva. Déjalo vacío para filtrar solo por nombre o cantidad. En Kick y YouTube este campo coincide con el identificador que reporta cada plataforma.",
+    type: "gift",
   },
   moderatorsOnly: {
     id: "moderatorsOnly",

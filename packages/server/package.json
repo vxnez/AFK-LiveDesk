@@ -1,6 +1,6 @@
 {
-  "name": "tiklive",
-  "version": "0.6.0",
+  "name": "afklivedesk",
+  "version": "2.0.0",
   "description": "TikTok LIVE connector and self-hosted event server for overlays and apps",
   "keywords": [
     "livestream",
@@ -10,18 +10,18 @@
     "tiktok-live",
     "webcast"
   ],
-  "homepage": "https://github.com/talkaboutdesign/tiklive#readme",
+  "homepage": "https://github.com/vxnez/AFK-LiveDesk#readme",
   "bugs": {
-    "url": "https://github.com/talkaboutdesign/tiklive/issues"
+    "url": "https://github.com/vxnez/AFK-LiveDesk/issues"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/talkaboutdesign/tiklive.git",
+    "url": "git+https://github.com/vxnez/AFK-LiveDesk.git",
     "directory": "packages/server"
   },
   "bin": {
-    "tiklive": "./dist/bin.mjs"
+    "afklivedesk": "./dist/bin.mjs"
   },
   "files": [
     "dist"
@@ -33,41 +33,41 @@
   ],
   "exports": {
     ".": {
-      "@tiklive/source": "./src/index.ts",
+      "@afklivedesk/source": "./src/index.ts",
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     },
     "./core": {
-      "@tiklive/source": "./src/core.ts",
+      "@afklivedesk/source": "./src/core.ts",
       "types": "./dist/core.d.mts",
       "default": "./dist/core.mjs"
     },
     "./contracts": {
-      "@tiklive/source": "./src/contracts.ts",
+      "@afklivedesk/source": "./src/contracts.ts",
       "types": "./dist/contracts.d.mts",
       "default": "./dist/contracts.mjs"
     },
     "./client": {
-      "@tiklive/source": "./src/client.ts",
+      "@afklivedesk/source": "./src/client.ts",
       "types": "./dist/client.d.mts",
       "default": "./dist/client.mjs"
     },
     "./testing": {
-      "@tiklive/source": "./src/testing.ts",
+      "@afklivedesk/source": "./src/testing.ts",
       "types": "./dist/testing.d.mts",
       "default": "./dist/testing.mjs"
     },
     "./bun": {
-      "@tiklive/source": "./src/platform/bun.ts",
+      "@afklivedesk/source": "./src/platform/bun.ts",
       "types": "./dist/platform/bun.d.mts",
       "default": "./dist/platform/bun.mjs"
     },
     "./node": {
-      "@tiklive/source": "./src/platform/node.ts",
+      "@afklivedesk/source": "./src/platform/node.ts",
       "types": "./dist/platform/node.d.mts",
       "default": "./dist/platform/node.mjs"
     },
-    "./tiklive.js": "./dist/tiklive.js"
+    "./afklivedesk.js": "./dist/afklivedesk.js"
   },
   "publishConfig": {
     "access": "public"
@@ -75,8 +75,8 @@
   "scripts": {
     "typecheck": "bun ../../scripts/write-build-info.ts --ensure && bun ../../scripts/embed-assets.ts --ensure && tsc --noEmit -p .",
     "test": "vp test run",
-    "dev": "bun --conditions=@tiklive/source --watch src/bin.ts",
-    "build": "test -f ../client/dist/tiklive.js || { echo 'Build @tiklive/client first (bun run build at the repo root)'; exit 1; }; vp pack && cp ../client/dist/tiklive.js dist/tiklive.js && rm -rf dist/overlays && cp -R ../../examples/overlays dist/overlays && rm dist/overlays/package.json",
+    "dev": "bun --conditions=@afklivedesk/source --watch src/bin.ts",
+    "build": "bun ../../scripts/write-build-info.ts --ensure && test -f ../client/dist/afklivedesk.js || { echo 'Build @afklivedesk/client first (bun run build at the repo root)'; exit 1; }; vp pack && cp ../client/dist/afklivedesk.js dist/afklivedesk.js && rm -rf dist/overlays && cp -R ../../examples/overlays dist/overlays && rm dist/overlays/package.json",
     "prepack": "cp ../../LICENSE LICENSE"
   },
   "dependencies": {
@@ -85,9 +85,9 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
-    "@tiklive/client": "workspace:*",
-    "@tiklive/contracts": "workspace:*",
-    "@tiklive/core": "workspace:*",
+    "@afklivedesk/client": "workspace:*",
+    "@afklivedesk/contracts": "workspace:*",
+    "@afklivedesk/core": "workspace:*",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:"

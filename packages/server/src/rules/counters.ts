@@ -6,7 +6,7 @@
  * the store stays in memory, which is what the pure tests and the `layer` default use.
  * Counters never go below 0.
  */
-import type { CounterOp } from "@tiklive/contracts";
+import type { CounterOp } from "@afklivedesk/contracts";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { CounterDriver } from "./evaluate.ts";
@@ -141,7 +141,7 @@ export class CounterStore {
       }
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== "ENOENT") {
-        console.warn("TikLive: could not reload counters.", cause);
+        console.warn("AfkLiveDesk: could not reload counters.", cause);
       }
     }
     this.#values.clear();
@@ -162,7 +162,7 @@ export class CounterStore {
       })
       .catch((cause: unknown) => {
         if ((cause as NodeJS.ErrnoException).code !== "ENOENT") {
-          console.warn("TikLive: could not read counters; starting empty.", cause);
+          console.warn("AfkLiveDesk: could not read counters; starting empty.", cause);
         }
       });
   }
@@ -194,7 +194,7 @@ export class CounterStore {
       this.#dirty = false;
     } catch (cause) {
       // Keep the store dirty; the next apply or flush retries. Events must not stop for this.
-      console.warn("TikLive: could not write counters.", cause);
+      console.warn("AfkLiveDesk: could not write counters.", cause);
     }
   }
 }

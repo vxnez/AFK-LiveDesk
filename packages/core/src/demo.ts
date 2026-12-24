@@ -1,7 +1,7 @@
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import type { LiveEvent, LiveUser } from "@tiklive/contracts";
+import type { LiveEvent, LiveUser } from "@afklivedesk/contracts";
 
 // [handle, followerCount, followStatus, gifterLevel]: a mix of friends, followers and low-follower
 // strangers, with gifter levels from newcomers to big spenders.

@@ -1,24 +1,61 @@
 /*
- * overlays-theme.css — tiklive shared studio design system
+ * overlays-theme.css — afklivedesk shared studio design system
  *
  * Neutral, low-gloss glass surfaces with restrained accents tuned to sit
  * alongside poll.html and wheel.html. Also owns the shared safe-area and
  * horizontal (16:9) / vertical (9:16) layout slots so the four overlays keep
  * their zones without colliding on TikTok LIVE.
+ *
+ * Parametric overlay appearance (controlled by --ov-* tokens from overlays-fx.js):
+ *   --ov-opacity              Overall canvas opacity (0-1)
+ *   --ov-translucent-surface  Card/panel surface alpha (0-1)
+ *   --ov-transparent-bg       Canvas transparency for OBS Browser Source (0/1)
+ *   --ov-glass-blur           Backdrop blur strength in px (0-100)
+ *   --ov-border-radius        Border radius for cards/panels in px (0-50)
+ *   --ov-border-opacity       Glass border opacity (0-1)
+ *   --ov-shadow-intensity     Shadow/elevation intensity (0-1)
+ *   --ov-density              Spacing/padding scale (0.5-2)
+ *   --ov-font-scale           Global font size multiplier (0.75-1.5)
+ *   --ov-accent-tone          Restrained accent color (hex, no gradients)
  */
 
 :root {
-  /* Studio tokens — iPhone-style translucent glass (near-colorless, low opacity) */
-  --studio-surface: rgba(18, 18, 22, 0.20);
-  --studio-surface-strong: rgba(18, 18, 22, 0.24);
-  --studio-surface-soft: rgba(255, 255, 255, 0.06);
-  --studio-surface-softer: rgba(255, 255, 255, 0.04);
-  --studio-border: rgba(255, 255, 255, 0.22);
-  --studio-border-soft: rgba(255, 255, 255, 0.14);
-  --studio-border-strong: rgba(255, 255, 255, 0.28);
-  --studio-text: #f2f4f7;
-  --studio-muted: rgba(242, 244, 247, 0.68);
-  --studio-faint: rgba(242, 244, 247, 0.44);
+  /* Parametric overlay appearance tokens (with defaults matching server) */
+  --ov-opacity: 1;
+  --ov-translucent-surface: 0.86;
+  --ov-transparent-bg: 1;
+  --ov-glass-blur: 20px;
+  --ov-border-radius: 16px;
+  --ov-border-opacity: 0.14;
+  --ov-shadow-intensity: 0.12;
+  --ov-density: 1;
+  --ov-font-scale: 1;
+  --ov-accent-tone: #334155;
+  --ov-background-color: #121216;
+  --ov-surface-color: #121216;
+  --ov-text-color: #f2f4f7;
+  --ov-muted-text-color: #abb2bd;
+  --ov-border-color: #ffffff;
+  --ov-background-transparency: 0;
+  --ov-max-width: 9999px;
+  --ov-max-height: 9999px;
+
+  /* Studio tokens — fixed, screen-agnostic neutral dark glass.
+     Overlays never follow the desktop app Light/Dark theme; these tokens keep
+     text and surfaces legible over any stream background. Derived from the
+     parametric --ov-* tokens with defaults matching the prior glass look. */
+  --studio-surface: color-mix(in srgb, var(--ov-surface-color) calc(var(--ov-translucent-surface) * 100%), transparent);
+  --studio-surface-strong: color-mix(in srgb, var(--ov-surface-color) calc((var(--ov-translucent-surface) + 0.08) * 100%), transparent);
+  --studio-surface-soft: rgba(255, 255, 255, calc(0.06 * var(--ov-shadow-intensity)));
+  --studio-surface-softer: rgba(255, 255, 255, calc(0.04 * var(--ov-shadow-intensity)));
+  --studio-border: color-mix(in srgb, var(--ov-border-color) calc(var(--ov-border-opacity) * 100%), transparent);
+  --studio-border-soft: color-mix(in srgb, var(--ov-border-color) calc(var(--ov-border-opacity) * 64%), transparent);
+  --studio-border-strong: color-mix(in srgb, var(--ov-border-color) calc(var(--ov-border-opacity) * 157%), transparent);
+  --studio-text: var(--ov-text-color);
+  --studio-muted: color-mix(in srgb, var(--ov-muted-text-color) 68%, transparent);
+  --studio-faint: color-mix(in srgb, var(--ov-muted-text-color) 44%, transparent);
+  --studio-icon: #cbd5e1;
+  --studio-on-accent: #0e0f13;
 
   /* Glass aliases (kept for existing overlays and shared classes) */
   --glass-bg: var(--studio-surface);
@@ -29,49 +66,56 @@
   --glass-border: var(--studio-border);
   --glass-border-soft: var(--studio-border-soft);
   --glass-border-strong: var(--studio-border-strong);
-  --glass-highlight: rgba(255, 255, 255, 0.24);
-  --glass-blur: 20px;
+  --glass-highlight: rgba(255, 255, 255, calc(2 * var(--ov-shadow-intensity)));
+  --glass-blur: var(--ov-glass-blur);
   --glass-saturate: 150%;
 
   /* Typography & ink */
   --glass-text: var(--studio-text);
   --glass-muted: var(--studio-muted);
   --glass-faint: var(--studio-faint);
+  --glass-icon: var(--studio-icon);
   --glass-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
   --font-ui: "Segoe UI Variable Display", "Segoe UI", Inter, "Helvetica Neue", Arial, system-ui, sans-serif;
   --font-numeric: "Segoe UI Variable Display", "Segoe UI", Inter, system-ui, sans-serif;
 
-  /* Restrained studio accents */
-  --glass-gold: #d4b87c;
-  --glass-pink: #d38aa4;
-  --glass-cyan: #89b7c7;
+  /* Restrained studio accents — driven by parametric --ov-accent-tone */
+  --glass-gold: var(--ov-accent-tone);
+  --glass-pink: var(--ov-accent-tone);
+  --glass-cyan: var(--ov-accent-tone);
   --glass-green: #72b892;
   --glass-red: #c75b68;
   --glass-amber: #c9a15a;
-  --glass-violet: #a79ccb;
+  --glass-violet: var(--ov-accent-tone);
 
-  /* Shape, depth, motion */
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-  --radius-xl: 22px;
+  /* Shape, depth, motion — parametric */
+  --radius-sm: calc(10px * var(--ov-density));
+  --radius-md: calc(14px * var(--ov-density));
+  --radius-lg: calc(18px * var(--ov-density));
+  --radius-xl: calc(22px * var(--ov-density));
   --radius-pill: 999px;
-  --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
-  --glass-shadow-soft: 0 7px 20px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --glass-shadow:
+    0 12px 32px rgba(0, 0, 0, calc(2.17 * var(--ov-shadow-intensity))),
+    inset 0 1px 0 rgba(255, 255, 255, calc(2.33 * var(--ov-shadow-intensity))),
+    inset 0 -1px 0 rgba(255, 255, 255, calc(0.5 * var(--ov-shadow-intensity)));
+  --glass-shadow-soft:
+    0 7px 20px rgba(0, 0, 0, calc(1.5 * var(--ov-shadow-intensity))),
+    inset 0 1px 0 rgba(255, 255, 255, calc(2 * var(--ov-shadow-intensity))),
+    inset 0 -1px 0 rgba(255, 255, 255, calc(0.4 * var(--ov-shadow-intensity)));
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-spring: cubic-bezier(0.22, 1.1, 0.36, 1);
   --tl-fx-z: 2147482000;
 
   /* Safe areas — landscape (16:9) defaults */
-  --safe-top: 16px;
-  --safe-right: 16px;
-  --safe-bottom: 16px;
-  --safe-left: 16px;
-  --safe-top-portrait: 104px;
-  --safe-right-portrait: 10px;
-  --safe-bottom-portrait: 148px;
-  --safe-left-portrait: 12px;
+  --safe-top: calc(16px * var(--ov-density));
+  --safe-right: calc(16px * var(--ov-density));
+  --safe-bottom: calc(16px * var(--ov-density));
+  --safe-left: calc(16px * var(--ov-density));
+  --safe-top-portrait: calc(104px * var(--ov-density));
+  --safe-right-portrait: calc(10px * var(--ov-density));
+  --safe-bottom-portrait: calc(148px * var(--ov-density));
+  --safe-left-portrait: calc(12px * var(--ov-density));
 
   /* Layout slots — landscape (16:9) defaults.
      goal: top center, edge-to-edge (full viewport width minus safety margins);
@@ -79,18 +123,37 @@
      chat: bottom-right, separated below the leaderboard. */
   --layout-goal-top: var(--safe-top);
   --layout-goal-width: calc(100vw - var(--safe-left) - var(--safe-right));
-  --layout-alerts-top: calc(var(--safe-top) + 100px);
-  --layout-alerts-width: min(560px, 82vw);
-  --layout-alerts-height: 84px;
+  --layout-alerts-top: calc(var(--safe-top) + calc(100px * var(--ov-density)));
+  --layout-alerts-width: min(calc(560px * var(--ov-density)), calc(82vw * var(--ov-density)));
+  --layout-alerts-height: calc(84px * var(--ov-density));
   --layout-chat-right: var(--safe-right);
   --layout-chat-bottom: var(--safe-bottom);
-  --layout-chat-width: min(440px, calc(100vw - var(--safe-left) - var(--safe-right)));
+  --layout-chat-width: min(calc(440px * var(--ov-density)), calc(100vw - var(--safe-left) - var(--safe-right)));
   --layout-board-right: var(--safe-right);
-  --layout-board-top: calc(var(--layout-alerts-top) + var(--layout-alerts-height) + 16px);
+  --layout-board-top: calc(var(--layout-alerts-top) + var(--layout-alerts-height) + calc(16px * var(--ov-density)));
   --layout-board-translate: 0%;
-  --layout-board-width: clamp(320px, 24vw, 370px);
-  --layout-board-max-height: min(335px, 34vh);
-  --layout-chat-max-height: max(0px, calc(100vh - var(--layout-board-top) - var(--layout-board-max-height) - 16px - var(--safe-bottom)));
+  --layout-board-width: clamp(calc(320px * var(--ov-density)), calc(24vw * var(--ov-density)), calc(370px * var(--ov-density)));
+  --layout-board-max-height: min(calc(335px * var(--ov-density)), calc(34vh * var(--ov-density)));
+  --layout-chat-max-height: max(0px, calc(100vh - var(--layout-board-top) - var(--layout-board-max-height) - calc(16px * var(--ov-density)) - var(--safe-bottom)));
+
+  /* Root element styling for transparency and opacity */
+  --ov-root-bg: transparent;
+  --ov-root-opacity: var(--ov-opacity);
+}
+
+html {
+  opacity: var(--ov-root-opacity);
+}
+
+html,
+body {
+  background-color: var(--ov-root-bg);
+}
+
+/* Transparent background for OBS Browser Source — canvas has no bg */
+:root[data-ov-transparent="true"] {
+  --ov-root-bg: transparent;
+  --glass-bg-solid: transparent;
 }
 
 /* Vertical (9:16) / portrait phone layout for TikTok LIVE safe zones. */
@@ -245,7 +308,7 @@
   display: block;
   width: var(--size, 24px);
   height: var(--size, 24px);
-  color: var(--tint, #fff);
+  color: var(--tint, var(--glass-icon));
   opacity: 0;
   pointer-events: none;
   will-change: transform, opacity;
@@ -303,7 +366,7 @@
   height: 48vmin;
   margin: -24vmin 0 0 -24vmin;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(137, 183, 199, 0.16) 0%, rgba(137, 183, 199, 0.07) 38%, rgba(137, 183, 199, 0) 68%);
+  background: rgba(100, 116, 139, 0.12);
   opacity: 0;
   pointer-events: none;
   will-change: transform, opacity;

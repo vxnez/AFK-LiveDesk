@@ -4,9 +4,11 @@
  */
 import type {
   MultichatOverlayControl,
+  MultichatSettings,
   MultichatSoundboardPlay,
   MultichatStatus,
   ObsStatus,
+  OverlayAppearance,
   Platform,
   PlatformStatus,
   PollState,
@@ -14,7 +16,8 @@ import type {
   TtsQueueState,
   UnifiedEvent,
   WheelSpin,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
+import { SessionStats } from "./sessionStats.ts";
 
 export interface MultichatAction {
   readonly source: Platform;
@@ -32,6 +35,13 @@ type OverlayControlListener = (control: MultichatOverlayControl) => void;
 type SoundboardListener = (play: MultichatSoundboardPlay) => void;
 type PollListener = (poll: PollState | null) => void;
 type WheelListener = (spin: WheelSpin) => void;
+type SettingsListener = (
+  settings: MultichatSettings,
+  appearance?: OverlayAppearance,
+  appearancePresets?: Record<string, import("@afklivedesk/contracts").OverlayAppearancePreset>,
+  overlayProfiles?: import("@afklivedesk/contracts").OverlayAppearanceProfiles,
+) => void;
+type RoomResetListener = (reset: import("@afklivedesk/contracts").MultichatRoomReset) => void;
 
 const PLATFORM_ORDER: ReadonlyArray<Platform> = ["tiktok", "twitch", "kick", "youtube"];
 
@@ -44,6 +54,7 @@ const initialPlatform = (platform: Platform): PlatformStatus => ({
 });
 
 export class MultichatHub {
+  static readonly #MAX_PENDING_EVENTS = 500;
   #events: Array<UnifiedEvent> = [];
   #eventIds = new Set<string>();
   #idQueue: Array<string> = [];
@@ -58,10 +69,13 @@ export class MultichatHub {
   #soundboardListeners = new Set<SoundboardListener>();
   #pollListeners = new Set<PollListener>();
   #wheelListeners = new Set<WheelListener>();
+  #settingsListeners = new Set<SettingsListener>();
+  #roomResetListeners = new Set<RoomResetListener>();
   #tts: TtsQueueState | undefined;
   #pending: Array<UnifiedEvent> = [];
   #flushTimer: ReturnType<typeof setTimeout> | undefined;
   #now: () => number;
+  #stats = new SessionStats();
 
   constructor(options: { maxHistory?: number; now?: () => number } = {}) {
     this.#maxHistory = Math.max(50, Math.min(5_000, options.maxHistory ?? 1_000));
@@ -76,6 +90,7 @@ export class MultichatHub {
       youtube: this.#platform("youtube"),
       obs: this.#obs,
       ...(this.#tts !== undefined ? { tts: this.#tts } : {}),
+      stats: this.#stats.snapshot(),
       serverTime: this.#now(),
     };
   }
@@ -95,15 +110,20 @@ export class MultichatHub {
 
   /** Adds an event unless its composite id was already seen. */
   add(event: UnifiedEvent): boolean {
+    // A TikTok combo sends intermediate frames (`streaking: true`) that carry the running total and
+    // share the canonical combo id with the closing frame. Rules and points already count only the
+    // final frame, so the feed drops the chunks here too: each gift shows exactly once in multichat
+    // and the HUD, and a redelivered closing frame dedupes by id.
+    if (event.type === "gift" && event.gift.streaking === true) return false;
     if (this.#eventIds.has(event.id)) return false;
+    // Reject events more than five minutes late; they would reorder the visible chat unpredictably.
+    if (event.timestamp < this.#now() - 5 * 60_000) return false;
     this.#eventIds.add(event.id);
     this.#idQueue.push(event.id);
     while (this.#idQueue.length > this.#maxIds) {
       const oldest = this.#idQueue.shift();
       if (oldest) this.#eventIds.delete(oldest);
     }
-    // Reject events more than five minutes late; they would reorder the visible chat unpredictably.
-    if (event.timestamp < this.#now() - 5 * 60_000) return false;
     const last = this.#events.at(-1);
     if (!last || event.timestamp >= last.timestamp) {
       this.#events.push(event);
@@ -115,6 +135,10 @@ export class MultichatHub {
     if (this.#events.length > this.#maxHistory)
       this.#events.splice(0, this.#events.length - this.#maxHistory);
     this.#pending.push(event);
+    if (this.#pending.length > MultichatHub.#MAX_PENDING_EVENTS) {
+      this.#pending.splice(0, this.#pending.length - MultichatHub.#MAX_PENDING_EVENTS);
+    }
+    this.#stats.record(event);
     this.#scheduleFlush();
     return true;
   }
@@ -130,7 +154,16 @@ export class MultichatHub {
       if (value === undefined) delete next[key];
       else next[key] = value;
     }
-    this.#platforms.set(platform, next as unknown as PlatformStatus);
+    const status = next as unknown as PlatformStatus;
+    this.#platforms.set(platform, status);
+    if (status.live === true || (platform === "tiktok" && (status.state === "connected" || status.roomId))) {
+      this.#stats.markLive(platform);
+    }
+    if (platform === "youtube" && status.state === "connected") this.#stats.markLive(platform);
+    const listed = this.#stats.snapshot().platforms.find((row) => row.platform === platform);
+    if (listed?.live === true && typeof status.viewerCount === "number") {
+      this.#stats.noteViewers(platform, status.viewerCount);
+    }
     this.#statusChanged();
   }
 
@@ -170,6 +203,41 @@ export class MultichatHub {
         listener(control);
       } catch {
         // A broken overlay must not stop the control pipeline.
+      }
+    }
+  }
+
+  onRoomReset(listener: RoomResetListener): () => void {
+    this.#roomResetListeners.add(listener);
+    return () => this.#roomResetListeners.delete(listener);
+  }
+
+  resetRanking(
+    platform: import("@afklivedesk/contracts").Platform,
+    roomId: string,
+    reason: import("@afklivedesk/contracts").MultichatRoomReset["reason"],
+  ): void {
+    // The ranking overlay owns live accumulators. Remove only synthetic gift/like entries
+    // from replay history so test totals never become ranking snapshot data.
+    this.#events = this.#events.filter(
+      (event) => event.simulated !== true || (event.type !== "gift" && event.type !== "like"),
+    );
+    this.#pending = this.#pending.filter(
+      (event) => event.simulated !== true || (event.type !== "gift" && event.type !== "like"),
+    );
+    this.#eventIds = new Set(this.#events.map((event) => event.id));
+    this.#idQueue = [...this.#eventIds];
+    const reset: import("@afklivedesk/contracts").MultichatRoomReset = {
+      type: "room.reset",
+      platform,
+      roomId,
+      reason,
+    };
+    for (const listener of this.#roomResetListeners) {
+      try {
+        listener(reset);
+      } catch {
+        // A broken overlay must not stop the room-reset pipeline.
       }
     }
   }
@@ -238,6 +306,11 @@ export class MultichatHub {
   dispose(): void {
     if (this.#flushTimer) clearTimeout(this.#flushTimer);
     this.#flushTimer = undefined;
+    this.#pending.length = 0;
+    this.#events.length = 0;
+    this.#eventIds.clear();
+    this.#idQueue.length = 0;
+    this.#tts = undefined;
     this.#eventListeners.clear();
     this.#statusListeners.clear();
     this.#actionListeners.clear();
@@ -245,6 +318,8 @@ export class MultichatHub {
     this.#soundboardListeners.clear();
     this.#pollListeners.clear();
     this.#wheelListeners.clear();
+    this.#settingsListeners.clear();
+    this.#roomResetListeners.clear();
   }
 
   #scheduleFlush(): void {
@@ -264,6 +339,7 @@ export class MultichatHub {
         // One slow/broken socket must not stop the rest.
       }
     }
+    this.#statusChanged();
   }
 
   #statusChanged(): void {
@@ -273,6 +349,26 @@ export class MultichatHub {
         listener(status);
       } catch {
         // Ignore listener failure.
+      }
+    }
+  }
+
+  onSettingsChange(listener: SettingsListener): () => void {
+    this.#settingsListeners.add(listener);
+    return () => this.#settingsListeners.delete(listener);
+  }
+
+  emitSettingsChange(
+    settings: MultichatSettings,
+    appearance?: OverlayAppearance,
+    appearancePresets?: Record<string, import("@afklivedesk/contracts").OverlayAppearancePreset>,
+    overlayProfiles?: import("@afklivedesk/contracts").OverlayAppearanceProfiles,
+  ): void {
+    for (const listener of this.#settingsListeners) {
+      try {
+        listener(settings, appearance, appearancePresets, overlayProfiles);
+      } catch {
+        // A broken overlay must not stop the settings pipeline.
       }
     }
   }

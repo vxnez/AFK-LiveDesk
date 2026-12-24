@@ -7,7 +7,7 @@
  * YouTube itself asks for (`timeoutMs`). No browser, no cookies, no signing.
  * Failures are reported through the connector status only.
  */
-import type { PlatformStatus, UnifiedBadge, UnifiedEvent, UnifiedUser } from "@tiklive/contracts";
+import type { PlatformStatus, UnifiedBadge, UnifiedEvent, UnifiedUser } from "@afklivedesk/contracts";
 
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -315,6 +315,7 @@ interface YouTubeStatusPatch {
   readonly connectedSince?: number | undefined;
   readonly error?: string | undefined;
   readonly reconnectAttempts?: number;
+  readonly live?: boolean;
 }
 
 const errorText = (cause: unknown): string => (cause instanceof Error ? cause.message : "error de red");
@@ -393,6 +394,7 @@ export class YouTubeConnector {
       subscriptions: [],
       connectedSince: undefined,
       reconnectAttempts: 0,
+      live: false,
     });
   }
 
@@ -439,6 +441,7 @@ export class YouTubeConnector {
         subscriptions: [`youtube:${target.videoId}`],
         connectedSince: this.#now(),
         reconnectAttempts: 0,
+        live: true,
       });
       this.#schedulePoll(generation, DEFAULT_POLL_MS);
     } catch (cause) {
@@ -542,6 +545,7 @@ export class YouTubeConnector {
       if (patch.reconnectAttempts === undefined) delete next.reconnectAttempts;
       else next.reconnectAttempts = patch.reconnectAttempts;
     }
+    if (patch.live !== undefined) next.live = patch.live;
     this.#status = next as unknown as PlatformStatus;
     this.#onStatus(this.#status);
   }

@@ -1,12 +1,12 @@
 //! Server sidecar lifecycle. In a packaged build the sidecar is a `bun build --compile`
-//! executable (`tiklive-server[.exe]`, see `scripts/build-binaries.ts`) found in the app
-//! resources or pointed to by `TIKLIVE_SIDECAR`. In development it falls back to running
+//! executable (`afklivedesk-server[.exe]`, see `scripts/build-binaries.ts`) found in the app
+//! resources or pointed to by `AFKLIVEDESK_SIDECAR`. In development it falls back to running
 //! `packages/server/src/bin.ts` through the `bun` on PATH — the same command as
 //! `bun run start`, so the hybrid shell works before any sidecar is packaged.
 //!
 //! The boot sequence is resilient: it walks a range of ports, and if every one of them is
-//! busy it asks the OS for an ephemeral port (`TIKLIVE_PORT=0`). A port is only accepted
-//! after the sidecar reported the port it bound to (`TIKLIVE_READY_PORT=`) *and* the HTTP
+//! busy it asks the OS for an ephemeral port (`AFKLIVEDESK_PORT=0`). A port is only accepted
+//! after the sidecar reported the port it bound to (`AFKLIVEDESK_READY_PORT=`) *and* the HTTP
 //! health endpoint answered 200 on that port.
 
 use std::path::Path;
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 
 /// CLI passed to every sidecar flavor: loopback bind, optional desktop port, dedicated
-/// data dir. Without `--port` the sidecar reads `TIKLIVE_PORT` from the environment,
+/// data dir. Without `--port` the sidecar reads `AFKLIVEDESK_PORT` from the environment,
 /// where `0` means "bind an ephemeral port".
 fn server_args(port: Option<u16>, data_dir: &Path) -> Vec<String> {
     let mut args = vec!["--host".to_string(), "127.0.0.1".to_string()];
@@ -67,7 +67,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(60);
 pub struct ServerBootState {
     /// The port the server actually bound to (after fallback), or 0 if not yet known.
     port: Arc<Mutex<Option<u16>>>,
-    /// Port reported by the sidecar itself (`TIKLIVE_READY_PORT=`), before any fallback.
+    /// Port reported by the sidecar itself (`AFKLIVEDESK_READY_PORT=`), before any fallback.
     ready_port: Arc<Mutex<Option<u16>>>,
     /// Last error message from the sidecar process, if any.
     error: Arc<Mutex<Option<String>>>,
@@ -249,7 +249,7 @@ pub fn start_with_fallback(
 ///
 /// Splitting the command creation out keeps the port fallback testable without a
 /// running Tauri application: the cold boot test points the closure at the compiled
-/// `tiklive-server` binary.
+/// `afklivedesk-server` binary.
 fn start_with_fallback_with<F>(
     mut make_command: F,
     preferred_port: u16,
@@ -302,7 +302,7 @@ where
         }
     }
 
-    // Last resort: let the OS pick a free port (TIKLIVE_PORT=0).
+    // Last resort: let the OS pick a free port (AFKLIVEDESK_PORT=0).
     if Instant::now() < deadline {
         boot_state.append_output("Todos los puertos ocupados, pidiendo un puerto efímero...");
         boot_state.set_exited_direct(false);
@@ -347,7 +347,7 @@ where
     // The port travels through both env vars so every sidecar flavor honors it.
     // `0` asks the OS for an ephemeral port.
     let port_value = port.map(|p| p.to_string()).unwrap_or_else(|| "0".to_string());
-    command.env("TIKLIVE_PORT", &port_value);
+    command.env("AFKLIVEDESK_PORT", &port_value);
     command.env("PORT", &port_value);
 
     command
@@ -357,9 +357,9 @@ where
 
     let mut child = command
         .spawn()
-        .map_err(|e| format!("could not launch the tiklive server sidecar: {e}"))?;
+        .map_err(|e| format!("could not launch the afklivedesk server sidecar: {e}"))?;
 
-    // Capture stdout in background and parse TIKLIVE_READY_PORT
+    // Capture stdout in background and parse AFKLIVEDESK_READY_PORT
     if let Some(stdout) = child.stdout.take() {
         let boot_state = boot_state.clone();
         std::thread::spawn(move || {
@@ -368,8 +368,8 @@ where
             for line in reader.lines() {
                 if let Ok(line) = line {
                     boot_state.append_output(&format!("[stdout] {line}"));
-                    // Parse TIKLIVE_READY_PORT=<port> from stdout
-                    if let Some(value) = line.strip_prefix("TIKLIVE_READY_PORT=") {
+                    // Parse AFKLIVEDESK_READY_PORT=<port> from stdout
+                    if let Some(value) = line.strip_prefix("AFKLIVEDESK_READY_PORT=") {
                         if let Ok(ready_port) = value.trim().parse::<u16>() {
                             boot_state.set_ready_port(ready_port);
                         }
@@ -395,7 +395,7 @@ where
 
     let deadline = Instant::now() + PORT_ATTEMPT_TIMEOUT;
     loop {
-        // The sidecar only prints TIKLIVE_READY_PORT when it really bound the socket, so a
+        // The sidecar only prints AFKLIVEDESK_READY_PORT when it really bound the socket, so a
         // busy port can never be mistaken for a healthy one.
         if let Some(bound) = boot_state.get_ready_port() {
             if probe_health(bound) {
@@ -439,7 +439,7 @@ where
 
 fn resolve_command(app: &tauri::AppHandle, port: Option<u16>, data_dir: &Path) -> Result<Command, String> {
     // 1. Explicit override (used by scripts and by custom installs).
-    if let Ok(path) = std::env::var("TIKLIVE_SIDECAR") {
+    if let Ok(path) = std::env::var("AFKLIVEDESK_SIDECAR") {
         let path = Path::new(&path);
         if path.is_file() {
             let mut command = Command::new(path);
@@ -448,18 +448,18 @@ fn resolve_command(app: &tauri::AppHandle, port: Option<u16>, data_dir: &Path) -
         }
     }
 
-    // 2. Packaged layouts: `bundle.externalBin` installs `tiklive-server[.exe]` next to
+    // 2. Packaged layouts: `bundle.externalBin` installs `afklivedesk-server[.exe]` next to
     //    the app executable; `bundle.resources` historically put it in the resource dir
     //    (root or bin/). Check all of them.
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     if let Ok(current) = std::env::current_exe() {
         if let Some(dir) = current.parent() {
-            candidates.push(dir.join(exe("tiklive-server")));
+            candidates.push(dir.join(exe("afklivedesk-server")));
         }
     }
     if let Ok(resource_dir) = app.path().resource_dir() {
-        candidates.push(resource_dir.join(exe("tiklive-server")));
-        candidates.push(resource_dir.join("bin").join(exe("tiklive-server")));
+        candidates.push(resource_dir.join(exe("afklivedesk-server")));
+        candidates.push(resource_dir.join("bin").join(exe("afklivedesk-server")));
     }
     for candidate in candidates {
         if candidate.is_file() {
@@ -469,8 +469,14 @@ fn resolve_command(app: &tauri::AppHandle, port: Option<u16>, data_dir: &Path) -
         }
     }
 
-    // 3. Development fallback: run the repo server through bun.
-    let bun = std::env::var("TIKLIVE_BUN").unwrap_or_else(|_| "bun".to_string());
+    // 3. Development fallback: run the repo server through `bun` from the checkout. A release
+    //    build must never lean on paths baked at compile time: on the user's machine those do
+    //    not exist, and a "no sidecar found" error against a dev path is undebuggable. What
+    //    actually happened is an incomplete portable copy, so say exactly that.
+    if !cfg!(debug_assertions) {
+        return Err(missing_sidecar_message());
+    }
+    let bun = std::env::var("AFKLIVEDESK_BUN").unwrap_or_else(|_| "bun".to_string());
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(|p| p.parent())
@@ -483,13 +489,13 @@ fn resolve_command(app: &tauri::AppHandle, port: Option<u16>, data_dir: &Path) -
         .join("bin.ts");
     if !entry.is_file() {
         return Err(format!(
-            "no sidecar found: set TIKLIVE_SIDECAR, build scripts/build-binaries.ts, \
+            "no sidecar found: set AFKLIVEDESK_SIDECAR, build scripts/build-binaries.ts, \
              or run `bun run build:binaries`; expected entry {entry:?}"
         ));
     }
     let mut command = Command::new(bun);
     command.current_dir(repo_root).args([
-        "--conditions=@tiklive/source".to_string(),
+        "--conditions=@afklivedesk/source".to_string(),
         entry.display().to_string(),
         "--static".to_string(),
         repo_root
@@ -500,6 +506,17 @@ fn resolve_command(app: &tauri::AppHandle, port: Option<u16>, data_dir: &Path) -
     ]);
     command.args(server_args(port, data_dir));
     Ok(command)
+}
+
+/// Release-mode diagnostic for a missing sidecar next to the app executable.
+fn missing_sidecar_message() -> String {
+    format!(
+        "No se encontró afklivedesk-server.exe junto a la aplicación ni en sus recursos. \
+         Instala AFK LiveDesk con el instalador completo (NSIS o MSI): copiar solo el \
+         ejecutable deja el servidor local fuera y la app no puede arrancar. \
+         Registro: {}",
+        crate::startup::log_path().display()
+    )
 }
 
 /// True once `GET /api/health` answers 200 on the sidecar port.
@@ -559,20 +576,29 @@ mod tests {
 
     #[test]
     fn health_probe_is_false_when_nothing_listens() {
-        // Port 1 is never a tiklive server; this guards against hangs more than logic.
+        // Port 1 is never a afklivedesk server; this guards against hangs more than logic.
         assert!(!probe_health(1));
+    }
+
+    /// A packaged build without sidecar must blame the incomplete install, not a dev path.
+    #[test]
+    fn missing_sidecar_message_points_at_the_installer() {
+        let message = missing_sidecar_message();
+        assert!(message.contains("instalador"), "should recommend the full installer");
+        assert!(message.contains("afklivedesk-server.exe"), "should name the missing binary");
+        assert!(!message.contains("bin.ts"), "must not leak dev checkout paths");
     }
 
     /// Locates the compiled sidecar used by the cold boot test.
     fn compiled_sidecar() -> Option<std::path::PathBuf> {
         let mut candidates: Vec<std::path::PathBuf> = Vec::new();
-        if let Ok(path) = std::env::var("TIKLIVE_TEST_SIDECAR") {
+        if let Ok(path) = std::env::var("AFKLIVEDESK_TEST_SIDECAR") {
             candidates.push(std::path::PathBuf::from(path));
         }
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        candidates.push(root.join("binaries").join(exe("tiklive-server-x86_64-pc-windows-msvc")));
+        candidates.push(root.join("binaries").join(exe("afklivedesk-server-x86_64-pc-windows-msvc")));
         candidates.push(
-            root.join("..").join("..").join("..").join("dist").join("bin").join(exe("tiklive-windows-x64")),
+            root.join("..").join("..").join("..").join("dist").join("bin").join(exe("afklivedesk-windows-x64")),
         );
         candidates
             .into_iter()
@@ -608,7 +634,7 @@ mod tests {
             "the preferred port should look busy"
         );
 
-        let data_dir = std::env::temp_dir().join("tiklive-cold-boot");
+        let data_dir = std::env::temp_dir().join("afklivedesk-cold-boot");
         std::fs::create_dir_all(&data_dir).expect("temp data dir");
 
         let boot_state = ServerBootState::new();
@@ -664,7 +690,7 @@ mod tests {
             "the range should look busy"
         );
 
-        let data_dir = std::env::temp_dir().join("tiklive-cold-boot-ephemeral");
+        let data_dir = std::env::temp_dir().join("afklivedesk-cold-boot-ephemeral");
         std::fs::create_dir_all(&data_dir).expect("temp data dir");
 
         let boot_state = ServerBootState::new();

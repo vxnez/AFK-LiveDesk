@@ -9,8 +9,8 @@
 //
 // The SDK asset itself is TikTok proprietary code and is not committed here. The
 // loader resolves it in this order:
-//   1. the file named by TIKLIVE_WEBMSSDK_PATH,
-//   2. the local cache at %APPDATA%\app.tiklive.desktop\vendor\webmssdk.js, written
+//   1. the file named by AFKLIVEDESK_WEBMSSDK_PATH,
+//   2. the local cache at %APPDATA%\app.afklivedesk.desktop\vendor\webmssdk.js, written
 //      in-app by the tiktok_sdk_sync command (no download from any Git repository),
 //   3. webmssdk.js next to the running executable,
 //   4. src-tauri/src/tiktok_rtmp/vendor/webmssdk.js (development checkout).
@@ -37,9 +37,14 @@ const JS_MEMORY_LIMIT: usize = 16 * 1024 * 1024;
 const JS_GC_THRESHOLD: usize = 6 * 1024 * 1024;
 
 /// Environment variable pointing at a webmssdk.js file.
-pub const SDK_ENV_VAR: &str = "TIKLIVE_WEBMSSDK_PATH";
+pub const SDK_ENV_VAR: &str = "AFKLIVEDESK_WEBMSSDK_PATH";
 /// File name looked up next to the executable and inside the vendor directory.
 pub const SDK_FILE_NAME: &str = "webmssdk.js";
+/// Bounds shared with `sdk.rs::publish` for a plausible webmssdk.js asset.
+const MIN_SDK_BYTES: usize = 10_000;
+const MAX_SDK_BYTES: usize = 5 * 1024 * 1024;
+/// Signature tokens are short opaque strings; anything else is a bad result.
+const MAX_SIGNATURE_TOKEN_LEN: usize = 2048;
 
 /// Errors produced by the signer. Serializeable so Tauri commands (Phase 3) can
 /// return them directly; the Display text is safe to show, it never contains
@@ -91,7 +96,7 @@ impl SignedRequest {
 
 /// Directory name of the app's per-user data (the Tauri bundle identifier). Used to
 /// locate the SDK cache without an AppHandle (the signer must stay usable in tests).
-pub const APP_DIR_NAME: &str = "app.tiklive.desktop";
+pub const APP_DIR_NAME: &str = "app.afklivedesk.desktop";
 
 /// Path of the local SDK cache written by `tiktok_sdk_sync` (mirrors the platform's
 /// app-data directory for the bundle identifier above). Returns the candidate path
@@ -109,7 +114,7 @@ pub fn cache_path() -> Option<PathBuf> {
     root.map(|dir| dir.join(APP_DIR_NAME).join("vendor").join(SDK_FILE_NAME))
 }
 
-/// Absolute-ish list of locations the loader tries, in order. Used for errors.
+/// Locations the loader tries, in order.
 fn candidate_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     if let Some(from_env) = std::env::var_os(SDK_ENV_VAR) {
@@ -133,33 +138,92 @@ fn candidate_paths() -> Vec<PathBuf> {
     paths
 }
 
-/// Successful reads are cached here (path + source). The mutex exists so
-/// [invalidate_cache] can drop it after a sync writes a newer file.
-static SDK_CACHE: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
+/// Human-readable candidate label for diagnostics. Never includes local paths.
+fn candidate_label(path: &Path) -> String {
+    if let Some(from_env) = std::env::var_os(SDK_ENV_VAR) {
+        if path == PathBuf::from(&from_env) {
+            return format!("{SDK_ENV_VAR} ({SDK_FILE_NAME})");
+        }
+    }
+    if let Some(cached) = cache_path() {
+        if path == cached {
+            return format!("app data vendor ({SDK_FILE_NAME})");
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            if path == dir.join(SDK_FILE_NAME) {
+                return format!("executable directory ({SDK_FILE_NAME})");
+            }
+        }
+    }
+    format!("development vendor directory ({SDK_FILE_NAME})")
+}
 
-fn cache_slot() -> MutexGuard<'static, Option<(PathBuf, String)>> {
+fn validates_sdk_source(source: &str) -> bool {
+    let bytes = source.len();
+    (MIN_SDK_BYTES..=MAX_SDK_BYTES).contains(&bytes) && source.contains("byted_acrawler")
+}
+
+#[derive(Clone)]
+struct CachedSdk {
+    path: PathBuf,
+    source: String,
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+/// Successful reads are cached here (path + source + file stamp). The mutex exists so
+/// [invalidate_cache] can drop it after a sync writes a newer file.
+static SDK_CACHE: Mutex<Option<CachedSdk>> = Mutex::new(None);
+
+fn cache_slot() -> MutexGuard<'static, Option<CachedSdk>> {
     SDK_CACHE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+fn file_stamp(path: &Path) -> Option<(u64, Option<SystemTime>)> {
+    let metadata = std::fs::metadata(path).ok()?;
+    Some((metadata.len(), metadata.modified().ok()))
+}
+
+fn cached_sdk_is_fresh(cached: &CachedSdk) -> bool {
+    file_stamp(&cached.path) == Some((cached.len, cached.modified))
+}
+
 /// Resolves the SDK source (file contents) and caches the first successful read.
 /// A miss is deliberately not cached: webmssdk.js can be dropped into any candidate
-/// location while the app runs, and the next request must see it.
+/// location while the app runs, and the next request must see it. Cached reads are
+/// revalidated against the file's length and modification time so an edited or
+/// deleted asset cannot keep signing with stale code.
 fn resolve_sdk() -> Result<(PathBuf, String), SignerError> {
-    if let Some(loaded) = cache_slot().clone() {
-        return Ok(loaded);
+    {
+        let mut cache = cache_slot();
+        if let Some(cached) = cache.as_ref() {
+            if cached_sdk_is_fresh(cached) {
+                return Ok((cached.path.clone(), cached.source.clone()));
+            }
+            *cache = None;
+        }
     }
     let mut checked = Vec::new();
     for path in candidate_paths() {
+        let label = candidate_label(&path);
         match std::fs::read_to_string(&path) {
-            Ok(source) if !source.trim().is_empty() => {
-                let entry = (path, source);
-                *cache_slot() = Some(entry.clone());
-                return Ok(entry);
+            Ok(source) if validates_sdk_source(&source) => {
+                if let Some((len, modified)) = file_stamp(&path) {
+                    *cache_slot() = Some(CachedSdk {
+                        path: path.clone(),
+                        source: source.clone(),
+                        len,
+                        modified,
+                    });
+                }
+                return Ok((path, source));
             }
-            Ok(_) => checked.push(format!("{} (empty)", path.display())),
-            Err(_) => checked.push(path.display().to_string()),
+            Ok(_) => checked.push(format!("{label} (invalid content)")),
+            Err(_) => checked.push(label),
         }
     }
     Err(SignerError::SdkNotFound {
@@ -177,7 +241,7 @@ pub fn invalidate_cache() {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SdkOrigin {
-    /// Pointed at by the TIKLIVE_WEBMSSDK_PATH environment variable.
+    /// Pointed at by the AFKLIVEDESK_WEBMSSDK_PATH environment variable.
     Env,
     /// The local cache under the app data dir, refreshed by tiktok_sdk_sync.
     AppCache,
@@ -267,10 +331,14 @@ pub fn status() -> SdkStatus {
             origin: origin_of(&path),
             age_secs: age_secs(&path),
         },
-        Err(SignerError::SdkNotFound { checked }) => SdkStatus::Missing { checked },
-        Err(SignerError::SdkRead { path }) => SdkStatus::Unreadable { path },
-        Err(other) => SdkStatus::Unreadable {
-            path: other.to_string(),
+        Err(SignerError::SdkNotFound { .. }) => SdkStatus::Missing {
+            checked: format!("sin candidatos locales para {SDK_FILE_NAME}"),
+        },
+        Err(SignerError::SdkRead { .. }) => SdkStatus::Unreadable {
+            path: "archivo local ilegible".to_string(),
+        },
+        Err(_) => SdkStatus::Unreadable {
+            path: "archivo local ilegible".to_string(),
         },
     }
 }
@@ -301,11 +369,11 @@ fn sign_with_sdk_source(
 
     let outcome: Result<String, SignerError> = context.with(|ctx| {
         let run = (|| -> rquickjs::Result<String> {
-            ctx.globals().set("__tikliveUserAgent", user_agent)?;
+            ctx.globals().set("__afklivedeskUserAgent", user_agent)?;
             ctx.eval::<(), _>(SHIMS_JS)?;
             ctx.eval::<(), _>(sdk_source)?;
             ctx.eval::<(), _>(BRIDGE_JS)?;
-            let sign: Function = ctx.globals().get("__tikliveSign")?;
+            let sign: Function = ctx.globals().get("__afklivedeskSign")?;
             sign.call::<_, String>((url, user_agent))
         })();
         run.map_err(|error| SignerError::Js {
@@ -320,6 +388,9 @@ fn sign_with_sdk_source(
     let mut headers = Vec::new();
     let mut signed_url = url.to_string();
     if let Some(bogus) = tokens.get("X-Bogus") {
+        if !valid_signature_token(bogus) {
+            return Err(SignerError::BadResult);
+        }
         signed_url = append_query(&signed_url, "X-Bogus", bogus);
         headers.push(SignerHeader {
             name: "X-Bogus".to_string(),
@@ -327,6 +398,9 @@ fn sign_with_sdk_source(
         });
     }
     if let Some(gnarly) = tokens.get("X-Gnarly") {
+        if !valid_signature_token(gnarly) {
+            return Err(SignerError::BadResult);
+        }
         headers.push(SignerHeader {
             name: "X-Gnarly".to_string(),
             value: gnarly.clone(),
@@ -343,10 +417,34 @@ fn sign_with_sdk_source(
     })
 }
 
-/// Appends a query parameter, percent-encoding the value. Unreserved set per RFC 3986.
+/// Signature tokens are opaque ASCII visible characters with no whitespace or control
+/// bytes, so they are safe both as header values and as query values.
+fn valid_signature_token(token: &str) -> bool {
+    !token.is_empty()
+        && token.len() <= MAX_SIGNATURE_TOKEN_LEN
+        && token.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
+}
+
+/// Appends a query parameter before any fragment, percent-encoding the value.
+/// Unreserved set per RFC 3986. A trailing `?` or `&` already supplies the separator.
 fn append_query(url: &str, key: &str, value: &str) -> String {
-    let separator = if url.contains('?') { '&' } else { '?' };
-    format!("{url}{separator}{key}={}", percent_encode(value))
+    let (base, fragment) = match url.split_once('#') {
+        Some((base, fragment)) => (base, Some(fragment)),
+        None => (url, None),
+    };
+    let separator = if base.ends_with('?') || base.ends_with('&') {
+        ""
+    } else if base.contains('?') {
+        "&"
+    } else {
+        "?"
+    };
+    let mut out = format!("{base}{separator}{key}={}", percent_encode(value));
+    if let Some(fragment) = fragment {
+        out.push('#');
+        out.push_str(fragment);
+    }
+    out
 }
 
 fn percent_encode(value: &str) -> String {
@@ -374,7 +472,7 @@ const SHIMS_JS: &str = r#"
 (function () {
   "use strict";
   var g = globalThis;
-  var ua = g.__tikliveUserAgent || "Mozilla/5.0";
+  var ua = g.__afklivedeskUserAgent || "Mozilla/5.0";
   g.window = g;
   g.self = g;
   g.navigator = {
@@ -457,6 +555,344 @@ const SHIMS_JS: &str = r#"
   g.setInterval = function () { return 0; };
   g.clearInterval = function () {};
   if (!g.performance) { g.performance = { now: function () { return 0; }, timeOrigin: 0 }; }
+  if (!g.console) {
+    g.console = {
+      log: function () {}, info: function () {}, warn: function () {}, error: function () {},
+      debug: function () {}, trace: function () {}, assert: function () {}, table: function () {},
+      dir: function () {}, group: function () {}, groupEnd: function () {}, count: function () {},
+      time: function () {}, timeEnd: function () {}
+    };
+  }
+  // TextEncoder/TextDecoder, btoa/atob and crypto are missing from stock QuickJS but the
+  // current webmssdk builds reference them during sign calls (a live build failed with
+  // "TextEncoder is not defined"). Minimal ES5 polyfills, UTF-8 and RFC 4648 base64.
+  if (typeof g.TextEncoder !== "function") {
+    g.TextEncoder = function () {};
+    g.TextEncoder.prototype.encode = function (text) {
+      var s = String(text === undefined ? "" : text);
+      var out = [];
+      for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        if (c >= 0xd800 && c < 0xdc00 && i + 1 < s.length) {
+          var next = s.charCodeAt(i + 1);
+          if (next >= 0xdc00 && next < 0xe000) {
+            c = 0x10000 + ((c - 0xd800) << 10) + (next - 0xdc00);
+            i++;
+          }
+        }
+        if (c < 0x80) {
+          out.push(c);
+        } else if (c < 0x800) {
+          out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+        } else if (c < 0x10000) {
+          out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+        } else {
+          out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+        }
+      }
+      return new Uint8Array(out);
+    };
+    g.TextEncoder.prototype.encodeInto = function (text, target) {
+      var bytes = this.encode(text);
+      var view = target instanceof Uint8Array ? target : new Uint8Array(target.buffer || target);
+      var n = Math.min(bytes.length, view.length);
+      for (var i = 0; i < n; i++) { view[i] = bytes[i]; }
+      return { read: bytes.length, written: n };
+    };
+  }
+  if (typeof g.TextDecoder !== "function") {
+    g.TextDecoder = function (label) { this.encoding = String(label || "utf-8"); };
+    g.TextDecoder.prototype.decode = function (input) {
+      var bytes;
+      if (!input) {
+        bytes = [];
+      } else if (typeof input === "string") {
+        bytes = input;
+      } else {
+        bytes = input instanceof Uint8Array ? input : new Uint8Array(input.buffer || input);
+      }
+      var s = "";
+      var i = 0;
+      while (i < bytes.length) {
+        var b = bytes[i++];
+        var cp;
+        if (b < 0x80) {
+          cp = b;
+        } else if (b >= 0xc0 && b < 0xe0 && i < bytes.length) {
+          cp = ((b & 31) << 6) | (bytes[i++] & 63);
+        } else if (b >= 0xe0 && b < 0xf0 && i + 1 < bytes.length) {
+          cp = ((b & 15) << 12) | ((bytes[i++] & 63) << 6) | (bytes[i++] & 63);
+        } else if (b >= 0xf0 && i + 2 < bytes.length) {
+          cp =
+            ((b & 7) << 18) | ((bytes[i++] & 63) << 12) | ((bytes[i++] & 63) << 6) | (bytes[i++] & 63);
+        } else {
+          cp = 0xfffd;
+        }
+        if (cp > 0xffff) {
+          cp -= 0x10000;
+          s += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 1023));
+        } else {
+          s += String.fromCharCode(cp);
+        }
+      }
+      return s;
+    };
+  }
+  if (typeof g.btoa !== "function") {
+    g.btoa = function (data) {
+      var s = String(data);
+      var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+      var out = "";
+      for (var i = 0; i < s.length; i += 3) {
+        var a = s.charCodeAt(i) & 0xff;
+        var b = i + 1 < s.length ? s.charCodeAt(i + 1) & 0xff : NaN;
+        var c = i + 2 < s.length ? s.charCodeAt(i + 2) & 0xff : NaN;
+        out += chars.charAt(a >> 2);
+        out += chars.charAt(((a & 3) << 4) | (isNaN(b) ? 0 : b >> 4));
+        out += isNaN(b) ? "=" : chars.charAt(((b & 15) << 2) | (isNaN(c) ? 0 : c >> 6));
+        out += isNaN(c) ? "=" : chars.charAt(c & 63);
+      }
+      return out;
+    };
+  }
+  if (typeof g.atob !== "function") {
+    g.atob = function (data) {
+      var s = String(data).replace(/=+$/, "");
+      var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+      var out = "";
+      var bits = 0;
+      var value = 0;
+      for (var i = 0; i < s.length; i++) {
+        var idx = chars.indexOf(s.charAt(i));
+        if (idx < 0) { throw new Error("InvalidCharacterError: not a valid base64 string"); }
+        value = (value << 6) | idx;
+        bits += 6;
+        if (bits >= 8) {
+          bits -= 8;
+          out += String.fromCharCode((value >> bits) & 0xff);
+        }
+      }
+      return out;
+    };
+  }
+  if (!g.crypto || typeof g.crypto.getRandomValues !== "function") {
+    var seed = Date.now() ^ 0x9e3779b9;
+    g.crypto = g.crypto || {};
+    g.crypto.getRandomValues = function (buffer) {
+      for (var i = 0; i < buffer.length; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        buffer[i] = (seed >>> ((i % 4) * 8)) & 0xff;
+      }
+      return buffer;
+    };
+    if (typeof g.crypto.randomUUID !== "function") {
+      g.crypto.randomUUID = function () {
+        var bytes = new Uint8Array(16);
+        g.crypto.getRandomValues(bytes);
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        var hex = "";
+        for (var i = 0; i < 16; i++) { hex += (bytes[i] < 16 ? "0" : "") + bytes[i].toString(16); }
+        return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" +
+          hex.slice(16, 20) + "-" + hex.slice(20);
+      };
+    }
+  }
+  // Inert fetch/XHR/storage surface. A live webmssdk build constructs a Request during the
+  // synchronous sign call (telemetry path), so missing names killed signing. These stubs
+  // never perform I/O: the process-side network stays entirely in Rust.
+  if (typeof g.Headers !== "function") {
+    g.Headers = function (init) {
+      var map = {};
+      this._map = map;
+      if (init && typeof init === "object") {
+        Object.keys(init).forEach(function (key) { map[String(key).toLowerCase()] = String(init[key]); });
+      }
+    };
+    g.Headers.prototype.get = function (name) {
+      var value = this._map[String(name).toLowerCase()];
+      return value === undefined ? null : value;
+    };
+    g.Headers.prototype.set = function (name, value) { this._map[String(name).toLowerCase()] = String(value); };
+    g.Headers.prototype.append = function (name, value) { this.set(name, value); };
+    g.Headers.prototype.has = function (name) { return String(name).toLowerCase() in this._map; };
+  }
+  if (typeof g.Request !== "function") {
+    g.Request = function (input, init) {
+      var source = input && typeof input === "object" ? input : { url: String(input === undefined ? "" : input) };
+      this.url = source.url || "";
+      this.method = (init && init.method) || source.method || "GET";
+      this.headers = new g.Headers((init && init.headers) || source.headers);
+      this.body = (init && init.body) || null;
+    };
+  }
+  if (typeof g.Response !== "function") {
+    g.Response = function (body, init) {
+      this.body = body === undefined ? "" : body;
+      this.status = (init && init.status) || 200;
+      this.ok = this.status >= 200 && this.status < 300;
+      this.headers = new g.Headers(init && init.headers);
+    };
+    g.Response.prototype.text = function () { return Promise.resolve(String(this.body)); };
+    g.Response.prototype.json = function () { return Promise.resolve({}); };
+  }
+  if (typeof g.fetch !== "function") {
+    g.fetch = function () { return Promise.resolve(new g.Response("{}")); };
+  }
+  if (typeof g.XMLHttpRequest !== "function") {
+    g.XMLHttpRequest = function () {
+      this.readyState = 0;
+      this.status = 0;
+      this.responseText = "";
+      this.response = "";
+    };
+    var xhrProto = g.XMLHttpRequest.prototype;
+    xhrProto.open = function () {};
+    xhrProto.send = function () {};
+    xhrProto.abort = function () {};
+    xhrProto.setRequestHeader = function () {};
+    xhrProto.getResponseHeader = function () { return null; };
+    xhrProto.getAllResponseHeaders = function () { return ""; };
+    xhrProto.addEventListener = function () {};
+  }
+  if (typeof g.WebSocket !== "function") {
+    g.WebSocket = function () { this.readyState = 0; this.url = ""; };
+    g.WebSocket.prototype.send = function () {};
+    g.WebSocket.prototype.close = function () {};
+    g.WebSocket.prototype.addEventListener = function () {};
+    g.WebSocket.CONNECTING = 0;
+    g.WebSocket.OPEN = 1;
+  }
+  function memoryStorage() {
+    var store = {};
+    return {
+      getItem: function (key) { return String(key) in store ? store[key] : null; },
+      setItem: function (key, value) { store[key] = String(value); },
+      removeItem: function (key) { delete store[key]; },
+      clear: function () { store = {}; },
+      key: function (index) { return Object.keys(store)[index] ?? null; },
+      get length() { return Object.keys(store).length; }
+    };
+  }
+  if (!g.localStorage) { g.localStorage = memoryStorage(); }
+  if (!g.sessionStorage) { g.sessionStorage = memoryStorage(); }
+  if (typeof g.MutationObserver !== "function") {
+    g.MutationObserver = function () {};
+    g.MutationObserver.prototype.observe = function () {};
+    g.MutationObserver.prototype.disconnect = function () {};
+    g.MutationObserver.prototype.takeRecords = function () { return []; };
+  }
+  if (typeof g.queueMicrotask !== "function") {
+    g.queueMicrotask = function (callback) { Promise.resolve().then(callback); };
+  }
+  // URL / URLSearchParams. The live sign path parses the request URL with these, so a bare
+  // stub is not enough: parsing must actually work. Relative resolution only understands
+  // the absolute-form base used by the shim's location (https://www.tiktok.com).
+  function parseUrlString(input, base) {
+    var href = String(input === undefined ? "" : input);
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) {
+      var prefix = base ? String(base) : g.location.href;
+      if (href.charAt(0) === "/") {
+        var schemeEnd = prefix.indexOf("//");
+        var authorityEnd = schemeEnd >= 0 ? prefix.indexOf("/", schemeEnd + 2) : -1;
+        href = (authorityEnd >= 0 ? prefix.slice(0, authorityEnd) : prefix) + href;
+      } else if (href) {
+        href = prefix.replace(/[#?].*$/, "") + (href.charAt(0) === "?" ? "" : "/") + href;
+      } else {
+        href = prefix;
+      }
+    }
+    var out = { href: href, protocol: "", host: "", hostname: "", port: "", pathname: "", search: "", hash: "" };
+    var m = /^([a-zA-Z][a-zA-Z0-9+.-]*:)?\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/.exec(href);
+    if (m) {
+      out.protocol = m[1] || "";
+      var authority = m[2] || "";
+      var colon = authority.lastIndexOf(":");
+      if (colon > 0 && /^\d+$/.test(authority.slice(colon + 1))) {
+        out.hostname = authority.slice(0, colon);
+        out.port = authority.slice(colon + 1);
+      } else {
+        out.hostname = authority;
+      }
+      out.host = out.hostname + (out.port ? ":" + out.port : "");
+      out.pathname = m[3] || "/";
+      out.search = m[4] || "";
+      out.hash = m[5] || "";
+    } else {
+      out.pathname = href;
+    }
+    return out;
+  }
+  function UrlSearchParams(init) {
+    var pairs = [];
+    this._pairs = pairs;
+    if (typeof init === "string") {
+      var text = init.replace(/^[?#&]/, "");
+      if (text) {
+        text.split("&").forEach(function (piece) {
+          if (!piece) return;
+          var eq = piece.indexOf("=");
+          if (eq < 0) {
+            pairs.push([decodeURIComponent(piece), ""]);
+          } else {
+            pairs.push([decodeURIComponent(piece.slice(0, eq)), decodeURIComponent(piece.slice(eq + 1))]);
+          }
+        });
+      }
+    } else if (init && typeof init === "object") {
+      Object.keys(init).forEach(function (key) { pairs.push([String(key), String(init[key])]); });
+    }
+  }
+  UrlSearchParams.prototype.get = function (name) {
+    for (var i = 0; i < this._pairs.length; i++) { if (this._pairs[i][0] === name) return this._pairs[i][1]; }
+    return null;
+  };
+  UrlSearchParams.prototype.getAll = function (name) {
+    return this._pairs.filter(function (p) { return p[0] === name; }).map(function (p) { return p[1]; });
+  };
+  UrlSearchParams.prototype.set = function (name, value) {
+    var found = false;
+    this._pairs = this._pairs.filter(function (p) {
+      if (p[0] !== name) return true;
+      if (found) return false;
+      found = true;
+      p[1] = String(value);
+      return true;
+    });
+    if (!found) this._pairs.push([name, String(value)]);
+  };
+  UrlSearchParams.prototype.append = function (name, value) { this._pairs.push([name, String(value)]); };
+  UrlSearchParams.prototype["delete"] = function (name) {
+    this._pairs = this._pairs.filter(function (p) { return p[0] !== name; });
+  };
+  UrlSearchParams.prototype.has = function (name) { return this.get(name) !== null; };
+  UrlSearchParams.prototype.toString = function () {
+    return this._pairs
+      .map(function (p) { return encodeURIComponent(p[0]) + "=" + encodeURIComponent(p[1]); })
+      .join("&");
+  };
+  UrlSearchParams.prototype.sort = function () {
+    this._pairs.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
+  };
+  if (typeof g.URLSearchParams !== "function") { g.URLSearchParams = UrlSearchParams; }
+  if (typeof g.URL !== "function") {
+    g.URL = function (input, base) {
+      var parts = parseUrlString(input, base);
+      var self = this;
+      Object.keys(parts).forEach(function (key) { self[key] = parts[key]; });
+      this._params = null;
+    };
+    Object.defineProperty(g.URL.prototype, "searchParams", {
+      get: function () {
+        if (!this._params) { this._params = new g.URLSearchParams(this.search || ""); }
+        return this._params;
+      }
+    });
+    g.URL.prototype.toString = function () { return this.href; };
+    g.URL.prototype.toJSON = function () { return this.href; };
+    g.URL.createObjectURL = function () { return "blob:afklivedesk/0"; };
+    g.URL.revokeObjectURL = function () {};
+  }
 })();
 "#;
 
@@ -491,7 +927,7 @@ const BRIDGE_JS: &str = r#"
     }
     return null;
   }
-  globalThis.__tikliveSign = function (url, userAgent) {
+  globalThis.__afklivedeskSign = function (url, userAgent) {
     var ac = acrawler();
     if (!ac) {
       throw new Error("webmssdk.js did not define window.byted_acrawler");
@@ -533,7 +969,7 @@ mod tests {
     /// `generateXGnarly(query)` for X-Gnarly. Deterministic FNV-1a + LCG digest.
     /// This is NOT a valid TikTok signature; it validates the signing pipeline
     /// (shims, bridge, context lifecycle, timing). Drop a real webmssdk.js into
-    /// vendor/ (or set TIKLIVE_WEBMSSDK_PATH) to sign live traffic in Phase 2.
+    /// vendor/ (or set AFKLIVEDESK_WEBMSSDK_PATH) to sign live traffic in Phase 2.
     const TEST_SDK_JS: &str = r#"
 (function () {
   "use strict";
@@ -728,6 +1164,43 @@ mod tests {
     }
 
     #[test]
+    fn test_shims_cover_the_browser_apis_a_live_sdk_needs() {
+        // Regression: a live webmssdk build calls TextEncoder during sign and stock QuickJS
+        // has none, so signing failed with "TextEncoder is not defined" and every go-live
+        // request went out unsigned. The shims must cover the APIs that build touches:
+        // TextEncoder/TextDecoder (UTF-8), btoa/atob and crypto.getRandomValues.
+        const ENV_SDK_JS: &str = r#"
+(function () {
+  "use strict";
+  var enc = new TextEncoder().encode("q:ä€x");
+  var back = new TextDecoder("utf-8").decode(enc);
+  if (back !== "q:ä€x") { throw new Error("TextDecoder roundtrip mismatch"); }
+  var bytes = new TextEncoder().encode("query:abc");
+  if (bytes.length !== 9) { throw new Error("TextEncoder length " + bytes.length); }
+  if (atob(btoa("afk-9")) !== "afk-9") { throw new Error("base64 roundtrip mismatch"); }
+  var rnd = new Uint8Array(8);
+  if (typeof crypto.getRandomValues(rnd) !== "object") { throw new Error("getRandomValues"); }
+  var w = globalThis.window || globalThis;
+  w.byted_acrawler = {
+    frontierSign: function (query) {
+      var h = 5381;
+      var s = String(query || "") + back;
+      for (var i = 0; i < s.length; i++) { h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0; }
+      return "dfs" + h.toString(36) + "Z==";
+    },
+    generateXGnarly: function (query) {
+      return btoa(String((String(query || "").length * 7 + rnd[0] * 0) >>> 0)) + "gnarly";
+    }
+  };
+})();
+"#;
+        let signed = sign_with_sdk_source(ENV_SDK_JS, SAMPLE_URL, SAMPLE_UA)
+            .expect("an SDK using the polyfilled browser APIs must sign");
+        assert!(signed.url.contains("&X-Bogus="), "signed url: {}", signed.url);
+        assert!(signed.header("X-Gnarly").is_some(), "X-Gnarly header present");
+    }
+
+    #[test]
     fn test_shims_are_installed_before_the_sdk_runs() {
         // The bridge throws when the SDK build does not match the contract,
         // instead of silently returning unsigned traffic.
@@ -744,5 +1217,107 @@ mod tests {
     fn test_percent_encode_leaves_url_safe_tokens() {
         assert_eq!(percent_encode("Abc-09_~."), "Abc-09_~.");
         assert_eq!(percent_encode("a=b/c+d"), "a%3Db%2Fc%2Bd");
+    }
+
+    #[test]
+    fn append_query_handles_fragments_and_existing_separators() {
+        assert_eq!(
+            append_query("https://webcast.tiktok.com/p?aid=1", "X-Bogus", "a=b"),
+            "https://webcast.tiktok.com/p?aid=1&X-Bogus=a%3Db"
+        );
+        assert_eq!(
+            append_query("https://webcast.tiktok.com/p#frag", "X-Bogus", "t"),
+            "https://webcast.tiktok.com/p?X-Bogus=t#frag"
+        );
+        assert_eq!(
+            append_query("https://webcast.tiktok.com/p?aid=1#frag", "X-Bogus", "t"),
+            "https://webcast.tiktok.com/p?aid=1&X-Bogus=t#frag"
+        );
+        assert_eq!(
+            append_query("https://webcast.tiktok.com/p?", "X-Bogus", "t"),
+            "https://webcast.tiktok.com/p?X-Bogus=t"
+        );
+        assert_eq!(
+            append_query("https://webcast.tiktok.com/p?aid=1&", "X-Bogus", "t"),
+            "https://webcast.tiktok.com/p?aid=1&X-Bogus=t"
+        );
+    }
+
+    #[test]
+    fn malformed_signature_tokens_are_rejected() {
+        const BAD_TOKEN_SDK_JS: &str = r#"
+(function () {
+  "use strict";
+  var w = globalThis.window || globalThis;
+  w.byted_acrawler = {
+    frontierSign: function () { return "bad token"; },
+    generateXGnarly: function () { return "gnarly-ok"; }
+  };
+})();
+"#;
+        let error = sign_with_sdk_source(BAD_TOKEN_SDK_JS, SAMPLE_URL, SAMPLE_UA)
+            .expect_err("a token with whitespace must be rejected");
+        assert!(matches!(error, SignerError::BadResult), "got {error:?}");
+        assert!(valid_signature_token("dfsAbc123=="));
+        assert!(valid_signature_token("gnarly-ok_1.2~"));
+        assert!(!valid_signature_token(""));
+        assert!(!valid_signature_token("bad token"));
+        assert!(!valid_signature_token("bad\ntoken"));
+        assert!(!valid_signature_token("bad\u{7f}token"));
+        let oversized = "a".repeat(MAX_SIGNATURE_TOKEN_LEN + 1);
+        assert!(!valid_signature_token(&oversized));
+    }
+
+    #[test]
+    fn sdk_source_validation_rejects_small_or_unrelated_payloads() {
+        assert!(!validates_sdk_source("byted_acrawler"));
+        let valid = format!(
+            "/*{}*/window.byted_acrawler = {{}};",
+            "x".repeat(MIN_SDK_BYTES)
+        );
+        assert!(validates_sdk_source(&valid));
+        let oversized = format!(
+            "window.byted_acrawler = {{}};/*{}*/",
+            "x".repeat(MAX_SDK_BYTES)
+        );
+        assert!(!validates_sdk_source(&oversized));
+    }
+
+    #[test]
+    fn cached_sdk_is_revalidated_against_disk_changes() {
+        let nanos = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!(
+            "afklivedesk-signer-{}-{nanos}.js",
+            std::process::id()
+        ));
+        std::fs::write(&path, "abc").expect("write temp sdk");
+        let (len, modified) = file_stamp(&path).expect("stamp");
+        let cached = CachedSdk {
+            path: path.clone(),
+            source: "abc".to_string(),
+            len,
+            modified,
+        };
+        assert!(cached_sdk_is_fresh(&cached));
+        std::fs::write(&path, "abcd").expect("rewrite temp sdk");
+        assert!(!cached_sdk_is_fresh(&cached));
+        let _ = std::fs::remove_file(&path);
+        assert!(!cached_sdk_is_fresh(&cached));
+    }
+
+    #[test]
+    fn candidate_labels_name_locations_without_paths() {
+        for path in candidate_paths() {
+            let label = candidate_label(&path);
+            assert!(
+                label.contains(SDK_FILE_NAME),
+                "label must name the file: {label}"
+            );
+            assert!(!label.contains(":\\"), "label leaked a path: {label}");
+            assert!(!label.contains("\\\\"), "label leaked a path: {label}");
+        }
     }
 }

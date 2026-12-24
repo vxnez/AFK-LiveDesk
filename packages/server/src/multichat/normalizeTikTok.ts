@@ -2,7 +2,7 @@
  * Maps the original TikTok `LiveEvent` union into the shared chat model while
  * preserving the full original event in `source`.
  */
-import type { LiveEvent, LiveUser, UnifiedBadge, UnifiedEvent, UnifiedUser } from "@tiklive/contracts";
+import type { LiveEvent, LiveUser, UnifiedBadge, UnifiedEvent, UnifiedUser } from "@afklivedesk/contracts";
 
 function badgesOf(user: LiveUser): ReadonlyArray<UnifiedBadge> {
   const badges: Array<UnifiedBadge> = [];
@@ -74,9 +74,14 @@ export function normalizeTikTokEvent(event: LiveEvent): UnifiedEvent {
         messageIds: event.msgIds,
         userIds: event.userIds,
       };
-    case "gift":
+    case "gift": {
+      // Canonical combo id: every frame of the same streak shares `groupId`, so a combo re-delivered
+      // after a reconnect (with fresh msgIds) collapses into one event instead of duplicating the gift.
+      // Falls back to msgId when TikTok omits the group.
+      const comboSourceId = event.groupId ? `gift:${event.groupId}` : sourceId;
       return {
         ...base,
+        id: `tiktok:${comboSourceId}`,
         type: "gift",
         user: userFromTikTok(event.user),
         gift: {
@@ -94,6 +99,7 @@ export function normalizeTikTokEvent(event: LiveEvent): UnifiedEvent {
           : {}),
         metadata: { ...base.metadata, totalDiamonds: event.totalDiamonds },
       };
+    }
     case "like":
       return {
         ...base,

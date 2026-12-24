@@ -1,6 +1,6 @@
 {
-  "name": "@tiklive/example-overlays",
+  "name": "@afklivedesk/example-overlays",
   "private": true,
-  "description": "Example dashboard and OBS overlays built on @tiklive/client",
+  "description": "Example dashboard and OBS overlays built on @afklivedesk/client",
   "type": "module"
 }

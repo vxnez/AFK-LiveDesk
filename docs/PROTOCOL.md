@@ -1,6 +1,6 @@
 # Wire protocol
 
-This is the JSON protocol between a tiklive server and its clients (overlays, dashboards,
+This is the JSON protocol between a afklivedesk server and its clients (overlays, dashboards,
 apps). The schemas live in [`packages/contracts`](../packages/contracts/src); this page
 describes them. If the two disagree, the schemas win and this page needs a fix.
 
@@ -98,7 +98,7 @@ or `msgId` in separate publications does not merge them. With `replay: false`, a
 Replay is sent oldest first, before the live queue is drained. Queued events evicted from history and likes
 or viewer-count updates can therefore arrive after newer replayed events.
 
-The browser client (`TikLive`) re-sends `replay: true` on every reconnect, so events missed during
+The browser client (`AfkLiveDesk`) re-sends `replay: true` on every reconnect, so events missed during
 the gap can arrive if they are still in history. It skips a **replayed** event (`replay: true`) whose `msgId`
 it has already delivered, so a reconnect doesn't show old events twice. Live events are never filtered.
 Missing, empty, and `"0"` ids are never skipped.
@@ -152,9 +152,11 @@ element can't send an `Authorization` header.
 | `GET /api/rules`                               | `200 RuleSet`                          | The action rules and their `revision`                                                                                                                                                                                             |
 | `PUT /api/rules`                               | `200 RuleSet`                          | Body is a `RuleSet` whose `revision` is the one you last read. `409` if the rules changed since. Up to 1 MB                                                                                                                       |
 | `POST /api/rules/:id/test`                     | `200 {ok: true, action}`               | Body `{username}`. Fires rule `:id` once, with a sample event, for a streamer with a running session. The action has `test: true`. `404` if either is missing                                                                     |
-| `GET /api/media`                               | `200 {media: MediaItem[]}`             | Uploaded files, newest first                                                                                                                                                                                                      |
+| `GET /api/media` | `200 {media: MediaItem[], directory?: string}` | Uploaded files, newest first. Includes `directory` (the local `<dataDir>/media` folder) when the server runs with `--data-dir`. |
 | `POST /api/media`                              | `201 MediaItem`                        | Raw file bytes. `Content-Type` is the file's type, and `X-File-Name` its percent-encoded name. Up to 25 MB. Needs `--data-dir`                                                                                                    |
-| `PATCH /api/media/:id`                         | `200 MediaItem`                        | Body `{name}` (1 to 200 characters). Renames the item for display. Its file and `url` stay the same. `404` if no such item                                                                                                        |
+| `PATCH /api/media/:id`                         | `200 MediaItem`                        | Body `{name}` (1 to 200 characters). Renames the item and its file on disk. `url` changes with the file name, and rules, unified rules and soundboard pads that used the old URL are updated. `404` if no such item |
+| `POST /api/media/reveal`                       | `200 {ok: true, directory}`            | Opens the media folder in the system file manager. `503` without `--data-dir` |
+| `POST /api/media/:id/reveal`                   | `200 {ok: true, directory, path}`      | Opens the media folder and selects that file. `404` if no such item |
 | `DELETE /api/media/:id`                        | `200 {ok: true}`                       | `404` if no such item                                                                                                                                                                                                             |
 | `GET /api/sounds/search?q=&page=`              | `200 SoundSearchResponse`              | Searches myinstants.com. `q` is 1 to 100 characters, `page` 1 to 50. Cached for 10 minutes. `400` for a bad `q`, `502` if MyInstants fails                                                                                        |
 | `GET /api/tts/voices`                          | `200 PiperStatus`                      | Piper availability and the local voices found in the voice folders. `voices` lists each voice's id, name, language, sample rate and quality                                                                                       |
@@ -222,6 +224,12 @@ prueba** buttons and its **continuous test mode**, which rotates simulated event
 platforms and localizes gift names with `alertLanguage`. Simulated events are marked
 `simulated: true` and are never sent to the real platforms.
 
+Ranking state is reset when a TikTok live room changes or an explicit ranking reset is requested.
+The `/ws/multichat` server broadcasts `{ "type": "room.reset", "platform": "tiktok", "roomId":
+"<room>", "reason": "room-opened" | "room-reconnected" | "manual" }`. The ranking overlay clears
+its in-memory/live totals and room-scoped saved values, and ignores `simulated: true` gift/like
+events. Historical points and named counters remain separate and are not reset automatically.
+
 By default (`live: true`) a simulated event runs through the **real pipeline**, exactly like a
 connector event: it enters the hub history and is broadcast over `/ws/multichat` to every overlay
 (chat, alerts, goal, leaderboard, poll, wheel), it triggers unified rules with their real side
@@ -231,6 +239,15 @@ viewer points via `PointsStore.recordUnified` for the configured TikTok username
 `live: false` — or any `ruleId` (the per-rule Test button) — for an isolated preview: the event is
 returned with the actions the rules _would_ take, but nothing is persisted, broadcast or executed.
 This is an additive change to the multichat surface; `MULTICHAT_PROTOCOL_VERSION` stays at 1.
+
+Interactividad uses `GET`/`POST`/`DELETE /api/poll`, `POST /api/poll/close`, `GET`/`PUT /api/wheel`
+and `POST /api/wheel/spin`.
+
+`GET /api/multichat/status` and the multichat `status` / `snapshot` messages include optional
+`stats.platforms`. Each entry is the real session counter for one platform: `live` is true only
+after that platform was live, simulated events are excluded, and `peakViewers` is `null` until the
+platform reports a viewer count. `PlatformStatus.live` is true only when the platform reported that
+the channel is live; a chat connection alone does not set it.
 
 ### In-app updates
 
@@ -250,17 +267,19 @@ falling back to the local `gh` CLI when the repository is private or the API is 
     "latestTitle": "0.7.0",
     "publishedAt": "2026-12-01T10:00:00Z",
     "notes": "Release notes (markdown body)",
-    "assetName": "tiklive_0.7.0_x64-setup.exe",
+    "assetName": "afklivedesk_0.7.0_x64-setup.exe",
     "assetSize": 12345678,
-    "downloadUrl": "https://github.com/.../download/v0.7.0/tiklive_0.7.0_x64-setup.exe",
+    "downloadUrl": "https://github.com/.../download/v0.7.0/afklivedesk_0.7.0_x64-setup.exe",
     "source": "github"
   }
   ```
 
   `error` (Spanish, present when the check could not complete or the release has no Windows
   installer) and `source: "gh"` are optional. The `channel` parameter overrides the persisted
-  `updateChannel` setting; an invalid value returns `400`. Stable follows non-prerelease `v*`
-  tags needing a strictly greater semver; canary follows `canary-YYYYMMDD-HHmm` pre-releases.
+  `updateChannel` setting; an invalid value returns `400`. Stable follows non-prerelease stable tags
+  (`stable-<YYYYMMDD>-<update-slug>-<HHMM>`, comparing the slug's leading semver when present, plus legacy
+  `v*` semver tags); canary follows canary pre-releases (`canary-<YYYYMMDD>-<update-slug>-<HHMM>`, plus legacy
+  timestamp/run-number canary tags).
 
 - `PUT /api/updates/channel` — body `{ "channel": "stable" | "canary" }` (4 KB limit), persists
   the choice in `MultichatSettings.updateChannel` and returns `{ "ok": true, "updateChannel": ... }`.
@@ -279,7 +298,7 @@ falling back to the local `gh` CLI when the repository is private or the API is 
 
 When the state is `downloaded`, the Tauri shell runs the command `install_update_package` with
 `{ path: filePath }`. The Rust side validates that the file lives in the temp directory and its
-name contains `tiklive`, launches the installer detached and interactive (so Windows can show
+name contains `afklivedesk`, launches the installer detached and interactive (so Windows can show
 its UAC prompt and progress; silent flags made failures invisible) and exits the app so the
 installer can replace the binaries. The dashboard can also call `open_installer_folder` with
 `{ path: filePath }` — it passes the same guards and only reveals the file in the OS file
@@ -288,7 +307,7 @@ manager; it never executes it.
 ## Event types
 
 Every event has `type`, `timestamp` (unix ms, when TikTok created the message, or when
-tiklive received it if TikTok didn't say), and usually `msgId` (TikTok's message ID, used for
+afklivedesk received it if TikTok didn't say), and usually `msgId` (TikTok's message ID, used for
 de-duplication). `user` is a `LiveUser`:
 
 ```ts
@@ -412,10 +431,11 @@ The schemas are in [`packages/contracts/src/rules.ts`](../packages/contracts/src
   missing value uses the system default. A value starting with `piper:` selects a local Piper voice listed by
   `GET /api/tts/voices`; any other value is matched against the browser's `speechSynthesis` voices. Piper
   supports `rate` (converted to its length scale) and `volume`, but ignores `pitch`. Spoken text is
-  normalized before synthesis: stylised Unicode fonts are folded to plain Latin (NFKD), emoji and
-  decorative symbols are dropped, `@mentions` inside the text get the same treatment as `{nickname}`,
-  and a name left with nothing readable falls back to `Alguien`. The server limits Piper
-  text to 600 characters.
+  normalized before synthesis: stylised Unicode fonts are folded to plain Latin (NFKD), a normal
+  emoji is spoken as a short word, emoji spam and repeated patterns are skipped, decorative symbols
+  are dropped, restricted words are omitted from speech, `@mentions` inside the text get the same
+  treatment as `{nickname}`, and a name left with nothing readable falls back to `Alguien`. The
+  server limits Piper text to 600 characters. Chat display keeps the original message.
 - **`webhook` step**: `{kind: "webhook", url, method?, body?}`. `url` is an `http://` or `https://` URL that
   parses, at most 2048 characters. Placeholders are allowed in its path and query, and the values are
   percent-encoded. `method` is `POST` (the default), `PUT` or `GET`. `body` is at most 4000 characters and is

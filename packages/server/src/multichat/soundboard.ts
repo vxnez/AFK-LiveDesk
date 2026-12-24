@@ -5,8 +5,8 @@
  * Writes are atomic and serialized, mirroring MultichatSettingsStore: an
  * unreadable file is replaced by an empty board, never overwritten in place.
  */
-import { SoundboardPad } from "@tiklive/contracts";
-import type { SaveSoundboardPadRequest } from "@tiklive/contracts";
+import { SoundboardPad } from "@afklivedesk/contracts";
+import type { SaveSoundboardPadRequest } from "@afklivedesk/contracts";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import * as Schema from "effect/Schema";
@@ -37,13 +37,24 @@ export class SoundboardStore {
       const state = decodePads(isObject(raw) ? raw : { pads: [] });
       return new SoundboardStore(path, [...state.pads]);
     } catch (cause) {
-      console.warn("TikLive Multichat: could not read the soundboard; starting empty.", cause);
+      console.warn("AfkLiveDesk Multichat: could not read the soundboard; starting empty.", cause);
       return new SoundboardStore(path, []);
     }
   }
 
   get pads(): ReadonlyArray<SoundboardPad> {
     return this.#pads;
+  }
+
+  /** Points pads that played `from` at the renamed file `to`. */
+  async rewriteUrl(from: string, to: string): Promise<void> {
+    let changed = false;
+    this.#pads = this.#pads.map((pad) => {
+      if (pad.url !== from) return pad;
+      changed = true;
+      return { ...pad, url: to };
+    });
+    if (changed) await this.#persist();
   }
 
   /** Re-reads the file after a backup import replaced it on disk. */

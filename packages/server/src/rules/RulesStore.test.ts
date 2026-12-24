@@ -3,7 +3,7 @@
  * (persistence, a corrupt file, a failed write).
  */
 import { describe, expect, it } from "@effect/vitest";
-import type { Rule } from "@tiklive/contracts";
+import type { Rule } from "@afklivedesk/contracts";
 import * as Effect from "effect/Effect";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,7 +20,7 @@ const rule = (id: string): Rule => ({
 
 /** A fresh directory, removed when the scope closes. */
 const tempDir = Effect.acquireRelease(
-  Effect.promise(() => mkdtemp(join(tmpdir(), "tiklive-rules-"))),
+  Effect.promise(() => mkdtemp(join(tmpdir(), "afklivedesk-rules-"))),
   (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
 );
 

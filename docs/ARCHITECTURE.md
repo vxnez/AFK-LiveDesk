@@ -1,14 +1,14 @@
 # Architecture
 
-tiklive has two halves. One is a **connector** that turns TikTok's LIVE WebSocket into typed
+afklivedesk has two halves. One is a **connector** that turns TikTok's LIVE WebSocket into typed
 events. The other is a **server** that shares those events with overlays and apps over a simple
 JSON protocol. The connector is a library you can use alone. The server is built on top of it.
 
 ## Packages
 
-`tiklive` is one npm package. It is built from `packages/server`, and it bundles three private workspace
-packages: `contracts`, `core` and `client`. They're exposed as subpaths (`tiklive/contracts`, `tiklive/core`,
-`tiklive/client`), so the workspace names below are for development only.
+`afklivedesk` is one npm package. It is built from `packages/server`, and it bundles three private workspace
+packages: `contracts`, `core` and `client`. They're exposed as subpaths (`afklivedesk/contracts`, `afklivedesk/core`,
+`afklivedesk/client`), so the workspace names below are for development only.
 
 ```
                 ┌────────────────────┐
@@ -17,13 +17,13 @@ packages: `contracts`, `core` and `client`. They're exposed as subpaths (`tikliv
           ┌───────────────┼────────────────┐
           ▼               ▼                ▼
   ┌───────────────┐ ┌─────────────┐ ┌────────────────┐
-  │ core          │ │ client      │ │ tiklive client │ (dist/tiklive.js, no deps)
+  │ core          │ │ client      │ │ afklivedesk client │ (dist/afklivedesk.js, no deps)
   │ TikTok side   │ │             │ └───────▲────────┘
-  └───────┬───────┘ └──────┬──────┘         │ /tiklive.js
+  └───────┬───────┘ └──────┬──────┘         │ /afklivedesk.js
           │                │                │
           ▼                ▼                │
   ┌──────────────────────────────────────┐  │
-  │ tiklive (packages/server)            │──┘  serves bundle, static overlays
+  │ afklivedesk (packages/server)            │──┘  serves bundle, static overlays
   │ SessionManager → Session → HTTP/WS   │
   └──────────────────────────────────────┘
           ▲                    ▲
@@ -32,13 +32,13 @@ packages: `contracts`, `core` and `client`. They're exposed as subpaths (`tikliv
 
 | Workspace package    | Published as        | Depends on                                         | Role                                                                                                                |
 | -------------------- | ------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `packages/contracts` | `tiklive/contracts` | `effect` (Schema only)                             | Event and protocol schemas. Types come from here.                                                                   |
-| `packages/core`      | `tiklive/core`      | contracts, `effect`                                | Talks to TikTok. Exposes the `LiveConnection` stream, the `TikTokWeb` service, errors, decoders, and a demo stream. |
-| `packages/server`    | `tiklive`           | core, contracts, client (for the bundle), `effect` | Shares sessions over HTTP and WebSocket. Ships the `tiklive` CLI.                                                   |
-| `packages/client`    | `tiklive/client`    | contracts (types only)                             | Browser and Node client. Built into one file with no runtime dependencies.                                          |
+| `packages/contracts` | `afklivedesk/contracts` | `effect` (Schema only)                             | Event and protocol schemas. Types come from here.                                                                   |
+| `packages/core`      | `afklivedesk/core`      | contracts, `effect`                                | Talks to TikTok. Exposes the `LiveConnection` stream, the `TikTokWeb` service, errors, decoders, and a demo stream. |
+| `packages/server`    | `afklivedesk`           | core, contracts, client (for the bundle), `effect` | Shares sessions over HTTP and WebSocket. Ships the `afklivedesk` CLI.                                                   |
+| `packages/client`    | `afklivedesk/client`    | contracts (types only)                             | Browser and Node client. Built into one file with no runtime dependencies.                                          |
 | `examples/overlays`  | (not published)     | none at runtime                                    | Static HTML dashboard and OBS overlays. Served by the server with `--static`.                                       |
 
-The client's only import from contracts is types, so `dist/tiklive.js` contains no Effect code.
+The client's only import from contracts is types, so `dist/afklivedesk.js` contains no Effect code.
 
 ## Data flow
 
@@ -63,9 +63,9 @@ server/SessionManager shares one Session per streamer (RcMap)
   │                   • idle timeout (60s) after the last user leaves
   ▼
 server/http           /ws subscribers filter by event type, send replay, forward PubSub
-  │                   /api/* REST, /tiklive.js, static files
+  │                   /api/* REST, /afklivedesk.js, static files
   ▼
-overlay (TikLive client) → handlers
+overlay (AfkLiveDesk client) → handlers
 ```
 
 Two details matter for correctness:
@@ -97,8 +97,8 @@ Two details matter for correctness:
    reads only the fields overlays need, so new fields from TikTok don't break it.
 
 TikTok's website adds a signed HTTP request (`X-Bogus` / `X-Gnarly`) before it opens the socket. Libraries
-normally need a signing service or a browser for that. The socket doesn't depend on the request, so tiklive
-skips it. That request also provides the resume cursor, which is why tiklive has none (see Known gaps).
+normally need a signing service or a browser for that. The socket doesn't depend on the request, so afklivedesk
+skips it. That request also provides the resume cursor, which is why afklivedesk has none (see Known gaps).
 
 ## Connection lifecycle (`LiveConnection`)
 
@@ -127,8 +127,8 @@ Each connection attempt does three things:
 
 **Why there's no signing.** TikTok's website signs an `im/fetch` request (`X-Bogus`, `X-Gnarly`)
 before it opens the socket. The socket itself doesn't depend on that request. Skipping it is why
-tiklive needs no signing service, no login, and no headless browser. The cost is that the signed
-request normally gives you a resume cursor, and tiklive doesn't have one. Events during a reconnect
+afklivedesk needs no signing service, no login, and no headless browser. The cost is that the signed
+request normally gives you a resume cursor, and afklivedesk doesn't have one. Events during a reconnect
 gap can be lost.
 
 **Reconnects.** After a drop once connected, the stream retries with exponential backoff: 1 s,
@@ -188,7 +188,7 @@ wrapper, which does this in order:
 Static files get security headers and a Content-Security-Policy. Paths are resolved and checked
 to stay inside the static directory.
 
-Note what isn't guarded: static files and `/tiklive.js` are served without the token or Host check.
+Note what isn't guarded: static files and `/afklivedesk.js` are served without the token or Host check.
 They contain no session data. The API and WebSocket are the protected surface.
 
 ## Server composition (`server/server`)
@@ -240,7 +240,7 @@ when several players are open.
 
 ## Client (`packages/client`)
 
-`TikLive` is a plain class over the global `WebSocket`. It has no Effect, because overlays are plain
+`AfkLiveDesk` is a plain class over the global `WebSocket`. It has no Effect, because overlays are plain
 browser pages and the client should stay small and dependency-free.
 Its types are imported from contracts and erased at build time. Reconnects use backoff, and every
 reconnect sends the subscription again.
@@ -278,5 +278,25 @@ These are things the code does that the design doesn't intend, or things that ar
 - **`ServerOptions.port` and `host`** are read only by the platform layers, not by `Server.layer`. Passing
   them to `Server.layer` does nothing.
 - **`encodeEnterRoom` takes an optional `cursor`**, but nothing sends one. TikTok's socket has no resume
-  cursor in tiklive's flow (see Reconnects above).
+  cursor in afklivedesk's flow (see Reconnects above).
 - **`packages/core/scripts/record.ts`** is a fixture-recording script that is not part of the package API.
+
+## Native desktop migration
+
+The desktop UI is being migrated incrementally to Rust with **eframe/egui**. The first native
+workspace crate lives in `apps/native-desktop`; it establishes the visual system, navigation
+pattern, and a loopback health monitor without changing the existing Tauri app. Run it with
+`cargo run -p afklivedesk-native-desktop`; check it with `cargo test -p afklivedesk-native-desktop`.
+
+The migration is deliberately additive until feature parity is verified. The current desktop
+remains the production path while views and workflows are ported. The local server, its HTTP/WS
+protocol, and the HTML/CSS/JS OBS overlays remain unchanged. In the target architecture, WebView2
+is reserved for ephemeral TikTok login and browser-only SDK capture; it must not become a hidden
+persistent dashboard. Until cutover, the existing Tauri app still hosts its current dashboard and
+actions player.
+
+Before switching the production entry point, the native app must cover the existing desktop
+workflows (Go Live and login, multichat, rules/actions, soundboard, media, overlays/HUD,
+statistics, settings, diagnostics, updates, global shortcuts, tray behavior, and audio) and pass
+Windows packaging and regression checks. The old UI should only be removed after those checks
+demonstrate parity.

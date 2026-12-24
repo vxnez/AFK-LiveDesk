@@ -2,7 +2,7 @@
  * Anonymous Twitch IRC fallback: line parsing and socket lifecycle.
  * These tests never touch the network.
  */
-import type { PlatformStatus, UnifiedChatEvent } from "@tiklive/contracts";
+import type { PlatformStatus, UnifiedChatEvent } from "@afklivedesk/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import { parseIrcLine, parseTwitchPrivmsg, TwitchChatIrc } from "./TwitchChatIrc.ts";
 import type { WebSocketLike } from "./TwitchClient.ts";

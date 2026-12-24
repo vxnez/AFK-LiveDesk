@@ -1,0 +1,152 @@
+# Permissions of the AfkLiveDesk Multichat desktop app.
+#
+# The app commands are called from three webviews: the loading screen (local origin),
+# the dashboard and the hidden audio player (both served over http://127.0.0.1:<port>).
+# A remote origin always needs an explicit ACL entry in Tauri v2, so the native commands
+# (WASAPI audio, the floating HUD, the auto-updater and the TikTok LIVE Go Live panel)
+# are granted here.
+
+[[permission]]
+identifier = "allow-afklivedesk-app"
+description = "Grants the native commands of the app: WASAPI audio, floating HUD and auto-updater."
+commands.allow = [
+  # Auto-updater
+  "install_update_package",
+  "open_installer_folder",
+  "open_external",
+  # Native WASAPI audio
+  "audio_play",
+  "audio_skip",
+  "audio_clear",
+  "audio_pause",
+  "audio_resume",
+  "audio_set_volume",
+  "audio_status",
+  "audio_list_devices",
+  "audio_set_device",
+  "audio_test_tone",
+  "audio_selected_device",
+  # Floating HUD overlay
+  "hud_show",
+  "hud_hide",
+  "hud_toggle",
+  "hud_set_position",
+  "hud_get_position",
+  "hud_start_drag",
+  "hud_set_click_through",
+  "hud_get_click_through",
+  "hud_set_opacity",
+  "hud_get_opacity",
+  "hud_set_auto_show_on_minimize",
+  "hud_get_auto_show_on_minimize",
+  "hud_get_settings",
+  # HUD configuration and lifecycle
+  "hud_get_config",
+  "hud_save_config",
+  "hud_refresh",
+  "hud_restart",
+  "hud_reset_defaults",
+  "hud_set_always_on_top",
+  "hud_get_always_on_top",
+  "hud_set_filters",
+  "hud_get_filters",
+  "hud_set_custom_html",
+  "hud_set_custom_css",
+  "hud_set_custom_js",
+  # Sidecar boot diagnostics
+  "get_server_boot_status",
+  "get_server_port",
+  "retry_server_start",
+  # TikTok LIVE Go Live (phase 4 dashboard panel)
+  "tiktok_check_eligibility",
+  "tiktok_start_stream",
+  "tiktok_stop_stream",
+  "tiktok_pause_stream",
+  "tiktok_resume_stream",
+  "tiktok_update_stream",
+  # TikTok session acquisition (phase 5: QR, LIVE Studio import, browser window)
+  "tiktok_qr_start",
+  "tiktok_qr_poll",
+  "tiktok_qr_cancel",
+  "tiktok_import_live_studio",
+  "tiktok_browser_login_start",
+  "tiktok_browser_login_status",
+  "tiktok_golive_diagnostics",
+  # Local webmssdk.js cache (status + refresh; never the asset itself)
+  "tiktok_sdk_status",
+  "tiktok_sdk_sync",
+  # Read-only safety/violations panel (Go Live)
+  "tiktok_safety_status",
+  # Read-only LIVE topic/game catalog for the Go Live setup panel
+  "tiktok_room_topics",
+  "tiktok_search_games",
+]
+
+[[permission]]
+identifier = "default"
+description = "Same as allow-afklivedesk-app: the app has a single permission set."
+commands.allow = [
+  "install_update_package",
+  "open_installer_folder",
+  "open_external",
+  "audio_play",
+  "audio_skip",
+  "audio_clear",
+  "audio_pause",
+  "audio_resume",
+  "audio_set_volume",
+  "audio_status",
+  "audio_list_devices",
+  "audio_set_device",
+  "audio_test_tone",
+  "audio_selected_device",
+  "hud_show",
+  "hud_hide",
+  "hud_toggle",
+  "hud_set_position",
+  "hud_get_position",
+  "hud_start_drag",
+  "hud_set_click_through",
+  "hud_get_click_through",
+  "hud_set_opacity",
+  "hud_get_opacity",
+  "hud_set_auto_show_on_minimize",
+  "hud_get_auto_show_on_minimize",
+  "hud_get_settings",
+  "hud_get_config",
+  "hud_save_config",
+  "hud_refresh",
+  "hud_restart",
+  "hud_reset_defaults",
+  "hud_set_always_on_top",
+  "hud_get_always_on_top",
+  "hud_set_filters",
+  "hud_get_filters",
+  "hud_set_custom_html",
+  "hud_set_custom_css",
+  "hud_set_custom_js",
+  "get_server_boot_status",
+  "get_server_port",
+  "retry_server_start",
+  "tiktok_check_eligibility",
+  "tiktok_start_stream",
+  "tiktok_stop_stream",
+  "tiktok_pause_stream",
+  "tiktok_resume_stream",
+  "tiktok_update_stream",
+  "tiktok_qr_start",
+  "tiktok_qr_poll",
+  "tiktok_qr_cancel",
+  "tiktok_import_live_studio",
+  "tiktok_browser_login_start",
+  "tiktok_browser_login_status",
+  "tiktok_golive_diagnostics",
+  # Local webmssdk.js cache (status + refresh; never the asset itself)
+  "tiktok_sdk_status",
+  "tiktok_sdk_sync",
+  # Read-only safety/violations panel (Go Live)
+  "tiktok_safety_status",
+  # Read-only LIVE topic/game catalog for the Go Live setup panel
+  "tiktok_room_topics",
+  "tiktok_search_games",
+]

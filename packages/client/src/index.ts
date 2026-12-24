@@ -1,17 +1,17 @@
 /**
- * tiklive browser client. Drop it into any overlay page:
+ * afklivedesk browser client. Drop it into any overlay page:
  *
  * ```html
  * <script type="module">
- *   import { TikLive } from '/tiklive.js';
- *   const live = new TikLive({ username: 'yourname' });
+ *   import { AfkLiveDesk } from '/afklivedesk.js';
+ *   const live = new AfkLiveDesk({ username: 'yourname' });
  *   live.on('chat', (e) => console.log(e.user.nickname, e.comment));
  *   live.on('gift', (e) => { if (!e.streaking) showAlert(e); });
  * </script>
  * ```
  *
- * Types are imported from `@tiklive/contracts` and erased at build time, so the
- * bundle (`dist/tiklive.js`) contains no runtime dependencies and no Effect code.
+ * Types are imported from `@afklivedesk/contracts` and erased at build time, so the
+ * bundle (`dist/afklivedesk.js`) contains no runtime dependencies and no Effect code.
  * Works in browsers and in Bun/Node (anywhere with a global `WebSocket`).
  *
  * @module
@@ -27,7 +27,7 @@ import type {
   ServerMessage,
   SessionStatus,
   SubscribeMessage,
-} from "@tiklive/contracts";
+} from "@afklivedesk/contracts";
 
 /** Wire protocol version this client speaks. Must match the server's `PROTOCOL_VERSION`. */
 export const PROTOCOL_VERSION = 1;
@@ -55,15 +55,15 @@ export interface EventMeta {
   username: string;
 }
 
-/** Options for {@link TikLive}. Every field is optional. */
-export interface TikLiveOptions {
+/** Options for {@link AfkLiveDesk}. Every field is optional. */
+export interface AfkLiveDeskOptions {
   /**
    * Streamer to follow. Defaults to the page's `?username=` query parameter,
    * then to `"demo"` (fake events, no TikTok connection needed).
    */
   username?: string | undefined;
   /**
-   * Absolute WebSocket URL of the tiklive server, e.g. `ws://localhost:8080/ws`.
+   * Absolute WebSocket URL of the afklivedesk server, e.g. `ws://localhost:8080/ws`.
    * Defaults to `ws(s)://<page host>/ws`. Required when there is no page
    * (Node/Bun, tests); otherwise the constructor throws.
    */
@@ -109,15 +109,15 @@ interface LocationLike {
 }
 
 /**
- * Connects to a tiklive server, subscribes to one streamer, and dispatches
- * typed events to handlers registered with {@link TikLive.on}.
+ * Connects to a afklivedesk server, subscribes to one streamer, and dispatches
+ * typed events to handlers registered with {@link AfkLiveDesk.on}.
  *
  * Connections are established in the constructor and kept alive until
- * {@link TikLive.close} is called. Dropped connections are retried with
+ * {@link AfkLiveDesk.close} is called. Dropped connections are retried with
  * exponential backoff, and every (re)connect re-sends the subscription.
  *
  * ```ts
- * const live = new TikLive({ username: "yourname", replay: true });
+ * const live = new AfkLiveDesk({ username: "yourname", replay: true });
  * live.on("chat", (e, meta) => console.log(meta.replay ? "(old)" : "", e.comment));
  * live.on("gift", (e) => { if (!e.streaking) console.log(e.giftName, e.totalDiamonds); });
  * live.on("status", (s) => console.log(s.state, s.stats.viewers));
@@ -126,10 +126,10 @@ interface LocationLike {
  * Overlays are usually configured through the page URL, so one file serves any
  * streamer: `/overlays/chat.html?username=yourname&token=...`.
  *
- * {@link TikLive.gifts} fetches the gift catalog (names, prices, images) over HTTP
+ * {@link AfkLiveDesk.gifts} fetches the gift catalog (names, prices, images) over HTTP
  * from the same server, for labelling gifts in an overlay.
  */
-export class TikLive {
+export class AfkLiveDesk {
   /** Streamer being followed. */
   readonly username: string;
   /** WebSocket URL in use (without the token). */
@@ -157,10 +157,10 @@ export class TikLive {
   #warnedVersion = false;
 
   /**
-   * @param options See {@link TikLiveOptions}. All fields are optional.
+   * @param options See {@link AfkLiveDeskOptions}. All fields are optional.
    * @throws If no `server` is given and there is no page location to derive it from.
    */
-  constructor(options: TikLiveOptions = {}) {
+  constructor(options: AfkLiveDeskOptions = {}) {
     const loc = pageLocation();
     const params = new URLSearchParams(loc?.search ?? "");
     this.username = options.username ?? params.get("username") ?? "demo";
@@ -222,7 +222,7 @@ export class TikLive {
     url.pathname = "/api/gifts";
     if (this.token) url.searchParams.set("token", this.token);
     const res = await fetch(url);
-    if (!res.ok) throw new Error(`[tiklive] gift list request failed with HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`[afklivedesk] gift list request failed with HTTP ${res.status}`);
     const body = (await res.json()) as { gifts: GiftInfo[] };
     return body.gifts;
   }
@@ -287,8 +287,8 @@ export class TikLive {
         if (msg.protocolVersion !== PROTOCOL_VERSION && !this.#warnedVersion) {
           this.#warnedVersion = true;
           console.warn(
-            `[tiklive] server speaks protocol ${msg.protocolVersion}, this client speaks ${PROTOCOL_VERSION}. ` +
-              "Update @tiklive/client or the server.",
+            `[afklivedesk] server speaks protocol ${msg.protocolVersion}, this client speaks ${PROTOCOL_VERSION}. ` +
+              "Update @afklivedesk/client or the server.",
           );
         }
         this.#emit("hello", msg);
@@ -310,7 +310,7 @@ export class TikLive {
         this.#emit("action", msg.action, { username: msg.username });
         return;
       case "error":
-        if (!this.#handlers.get("error")?.size) console.warn(`[tiklive] ${msg.code}: ${msg.message}`);
+        if (!this.#handlers.get("error")?.size) console.warn(`[afklivedesk] ${msg.code}: ${msg.message}`);
         this.#emit("error", msg);
         return;
       default:
@@ -344,7 +344,7 @@ export class TikLive {
       try {
         (handler as (...a: unknown[]) => void)(...args);
       } catch (err) {
-        console.error(`[tiklive] ${type} handler failed`, err);
+        console.error(`[afklivedesk] ${type} handler failed`, err);
       }
     }
   }
@@ -357,8 +357,8 @@ function pageLocation(): LocationLike | undefined {
 function defaultServer(loc: LocationLike | undefined): string {
   if (!loc) {
     throw new Error(
-      "TikLive: no page location to derive the server URL from. Pass one explicitly, " +
-        "e.g. new TikLive({ server: 'ws://localhost:8080/ws' }).",
+      "AfkLiveDesk: no page location to derive the server URL from. Pass one explicitly, " +
+        "e.g. new AfkLiveDesk({ server: 'ws://localhost:8080/ws' }).",
     );
   }
   const proto = loc.protocol === "https:" ? "wss:" : "ws:";

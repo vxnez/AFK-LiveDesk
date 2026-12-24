@@ -1,7 +1,7 @@
 # AFK LiveDesk (Windows)
 
-AFK LiveDesk es un fork de escritorio de [tiklive](https://github.com/talkaboutdesign/tiklive)
-para Windows. Conserva el motor original de TikTok LIVE y añade Twitch, un chat
+AFK LiveDesk es una aplicación de escritorio para Windows
+con motor propio de TikTok LIVE que añade Twitch, un chat
 unificado, una interfaz nueva y control de OBS por WebSocket. El shell de
 escritorio es **Tauri v2** (`apps/tauri-desktop`): un ejecutable Rust que lanza
 el servidor como proceso hijo (_sidecar_). El instalador se genera con NSIS y no
@@ -12,7 +12,7 @@ necesita Bun ni una terminal para funcionar.
 - Aplicación instalada: acceso directo **AFK LiveDesk** en el escritorio y
   en el menú Inicio.
 - Servidor local: `http://127.0.0.1:8090/`
-- Documento de arquitectura: [../MULTICHAT_ARCHITECTURE.md](../MULTICHAT_ARCHITECTURE.md)
+- Documento de arquitectura: [../ARCHITECTURE.md](../ARCHITECTURE.md)
 
 ## 1. Requisitos
 
@@ -20,7 +20,7 @@ necesita Bun ni una terminal para funcionar.
 - Una cuenta de TikTok con un LIVE público para la conexión de TikTok.
 - Una aplicación de Twitch (solo el **Client ID**; no se necesita secreto) para
   el chat de Twitch.
-- OBS Studio 28 o posterior si se quiere controlar escenas por WebSocket v5.
+- OBS Studio 28 o posterior si una regla debe hablar con OBS por WebSocket v5.
 - No hace falta instalar Node, Bun ni dependencias: el instalador incluye
   el shell Tauri (usa WebView2, ya presente en Windows 10/11) y el servidor
   compilado como ejecutable autónomo.
@@ -36,40 +36,39 @@ necesita Bun ni una terminal para funcionar.
 4. Abre **AFK LiveDesk**. La app inicia el servidor sidecar en
    `127.0.0.1:8090` y carga el panel nuevo.
 
-La app usa el puerto 8090 (`TIKLIVE_DESKTOP_PORT` para cambiarlo), deliberadamente
+La app usa el puerto 8090 (`AFKLIVEDESK_DESKTOP_PORT` para cambiarlo), deliberadamente
 distinto del 8080 del servidor de línea de comandos, para que ambos puedan
 convivir. Si otro proceso ocupa el puerto, la app muestra un error; libera el
 puerto o cambia la variable.
 
-### Datos de una instalación anterior
+### Datos de la app
 
-La app original guardaba sus datos en `%APPDATA%\tiklive`. La versión Tauri usa
-`%APPDATA%\app.tiklive.desktop`. No hay migración automática: si vienes de una
-instalación anterior, copia a mano `points/` (puntos y rankings de TikTok),
-`media/` (sonidos, imágenes y vídeos subidos) y `rules.json` (reglas TikTok
-originales) desde la carpeta vieja a la nueva con la app cerrada. Las
-credenciales de Twitch no se migran y hay que volver a autorizar la cuenta.
+La app guarda sus datos en `%APPDATA%\app.afklivedesk.desktop`: puntos y rankings,
+medios subidos, reglas, credenciales de Twitch y ajustes del HUD.
 
 ### Actualizar la app desde la app
 
 **Configuración → Actualizaciones** gestiona el ciclo completo sin abrir el navegador:
 
-1. Elige el canal: **Estable** (releases `v*` oficiales) o **Canary** (pre-releases
-   `canary-YYYYMMDD-HHmm` que salen de `bun run release:canary`). La elección se
-   guarda con el resto de ajustes.
-2. Pulsa **Buscar actualizaciones**. El panel muestra si estás al día o, si hay
-   novedad, la etiqueta, la fecha y las notas del release de GitHub.
-3. Con una actualización disponible, pulsa **Descargar e instalar actualización**:
+1. El panel muestra la versión instalada, el canal de esa versión cuando el tag lo
+   indica (`canary-*` o `stable-*`) y la cuenta de GitHub que publica, `vxnez`.
+2. **Buscar en ambos canales** consulta Estable y Canary. El canal que sigues se
+   guarda con el resto de ajustes y solo se puede cambiar a un canal que ya tenga
+   una versión publicada. Si la instalación es Canary, el cambio a Estable aparece
+   cuando existe un release estable, y al revés.
+3. Con una actualización disponible, pulsa **Descargar actualización** del canal:
    el servidor sidecar descarga el instalador de Windows (NSIS `*-setup.exe`, o MSI
    si no hay exe) a la carpeta temporal del sistema, con barra de progreso en
-   porcentaje y MB.
+   porcentaje y MB. Si GitHub publica SHA-256, el servidor lo verifica antes de
+   habilitar la instalación; si no hay digest, muestra la huella calculada y avisa
+   que no se pudo comparar.
 4. Al terminar aparece **Instalar y reiniciar**: la app lanza el instalador en modo
    silencioso, se cierra, y el instalador reemplaza los archivos y vuelve a arrancar.
 
 Si abres el panel en un navegador (sin la app de escritorio), la descarga funciona
 igual y el panel indica la ruta del instalador para ejecutarlo a mano. El servidor
 nunca ejecuta nada por sí solo: solo la app de escritorio lanza el instalador, y
-solo acepta archivos `tiklive*` descargados en la carpeta temporal.
+solo acepta archivos `afklivedesk*` descargados en la carpeta temporal.
 
 Al arrancar la app, si el canal elegido tiene una actualización disponible, aparece
 un aviso flotante con la versión actual y la nueva: **Actualizar ahora** descarga e
@@ -78,8 +77,8 @@ hasta la próxima sesión. Si no hay novedad o la comprobación falla, no se mue
 
 ## 3. TikTok LIVE
 
-En **Configuración → Cuentas**, escribe el usuario o la URL del LIVE y pulsa
-**Conectar TikTok**. La conexión es de solo lectura, igual que en tiklive: se
+En **Inicio**, escribe el usuario o la URL del LIVE en la tarjeta de TikTok y pulsa
+**Conectar**. El mismo dato sigue disponible en **Configuración → Cuentas**. **Configuración → Conexiones** muestra el estado y permite conectar o desconectar cada plataforma. La conexión es de solo lectura: se
 reciben chat, regalos, likes, follows, shares, entradas, suscripciones,
 preguntas, espectadores y fin de stream.
 
@@ -87,11 +86,7 @@ TikTok no ofrece en este proyecto un transporte autorizado para escribir chat,
 así que **no se envían mensajes a TikTok**. El compositor del Multichat muestra
 TikTok deshabilitado y solo permite enviar cuando el destino es Twitch.
 
-Las reglas TikTok clásicas se gestionan desde la pestaña **Reglas clásicas** de
-la sección **Alertas y eventos** de Multichat (listar, activar, probar, eliminar
-y recargar sobre `/api/rules`). El editor completo sigue disponible en la página
-clásica `/actions.html`, enlazada desde esa misma pestaña. El motor original es
-el único que las ejecuta, de modo que no se duplican acciones.
+La sección **Alertas y eventos** de Multichat usa solo **Reglas unificadas**: listar, crear, activar, editar, probar y eliminar sobre `/api/multichat/rules`; el botón **Probar** simula un evento local con `/api/multichat/simulate`, muestra el resultado en la propia tarjeta y reproduce la demo de esa regla: el TTS con el texto ya renderizado, el sonido de entrada o de la acción, y la alerta visual si la regla muestra una imagen, GIF o video. La API legacy `/api/rules` se conserva por compatibilidad para integraciones existentes.
 
 ## 4. Twitch
 
@@ -106,7 +101,8 @@ el único que las ejecuta, de modo que no se duplican acciones.
    exige un secreto que esta app no solicita.
 5. Copia el **Client ID** en **Configuración → Cuentas → Twitch**.
 6. El canal es opcional. Si se deja vacío se usa el canal de la cuenta que
-   autoriza la app.
+   autoriza la app. En **Inicio**, la tarjeta de Twitch permite escribir ese canal
+   y conectar sin abrir Ajustes.
 7. Pulsa **Guardar**, después **Autorizar cuenta**.
 
 La autorización usa el flujo **Device Code** de OAuth 2.0: la app muestra un
@@ -133,6 +129,8 @@ Suscripciones EventSub que usa el cliente:
 - `channel.subscription.message`
 - `channel.cheer`
 - `channel.raid`
+- `stream.online`
+- `stream.offline`
 
 Los mensajes de Twitch se envían por Helix (`POST /helix/chat/messages`) solo a
 la cuenta seleccionada de forma explícita en el compositor. La app **nunca**
@@ -148,9 +146,12 @@ La sección **Multichat** mezcla los eventos de TikTok y Twitch en una sola lín
 temporal:
 
 - Etiqueta de plataforma, badges, color de usuario, avatar y emotes.
-- Filtros por plataforma (Todo/TikTok/Twitch) y por tipo (Todo, Mensajes,
-  Regalos, Follows, Subs, Especiales).
-- Búsqueda por usuario o texto, borrado de la vista y auto-scroll con pausa.
+- Filtros por plataforma (Todo/TikTok/Twitch/Kick/YouTube) y por tipo (Todo, Mensajes,
+  Regalos, Follows, Subs, Especiales), con el conteo de cada tipo.
+- Búsqueda por usuario o texto, pausa de la vista, salto al siguiente evento,
+  limpieza de la vista y borrado solo de los eventos de prueba.
+- Desde Multichat se puede lanzar la prueba continua y, mientras corre, saltar
+  el audio TTS, vaciar la cola o silenciar la lectura.
 - Historial en memoria configurable (100–5000 eventos; 1000 por defecto).
 - Deduplicación por identificador de plataforma y orden por marca de tiempo.
 - Los mensajes eliminados, la moderación y los eventos especiales se muestran
@@ -161,6 +162,18 @@ nombre en TikTok y Twitch son dos usuarios distintos.
 
 ## 6. Alertas, sonidos y TTS
 
+La sección **Alertas y eventos** muestra la cola de lectura, las plantillas y el
+formulario de reglas en una sola vista. Las plantillas instalan una regla lista:
+leer el chat, agradecer un follow, alertar un regalo, saludar una entrada a
+TikTok, agradecer un compartido, likes, una suscripción o bits. **Saltar**,
+**Vaciar cola** y **Silenciar** siguen en la barra superior. Los filtros
+anti-spam y el soundboard quedan plegados.
+
+El TTS lee un emoji normal como una palabra corta. Omite el spam de emojis, las
+rachas largas y los patrones repetidos. Los nombres con letras decorativas se
+normalizan a alfabeto legible. Las palabras restringidas no se leen, aunque el
+mensaje siga visible en el chat.
+
 La sección **Alertas y eventos** permite crear reglas unificadas con:
 
 - Plataforma: Twitch, TikTok o ambas. El motor unificado evalúa eventos de las
@@ -168,9 +181,13 @@ La sección **Alertas y eventos** permite crear reglas unificadas con:
 - Tipo: mensaje, regalo, subs regaladas, bits, follow, suscripción, resub, raid,
   like, share, entrada o pregunta.
 - Palabra clave, cantidad mínima, enfriamiento global y por usuario.
-- Acción: sonido, TTS, imagen/GIF, cambio de escena OBS o webhook.
-- Sonido de entrada opcional por regla, reproducido completo antes de las
-  acciones y del TTS.
+- Acción: sonido, TTS, imagen/GIF, cambio de escena OBS o webhook. Si la acción
+  es sonido, el valor se elige con **Seleccionar archivo**, que abre la
+  Biblioteca, y se omite la sección de audio previo.
+- En las demás acciones, sonido de entrada opcional por regla, reproducido
+  completo antes de las acciones y del TTS. **Seleccionar archivo** abre la
+  Biblioteca para elegir un sonido guardado; también se puede escribir una ruta
+  o URL, subir un archivo o pulsar **Escuchar sonido**.
 
 La app de escritorio abre, junto al panel, un reproductor oculto (WebView2) que
 recibe los eventos y las acciones; el panel solo muestra el estado de la cola.
@@ -278,7 +295,9 @@ Además de las rutas de audio, hay dos integraciones independientes:
 
 1. **Overlays por navegador**: las URLs clásicas de chat, alertas, objetivo,
    ranking y acciones siguen funcionando como Browser Source. Están disponibles
-   en **OBS Studio → Overlays en OBS** y en la documentación de overlays. El
+   en **OBS Studio**, eligiendo cada overlay, y en la documentación de overlays.
+   La columna derecha usa las pestañas **Opciones**, **Colores**, **Cristal**,
+   **Tamaño**, **Presets**, **URLs** y **OBS**; solo se muestra una a la vez. El
    overlay de alertas conecta solo al streamer real que el servidor está
    observando (los eventos falsos del demo solo llegan con `?demo=1` o
    `?username=demo`). Los botones **Saltar alerta** y **Saltar todas**, en la
@@ -320,14 +339,22 @@ Además de las rutas de audio, hay dos integraciones independientes:
    configuración guardada. Los botones **Copiar URL** y **Abrir en navegador**
    siguen entregando la URL limpia, sin `?demo=1`.
 
-2. **Control por WebSocket v5**: en **OBS Studio → Conexión**, activa el control,
+2. **Control por WebSocket v5**: en **OBS Studio → Acciones de reglas con OBS**, activa el control,
    usa `ws://127.0.0.1:4455` (o la URL configurada en OBS) y la contraseña de
-   OBS si existe. La app puede listar escenas y cambiar la escena actual, y las
-   reglas unificadas pueden usar `obsScene`.
+   OBS si existe. Esta conexión no hace falta para las browser sources. Sirve
+   para que las reglas unificadas usen `obsScene` o muestren y oculten fuentes.
 
 La contraseña de OBS se guarda cifrada y no se muestra de vuelta. Sin conexión
-WebSocket, los overlays y el cambio de escena clásico por `window.obsstudio`
-siguen funcionando si el navegador de OBS está abierto.
+WebSocket, los overlays siguen funcionando en el navegador de OBS.
+
+En **OBS Studio**, elige Chat, Alertas, Objetivo, Ranking, Encuesta o Ruleta.
+La vista previa queda visible mientras editas. Cada overlay tiene sus propias
+opciones de URL y su propia apariencia. Desde ahí puedes copiar la URL, abrirla
+en el navegador o personalizar ese overlay.
+
+La encuesta y la ruleta usan un lienzo transparente: solo se pinta la tarjeta o
+la rueda. La ruleta queda centrada. En la encuesta puedes cambiar el ancho y el
+tamaño, y elegir si se presenta abajo o centrada.
 
 ### 7.4 Capturar solo el audio de la app (sin audio de escritorio)
 
@@ -353,21 +380,64 @@ voz Piper), vuelve a abrir **Propiedades** y refresca la lista. La sesión de
 WASAPI se crea en el primer sonido y se mantiene mientras la app esté abierta.
 OBS captura el proceso, así que la ventana del panel puede estar minimizada.
 
-## 8. Puntos, rankings y estadísticas
+## 8. Puntos y estadísticas
 
-- **Puntos y rankings** conserva el sistema original de TikTok: puntos por
-  mensaje, likes, monedas, follow, share, suscripción y entrada, con cooldowns y
-  reinicio por canal. Los datos se guardan en `points/<usuario>.json` dentro de
-  la carpeta de datos.
+- El servidor acumula puntos por mensaje, likes, monedas, follow, share,
+  suscripción y entrada, con cooldowns. El overlay de ranking puede mostrarlos.
+  Los datos se guardan en `points/<usuario>.json` dentro de
+  la carpeta de datos. El detalle está en [points.md](./points.md).
+- **Interactividad** configura solo la encuesta y la ruleta.
 - Twitch todavía **no acumula puntos** en esta versión; no se inventan métricas
   ni se mezclan identidades por nombre.
-- **Estadísticas** muestra solo datos reales recibidos durante la sesión actual
-  (eventos, picos de espectadores de TikTok, bits de Twitch, monedas/diamantes
-  de TikTok). Las métricas sin datos no se muestran.
+- **Estadísticas** muestra solo las plataformas que estuvieron en vivo en la
+  sesión actual. Una plataforma conectada al chat, pero sin directo, no entra.
+  Cada plataforma aporta únicamente las métricas que entrega: TikTok cuenta
+  mensajes, regalos, diamantes, likes, follows, shares, entradas, suscripciones,
+  preguntas y pico de espectadores; Twitch cuenta mensajes, bits, follows,
+  suscripciones, subs regaladas, raids y el conteo de espectadores de Helix
+  cuando Twitch lo devuelve; Kick cuenta mensajes, regalos, Kicks, suscripciones
+  y espectadores si el canal los informa; YouTube cuenta mensajes, Super Chats
+  o Super Stickers y membresías. Los eventos de prueba no suman. Un guion
+  significa que esa plataforma no entregó el dato.
+- La interfaz de escritorio abre con el tema **Oscuro** (Nocturno). En
+  Configuración también están Claro, Papel, Medianoche, Bosque, Brasa y
+  Contraste, más el acento Pizarra, Cobre, Índigo, Musgo o Rosa. Tema, acento,
+  modo compacto y hora de los mensajes se guardan en este equipo y se
+  recuperan al abrir la app. Esa preferencia no cambia la apariencia neutra de
+  vidrio de los overlays ni del HUD. Se aplica antes del primer pintado, con
+  respaldo oscuro si el almacenamiento no se puede leer, para evitar el
+  destello de tema inicial.
+- El vidrio usa un solo `backdrop-filter` por nivel en superficies de nivel 1,
+  sin filtros apilados; las animaciones de shimmer y pulso usan solo
+  `transform`/`opacity` en pseudo-elementos del compositor.
+- El HUD recibe eventos Tauri dirigidos a su ventana, agrupa el guardado de
+  geometría con 300 ms de debounce en un único hilo y lo vuelca al ocultar,
+  cerrar o salir. Los atajos globales del soundboard se gestionan en un solo
+  worker.
+- Los estáticos grandes `.html`, `.css` y `.js` (1 KiB o más) incluyen `ETag`
+  y `Last-Modified`, responden `304` a peticiones condicionales y negocian
+  `br`/`gzip` con `Vary: Accept-Encoding` conservando la CSP y las cabeceras
+  de seguridad. Los archivos subidos de `/media` mantienen su caché
+  `immutable` y no se recomprimen.
+- Las URLs de OBS siguen siendo canónicas y fijas: los cambios de apariencia se
+  aplican en el documento sin recargar el iframe ni añadir parámetros `ov_*`.
+  Los overlays y el HUD usan la superficie neutra de vidrio; `ov_theme` legacy
+  se acepta pero se ignora.
+- En Tauri v2, `app.security.csp` se mantiene en `null` para no romper el script
+  y los estilos inline de la pantalla de carga local ni el `bridge_script`
+  inyectado. Las ventanas `main`, `player` y `hud-overlay` conservan el acceso
+  loopback `http://127.0.0.1:*/**` y `http://localhost:*/**`; la CSP estática
+  del servidor conserva `'unsafe-inline'` porque las páginas lo requieren.
+- En Multichat y en el selector de regalos, los filtros activos se muestran
+  como chips que puedes quitar por separado o limpiar en un paso. Los puntos,
+  monedas, likes y conteos grandes usan separadores de miles según `es-MX`.
+- Si no se puede guardar la apariencia de OBS, el aviso incluye el motivo
+  devuelto por el servidor; el servidor registra el error de escritura con la
+  ruta de ajustes para facilitar el diagnóstico.
 
 ## 9. Persistencia y seguridad
 
-Carpeta de datos: `%APPDATA%\app.tiklive.desktop`.
+Carpeta de datos: `%APPDATA%\app.afklivedesk.desktop`.
 
 - Ajustes de Multichat: `multichat/settings.json` (cuentas, chat, OBS y
   preferencias).
@@ -378,10 +448,12 @@ Carpeta de datos: `%APPDATA%\app.tiklive.desktop`.
   `SecretStorage`; sin almacén cifrado configurado (el caso actual del sidecar)
   viven solo en memoria y hay que re-autorizar tras cada arranque.
 
-El sidecar Rust lanza `tiklive-server.exe` con `--data-dir` apuntando a esa
+El sidecar Rust lanza `afklivedesk-server.exe` con `--data-dir` apuntando a esa
 carpeta. La UI corre en el WebView2 del shell, sin acceso directo al sistema de
 archivos. Las rutas `/api` y `/ws` validan Host/Origin y el token opcional. Los
 tokens no se registran en logs ni se devuelven por la API.
+
+Los medios importados se guardan en la carpeta `media` del directorio de datos (`~/.afklivedesk/media` en el servidor de desarrollo, `%APPDATA%\app.afklivedesk.desktop\media` en la app de escritorio). La vista **Biblioteca** separa **Sonidos**, **Imágenes** y **Videos**: cada sección indica de dónde obtenerlos (MyInstants, Openverse o Wikimedia Commons), permite buscarlos y muestra lo ya guardado. La carpeta de destino aparece bajo la barra de herramientas y **Abrir carpeta** la abre en el explorador. **Ver** muestra la imagen o el vídeo en la misma página; **Fuente** abre la página de origen. Renombrar un elemento también renombra el archivo en esa carpeta. En una regla con acción de sonido, **Seleccionar archivo** abre la Biblioteca y el sonido elegido queda como valor de la acción. En las demás acciones, el sonido de entrada sigue admitiendo una ruta o URL, subir un archivo y **Escuchar sonido**. Cuando el servidor corre sin `--data-dir` indica que no hay carpeta disponible.
 
 ## 10. Desarrollo, pruebas y compilación
 
@@ -389,12 +461,12 @@ Desde la raíz del repositorio, con Bun instalado:
 
 ```sh
 bun install
-bun run --filter @tiklive/client build
+bun run --filter @afklivedesk/client build
 bun run dev                 # servidor + panel clásico en 127.0.0.1:8080
 bun run tauri:dev           # app Tauri en modo desarrollo (sidecar en 127.0.0.1:8090)
 bun run test                # suite de pruebas
 bun run typecheck           # typecheck de todos los paquetes
-bun run tauri:sidecars      # prepara los binarios sidecar (servidor + tiklive-native)
+bun run tauri:sidecars      # prepara los binarios sidecar (servidor + afklivedesk-native)
 bun run tauri:build         # instalador NSIS + MSI
 ```
 
@@ -402,7 +474,7 @@ El instalador se escribe en
 `apps/tauri-desktop/src-tauri/target/release/bundle/nsis/` (y el MSI en
 `../bundle/msi/`). La compilación de Windows se puede ejecutar desde Windows; no
 requiere firma para probarla. `tauri:sidecars` compila el servidor con
-`bun build --compile` y `tiklive-native` con cargo, y los copia a
+`bun build --compile` y `afklivedesk-native` con cargo, y los copia a
 `apps/tauri-desktop/src-tauri/binaries/` con el sufijo del objetivo.
 
 ## 11. Limitaciones conocidas
@@ -414,8 +486,8 @@ requiere firma para probarla. `tauri:sidecars` compila el servidor con
 - **OBS WebSocket** está probado con un servidor simulado; no se ha conectado a
   una instalación real de OBS en este entorno.
 - **TikTok es de solo lectura.** No hay envío de chat a TikTok.
-- **Las reglas unificadas solo evalúan Twitch** en esta versión. Las reglas
-  TikTok siguen en el editor clásico y su motor original.
+- **Las reglas unificadas evalúan eventos compatibles de las plataformas conectadas.**
+  La API legacy `/api/rules` sigue disponible para integraciones existentes.
 - **Twitch no acumula puntos** ni se mezcla con el ranking de TikTok.
 - El historial del Multichat vive en memoria y se limita al tamaño configurado;
   al cerrar la app se pierde (los puntos y reglas sí persisten).
@@ -426,11 +498,11 @@ requiere firma para probarla. `tauri:sidecars` compila el servidor con
 
 | Problema                                 | Comprobación                                                                                                                                                                                                                                        |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| La app no abre o muestra error de puerto | Cierra otro proceso en `127.0.0.1:8090` o ajusta `TIKLIVE_DESKTOP_PORT`.                                                                                                                                                                            |
+| La app no abre o muestra error de puerto | Cierra otro proceso en `127.0.0.1:8090` o ajusta `AFKLIVEDESK_DESKTOP_PORT`.                                                                                                                                                                            |
 | Twitch no conecta                        | Comprueba el Client ID, que la app sea Public, que el canal exista y que hayas completado la autorización.                                                                                                                                          |
 | Twitch no envía mensajes                 | La cuenta debe tener los scopes `user:write:chat` y `user:bot`/`channel:bot`; el destino debe ser Twitch.                                                                                                                                           |
 | OBS no conecta                           | Activa WebSocket v5 en OBS, usa el puerto 4455 y la contraseña correcta.                                                                                                                                                                            |
 | No se oyen alertas                       | Revisa el volumen del reproductor y que la regla esté activa; la ventana de la app debe estar abierta (o un overlay de OBS reproduciendo). En la app de escritorio usa una voz `piper:...`: las voces del sistema no se reproducen de forma nativa. |
 | OBS no captura el audio de la app        | Agrega **Captura de audio de aplicación (BETA)**, elige **AFK LiveDesk** y reproduce un sonido para que Windows registre la sesión. No uses **Captura de audio del escritorio** ni `msedgewebview2.exe`.                                       |
-| No aparecen los puntos antiguos          | Comprueba que la app usa `%APPDATA%\app.tiklive.desktop`; copia `points/` desde `%APPDATA%\tiklive` si vienes de una versión anterior.                                                                                                              |
-| Desinstalar                              | Usa **Configuración de Windows → Aplicaciones** o el desinstalador del menú Inicio. Los datos de `%APPDATA%\app.tiklive.desktop` se conservan; bórralos manualmente si quieres empezar de cero.                                                       |
+| No aparecen los puntos antiguos          | Comprueba que la app usa `%APPDATA%\app.afklivedesk.desktop`; copia `points/` desde `%APPDATA%\afklivedesk` si vienes de una versión anterior.                                                                                                              |
+| Desinstalar                              | Usa **Configuración de Windows → Aplicaciones** o el desinstalador del menú Inicio. Los datos de `%APPDATA%\app.afklivedesk.desktop` se conservan; bórralos manualmente si quieres empezar de cero.                                                       |

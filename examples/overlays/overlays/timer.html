@@ -13,6 +13,15 @@
     <link rel="icon" href="data:," />
     <title>AFK LiveDesk · timer</title>
     <style>
+      :root {
+        color-scheme: dark;
+        --card: rgba(15, 17, 21, 0.82);
+        --text: #e5e9f0;
+        --label: #e0b252;
+        --danger: #e69a9a;
+        --toast: #86c9a4;
+        --shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+      }
       html,
       body {
         margin: 0;
@@ -22,7 +31,7 @@
           -apple-system,
           "Segoe UI",
           sans-serif;
-        color: #fff;
+        color: var(--text);
       }
       .timer {
         position: fixed;
@@ -30,7 +39,8 @@
         left: 16px;
         padding: 14px 24px 16px;
         border-radius: 20px;
-        background: rgba(16, 16, 22, 0.72);
+        background: var(--card);
+        box-shadow: var(--shadow);
         text-align: center;
         min-width: 360px;
       }
@@ -39,21 +49,21 @@
         font-weight: 800;
         letter-spacing: 0.12em;
         text-transform: uppercase;
-        color: #ffd166;
-        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+        color: var(--label);
+        text-shadow: none;
       }
       .clock {
         font-size: 96px;
         line-height: 1.05;
         font-weight: 800;
         font-variant-numeric: tabular-nums;
-        text-shadow: 0 3px 14px rgba(0, 0, 0, 0.6);
+        text-shadow: none;
       }
       .timer.done .clock {
-        color: #ff6b6b;
+        color: var(--danger);
       }
       .timer.done .label {
-        color: #ff6b6b;
+        color: var(--danger);
       }
       #toasts {
         position: fixed;
@@ -67,12 +77,13 @@
       .toast {
         padding: 6px 14px;
         border-radius: 12px;
-        background: rgba(16, 16, 22, 0.72);
+        background: var(--card);
+        box-shadow: var(--shadow);
         font-size: 26px;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
-        color: #9dff9d;
-        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+        color: var(--toast);
+        text-shadow: none;
         animation: slide-in 0.3s ease-out;
         transition: opacity 0.6s;
       }
@@ -99,7 +110,7 @@
     </div>
     <div id="toasts"></div>
     <script type="module">
-      import { TikLive } from "/tiklive.js";
+      import { AfkLiveDesk } from "/afklivedesk.js";
 
       const params = new URLSearchParams(location.search);
       // A number param with a default. Missing, non-numeric or below `min` values fall back to `def`.
@@ -123,8 +134,8 @@
       const toasts = document.getElementById("toasts");
       document.getElementById("label").textContent = label;
 
-      const live = new TikLive({ events: ["gift", "follow", "subscribe", "share"] });
-      const storeKey = `tiklive.timer.${live.username}.${id}`;
+      const live = new AfkLiveDesk({ events: ["gift", "follow", "subscribe", "share"] });
+      const storeKey = `afklivedesk.timer.${live.username}.${id}`;
 
       // Saved state is { end } (unix ms). Storage can be unavailable (private windows), so it's optional.
       function load() {

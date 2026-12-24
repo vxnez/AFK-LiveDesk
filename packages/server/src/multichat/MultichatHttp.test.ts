@@ -13,7 +13,7 @@ import { createServer, type Server as HttpNodeServer } from "node:http";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeTikTokWebLayer, fakeWebSocketLayer, chatFrame } from "@tiklive/core/testing";
+import { fakeTikTokWebLayer, fakeWebSocketLayer, chatFrame } from "@afklivedesk/core/testing";
 import { decodeZip, encodeZip } from "./backup.ts";
 import * as Server from "../server.ts";
 import type { ServerOptions } from "../server.ts";
@@ -72,7 +72,7 @@ const openSocket = (url: string) =>
     ws.onmessage = (event) => {
       const message = JSON.parse(String(event.data)) as Msg;
       messages.push(message);
-      for (const waiter of [...waiters]) {
+      for (const waiter of waiters) {
         if (waiter.predicate(message)) {
           waiters.splice(waiters.indexOf(waiter), 1);
           waiter.resolve(message);
@@ -150,6 +150,39 @@ afterAll(() => {
 });
 
 describe("multichat status and settings", () => {
+  it.live("hydrates persisted overlay profiles in the status and initial WebSocket snapshot", () => {
+    const dir = dataDir();
+    mkdirSync(join(dir, "multichat"), { recursive: true });
+    writeFileSync(
+      join(dir, "multichat", "settings.json"),
+      JSON.stringify({
+        version: 1,
+        obs: {
+          overlayProfiles: {
+            chat: { opacity: 0.72, maxWidth: null, maxHeight: null },
+          },
+        },
+      }),
+    );
+    return serve({ dataDir: dir }, async (base) => {
+      const status = await json(await fetch(`${base.http}/api/multichat/status`));
+      expect(status.obs.overlayProfiles.chat).toMatchObject({
+        opacity: 0.72,
+        maxWidth: null,
+        maxHeight: null,
+      });
+
+      const open: Array<Client> = [];
+      try {
+        const client = await connect(`${base.ws}/ws/multichat?subscribe=1`, open);
+        const snapshot = await client.waitFor((m) => m.type === "snapshot", "snapshot");
+        expect(snapshot.status.obs.overlayProfiles.chat.opacity).toBe(0.72);
+      } finally {
+        closeAll(open);
+      }
+    });
+  });
+
   it.live("serves the combined status and persists chat settings with validation", () =>
     serve({ dataDir: dataDir() }, async (base) => {
       const status = await json(await fetch(`${base.http}/api/multichat/status`));
@@ -157,6 +190,7 @@ describe("multichat status and settings", () => {
       expect(status.twitch.state).toBe("disconnected");
       expect(status.obs.state).toBe("disconnected");
       expect(Array.isArray(status.obs.scenes)).toBe(true);
+      expect(status.obs.appearance).toMatchObject({ baseTheme: "auto", opacity: 1, accentTone: "#334155" });
       expect(typeof status.serverTime).toBe("number");
 
       const defaults = await json(await fetch(`${base.http}/api/multichat/settings`));
@@ -186,6 +220,153 @@ describe("multichat status and settings", () => {
       });
       expect(invalidObs.status).toBe(400);
       expect(await json(invalidObs)).toEqual({ error: "Invalid OBS settings" });
+    }),
+  );
+
+  it.live("reports OBS settings storage failures with the underlying server error", () => {
+    const dir = dataDir();
+    return serve({ dataDir: dir }, async (base) => {
+      const multichatDir = join(dir, "multichat");
+      mkdirSync(multichatDir, { recursive: true });
+      mkdirSync(join(multichatDir, "settings.json"));
+
+      const failed = await put(base, "/api/multichat/settings/obs", {
+        appearance: { opacity: 0.7 },
+      });
+      expect(failed.status).toBe(500);
+      const body = await json(failed);
+      expect(body.error).toContain("settings.json");
+      expect(body.error).not.toBe("Invalid OBS settings");
+    });
+  });
+
+  it.live("persists overlay appearance and presets and broadcasts settings.update", () =>
+    serve({ dataDir: dataDir() }, async (base) => {
+      const open: Array<Client> = [];
+      try {
+        const plain = await connect(`${base.ws}/ws/multichat`, open);
+        const subscribed = await connect(`${base.ws}/ws/multichat?subscribe=1`, open);
+        const snapshot = await subscribed.waitFor((m) => m.type === "snapshot", "snapshot");
+        expect(snapshot.status.obs.appearance).toMatchObject({ baseTheme: "auto", opacity: 1 });
+
+        const appearance = {
+          baseTheme: "dark",
+          opacity: 0.9,
+          translucentSurface: 0.7,
+          transparentBackground: false,
+          glassBlur: 12,
+          borderRadius: 8,
+          borderOpacity: 0.3,
+          shadowIntensity: 0.2,
+          density: 1.25,
+          fontScale: 1.1,
+          accentTone: "#22c55e",
+          backgroundColor: "#121216",
+          surfaceColor: "#121216",
+          textColor: "#f2f4f7",
+          mutedTextColor: "#abb2bd",
+          borderColor: "#ffffff",
+          backgroundTransparency: 0,
+        };
+        const presets = {
+          Streamer: {
+            overlays: {
+              chat: { opacity: 0.9, accentTone: "#22c55e" },
+              alerts: { opacity: 0.85, accentTone: "#22c55e" },
+            },
+          },
+          Minimal: { overlays: { chat: { baseTheme: "light", transparentBackground: true } } },
+        };
+
+        const saved = await put(base, "/api/multichat/settings/obs", {
+          enabled: false,
+          url: "ws://127.0.0.1:4455",
+          autoConnect: false,
+          appearance,
+          overlayProfiles: {
+            chat: { opacity: 0.72, accentTone: "#fe2c55", maxWidth: null, maxHeight: null },
+            goal: { opacity: 0.88, accentTone: "#25f4ee" },
+          },
+          appearancePresets: presets,
+        });
+        expect(saved.status).toBe(200);
+        const savedBody = await json(saved);
+        expect(savedBody.obs.appearance).toEqual(appearance);
+        expect(savedBody.obs.overlayProfiles.chat.opacity).toBe(0.72);
+        expect(savedBody.obs.overlayProfiles.chat.maxWidth).toBeNull();
+        expect(savedBody.obs.overlayProfiles.chat.maxHeight).toBeNull();
+        expect(savedBody.obs.overlayProfiles.goal.accentTone).toBe("#25f4ee");
+        expect(savedBody.obs.appearancePresets.Streamer.overlays.chat.opacity).toBe(0.9);
+        expect(savedBody.obs.appearancePresets.Minimal.overlays.chat.baseTheme).toBe("light");
+
+        // Every connected socket (subscribed or not) receives the live update.
+        const update = await plain.waitFor((m) => m.type === "settings.update", "settings.update");
+        expect(update.appearance).toEqual(appearance);
+        expect(update.appearancePresets.Streamer.overlays.chat.opacity).toBe(0.9);
+        const statusUpdate = await subscribed.waitFor(
+          (m) => m.type === "status" && m.status.obs.overlayProfiles?.chat?.opacity === 0.72,
+          "status with updated overlay profile",
+        );
+        expect(statusUpdate.status.obs.overlayProfiles.chat.maxWidth).toBeNull();
+
+        const reloaded = await json(await fetch(`${base.http}/api/multichat/settings`));
+        expect(reloaded.obs.appearance).toEqual(appearance);
+        expect(reloaded.obs.appearancePresets.Streamer.overlays.alerts.opacity).toBe(0.85);
+
+        const statusAfterSave = await json(await fetch(`${base.http}/api/multichat/status`));
+        expect(statusAfterSave.obs.appearance).toEqual(appearance);
+        expect(statusAfterSave.obs.overlayProfiles.chat.opacity).toBe(0.72);
+
+        // Partial updates merge rather than replace.
+        const partial = await put(base, "/api/multichat/settings/obs", {
+          enabled: false,
+          url: "ws://127.0.0.1:4455",
+          autoConnect: false,
+          appearance: { accentTone: "#0ea5e9" },
+          appearancePresets: { Extra: { overlays: { wheel: { baseTheme: "auto" } } } },
+        });
+        expect(partial.status).toBe(200);
+        const merged = await json(partial);
+        expect(merged.obs.appearance.accentTone).toBe("#0ea5e9");
+        expect(merged.obs.appearance.opacity).toBe(0.9);
+        expect(merged.obs.appearancePresets.Streamer.overlays.chat.opacity).toBe(0.9);
+        expect(merged.obs.appearancePresets.Extra.overlays.wheel.baseTheme).toBe("auto");
+        const mergedStatus = await json(await fetch(`${base.http}/api/multichat/status`));
+        expect(mergedStatus.obs.appearance.accentTone).toBe("#0ea5e9");
+        expect(mergedStatus.obs.appearance.opacity).toBe(0.9);
+
+        // Appearance-only patches keep the stored OBS connection fields.
+        const appearanceOnly = await put(base, "/api/multichat/settings/obs", {
+          appearance: { opacity: 0.65, glassBlur: 24 },
+        });
+        expect(appearanceOnly.status).toBe(200);
+        const appearanceOnlyBody = await json(appearanceOnly);
+        expect(appearanceOnlyBody.obs.enabled).toBe(false);
+        expect(appearanceOnlyBody.obs.url).toBe("ws://127.0.0.1:4455");
+        expect(appearanceOnlyBody.obs.autoConnect).toBe(false);
+        expect(appearanceOnlyBody.obs.appearance.opacity).toBe(0.65);
+        expect(appearanceOnlyBody.obs.appearance.glassBlur).toBe(24);
+        expect(appearanceOnlyBody.obs.appearance.accentTone).toBe("#0ea5e9");
+        const appearanceOnlyReloaded = await json(await fetch(`${base.http}/api/multichat/settings`));
+        expect(appearanceOnlyReloaded.obs.appearance.opacity).toBe(0.65);
+        expect(appearanceOnlyReloaded.obs.url).toBe("ws://127.0.0.1:4455");
+
+        // Auto-connect-only toggle is also accepted without resending enabled/url.
+        const autoConnectOnly = await put(base, "/api/multichat/settings/obs", { autoConnect: false });
+        expect(autoConnectOnly.status).toBe(200);
+        expect((await json(autoConnectOnly)).obs.url).toBe("ws://127.0.0.1:4455");
+
+        const invalid = await put(base, "/api/multichat/settings/obs", {
+          enabled: false,
+          url: "ws://127.0.0.1:4455",
+          autoConnect: false,
+          appearance: { opacity: 2 },
+        });
+        expect(invalid.status).toBe(400);
+        expect(await json(invalid)).toEqual({ error: "Invalid OBS settings" });
+      } finally {
+        closeAll(open);
+      }
     }),
   );
 
@@ -254,6 +435,10 @@ describe("multichat status and settings", () => {
       });
       expect(invalidScene.status).toBe(400);
       expect(await json(invalidScene)).toEqual({ error: 'Body must be {"scene":"<name>"}' });
+
+      const connectObs = await fetch(`${base.http}/api/multichat/obs`, { method: "POST" });
+      expect(connectObs.status).toBe(400);
+      expect(await json(connectObs)).toEqual({ error: "OBS está deshabilitado en Configuración" });
 
       const history = await json(await fetch(`${base.http}/api/multichat/history?limit=25`));
       expect(Array.isArray(history.events)).toBe(true);
@@ -324,6 +509,7 @@ describe("event catalog", () => {
       expect(gift.compatibility).toBe("shared");
       expect(gift.supportedPlatforms).toEqual(["tiktok", "kick", "youtube"]);
       expect(gift.parameters).toContain("giftName");
+      expect(gift.parameters).toContain("giftId");
       expect(gift.parameters).toContain("minCount");
 
       const chat = catalog.events.find((event: Msg) => event.id === "chat");
@@ -335,8 +521,271 @@ describe("event catalog", () => {
 
       expect(catalog.parameters.minAmount).toMatchObject({ type: "number" });
       expect(catalog.parameters.giftName).toMatchObject({ type: "text" });
+      expect(catalog.parameters.giftId).toMatchObject({ type: "gift" });
       expect(catalog.amountLabels.gift.unit).toBe("diamantes de TikTok");
       expect(catalog.amountLabels.viewers.unit).toBe("espectadores");
+    }),
+  );
+});
+
+describe("exact gift id rules", () => {
+  it.live("matches unified gift rules only when the gift id is the exact one", () =>
+    serve({ dataDir: dataDir() }, async (base) => {
+      const rule = {
+        id: "exact-rose",
+        name: "Solo Rosa",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftId: "5655" },
+        steps: [{ kind: "speak", text: "Rosa: {giftName}" }],
+      };
+      expect((await put(base, "/api/multichat/rules", { revision: 0, rules: [rule] })).status).toBe(200);
+
+      const exact = await json(
+        await simulate(base, {
+          platform: "tiktok",
+          type: "gift",
+          username: "fan",
+          giftName: "Rosa",
+          giftId: "5655",
+          giftCount: 1,
+          giftCoins: 1,
+        }),
+      );
+      expect(exact.matched).toBe(1);
+      expect(exact.actions[0].ruleId).toBe("exact-rose");
+
+      const otherId = await json(
+        await simulate(base, {
+          platform: "tiktok",
+          type: "gift",
+          username: "fan",
+          giftName: "Rosa",
+          giftId: "8183",
+          giftCount: 1,
+          giftCoins: 1,
+        }),
+      );
+      expect(otherId.matched).toBe(0);
+
+      // The name may match, but without an id the simulated gift cannot prove which gift it is.
+      const anonymous = await json(
+        await simulate(base, {
+          platform: "tiktok",
+          type: "gift",
+          username: "fan",
+          giftName: "Rosa",
+          giftCount: 1,
+          giftCoins: 1,
+        }),
+      );
+      expect(anonymous.matched).toBe(0);
+    }),
+  );
+});
+
+describe("many-to-one gift rules and deterministic precedence", () => {
+  it.live("maps one audio to several gift ids, resolves overlaps deterministically and reports conflicts", () =>
+    serve({ dataDir: dataDir() }, async (base) => {
+      const sharedRule = {
+        id: "shared-sound",
+        name: "Regalos compartidos",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftIds: ["5655", "8183"] },
+        steps: [{ kind: "speak", text: "Regalo compartido {giftName}" }],
+        introSound: { kind: "sound", url: "/media/shared.mp3", volume: 0.8 },
+        priority: 10,
+      };
+      const exactRule = {
+        id: "exact-rose-priority",
+        name: "Rosa prioritaria",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftId: "5655" },
+        steps: [{ kind: "speak", text: "Rosa prioritaria" }],
+        introSound: { kind: "sound", url: "/media/shared.mp3", volume: 0.8 },
+        priority: 50,
+      };
+      const catchAll = {
+        id: "catch-all-gift",
+        name: "Cualquier regalo",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"] },
+        steps: [{ kind: "sound", url: "/media/shared.mp3" }, { kind: "speak", text: "Cualquiera" }],
+        priority: 999,
+      };
+      expect(
+        (await put(base, "/api/multichat/rules", { revision: 0, rules: [catchAll, sharedRule, exactRule] }))
+          .status,
+      ).toBe(200);
+
+      for (const gift of [
+        { giftId: "5655", giftName: "Rosa" },
+        { giftId: "8183", giftName: "León" },
+      ]) {
+        const result = await json(
+          await simulate(base, {
+            platform: "tiktok",
+            type: "gift",
+            username: "fan",
+            giftId: gift.giftId,
+            giftName: gift.giftName,
+            giftCount: 1,
+            giftCoins: 10,
+            live: false,
+          }),
+        );
+        if (gift.giftId === "5655") {
+          expect(result.matched).toBe(3);
+          expect(result.actions.map((action: Msg) => action.ruleId)).toEqual([
+            "exact-rose-priority",
+            "shared-sound",
+            "catch-all-gift",
+          ]);
+          expect(result.actions[0].steps[0]).toMatchObject({
+            kind: "sound",
+            url: "/media/shared.mp3",
+            intro: true,
+          });
+          // The shared audio plays once; later matching rules keep only their speech step.
+          expect(result.actions[1].steps.some((step: Msg) => step.kind === "sound")).toBe(false);
+          expect(result.actions[1].steps).toEqual([{ kind: "speak", text: "Regalo compartido Rosa" }]);
+          expect(result.actions[2].steps).toEqual([{ kind: "speak", text: "Cualquiera" }]);
+        } else {
+          // The catch-all has the highest priority but no exact gift-id match, so exact match wins.
+          expect(result.matched).toBe(2);
+          expect(result.actions.map((action: Msg) => action.ruleId)).toEqual([
+            "shared-sound",
+            "catch-all-gift",
+          ]);
+          expect(result.actions[0].steps.some((step: Msg) => step.kind === "sound")).toBe(true);
+          // Catch-all still has its speech after its duplicated sound is removed.
+          expect(result.actions[1].steps).toEqual([{ kind: "speak", text: "Cualquiera" }]);
+        }
+        expect(result.conflicts).toEqual([
+          {
+            giftId: "5655",
+            ruleIds: ["shared-sound", "exact-rose-priority"],
+            ruleNames: ["Regalos compartidos", "Rosa prioritaria"],
+          },
+        ]);
+      }
+    }),
+  );
+
+  it.live("persists diamond tier metadata and surfaces it on overlapping tier rules", () =>
+    serve({ dataDir: dataDir() }, async (base) => {
+      const tierOneRule = {
+        id: "tier-one-sound",
+        name: "Tier 1 diamante",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftIds: ["5655", "8183"], diamondTier: 1 },
+        steps: [{ kind: "speak", text: "Regalo de un diamante" }],
+        introSound: { kind: "sound", url: "/media/tier-one.mp3", volume: 0.8 },
+        priority: 5,
+      };
+      const tierOneSpeak = {
+        id: "tier-one-speak",
+        name: "Voz tier 1 diamante",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftIds: ["5655"], diamondTier: 1 },
+        steps: [{ kind: "speak", text: "Tier uno" }],
+        priority: 3,
+      };
+      const legacyRule = {
+        id: "legacy-rose",
+        name: "Rosa heredada",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftId: "7171" },
+        steps: [{ kind: "speak", text: "Rosa" }],
+        introSound: { kind: "sound", url: "/media/legacy.mp3", volume: 0.8 },
+      };
+      expect(
+        (
+          await put(base, "/api/multichat/rules", {
+            revision: 0,
+            rules: [{ ...tierOneRule, priority: 10 }, tierOneSpeak, legacyRule],
+          })
+        ).status,
+      ).toBe(200);
+
+      const saved = await json(await fetch(`${base.http}/api/multichat/rules`));
+      const stored = saved.rules.find((rule: Msg) => rule.id === "tier-one-sound");
+      expect(stored.trigger.diamondTier).toBe(1);
+      expect(stored.trigger.giftIds).toEqual(["5655", "8183"]);
+      expect(stored.trigger.giftId).toBeUndefined();
+      const legacyStored = saved.rules.find((rule: Msg) => rule.id === "legacy-rose");
+      expect(legacyStored.trigger.giftId).toBe("7171");
+      expect(legacyStored.trigger.giftIds).toBeUndefined();
+      expect(legacyStored.trigger.diamondTier).toBeUndefined();
+
+      const result = await json(
+        await simulate(base, {
+          platform: "tiktok",
+          type: "gift",
+          username: "fan",
+          giftId: "5655",
+          giftName: "Rosa",
+          giftCount: 1,
+          giftCoins: 1,
+          live: false,
+        }),
+      );
+      expect(result.actions.map((action: Msg) => action.ruleId)).toEqual([
+        "tier-one-sound",
+        "tier-one-speak",
+      ]);
+      // Every overlapping rule targets the same diamond tier, so the conflict surfaces it.
+      expect(result.conflicts).toEqual([
+        {
+          giftId: "5655",
+          diamondTier: 1,
+          ruleIds: ["tier-one-sound", "tier-one-speak"],
+          ruleNames: ["Tier 1 diamante", "Voz tier 1 diamante"],
+        },
+      ]);
+    }),
+  );
+
+  it.live("prioritizes matching rules with the same specificity by explicit priority", () =>
+    serve({ dataDir: dataDir() }, async (base) => {
+      const low = {
+        id: "low-priority",
+        name: "Baja",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftIds: ["5655", "8183"] },
+        steps: [{ kind: "speak", text: "baja" }],
+        priority: 1,
+      };
+      const high = {
+        id: "high-priority",
+        name: "Alta",
+        enabled: true,
+        platforms: ["tiktok"],
+        trigger: { types: ["gift"], giftIds: ["5655"] },
+        steps: [{ kind: "speak", text: "alta" }],
+        priority: 9,
+      };
+      expect((await put(base, "/api/multichat/rules", { revision: 0, rules: [low, high] })).status).toBe(200);
+      const result = await json(
+        await simulate(base, {
+          platform: "tiktok",
+          type: "gift",
+          username: "fan",
+          giftId: "5655",
+          giftName: "Rosa",
+          giftCount: 1,
+          giftCoins: 1,
+          live: false,
+        }),
+      );
+      expect(result.actions.map((action: Msg) => action.ruleId)).toEqual(["high-priority", "low-priority"]);
     }),
   );
 });
@@ -1716,6 +2165,14 @@ describe("Fase C interactivity", () => {
           const pushed = await player.waitFor((m) => m.type === "wheel.spin", "wheel.spin");
           expect(pushed.spin.spinId).toBe(spun.spin.spinId);
           expect(pushed.spin.angleDeg).toBe(spun.spin.angleDeg);
+
+          for (const platform of ["tiktok", "twitch", "kick", "youtube"]) {
+            const byPlatform = await json(await post(base, `/api/wheel/spin?platform=${platform}`));
+            expect(byPlatform.spin.platform).toBe(platform);
+          }
+          const invalidPlatform = await post(base, "/api/wheel/spin?platform=discord");
+          expect(invalidPlatform.status).toBe(400);
+          expect(await json(invalidPlatform)).toEqual({ error: "Plataforma no válida" });
         } finally {
           closeAll(open);
         }
@@ -1730,102 +2187,9 @@ describe("Fase C interactivity", () => {
     }),
   );
 
-  it.live("rewards shop: CRUD, atomic debit, cooldown, chat redemptions and persistence", () =>
-    Effect.gen(function* () {
-      const tiktokFake = fakeWebSocketLayer();
-      const dir = dataDir();
-      yield* serve(
-        { dataDir: dir, tiktok: Layer.mergeAll(fakeTikTokWebLayer({ live: true }), tiktokFake.layer) },
-        async (base) => {
-          const open: Array<Client> = [];
-          try {
-            await connect(`${base.ws}/ws/multichat?subscribe=1`, open);
-            const connected = await post(base, "/api/multichat/tiktok", { username: "fake" });
-            expect(connected.status).toBe(200);
-            await waitUntil("tiktok socket", () => tiktokFake.sockets.length > 0);
-            // The fake chat user has id "42"; chatting registers it on the points board.
-            tiktokFake.sockets[0]!.receive(chatFrame("1", "bienvenido", "9101", Date.now()));
-            await waitUntil(
-              "viewer registered",
-              async () => (await fetch(`${base.http}/api/sessions/fake/points/42`)).status === 200,
-            );
-            const seeded = await json(
-              await fetch(`${base.http}/api/sessions/fake/points/42`, {
-                method: "PATCH",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ set: 500 }),
-              }),
-            );
-            expect(seeded.points).toBe(500);
-
-            expect((await json(await fetch(`${base.http}/api/rewards`))).rewards).toEqual([]);
-            const saved = await json(
-              await post(base, "/api/rewards", {
-                title: "Elegir canción",
-                cost: 200,
-                keyword: "cancion",
-                cooldownSec: 30,
-                enabled: true,
-              }),
-            );
-            expect(saved.reward.cost).toBe(200);
-            const id: string = saved.reward.id;
-
-            // Titles clash case- and space-insensitively.
-            expect((await post(base, "/api/rewards", { title: "  elegir CANCIÓN ", cost: 10 })).status).toBe(
-              400,
-            );
-
-            const redeemed = await json(
-              await post(base, `/api/rewards/${id}/redeem`, { userId: "42", nickname: "Viewer" }),
-            );
-            expect(redeemed.ok).toBe(true);
-            expect(redeemed.remaining).toBe(300);
-            const board = await json(await fetch(`${base.http}/api/sessions/fake/points/42`));
-            expect(board.points).toBe(300);
-
-            const blocked = await json(await post(base, `/api/rewards/${id}/redeem`, { userId: "42" }));
-            expect(blocked.ok).toBe(false);
-            expect(blocked.reason).toBe("cooldown");
-            expect(blocked.retrySec).toBeGreaterThan(0);
-
-            // A chat command redeems a second reward without a cooldown.
-            const second = await json(
-              await post(base, "/api/rewards", {
-                title: "Baile",
-                cost: 100,
-                command: "baile",
-                cooldownSec: 0,
-                enabled: true,
-              }),
-            );
-            tiktokFake.sockets[0]!.receive(chatFrame("2", "!baile", "9102", Date.now()));
-            await waitUntil("chat redemption", async () => {
-              const shop = await json(await fetch(`${base.http}/api/rewards`));
-              return shop.history.some((h: Msg) => h.rewardId === second.reward.id && h.source === "chat");
-            });
-            const afterChat = await json(await fetch(`${base.http}/api/sessions/fake/points/42`));
-            expect(afterChat.points).toBe(200);
-
-            expect((await fetch(`${base.http}/api/rewards/${id}`, { method: "DELETE" })).status).toBe(200);
-            expect((await fetch(`${base.http}/api/rewards/inval!d`, { method: "DELETE" })).status).toBe(400);
-            expect((await fetch(`${base.http}/api/rewards/deadbeef`, { method: "DELETE" })).status).toBe(404);
-
-            const shop = await json(await fetch(`${base.http}/api/rewards`));
-            expect(shop.rewards.map((r: Msg) => r.title)).toEqual(["Baile"]);
-            expect(shop.history.length).toBe(2);
-          } finally {
-            closeAll(open);
-          }
-        },
-      );
-
-      // The shop and its history live on disk across restarts.
-      yield* serve({ dataDir: dir }, async (base) => {
-        const shop = await json(await fetch(`${base.http}/api/rewards`));
-        expect(shop.rewards.map((r: Msg) => r.title)).toEqual(["Baile"]);
-        expect(shop.history.length).toBe(2);
-      });
+  it.live("the reward shop routes are gone", () =>
+    serve({ dataDir: dataDir() }, async (base) => {
+      expect((await fetch(`${base.http}/api/rewards`)).status).toBe(404);
     }),
   );
 });
@@ -1930,7 +2294,7 @@ describe("Fase D connectors and backup", () => {
         expect(exported.status).toBe(200);
         expect(exported.headers.get("content-type")).toBe("application/zip");
         expect(exported.headers.get("content-disposition")).toMatch(
-          /filename="tiklive-backup-\d{4}-\d{2}-\d{2}\.zip"/,
+          /filename="afklivedesk-backup-\d{4}-\d{2}-\d{2}\.zip"/,
         );
         const bytes = new Uint8Array(await exported.arrayBuffer());
         expect(bytes[0]).toBe(0x50);
@@ -1941,7 +2305,7 @@ describe("Fase D connectors and backup", () => {
         const manifest = JSON.parse(
           new TextDecoder().decode(entries.get("manifest.json") ?? new Uint8Array()),
         );
-        expect(manifest.app).toBe("tiklive");
+        expect(manifest.app).toBe("afklivedesk");
         expect(manifest.schemaVersion).toBe(1);
 
         const imported = await fetch(`${base.http}/api/backup/import`, {
@@ -1960,7 +2324,7 @@ describe("Fase D connectors and backup", () => {
           {
             name: "manifest.json",
             data: new TextEncoder().encode(
-              `${JSON.stringify({ schemaVersion: 1, app: "tiklive", createdAt: new Date().toISOString(), counts: { files: 1, bytes: 1, sections: { multichat: 1 } } })}\n`,
+              `${JSON.stringify({ schemaVersion: 1, app: "afklivedesk", createdAt: new Date().toISOString(), counts: { files: 1, bytes: 1, sections: { multichat: 1 } } })}\n`,
             ),
           },
           {
@@ -2001,7 +2365,7 @@ describe("Fase D connectors and backup", () => {
           data: new TextEncoder().encode(
             JSON.stringify({
               schemaVersion: 1,
-              app: "tiklive",
+              app: "afklivedesk",
               createdAt: "",
               counts: { files: 1, bytes: 1, sections: {} },
             }),

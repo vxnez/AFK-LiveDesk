@@ -3,7 +3,7 @@
  * throttled broadcasts, winner computation and auto-close.
  */
 import { describe, expect, it } from "@effect/vitest";
-import type { CreatePollRequest, Platform, PollState, UnifiedEvent } from "@tiklive/contracts";
+import type { CreatePollRequest, Platform, PollState, UnifiedEvent } from "@afklivedesk/contracts";
 import { PollManager } from "./poll.ts";
 
 interface FakeTimer {

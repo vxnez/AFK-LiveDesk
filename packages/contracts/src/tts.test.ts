@@ -85,14 +85,28 @@ describe("sanitizeTtsMentions", () => {
 
 describe("sanitizeTtsMessage", () => {
   it("normalizes mentions and decorative symbols in the body", () => {
-    expect(sanitizeTtsMessage("🔥 ¡Hola!!! ★★ @ᴠᴀᴀɴ, ¿qué tal? ★★")).toBe("¡Hola! vaan, ¿qué tal?");
+    expect(sanitizeTtsMessage("🔥 ¡Hola!!! ★★ @ᴠᴀᴀɴ, ¿qué tal? ★★")).toBe("fuego ¡Hola! vaan, ¿qué tal?");
     expect(sanitizeTtsMessage("@꧁_K1ng_★꧂ dice: hola!!!")).toBe("K1ng dice: hola!");
   });
 
-  it("omits emoji and keeps readable Spanish punctuation", () => {
-    expect(sanitizeTtsMessage("Ana ❤️ dice: ¡qué bonito!")).toBe("Ana dice: ¡qué bonito!");
+  it("reads a normal emoji and keeps readable Spanish punctuation", () => {
+    expect(sanitizeTtsMessage("Ana ❤️ dice: ¡qué bonito!")).toBe("Ana corazón dice: ¡qué bonito!");
     expect(sanitizeTtsMessage("hola_mundo ★★")).toBe("hola mundo");
     expect(sanitizeTtsMessage("★★★")).toBe("");
+  });
+
+  it("skips emoji spam and repeated patterns", () => {
+    expect(sanitizeTtsMessage("😂😂😂😂")).toBe("");
+    expect(sanitizeTtsMessage("🔥🔥🔥🔥🔥")).toBe("");
+    expect(sanitizeTtsMessage("ja ja ja ja")).toBe("");
+    expect(sanitizeTtsMessage("hola 😂 qué tal")).toBe("hola risa qué tal");
+  });
+
+  it("omits restricted words from speech", () => {
+    expect(sanitizeTtsMessage("hola puta qué tal")).toBe("hola qué tal");
+    expect(sanitizeTtsMessage("puuuta")).toBe("");
+    expect(sanitizeTtsNickname("Puta")).toBe("Alguien");
+    expect(sanitizeTtsNickname("Ana")).toBe("Ana");
   });
 
   it("collapses repeated letters in the body", () => {

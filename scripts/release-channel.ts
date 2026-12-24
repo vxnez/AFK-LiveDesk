@@ -6,6 +6,10 @@
  * Publishing Windows installers (NSIS .exe / MSI .msi) to GitHub Releases is OPTIONAL and
  * only runs when `--release` is passed explicitly. Code always syncs; binaries never enter Git.
  *
+ * Release tags follow `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` in local time.
+ * The default update slug is `<package-version>-<short-commit>` (for example
+ * `1-2-0-c315985`); pass `--slug <slug>` to override it with a lowercase slug.
+ *
  * Usage:
  *   bun scripts/release-channel.ts sync:canary
  *   bun scripts/release-channel.ts sync:canary --release
@@ -14,8 +18,10 @@
  */
 
 import { parseArgs } from "node:util";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 const REMOTE_GITHUB = "origin";
@@ -29,12 +35,13 @@ const BUNDLE_DIRS = [
   join(REPO_ROOT, "apps", "tauri-desktop", "src-tauri", "target", "release", "bundle"),
   join(REPO_ROOT, "target", "release", "bundle"),
 ];
-/** GitHub repo (owner/name) used for `gh release create --repo`, derived from the origin remote. */
+/** GitHub repo (owner/name) used for `gh release create --repo`. */
 const GITHUB_REPO = "vxnez/AFK-LiveDesk";
+const UPDATE_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** Run a bun script from package.json */
 async function runBunScript(script: string): Promise<void> {
-  console.log(`  ▸ bun run ${script}`);
+  console.log(`  > bun run ${script}`);
   const proc = Bun.spawnSync([BUN_PATH, "run", script], {
     cwd: REPO_ROOT,
     stdout: "inherit",
@@ -48,7 +55,7 @@ async function runBunScript(script: string): Promise<void> {
 
 /** Run a bun file directly (no package.json script entry needed). */
 async function runBunFile(script: string, ...args: string[]): Promise<void> {
-  console.log(`  ▸ bun ${script} ${args.join(" ")}`);
+  console.log(`  > bun ${script} ${args.join(" ")}`);
   const proc = Bun.spawnSync([BUN_PATH, script, ...args], {
     cwd: REPO_ROOT,
     stdout: "inherit",
@@ -60,7 +67,7 @@ async function runBunFile(script: string, ...args: string[]): Promise<void> {
   }
 }
 
-/** Run a git command with $ (shell, interactive output for push/merge) */
+/** Run a git command capturing stdout/stderr. */
 async function runGit(...args: string[]): Promise<string> {
   const cmd = ["git", ...args];
   const proc = Bun.spawnSync(cmd, {
@@ -75,7 +82,7 @@ async function runGit(...args: string[]): Promise<string> {
   return proc.stdout.toString().trim();
 }
 
-/** Run a git command with visible output (for merge, push) */
+/** Run a git command with visible output (for merge, push). */
 async function runGitVisible(...args: string[]): Promise<void> {
   const cmd = ["git", ...args];
   const proc = Bun.spawnSync(cmd, {
@@ -99,24 +106,24 @@ async function hasUncommittedChanges(): Promise<boolean> {
 }
 
 async function runValidation(): Promise<void> {
-  console.log("🔍 Running validation (typecheck + test + test:node)...");
+  console.log("Running validation (typecheck + test + test:node)...");
   await runBunScript("typecheck");
   await runBunScript("test");
   await runBunScript("test:node");
-  console.log("✅ All validations passed");
+  console.log("All validations passed");
 }
 
 async function pushToRemotes(branch: string, tags = false): Promise<void> {
   const remotes = [REMOTE_GITHUB, REMOTE_LOCAL];
   for (const remote of remotes) {
-    console.log(`📤 Pushing ${branch} to ${remote}...`);
+    console.log(`Pushing ${branch} to ${remote}...`);
     const args = ["push", remote, branch];
     if (tags) args.push("--tags");
     try {
       await runGitVisible(...args);
     } catch (e) {
-      console.warn(`⚠️  Push to ${remote} failed: ${e instanceof Error ? e.message : e}`);
-      console.warn(`   (If the remote doesn't exist yet, run: git push -u ${remote} ${branch})`);
+      console.warn(`Push to ${remote} failed: ${e instanceof Error ? e.message : e}`);
+      console.warn(`(If the remote doesn't exist yet, run: git push -u ${remote} ${branch})`);
     }
   }
 }
@@ -127,11 +134,43 @@ function getPackageVersion(): string {
   return pkg.version ?? "0.0.0";
 }
 
-/** `YYYYMMDD-HHmm` in local time, used for canary release tags. */
-function timestampTag(): string {
-  const d = new Date();
+/** Lowercases and collapses text into the contract's update-slug alphabet. */
+export function slugifyUpdate(value: string): string {
+  const slug = value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/-+/g, "-");
+  if (!slug) throw new Error("update slug is empty after normalization");
+  return slug;
+}
+
+/** Local date/time components for the release tag contract. */
+export function tagTimestamp(date = new Date()): { date: string; time: string } {
   const pad = (n: number): string => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+  return {
+    date: `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`,
+    time: `${pad(date.getHours())}${pad(date.getMinutes())}`,
+  };
+}
+
+export function contractTag(
+  channel: "canary" | "stable",
+  slug: string,
+  date = new Date(),
+): string {
+  const normalized = slugifyUpdate(slug);
+  if (!UPDATE_SLUG_RE.test(normalized)) {
+    throw new Error(`update slug must match ${UPDATE_SLUG_RE.source}: ${slug}`);
+  }
+  const stamp = tagTimestamp(date);
+  return `${channel}-${stamp.date}-${normalized}-${stamp.time}`;
+}
+
+async function resolveUpdateSlug(override?: string): Promise<string> {
+  if (override !== undefined) return slugifyUpdate(override);
+  const commit = await runGit("rev-parse", "--short", "HEAD").catch(() => "unknown");
+  return slugifyUpdate(`${getPackageVersion()}-${commit}`);
 }
 
 /**
@@ -183,6 +222,21 @@ function findInstallers(): string[] {
 }
 
 /**
+ * Generate a SHA-256 manifest in an isolated temporary directory so publishing never
+ * leaves an untracked SHA256SUMS.txt in the repository root.
+ */
+function generateChecksums(files: string[]): { readonly dir: string; readonly file: string } {
+  const dir = mkdtempSync(join(tmpdir(), "afklivedesk-release-"));
+  const checksumPath = join(dir, "SHA256SUMS.txt");
+  const lines = files.map((file) => {
+    const hash = createHash("sha256").update(readFileSync(file)).digest("hex");
+    return `${hash}  ${basename(file)}`;
+  });
+  writeFileSync(checksumPath, `${lines.join("\n")}\n`, "utf8");
+  return { dir, file: checksumPath };
+}
+
+/**
  * Builds the sidecars + Windows installer and publishes them to GitHub Releases.
  * The code sync has already happened when this runs, so a missing/`gh`-unauthenticated
  * environment only warns (it never breaks the local branch). Build failures DO throw
@@ -197,22 +251,22 @@ async function buildAndPublish(opts: {
 }): Promise<void> {
   const gh = ghStatus();
   if (!gh.ok) {
-    console.warn("⚠️  GitHub CLI no disponible: no se publicarán instaladores en GitHub Releases.");
+    console.warn("GitHub CLI no disponible: no se publicarán instaladores en GitHub Releases.");
     if (gh.reason === "missing") {
       console.warn(
-        "   • gh no está instalado. Descárgalo: https://cli.github.com/ (o `winget install GitHub.cli`)",
+        "  gh no está instalado. Descárgalo: https://cli.github.com/ (o `winget install GitHub.cli`)",
       );
     } else {
-      console.warn("   • gh no está autenticado. Ejecuta: gh auth login");
+      console.warn("  gh no está autenticado. Ejecuta: gh auth login");
     }
-    console.warn("   La sincronización de ramas NO se vio afectada. Puedes reintentar solo la publicación.");
+    console.warn("  La sincronización de ramas NO se vio afectada. Puedes reintentar solo la publicación.");
     return;
   }
 
-  console.log("🛠️  Building Tauri sidecars (bun run tauri:sidecars)...");
+  console.log("Building Tauri sidecars (bun run tauri:sidecars)...");
   await runBunScript("tauri:sidecars");
 
-  console.log("📦 Building Windows installer (bun run tauri:build)...");
+  console.log("Building Windows installer (bun run tauri:build)...");
   await runBunScript("tauri:build");
 
   const installers = findInstallers();
@@ -222,54 +276,62 @@ async function buildAndPublish(opts: {
         "Revisa la salida de 'bun run tauri:build'.",
     );
   }
-  console.log("🧾 Instaladores localizados:");
-  for (const f of installers) console.log(`   • ${f}`);
+  console.log("Instaladores localizados:");
+  for (const f of installers) console.log(`  ${f}`);
 
-  console.log(`🚀 gh release create ${opts.tag} (${opts.prerelease ? "prerelease" : "latest"})...`);
-  const args = [
-    "release",
-    "create",
-    opts.tag,
-    ...installers,
-    "--repo",
-    GITHUB_REPO,
-    "--target",
-    opts.target,
-    "--title",
-    opts.title,
-    "--notes",
-    opts.notes,
-    opts.prerelease ? "--prerelease" : "--latest",
-  ];
-  const res = tryGh(args);
-  if (!res || res.exitCode !== 0) {
-    throw new Error(
-      `gh release create falló${res ? ` (exit ${res.exitCode})` : ""}. ` +
-        "Revisa 'gh auth status' y que el tag aún no exista en GitHub.",
-    );
+  const checksums = generateChecksums(installers);
+  try {
+    console.log(`gh release create ${opts.tag} (${opts.prerelease ? "prerelease" : "latest"})...`);
+    console.log(`SHA256SUMS.txt generado: ${checksums.file}`);
+    const args = [
+      "release",
+      "create",
+      opts.tag,
+      ...installers,
+      checksums.file,
+      "--repo",
+      GITHUB_REPO,
+      "--target",
+      opts.target,
+      "--title",
+      opts.title,
+      "--notes",
+      opts.notes,
+      opts.prerelease ? "--prerelease" : "--latest",
+    ];
+    const res = tryGh(args);
+    if (!res || res.exitCode !== 0) {
+      throw new Error(
+        `gh release create falló${res ? ` (exit ${res.exitCode})` : ""}. ` +
+          "Revisa 'gh auth status' y que el tag aún no exista en GitHub.",
+      );
+    }
+    console.log(`Publicado en GitHub Releases: ${opts.tag}`);
+  } finally {
+    rmSync(checksums.dir, { recursive: true, force: true });
   }
-  console.log(`✅ Publicado en GitHub Releases: ${opts.tag}`);
 }
 
-async function syncCanary(release = false): Promise<void> {
-  console.log("🔄 sync:canary — Validating and pushing to canary branch");
+async function syncCanary(release = false, slugOverride?: string): Promise<void> {
+  console.log("sync:canary - Validating and pushing to canary branch");
 
   await runValidation();
 
   const current = await getCurrentBranch();
   if (current !== BRANCH_CANARY) {
-    console.log(`📥 Switching to ${BRANCH_CANARY}...`);
+    console.log(`Switching to ${BRANCH_CANARY}...`);
     await runGitVisible("checkout", BRANCH_CANARY);
   }
 
   await pushToRemotes(BRANCH_CANARY);
 
   if (release) {
-    const tag = `canary-${timestampTag()}`;
+    const slug = await resolveUpdateSlug(slugOverride);
+    const tag = contractTag("canary", slug);
     // Embebe el tag del release + commit en el binario standalone del servidor
     // para que la app instalada reporte el mismo identificador que el release de
-    // GitHub (canary-YYYYMMDD-HHMM). Así el verificador no dispara falsos
-    // positivos al comparar pkg.version (estático) vs el tag canary remoto.
+    // GitHub (<channel>-<YYYYMMDD>-<update-slug>-<HHMM>). Así el verificador no
+    // dispara falsos positivos al comparar pkg.version (estático) vs el tag remoto.
     const commit = await runGit("rev-parse", "--short", "HEAD").catch(() => "unknown");
     await runBunFile("scripts/write-build-info.ts", tag, commit);
     await buildAndPublish({
@@ -281,23 +343,28 @@ async function syncCanary(release = false): Promise<void> {
     });
   }
 
-  console.log("✅ sync:canary complete");
+  console.log("sync:canary complete");
 }
 
-async function promoteStable(tag = false, message?: string, release = false): Promise<void> {
-  console.log("🚀 promote:stable — Promoting canary to main (Stable)");
+async function promoteStable(
+  tag = false,
+  message?: string,
+  release = false,
+  slugOverride?: string,
+): Promise<void> {
+  console.log("promote:stable - Promoting canary to main (Stable)");
 
   // A GitHub release needs a tag, so --release implies --tag.
   if (release && !tag) {
-    console.log("🏷️  --release activa el tagging automático para el Release Estable.");
+    console.log("--release activa el tagging automático para el Release Estable.");
     tag = true;
   }
 
   // Verify canary is clean
-  console.log("🔍 Verifying canary branch is clean...");
+  console.log("Verifying canary branch is clean...");
   const current = await getCurrentBranch();
   if (current !== BRANCH_CANARY) {
-    console.log(`📥 Switching to ${BRANCH_CANARY}...`);
+    console.log(`Switching to ${BRANCH_CANARY}...`);
     await runGitVisible("checkout", BRANCH_CANARY);
   }
   if (await hasUncommittedChanges()) {
@@ -307,10 +374,10 @@ async function promoteStable(tag = false, message?: string, release = false): Pr
   await runValidation();
 
   // Switch to main and merge
-  console.log(`📥 Switching to ${BRANCH_MAIN}...`);
+  console.log(`Switching to ${BRANCH_MAIN}...`);
   await runGitVisible("checkout", BRANCH_MAIN);
 
-  console.log(`🔀 Merging ${BRANCH_CANARY} into ${BRANCH_MAIN} (--no-ff)...`);
+  console.log(`Merging ${BRANCH_CANARY} into ${BRANCH_MAIN} (--no-ff)...`);
   await runGitVisible(
     "merge",
     "--no-ff",
@@ -319,21 +386,22 @@ async function promoteStable(tag = false, message?: string, release = false): Pr
     `chore(release): promote ${BRANCH_CANARY} to ${BRANCH_MAIN} (Stable)`,
   );
 
-  // Create tag if requested
-  const version = getPackageVersion();
-  const date = new Date().toISOString().split("T")[0];
-  const tagName = `v${version}-${date}`;
+  // Create tag if requested, using the shared channel contract.
+  const slug = await resolveUpdateSlug(slugOverride);
+  const tagName = contractTag("stable", slug);
   if (tag) {
     const tagMsg = message ?? `Release ${tagName}`;
-    console.log(`🏷️  Creating tag ${tagName}...`);
+    console.log(`Creating tag ${tagName}...`);
     await runGit("tag", "-a", tagName, "-m", tagMsg);
-    console.log(`✅ Tag ${tagName} created`);
+    console.log(`Tag ${tagName} created`);
   }
 
   await pushToRemotes(BRANCH_MAIN, tag);
 
   // Publish stable installers while still checked out on main.
   if (release) {
+    const commit = await runGit("rev-parse", "--short", "HEAD").catch(() => "unknown");
+    await runBunFile("scripts/write-build-info.ts", tagName, commit);
     await buildAndPublish({
       prerelease: false,
       tag: tagName,
@@ -344,10 +412,10 @@ async function promoteStable(tag = false, message?: string, release = false): Pr
   }
 
   // Return to canary
-  console.log(`🔄 Returning to ${BRANCH_CANARY} for continued development...`);
+  console.log(`Returning to ${BRANCH_CANARY} for continued development...`);
   await runGitVisible("checkout", BRANCH_CANARY);
 
-  console.log("✅ promote:stable complete — main (Stable) updated, back on canary");
+  console.log("promote:stable complete - main (Stable) updated, back on canary");
 }
 
 /** Accept both `sync:canary` and `sync-canary` spellings (and promote equivalents). */
@@ -362,6 +430,7 @@ async function main() {
       tag: { type: "boolean", default: false },
       message: { type: "string" },
       release: { type: "boolean", default: false },
+      slug: { type: "string" },
       help: { type: "boolean", default: false },
     },
     strict: true,
@@ -371,6 +440,11 @@ async function main() {
   const rawCommand = args.positionals[0];
   const command = rawCommand ? normalizeCommand(rawCommand) : undefined;
 
+  if (args.values.slug !== undefined && !UPDATE_SLUG_RE.test(args.values.slug.toLowerCase())) {
+    console.error(`Invalid --slug: ${args.values.slug}. Use lowercase letters, digits and single hyphens.`);
+    process.exit(1);
+  }
+
   if (args.values.help || !command) {
     console.log(`
 Release Channel Manager
@@ -379,13 +453,17 @@ Usage:
   bun run sync:canary                              Validate and push to canary + local-audit
   bun run release:canary                           Validate + push canary, then publish NSIS/MSI pre-release
   bun run promote:stable                           Promote canary -> main (Stable)
-  bun run promote:stable --tag                     Promote and create version/date tag
+  bun run promote:stable --tag                     Promote and create a stable tag
   bun run promote:stable --tag --message "notes"   Promote with custom tag message
   bun run release:stable                           Promote + tag, then publish official NSIS/MSI release
 
+Options:
+  --slug <slug>   Override the update slug (default: <package-version>-<short-commit>)
+
+Release tags use <channel>-<YYYYMMDD>-<update-slug>-<HHMM> in local time.
 Commands:
   sync:canary      - typecheck + test + test:node; pushes canary (GitHub + local-audit).
-                     With --release: also builds installers and publishes a GitHub Pre-release (canary-YYYYMMDD-HHmm).
+                     With --release: also builds installers and publishes a GitHub Pre-release.
   promote:stable   - Verifies canary clean + green; merges --no-ff to main; tags if --tag; pushes main; returns to canary.
                      With --release: --tag is implied; builds installers and publishes an official GitHub Release (--latest).
 
@@ -397,19 +475,21 @@ Without gh, the code sync still completes and publishing is skipped with a warni
   try {
     switch (command) {
       case "sync:canary":
-        await syncCanary(args.values.release);
+        await syncCanary(args.values.release, args.values.slug);
         break;
       case "promote:stable":
-        await promoteStable(args.values.tag, args.values.message, args.values.release);
+        await promoteStable(args.values.tag, args.values.message, args.values.release, args.values.slug);
         break;
       default:
         console.error(`Unknown command: ${rawCommand}`);
         process.exit(1);
     }
   } catch (error) {
-    console.error(`❌ Error: ${error instanceof Error ? error.message : error}`);
+    console.error(`Error: ${error instanceof Error ? error.message : error}`);
     process.exit(1);
   }
 }
 
-main();
+if (import.meta.main) {
+  main();
+}

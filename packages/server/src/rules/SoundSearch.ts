@@ -4,7 +4,7 @@
  * Imports copy the MP3 into the media library, so overlays never depend on myinstants.com.
  * Downloads are limited to MyInstants sound URLs, and redirects are refused.
  */
-import { MAX_MEDIA_BYTES, type SoundSearchResponse, type SoundSearchResult } from "@tiklive/contracts";
+import { MAX_MEDIA_BYTES, type SoundSearchResponse, type SoundSearchResult } from "@afklivedesk/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -42,7 +42,7 @@ export class SoundSearch extends Context.Service<
     /** Downloads an allowed MyInstants MP3. Fails for any other URL, non-audio responses, or files over MAX_MEDIA_BYTES. */
     readonly download: (url: string) => Effect.Effect<Uint8Array, SoundSearchError>;
   }
->()("@tiklive/server/SoundSearch") {}
+>()("@afklivedesk/server/SoundSearch") {}
 
 /** The trimmed query, or undefined when it isn't 1 to 100 characters. */
 export const cleanQuery = (raw: string): string | undefined => {
@@ -146,6 +146,9 @@ const make = (fetchFn: Fetch) => {
       const key = `${pageNumber}:${query.toLowerCase()}`;
 
       const now = yield* Clock.currentTimeMillis;
+      for (const [cacheKey, entry] of cache) {
+        if (now - entry.at >= CACHE_TTL_MS) cache.delete(cacheKey);
+      }
       const hit = cache.get(key);
       if (hit && now - hit.at < CACHE_TTL_MS) return hit.response;
       cache.delete(key);

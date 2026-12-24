@@ -18,23 +18,42 @@
   <head>
     <meta charset="utf-8" />
     <title>AFK LiveDesk · wheel</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
       html,
       body {
         margin: 0;
-        background: transparent;
+        background: transparent !important;
+        background-color: transparent !important;
         font-family:
           system-ui,
           -apple-system,
           "Segoe UI",
           sans-serif;
-        color: #fff;
+        color: var(--studio-text);
+      }
+      :root {
+        color-scheme: only light;
+        --text: var(--studio-text);
+        --accent: var(--ov-accent-tone);
+        --ring: var(--studio-border);
+        --ring-shadow: 0 14px 40px rgba(0, 0, 0, calc(2.2 * var(--ov-shadow-intensity)));
+        --hub: var(--ov-surface-color);
+        --hub-ring: var(--studio-border-strong);
+        --banner: var(--studio-surface);
+        --banner-shadow: 0 8px 30px rgba(0, 0, 0, calc(1.8 * var(--ov-shadow-intensity)));
+        --caption-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+        --segment-stroke: var(--studio-border-strong);
       }
       .wheel {
         position: fixed;
-        inset: 16px auto auto 16px;
-        width: var(--w, 360px);
+        top: 50%;
+        left: 50%;
+        width: min(var(--w, 360px), var(--ov-max-width));
+        max-height: var(--ov-max-height);
         text-align: center;
+        transform: translate(-50%, -50%);
         transition: opacity 0.35s ease;
       }
       .wheel.hidden {
@@ -45,20 +64,21 @@
         display: none;
       }
       .caption {
+        color: var(--studio-text);
         font-weight: 800;
-        font-size: 20px;
+        font-size: calc(20px * var(--ov-font-scale));
         letter-spacing: 0.04em;
         text-transform: uppercase;
         margin: 0 0 10px;
-        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+        text-shadow: var(--caption-shadow);
       }
       .caption.gone {
         display: none;
       }
       .stage {
         position: relative;
-        width: var(--w, 360px);
-        height: var(--w, 360px);
+        width: 100%;
+        aspect-ratio: 1;
         margin: 0 auto;
       }
       canvas {
@@ -67,8 +87,8 @@
         display: block;
         border-radius: 50%;
         box-shadow:
-          0 0 0 8px rgba(16, 16, 22, 0.85),
-          0 14px 40px rgba(0, 0, 0, 0.4);
+          0 0 0 8px var(--ring),
+          var(--ring-shadow);
       }
       .pointer {
         position: absolute;
@@ -79,8 +99,8 @@
         height: 0;
         border-left: 14px solid transparent;
         border-right: 14px solid transparent;
-        border-top: 26px solid #ff4f8b;
-        filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.5));
+        border-top: 26px solid var(--accent);
+        filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
         z-index: 2;
       }
       .hub {
@@ -90,19 +110,23 @@
         width: 14%;
         height: 14%;
         border-radius: 50%;
-        background: radial-gradient(circle at 35% 30%, #3a3a46, #14141a 70%);
-        box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.18);
+        background: var(--hub);
+        box-shadow: 0 0 0 4px var(--hub-ring);
         z-index: 1;
       }
       .banner {
-        margin: 14px auto 0;
+        margin: calc(14px * var(--ov-density)) auto 0;
         max-width: calc(var(--w, 360px) + 60px);
-        padding: 10px 16px;
-        border-radius: 14px;
-        background: rgba(16, 16, 22, 0.85);
+        padding: calc(10px * var(--ov-density)) calc(16px * var(--ov-density));
+        border-radius: var(--ov-border-radius);
+        border: 1px solid var(--studio-border);
+        background: var(--banner);
+        color: var(--studio-text);
         font-weight: 800;
-        font-size: 20px;
-        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+        font-size: calc(20px * var(--ov-font-scale));
+        -webkit-backdrop-filter: blur(var(--glass-blur));
+        backdrop-filter: blur(var(--glass-blur));
+        box-shadow: var(--banner-shadow);
         opacity: 0;
         transform: translateY(8px) scale(0.96);
         transition:
@@ -118,7 +142,8 @@
       }
       .banner small {
         display: block;
-        font-size: 12px;
+        font-size: calc(12px * var(--ov-font-scale));
+        color: var(--studio-muted);
         font-weight: 600;
         opacity: 0.7;
         letter-spacing: 0.06em;
@@ -137,12 +162,19 @@
       <div class="banner gone" id="banner"><small>Result</small><span id="winner"></span></div>
     </div>
     <script type="module">
+      import { parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from "/overlays/overlays-fx.js";
+
       const params = new URLSearchParams(location.search);
       const demo = params.get("demo") === "1";
       const size = Math.min(560, Math.max(200, Number(params.get("size")) || 360));
       const hold = Math.min(600, Math.max(0, Number(params.get("hold") ?? 5) || 0));
       const turns = Math.min(9, Math.max(1, Number(params.get("turns")) || 4));
       const captionText = params.get("label") !== null ? params.get("label") : "Ruleta";
+
+      // Parse and apply parametric overlay appearance from URL params.
+      const appearance = parseOverlayAppearanceFromUrl(params);
+      applyOverlayAppearance(document.documentElement, appearance);
+      document.documentElement.dataset.ovTransparent = appearance.transparentBackground ? "true" : "false";
 
       const card = document.getElementById("wheel");
       const caption = document.getElementById("caption");
@@ -153,11 +185,35 @@
       if (captionText) caption.textContent = captionText;
       else caption.classList.add("gone");
 
-      const PALETTE = ["#e5484d", "#3e63dd", "#30a46c", "#f5ae99", "#8e4ec6", "#0091ff"];
+      // Listen for live appearance updates from the dashboard (via /ws/multichat).
+      const cleanupAppearanceSync = syncOverlayAppearanceFromServer((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        if (segments.length > 0) draw();
+      });
+
+      // Listen for live appearance updates from the dashboard via postMessage (preview iframe).
+      const cleanupPostMessageSync = listenForAppearancePostMessage((newAppearance) => {
+        applyOverlayAppearance(document.documentElement, newAppearance);
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        if (segments.length > 0) draw();
+      });
+
+      const PALETTE = ["#334155", "#475569", "#64748b", "#1e293b", "#64748b", "#334155"];
       let segments = [];
       let rotation = 0; // degrees, clockwise, accumulated
       let animating = false;
       let bannerTimer;
+
+      function labelInk(hex) {
+        const raw = String(hex || "").replace("#", "");
+        const full = raw.length === 3 ? raw.split("").map((c) => c + c).join("") : raw;
+        if (!/^[0-9a-f]{6}$/i.test(full)) return "#ffffff";
+        const rgb = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) / 255);
+        const lin = rgb.map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+        const lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+        return lum > 0.45 ? "#0f172a" : "#ffffff";
+      }
 
       function draw() {
         const ratio = window.devicePixelRatio || 1;
@@ -180,7 +236,7 @@
           ctx.closePath();
           ctx.fillStyle = segment.color || PALETTE[index % PALETTE.length];
           ctx.fill();
-          ctx.strokeStyle = "rgba(16,16,22,0.55)";
+          ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--segment-stroke").trim() || "rgba(15,23,42,0.22)";
           ctx.lineWidth = Math.max(1.5, radius * 0.012);
           ctx.stroke();
           // Label along the arc middle, kept upright-ish and truncated.
@@ -200,9 +256,10 @@
           ctx.textBaseline = "middle";
           const max = radius * 0.74;
           while (label.length > 1 && ctx.measureText(label).width > max) label = `${label.slice(0, -2)}…`;
-          ctx.fillStyle = "rgba(0,0,0,0.4)";
+          const ink = labelInk(segment.color || PALETTE[index % PALETTE.length]);
+          ctx.fillStyle = ink === "#ffffff" ? "rgba(15,23,42,0.45)" : "rgba(255,255,255,0.5)";
           ctx.fillText(label, flip ? -radius * 0.14 + 1 : radius - 10 + 1, 1);
-          ctx.fillStyle = "#fff";
+          ctx.fillStyle = ink;
           ctx.fillText(label, flip ? -radius * 0.14 : radius - 10, 0);
           ctx.restore();
           angle += sweep;
@@ -282,12 +339,12 @@
 
       if (demo) {
         setSegments([
-          { id: "d1", label: "Micro 5 min", weight: 3, color: "#e5484d" },
-          { id: "d2", label: "Canción a petición", weight: 2, color: "#3e63dd" },
-          { id: "d3", label: "Silly hat", weight: 2, color: "#30a46c" },
-          { id: "d4", label: "Revista del chat", weight: 1, color: "#f5ae99" },
-          { id: "d5", label: "10 sentadillas", weight: 2, color: "#8e4ec6" },
-          { id: "d6", label: "Duplo random", weight: 1, color: "#0091ff" },
+          { id: "d1", label: "Micro 5 min", weight: 3, color: "#334155" },
+          { id: "d2", label: "Canción a petición", weight: 2, color: "#475569" },
+          { id: "d3", label: "Silly hat", weight: 2, color: "#64748b" },
+          { id: "d4", label: "Revista del chat", weight: 1, color: "#1e293b" },
+          { id: "d5", label: "10 sentadillas", weight: 2, color: "#64748b" },
+          { id: "d6", label: "Duplo random", weight: 1, color: "#334155" },
         ]);
         const spinRandom = () => {
           if (animating || segments.length === 0) return;
@@ -318,7 +375,7 @@
         window.addEventListener("message", (event) => {
           if (event.origin !== location.origin) return;
           const data = event.data;
-          if (!data || data.source !== "tiklive:overlay-demo") return;
+          if (!data || data.source !== "afklivedesk:overlay-demo") return;
           if (data.overlay !== "wheel" || data.action !== "spin") return;
           spinRandom();
         });

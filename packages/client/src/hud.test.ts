@@ -5,15 +5,19 @@ import {
   HUD_FILTER_KEYS,
   HUD_FILTER_LABELS,
   HUD_POSITION_PRESETS,
+  hudDisplayName,
   hudEventAllowed,
   hudEventBucket,
+  hudFeedAllowed,
   hudPositionForPreset,
+  isLikeEvent,
+  isViewerCountEvent,
   normalizeHudConfig,
 } from "./hud.ts";
 
 describe("HUD defaults", () => {
   it("describes every filter", () => {
-    expect(HUD_FILTER_KEYS.length).toBe(7);
+    expect(HUD_FILTER_KEYS.length).toBe(9);
     for (const key of HUD_FILTER_KEYS) {
       expect(HUD_FILTER_LABELS[key]).toBeTypeOf("string");
       expect(HUD_FILTER_LABELS[key].length).toBeGreaterThan(0);
@@ -77,7 +81,9 @@ describe("normalizeHudConfig", () => {
       opacity: 0.4,
       alwaysOnTop: false,
       filters: {
+        platforms: false,
         viewers: false,
+        likes: false,
         chat: false,
         gifts: true,
         follows: true,
@@ -111,6 +117,8 @@ describe("normalizeHudConfig", () => {
     expect(config.opacity).toBe(1);
     expect(config.positionPreset).toBeNull();
     expect(config.filters.chat).toBe(true);
+    expect(config.filters.platforms).toBe(true);
+    expect(config.filters.likes).toBe(true);
   });
 });
 
@@ -126,6 +134,7 @@ describe("hudEventBucket", () => {
     expect(hudEventBucket("share")).toBe("shares");
     expect(hudEventBucket("viewers")).toBe("viewers");
     expect(hudEventBucket("viewerCount")).toBe("viewers");
+    expect(hudEventBucket("like")).toBe("likes");
   });
 
   it("treats unknown types as special events", () => {
@@ -143,6 +152,68 @@ describe("hudEventAllowed", () => {
     const filters = { ...HUD_DEFAULT_CONFIG.filters, chat: false };
     expect(hudEventAllowed(filters, "chat")).toBe(false);
     expect(hudEventAllowed(filters, "gift")).toBe(true);
+  });
+});
+
+describe("isViewerCountEvent", () => {
+  it("recognizes every viewer-count event type", () => {
+    expect(isViewerCountEvent("viewers")).toBe(true);
+    expect(isViewerCountEvent("viewerCount")).toBe(true);
+    expect(isViewerCountEvent("viewersUpdate")).toBe(true);
+  });
+
+  it("does not match user events", () => {
+    for (const type of ["chat", "gift", "follow", "subscribe", "share", "raid", "join"]) {
+      expect(isViewerCountEvent(type)).toBe(false);
+    }
+  });
+});
+
+describe("hudFeedAllowed", () => {
+  it("never lets viewer-count events into the feed, even with the viewers filter on", () => {
+    const filters = { ...HUD_DEFAULT_CONFIG.filters, viewers: true };
+    expect(hudFeedAllowed(filters, "viewers")).toBe(false);
+    expect(hudFeedAllowed(filters, "viewerCount")).toBe(false);
+    expect(hudFeedAllowed(filters, "viewersUpdate")).toBe(false);
+  });
+
+  it("never lets like events into the feed, even with the likes filter on", () => {
+    expect(isLikeEvent("like")).toBe(true);
+    expect(hudFeedAllowed({ ...HUD_DEFAULT_CONFIG.filters, likes: true }, "like")).toBe(false);
+    expect(hudFeedAllowed({ ...HUD_DEFAULT_CONFIG.filters, likes: false }, "like")).toBe(false);
+  });
+
+  it("keeps applying the configured filters to user events", () => {
+    expect(hudFeedAllowed(HUD_DEFAULT_CONFIG.filters, "chat")).toBe(true);
+    expect(hudFeedAllowed({ ...HUD_DEFAULT_CONFIG.filters, chat: false }, "chat")).toBe(false);
+    expect(hudFeedAllowed({ ...HUD_DEFAULT_CONFIG.filters, gifts: false }, "gift")).toBe(false);
+    expect(hudFeedAllowed(HUD_DEFAULT_CONFIG.filters, "gift")).toBe(true);
+  });
+});
+
+describe("hudDisplayName", () => {
+  it("prefers the display name over the username", () => {
+    expect(hudDisplayName({ platform: "tiktok", username: "ana_tt", displayName: "Ana" })).toBe("Ana");
+    expect(hudDisplayName({ platform: "tiktok", username: "ana_tt" })).toBe("ana_tt");
+  });
+
+  it("falls back to alternative name fields before the placeholder", () => {
+    expect(hudDisplayName({ nickname: "Nico" })).toBe("Nico");
+    expect(hudDisplayName({ uniqueId: "unique_ana" })).toBe("unique_ana");
+    expect(hudDisplayName({ name: "Name" })).toBe("Name");
+    expect(hudDisplayName({ userName: "user_name" })).toBe("user_name");
+  });
+
+  it("skips empty and whitespace-only fields", () => {
+    expect(hudDisplayName({ displayName: "   ", username: "  real_user  " })).toBe("real_user");
+    expect(hudDisplayName({ displayName: "", username: "" })).toBe("Alguien");
+  });
+
+  it("uses the placeholder only when the user has no readable name", () => {
+    expect(hudDisplayName(undefined)).toBe("Alguien");
+    expect(hudDisplayName(null)).toBe("Alguien");
+    expect(hudDisplayName({})).toBe("Alguien");
+    expect(hudDisplayName({}, "Someone")).toBe("Someone");
   });
 });
 
@@ -194,21 +265,66 @@ describe("HUD contract with the overlay pages", () => {
     }
   });
 
-  it("groups the sidebar in accordion categories with Actualizaciones last", async () => {
+  it("groups the sidebar in accordion categories with Actualizaciones under Ajustes", async () => {
     const html = await readRepoFile("examples/overlays/multichat.html");
     const inicio = html.indexOf('data-view="inicio"');
     const chat = html.indexOf('data-view="chat"');
     const hud = html.indexOf('data-view="hud"');
+    const config = html.indexOf('data-view="config"');
     const updatesNav = html.indexOf('data-view="updates"');
     expect(inicio).toBeGreaterThan(-1);
     expect(chat).toBeGreaterThan(inicio);
     expect(hud).toBeGreaterThan(chat);
-    expect(updatesNav).toBeGreaterThan(hud);
-    // The last main category is the direct access to updates, outside Configuración.
-    expect(html).toContain('data-cat="updates"');
-    expect(html).toContain('data-cat-view="updates"');
+    expect(config).toBeGreaterThan(hud);
+    expect(updatesNav).toBeGreaterThan(config);
+    // Inicio is a standalone top-level entry; Actualizaciones lives inside Ajustes, after Configuración.
+    expect(html).toContain('class="nav-item nav-item-standalone is-active"');
+    expect(html).toContain('data-cat="estudio"');
     expect(html).toContain('data-panel="updates"');
     expect(html).toContain("HUD Flotante");
     expect(html).toContain('data-panel="hud"');
+    expect(html).toContain('class="hud-studio"');
+    expect(html).toContain('id="hud-position-preset"');
+    expect(html).toContain('class="card hud-advanced"');
+    expect(html).not.toContain('data-cat="updates"');
+    expect(html).not.toContain("data-cat-view");
+  });
+
+  it("keeps viewer-count events out of the feed while the counters still read them", async () => {
+    const html = await readRepoFile("examples/overlays/overlays/hud.html");
+    // The feed filter uses the shared helper that always excludes viewer-count events.
+    expect(html).toContain("hudHelpers.feedAllowed");
+    expect(html).toContain("hudHelpers.isViewerCount");
+    // Viewer events are skipped before entering the in-memory feed.
+    const skipAt = html.indexOf('if (isViewerCountType(event.type) || event.type === "like") {');
+    const pushAt = html.indexOf("state.feed.push(event);");
+    expect(skipAt).toBeGreaterThan(-1);
+    expect(pushAt).toBeGreaterThan(skipAt);
+    expect(html).toContain('if (isViewerCountType(type) || type === "like") return false;');
+    // The header counter reducer still receives every viewer event.
+    expect(html).toContain("handleViewerUpdate(event);");
+    expect(html).toContain('if (event.type === "viewers") count = event.viewers ?? 0;');
+    expect(html).toContain("handleLikeUpdate(event);");
+    const dashboard = await readRepoFile("examples/overlays/multichat.html");
+    expect(dashboard).toContain('id="hud-filter-platforms"');
+    expect(dashboard).toContain('id="hud-filter-likes"');
+  });
+
+  it("resolves HUD display names through the shared fallback chain", async () => {
+    const html = await readRepoFile("examples/overlays/overlays/hud.html");
+    expect(html).toContain("hudHelpers.displayName");
+    expect(html).toContain("for (const candidate of candidates)");
+  });
+
+  it("lets the HUD panel fill the resized window and keeps viewer chips from overlapping", async () => {
+    const html = await readRepoFile("examples/overlays/overlays/hud.html");
+    // The panel follows the webview width instead of capping it at 430px, so widening
+    // the HUD window horizontally actually widens the content.
+    expect(html).toContain("width: calc(100% - 28px);");
+    expect(html).not.toContain("width: clamp(340px, 26vw, 430px);");
+    // Viewer chips wrap onto a new row and never shrink below their icon + label.
+    expect(html).toContain("flex-wrap: wrap;");
+    expect(html).toContain("flex: 0 0 auto;");
+    expect(html).toContain("max-width: 100%;");
   });
 });
