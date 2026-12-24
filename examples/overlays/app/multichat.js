@@ -747,10 +747,8 @@
       const cat = toggle.closest(".nav-cat");
       if (!cat) return;
       if (sidebarApp.dataset.sidebar === "closed") {
-        expandSidebar();
         const first = cat.querySelector(".nav-item[data-view]");
         if (first) showView(first.dataset.view);
-        else document.querySelectorAll("#nav .nav-cat").forEach((other) => setCategory(other, other === cat));
         return;
       }
       const opening = !cat.classList.contains("is-open");
