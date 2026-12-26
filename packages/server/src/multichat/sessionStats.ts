@@ -59,7 +59,9 @@ export class SessionStats {
         next.coins += event.gift.totalCoins;
         break;
       case "like":
-        next.likes += event.count;
+        // TikTok reports the room total on each like. Batches can be missed, so keep
+        // the higher of the running sum and that total (same rule as Session stats).
+        next.likes = Math.max(next.likes + event.count, event.total);
         break;
       case "follow":
         next.follows += 1;

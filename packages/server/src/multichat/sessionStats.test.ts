@@ -26,11 +26,19 @@ describe("SessionStats", () => {
       metadata: {},
     };
     stats.record(like);
-    stats.record({ ...like, id: "tiktok:like:sim", simulated: true, count: 99 });
+    stats.record({ ...like, id: "tiktok:like:sim", simulated: true, count: 99, total: 200 });
     const tiktok = stats.snapshot().platforms.find((row) => row.platform === "tiktok");
-    expect(tiktok?.likes).toBe(12);
+    // count is 12, but TikTok's room total is 40: the panel must show the real total.
+    expect(tiktok?.likes).toBe(40);
     expect(tiktok?.events).toBe(1);
     expect(tiktok?.live).toBe(true);
+
+    stats.record({ ...like, id: "tiktok:like:2", count: 5, total: 48 });
+    expect(stats.snapshot().platforms.find((row) => row.platform === "tiktok")?.likes).toBe(48);
+
+    // A stale total never lowers a higher running sum.
+    stats.record({ ...like, id: "tiktok:like:3", count: 2, total: 10 });
+    expect(stats.snapshot().platforms.find((row) => row.platform === "tiktok")?.likes).toBe(50);
   });
 
   it("keeps a platform marked live and records a real viewer peak", () => {
