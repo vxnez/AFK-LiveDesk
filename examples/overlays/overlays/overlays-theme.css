@@ -254,6 +254,14 @@ body {
   white-space: nowrap;
 }
 
+/* Optional lighter glass: same translucent colors, no backdrop readback. Default stays full glass. */
+html[data-ov-glass="light"] *,
+html[data-ov-glass="light"] *::before,
+html[data-ov-glass="light"] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
 /* Browsers without backdrop-filter still get a slightly firmer glass panel. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass-surface {

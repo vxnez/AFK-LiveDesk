@@ -347,17 +347,21 @@
         });
       }
 
-      async function refreshNativeStatus() {
-        if (!nativeAudio) return;
-        try {
-          nativeStatus = await nativeBridge.invoke("audio_status");
-        } catch {
-          nativeStatus = null;
-        }
+      function applyNativeStatus(status) {
+        nativeStatus = status && typeof status === "object" ? status : null;
         if (nativeStatus?.lastError && nativeStatus.lastError !== lastError) {
           reportError(nativeStatus.lastError);
         }
         postStatus();
+      }
+
+      async function refreshNativeStatus() {
+        if (!nativeAudio) return;
+        try {
+          applyNativeStatus(await nativeBridge.invoke("audio_status"));
+        } catch {
+          applyNativeStatus(null);
+        }
       }
 
       function refresh() {
@@ -934,7 +938,10 @@
           if (type === "skip") skipCurrent();
           else if (type === "clear") clearQueue();
           else if (type === "mute" || type === "unmute") handleTtsControl(type);
-          else if (type === "status?") postStatus();
+          else if (type === "status?") {
+            if (nativeAudio) void refreshNativeStatus();
+            else postStatus();
+          }
         });
         window.addEventListener("storage", (event) => {
           if (event.key === null || event.key === APP_AUDIO_KEY) applyAppAudio();
@@ -946,7 +953,15 @@
       connectUnified();
       if (nativeAudio) {
         void refreshNativeStatus();
-        setInterval(() => void refreshNativeStatus(), 1000);
+        // The WASAPI worker emits when playing, queue, device or error changes.
+        // A one-second poll is no longer required to keep the dashboard current.
+        if (typeof nativeBridge.listen === "function") {
+          void nativeBridge
+            .listen("audio:status", (event) => {
+              applyNativeStatus(event?.payload ?? event);
+            })
+            .catch(() => {});
+        }
       }
     </script>
   </body>

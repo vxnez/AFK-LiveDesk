@@ -370,6 +370,11 @@ export const OverlayAppearance = Schema.Struct({
   transparentBackground: Schema.optionalKey(Schema.Boolean),
   /** Backdrop blur strength in pixels (0-100). 0 disables glass blur. */
   glassBlur: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  /**
+   * When true, overlays keep the translucent glass colors and drop `backdrop-filter`.
+   * Absent or false keeps the current glass look.
+   */
+  glassLight: Schema.optionalKey(Schema.Boolean),
   /** Border radius in pixels (0-50) for cards, panels, and alert bubbles. */
   borderRadius: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 50 }))),
   /** Border opacity (0-1) for glass surface borders. */

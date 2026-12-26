@@ -87,6 +87,12 @@
         overflow: hidden;
       }
 
+      html[data-ov-glass="light"] .hud-panel,
+      html[data-ov-glass="light"] .hud-panel * {
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+      }
+
       /* Click-through mode: all pointer events pass through */
       body.click-through,
       body.click-through * {

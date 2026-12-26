@@ -24,7 +24,12 @@ const BRIDGE_SCRIPT: &str = r#"
     if (internals && typeof internals.invoke === "function") return Promise.resolve(internals.invoke(command, args));
     return Promise.reject(new Error("Tauri IPC no disponible"));
   };
-  window.__afklivedeskTauri = { invoke, platform: "__AFKLIVEDESK_PLATFORM__" };
+  const listen = (event, handler) => {
+    const api = window.__TAURI__ && window.__TAURI__.event;
+    if (api && typeof api.listen === "function") return api.listen(event, handler);
+    return Promise.reject(new Error("Tauri events no disponibles"));
+  };
+  window.__afklivedeskTauri = { invoke, listen, platform: "__AFKLIVEDESK_PLATFORM__" };
 })();
 "#;
 

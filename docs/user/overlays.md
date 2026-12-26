@@ -43,7 +43,9 @@ semi-transparent glass surface that never switches with the desktop app's Light/
 any stream background. The legacy `ov_theme` parameter is accepted for old URLs but ignored.
 
 Glass is intentionally controlled: only level-1 surfaces use a single `backdrop-filter`, while nested controls avoid
-stacked filters so OBS and WebView2 stay fluid. Appearance edits continue to be pushed into the running document
+stacked filters so OBS and WebView2 stay fluid. The default look keeps that blur. **Cristal ligero** on the appearance
+panel sets `glassLight` and drops `backdrop-filter` while leaving the translucent colors unchanged. An explicit
+`ov_glass_light=1` URL override pins the lighter mode for one Browser Source. Appearance edits continue to be pushed into the running document
 without reloading the iframe or changing its URL, and the canonical OBS URL contract stays fixed. Large static
 overlay assets (`.html`, `.css`, `.js` of 1 KiB or more) use `ETag`/`Last-Modified`, conditional `304` responses and
 `br`/`gzip` negotiation without changing their URLs.

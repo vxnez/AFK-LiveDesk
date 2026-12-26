@@ -85,6 +85,7 @@ import { RulesStore } from "./rules/RulesStore.ts";
 import { cleanQuery, isAllowedSoundUrl, SoundSearch } from "./rules/SoundSearch.ts";
 import { WebMediaSearch } from "./rules/WebMediaSearch.ts";
 import { SessionManager } from "./SessionManager.ts";
+import { makeMultichatEncoder, makeSharedMessage } from "./encodeMultichat.ts";
 import { makePublicationEncoder } from "./encodePublication.ts";
 import { MAX_TTS_TEXT, PiperTts } from "./tts/PiperTts.ts";
 
@@ -176,6 +177,11 @@ const MEDIA_HEADERS = {
 /** Static text types worth compressing when large. Media and already-compressed formats stay untouched. */
 const COMPRESSIBLE_STATIC_EXTENSIONS = new Set([".html", ".css", ".js"]);
 const STATIC_COMPRESS_MIN_BYTES = 1024;
+/** Compressed static representations kept by ETag and encoding. Bounded so a long session cannot grow without limit. */
+const STATIC_COMPRESS_CACHE_MAX_ENTRIES = 64;
+const STATIC_COMPRESS_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+const compressedStaticCache = new Map<string, Uint8Array | null>();
+let compressedStaticCacheBytes = 0;
 /** Stable Last-Modified for responses assembled in memory (embedded assets and edited overlays). */
 const STATIC_MEMORY_LAST_MODIFIED_MS = Date.now();
 const UTF8 = new TextEncoder();
@@ -216,6 +222,54 @@ function compressStaticBytes(bytes: Uint8Array, encoding: StaticEncoding): Uint8
     });
   }
   return gzipSync(bytes, { level: 6 });
+}
+
+function compressedStaticKey(source: string, etag: string, encoding: StaticEncoding): string {
+  return `${source}\0${etag}\0${encoding}`;
+}
+
+function rememberCompressedStatic(key: string, value: Uint8Array | null): void {
+  const previous = compressedStaticCache.get(key);
+  if (previous !== undefined) {
+    compressedStaticCache.delete(key);
+    compressedStaticCacheBytes -= previous?.byteLength ?? 0;
+  }
+  compressedStaticCache.set(key, value);
+  compressedStaticCacheBytes += value?.byteLength ?? 0;
+  while (
+    compressedStaticCache.size > STATIC_COMPRESS_CACHE_MAX_ENTRIES ||
+    compressedStaticCacheBytes > STATIC_COMPRESS_CACHE_MAX_BYTES
+  ) {
+    const oldest = compressedStaticCache.keys().next().value;
+    if (oldest === undefined) break;
+    const evicted = compressedStaticCache.get(oldest);
+    compressedStaticCache.delete(oldest);
+    compressedStaticCacheBytes -= evicted?.byteLength ?? 0;
+  }
+}
+
+/** Returns a smaller compressed representation, reusing a previous result for the same ETag and encoding. */
+function compressedStaticRepresentation(
+  source: string,
+  etag: string,
+  encoding: StaticEncoding,
+  bytes: () => Uint8Array,
+): Uint8Array | undefined {
+  const key = compressedStaticKey(source, etag, encoding);
+  const cached = compressedStaticCache.get(key);
+  if (cached !== undefined) {
+    compressedStaticCache.delete(key);
+    compressedStaticCache.set(key, cached);
+    return cached ?? undefined;
+  }
+  const original = bytes();
+  const encoded = compressStaticBytes(original, encoding);
+  if (encoded.byteLength < original.byteLength) {
+    rememberCompressedStatic(key, encoded);
+    return encoded;
+  }
+  rememberCompressedStatic(key, null);
+  return undefined;
 }
 
 function bytesEtag(bytes: Uint8Array): string {
@@ -280,8 +334,8 @@ function staticBytesResponse(
     const encoding = preferredStaticEncoding(request.headers["accept-encoding"]);
     if (encoding) {
       try {
-        const encoded = compressStaticBytes(bytes, encoding);
-        if (encoded.byteLength < bytes.byteLength) {
+        const encoded = compressedStaticRepresentation(`memory:${etag}`, etag, encoding, () => bytes);
+        if (encoded) {
           return HttpServerResponse.uint8Array(encoded, {
             contentType,
             headers: { ...headers, "content-encoding": encoding },
@@ -319,9 +373,12 @@ function staticFileResponse(
       const encoding = preferredStaticEncoding(request.headers["accept-encoding"]);
       if (encoding) {
         try {
-          const bytes = readFileSync(path);
-          const encoded = compressStaticBytes(bytes, encoding);
-          if (encoded.byteLength < bytes.byteLength) {
+          let loaded: Uint8Array | undefined;
+          const encoded = compressedStaticRepresentation(path, etag, encoding, () => {
+            loaded ??= readFileSync(path);
+            return loaded;
+          });
+          if (encoded) {
             return Effect.succeed(
               HttpServerResponse.uint8Array(encoded, {
                 contentType,
@@ -463,6 +520,28 @@ const decodeHeader = (raw: string | undefined, fallback: string) => {
 
 export const routes = (options: HttpOptions = {}) => {
   const encodePublication = makePublicationEncoder();
+  const EMPTY_POLL = {};
+  const encodeMultichat = makeMultichatEncoder();
+  const shareStatusMessage = makeSharedMessage<
+    import("@afklivedesk/contracts").MultichatStatus,
+    MultichatServerMessage
+  >();
+  const shareActionMessage = makeSharedMessage<
+    import("./multichat/MultichatHub.ts").MultichatAction,
+    MultichatServerMessage
+  >();
+  const sharePollMessage = makeSharedMessage<object, MultichatServerMessage>();
+  const shareWheelMessage = makeSharedMessage<object, MultichatServerMessage>();
+  const eventMessages = new WeakMap<ReadonlyArray<unknown>, Map<string, MultichatServerMessage>>();
+  let sharedSettings:
+    | {
+        settings: unknown;
+        appearance: unknown;
+        appearancePresets: unknown;
+        overlayProfiles: unknown;
+        message: MultichatServerMessage;
+      }
+    | undefined;
   const updater = createUpdateService(options.serverVersion ?? pkg.version);
   const maxSubscriptions = options.maxSubscriptionsPerSocket ?? 20;
   const allowedHosts = options.allowedHosts ?? LOOPBACK_HOSTS;
@@ -2085,7 +2164,7 @@ export const routes = (options: HttpOptions = {}) => {
           const reader = yield* socket.reader;
           const hub = service.hub;
           const send = (message: MultichatServerMessage) =>
-            writer.write(JSON.stringify(message)).pipe(Effect.ignore);
+            writer.write(encodeMultichat(message)).pipe(Effect.ignore);
           const sendAsync = (message: MultichatServerMessage) => {
             void Effect.runFork(send(message));
           };
@@ -2111,22 +2190,41 @@ export const routes = (options: HttpOptions = {}) => {
             const platformSet = platforms && platforms.length > 0 ? new Set(platforms) : undefined;
             const wants = (event: (typeof hub.history)[number]) =>
               (!typeSet || typeSet.has(event.type)) && (!platformSet || platformSet.has(event.platform));
+            let latestStatus: import("@afklivedesk/contracts").MultichatStatus | undefined;
+            const filterKey = `${types?.join(",") ?? ""}\0${platforms?.join(",") ?? ""}`;
             const pushStatus = () => {
               if (statusPending) return;
               statusPending = true;
               statusTimer = setTimeout(() => {
                 statusTimer = undefined;
                 statusPending = false;
-                sendAsync({ type: "status", status: hub.status });
+                const status = latestStatus ?? hub.status;
+                sendAsync(shareStatusMessage(status, () => ({ type: "status", status })));
               }, 200);
             };
             cleanups.push(
               hub.onEvents((events) => {
                 const filtered = events.filter(wants);
-                if (filtered.length > 0) sendAsync({ type: "events", events: filtered });
+                if (filtered.length === 0) return;
+                let byFilter = eventMessages.get(events);
+                if (!byFilter) {
+                  byFilter = new Map();
+                  eventMessages.set(events, byFilter);
+                }
+                let message = byFilter.get(filterKey);
+                if (!message) {
+                  message = { type: "events", events: filtered };
+                  byFilter.set(filterKey, message);
+                }
+                sendAsync(message);
               }),
             );
-            cleanups.push(hub.onStatus(pushStatus));
+            cleanups.push(
+              hub.onStatus((status) => {
+                latestStatus = status;
+                pushStatus();
+              }),
+            );
             cleanups.push(
               hub.onRoomReset((reset) => {
                 sendAsync(reset);
@@ -2135,14 +2233,16 @@ export const routes = (options: HttpOptions = {}) => {
             cleanups.push(
               hub.onAction((action) => {
                 if (platformSet && !platformSet.has(action.source)) return;
-                sendAsync({
-                  type: "action",
-                  source: action.source,
-                  ruleId: action.ruleId,
-                  ruleName: action.ruleName,
-                  eventId: action.eventId,
-                  steps: [...action.steps],
-                });
+                sendAsync(
+                  shareActionMessage(action, () => ({
+                    type: "action",
+                    source: action.source,
+                    ruleId: action.ruleId,
+                    ruleName: action.ruleName,
+                    eventId: action.eventId,
+                    steps: [...action.steps],
+                  })),
+                );
               }),
             );
             if (replay) {
@@ -2166,16 +2266,35 @@ export const routes = (options: HttpOptions = {}) => {
           // or not, so an OBS alerts source reacts without an event subscription.
           const controlCleanup = hub.onOverlayControl(sendAsync);
           const soundboardCleanup = hub.onSoundboard(sendAsync);
-          const pollCleanup = hub.onPoll((poll) => sendAsync({ type: "poll.update", poll }));
-          const wheelCleanup = hub.onWheel((spin) => sendAsync({ type: "wheel.spin", spin }));
-          const settingsCleanup = hub.onSettingsChange((settings, appearance, appearancePresets, overlayProfiles) => {
-            const msg: Record<string, unknown> = { type: "settings.update" };
-            if (settings) msg.settings = settings;
-            if (appearance) msg.appearance = appearance;
-            if (appearancePresets) msg.appearancePresets = appearancePresets;
-            if (overlayProfiles) msg.overlayProfiles = overlayProfiles;
-            sendAsync(msg as MultichatServerMessage);
+          const pollCleanup = hub.onPoll((poll) => {
+            const key = poll ?? EMPTY_POLL;
+            sendAsync(sharePollMessage(key, () => ({ type: "poll.update", poll })));
           });
+          const wheelCleanup = hub.onWheel((spin) => {
+            sendAsync(shareWheelMessage(spin, () => ({ type: "wheel.spin", spin })));
+          });
+          const settingsCleanup = hub.onSettingsChange(
+            (settings, appearance, appearancePresets, overlayProfiles) => {
+              if (
+                sharedSettings &&
+                sharedSettings.settings === settings &&
+                sharedSettings.appearance === appearance &&
+                sharedSettings.appearancePresets === appearancePresets &&
+                sharedSettings.overlayProfiles === overlayProfiles
+              ) {
+                sendAsync(sharedSettings.message);
+                return;
+              }
+              const msg: Record<string, unknown> = { type: "settings.update" };
+              if (settings) msg.settings = settings;
+              if (appearance) msg.appearance = appearance;
+              if (appearancePresets) msg.appearancePresets = appearancePresets;
+              if (overlayProfiles) msg.overlayProfiles = overlayProfiles;
+              const message = msg as MultichatServerMessage;
+              sharedSettings = { settings, appearance, appearancePresets, overlayProfiles, message };
+              sendAsync(message);
+            },
+          );
 
           const shortcut = url.searchParams.get("subscribe");
           if (shortcut === "1") {

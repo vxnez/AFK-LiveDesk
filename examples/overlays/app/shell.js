@@ -28,7 +28,6 @@ const THEME_KEY = "afklivedesk.theme";
 const APP_AUDIO_KEY = "afklivedesk.appAudio";
 const THEMES = ["light", "dark", "paper", "midnight", "forest", "ember", "contrast"];
 const PLAYER_OFFLINE_MS = 5000;
-const PLAYER_POLL_MS = 1000;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 export const token = new URLSearchParams(location.search).get("token") ?? "";
@@ -776,19 +775,21 @@ export function onAppAudio(cb) {
   return subscribe("audio", cb, getAppAudio);
 }
 
-// Player state as the sidebar and settings show it. Recomputed on each poll and each message.
+// Player state as the sidebar and settings show it. Updated when the player posts a change.
 let player = null;
 let heardAt = Date.now();
 let disconnectedAt = null;
+let statusRequestedAt = 0;
 let lastPlayerKey = "";
 let channel = null;
+let playerWatchTimer = null;
 
 function playerView() {
   const now = Date.now();
+  const missedReply = statusRequestedAt > 0 && heardAt < statusRequestedAt && now - statusRequestedAt > PLAYER_OFFLINE_MS;
   const offline =
     currentName !== "" &&
-    (now - heardAt > PLAYER_OFFLINE_MS ||
-      (disconnectedAt !== null && now - disconnectedAt > PLAYER_OFFLINE_MS));
+    (missedReply || (disconnectedAt !== null && now - disconnectedAt > PLAYER_OFFLINE_MS));
   return {
     offline,
     connected: !offline && player?.connected === true,
@@ -1003,10 +1004,16 @@ if (isDesktop) {
     else disconnectedAt ??= heardAt;
     refreshPlayer();
   });
-  // Ask now, then poll. A silent player shows as offline, and a stale status clears.
-  channel.postMessage({ type: "status?" });
-  setInterval(() => {
+  const askPlayer = () => {
+    statusRequestedAt = Date.now();
     channel.postMessage({ type: "status?" });
-    refreshPlayer();
-  }, PLAYER_POLL_MS);
+    if (playerWatchTimer) clearTimeout(playerWatchTimer);
+    playerWatchTimer = setTimeout(() => refreshPlayer(), PLAYER_OFFLINE_MS);
+  };
+  // Ask once at startup and again when the dashboard becomes visible. The player
+  // posts status when playback, the queue, the connection or a native error changes.
+  askPlayer();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") askPlayer();
+  });
 }

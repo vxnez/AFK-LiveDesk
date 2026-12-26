@@ -394,6 +394,7 @@ export const DEFAULT_OVERLAY_APPEARANCE = Object.freeze({
   translucentSurface: 0.86,
   transparentBackground: true,
   glassBlur: 20,
+  glassLight: false,
   borderRadius: 16,
   borderOpacity: 0.14,
   shadowIntensity: 0.12,
@@ -430,6 +431,9 @@ export function normalizeOverlayAppearance(raw) {
   }
   if (typeof raw.glassBlur === "number" && Number.isFinite(raw.glassBlur)) {
     out.glassBlur = clamp(raw.glassBlur, 0, 100);
+  }
+  if (typeof raw.glassLight === "boolean") {
+    out.glassLight = raw.glassLight;
   }
   if (typeof raw.borderRadius === "number" && Number.isFinite(raw.borderRadius)) {
     out.borderRadius = clamp(raw.borderRadius, 0, 50);
@@ -469,6 +473,7 @@ const OVERLAY_APPEARANCE_URL_FIELDS = [
   ["translucentSurface", "ov_translucent", Number, Number.isFinite],
   ["transparentBackground", "ov_transparent", (value) => value === "1", () => true],
   ["glassBlur", "ov_blur", Number, Number.isFinite],
+  ["glassLight", "ov_glass_light", (value) => value === "1", () => true],
   ["borderRadius", "ov_radius", Number, Number.isFinite],
   ["borderOpacity", "ov_border_opacity", Number, Number.isFinite],
   ["shadowIntensity", "ov_shadow", Number, Number.isFinite],
@@ -510,6 +515,7 @@ export function applyOverlayAppearance(element, appearance) {
   const style = element.style;
   if (typeof element.setAttribute === "function") {
     element.setAttribute("data-ov-transparent", a.transparentBackground ? "true" : "false");
+    element.setAttribute("data-ov-glass", a.glassLight ? "light" : "full");
   }
 
   // CSS custom properties for parametric styling

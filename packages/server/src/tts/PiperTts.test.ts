@@ -88,7 +88,9 @@ describe("PiperTts", () => {
         yield* Effect.promise(() => mkdir(piperDir));
         yield* Effect.promise(() => mkdir(join(piperDir, "espeak-ng-data")));
         yield* Effect.promise(() => mkdir(voicesDir));
-        yield* Effect.promise(() => writeFile(join(piperDir, process.platform === "win32" ? "piper.exe" : "piper"), ""));
+        yield* Effect.promise(() =>
+          writeFile(join(piperDir, process.platform === "win32" ? "piper.exe" : "piper"), ""),
+        );
         yield* Effect.promise(() => writeFile(join(voicesDir, "voice.onnx"), ""));
         yield* Effect.promise(() => writeFile(join(voicesDir, "voice.onnx.json"), voiceConfig("voice")));
 
@@ -112,14 +114,14 @@ describe("PiperTts", () => {
     () =>
       Effect.gen(function* () {
         if (!existsSync(join(VENDOR_PIPER, "piper.exe")) || !existsSync(VENDOR_VOICES)) return;
-        const bytes = yield* PiperTts.pipe(
-          Effect.flatMap((tts) => tts.synthesize("es_MX-claude-high", "Hola desde AfkLiveDesk", 1)),
-          Effect.provide(layer()),
-        );
+        const tts = yield* PiperTts;
+        const bytes = yield* tts.synthesize("es_MX-claude-high", "Hola desde AfkLiveDesk", 1);
         expect(bytes.length).toBeGreaterThan(1000);
         expect(String.fromCharCode(...bytes.slice(0, 4))).toBe("RIFF");
         expect(String.fromCharCode(...bytes.slice(8, 12))).toBe("WAVE");
-      }),
+        const again = yield* tts.synthesize("es_MX-claude-high", "Hola desde AfkLiveDesk", 1);
+        expect(again).toEqual(bytes);
+      }).pipe(Effect.provide(layer())),
     // Real CPU-bound synthesis: on slower machines (and cold native runs) it needs
     // more than the default 5s. The service itself aborts at 30s.
     { timeout: 30_000 },

@@ -339,6 +339,7 @@ pub fn run() {
             // holds the system default, so this only swaps the stream when the user had
             // picked another device (a CABLE Input, for example).
             let audio_state = app.state::<audio::NativeAudio>();
+            audio_state.attach_app(handle.clone());
             audio::restore_device(&handle, &audio_state);
 
             // Restore the HUD settings saved in the previous session. The HUD window itself
