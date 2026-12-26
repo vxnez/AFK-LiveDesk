@@ -545,7 +545,12 @@
           switch (event.type) {
             case "like": {
               const count = Number(event.count);
-              value += Number.isFinite(count) && count > 0 ? count : 1;
+              const batch = Number.isFinite(count) && count > 0 ? count : 1;
+              // TikTok's room total is authoritative. Like batches can be missed, so the
+              // bar follows max(sum of batches, total) — the same rule as session stats.
+              const total = Number(event.total);
+              value =
+                Number.isFinite(total) && total >= 0 ? Math.max(value + batch, total) : value + batch;
               break;
             }
             case "gift": {

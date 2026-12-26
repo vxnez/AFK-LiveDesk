@@ -154,6 +154,8 @@ Example: `/overlays/alerts.html?username=yourname&min=100&duration=4`
 
 A progress bar driven by the streamer's running totals. The fill grows with a short bubble animation. For a likes goal, the bar and the falling likes and hearts use the platform colour of the latest like (`tiktok`, `youtube`, `twitch` or `kick`). A single TikTok session is treated as TikTok.
 
+A likes goal uses TikTok's room total when the like event includes it. The bar keeps the higher of the sum of received like batches and that total, so a missed batch does not leave the bar behind the live like count. Gift goals still add the coins of each finished combo.
+
 | Param      | Default    | Meaning                                                       |
 | ---------- | ---------- | ------------------------------------------------------------- |
 | `username` | `demo`     | Streamer to follow                                            |

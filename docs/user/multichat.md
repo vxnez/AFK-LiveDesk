@@ -311,7 +311,9 @@ Además de las rutas de audio, hay dos integraciones independientes:
    que la URL —vista previa y Browser Source— use el feed unificado
    `/ws/multichat` (`?multichat=1`) en lugar de la sesión de TikTok: reciben en
    vivo los eventos multichat reales y las pruebas, sin necesidad de sesión
-   abierta. **Encuesta** y **Ruleta** ya funcionaban siempre sobre
+   abierta. En la meta de likes, la barra usa el total de la sala de TikTok
+   cuando el evento lo trae, no solo la suma de las ráfagas recibidas.
+   **Encuesta** y **Ruleta** ya funcionaban siempre sobre
    `/ws/multichat`.
 
    La tarjeta **Vista previa del overlay** también ofrece **Iniciar prueba
