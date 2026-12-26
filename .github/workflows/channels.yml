@@ -106,6 +106,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          lfs: true
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -149,6 +150,7 @@ jobs:
           Expand-Archive -Path afklivedesk-vendor-assets.zip -DestinationPath packages/server/vendor -Force
           Remove-Item afklivedesk-vendor-assets.zip
           bun scripts/prune-piper-es-mx.ts
+          bun scripts/stage-copy-ffmpeg.ts
 
       - name: Escribir build-info (tag del release embebido en el binario)
         shell: pwsh
@@ -195,6 +197,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          lfs: true
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -238,6 +241,7 @@ jobs:
           Expand-Archive -Path afklivedesk-vendor-assets.zip -DestinationPath packages/server/vendor -Force
           Remove-Item afklivedesk-vendor-assets.zip
           bun scripts/prune-piper-es-mx.ts
+          bun scripts/stage-copy-ffmpeg.ts
 
       - name: Escribir build-info (tag del release embebido en el binario)
         shell: pwsh

@@ -45,6 +45,10 @@ describe("HUD defaults", () => {
     expect(HUD_DEFAULT_CONFIG.customHtml).toBe("");
     expect(HUD_DEFAULT_CONFIG.customCss).toBe("");
     expect(HUD_DEFAULT_CONFIG.customJs).toBe("");
+    expect(HUD_DEFAULT_CONFIG.compact).toBe(false);
+    expect(HUD_DEFAULT_CONFIG.hiddenNetwork).toBe("");
+    expect(HUD_DEFAULT_CONFIG.pinLastGift).toBe(false);
+    expect(HUD_DEFAULT_CONFIG.showGoal).toBe(false);
   });
 
   it("enables every filter by default", () => {
@@ -67,6 +71,10 @@ describe("normalizeHudConfig", () => {
     expect(config.opacity).toBe(0.85);
     expect(config.filters.chat).toBe(true);
     expect(config.positionPreset).toBeNull();
+    expect(config.compact).toBe(false);
+    expect(config.hiddenNetwork).toBe("");
+    expect(config.pinLastGift).toBe(false);
+    expect(config.showGoal).toBe(false);
   });
 
   it("keeps a valid payload untouched", () => {
@@ -95,6 +103,10 @@ describe("normalizeHudConfig", () => {
       customCss: ".x { color: red; }",
       customJs: "console.log(1)",
       positionPreset: "bottomright",
+      compact: false,
+      hiddenNetwork: "",
+      pinLastGift: false,
+      showGoal: false,
     };
     const config = normalizeHudConfig(payload);
     expect(config).toEqual(payload);
@@ -119,6 +131,34 @@ describe("normalizeHudConfig", () => {
     expect(config.filters.chat).toBe(true);
     expect(config.filters.platforms).toBe(true);
     expect(config.filters.likes).toBe(true);
+    expect(config.compact).toBe(false);
+    expect(config.hiddenNetwork).toBe("");
+    expect(config.pinLastGift).toBe(false);
+    expect(config.showGoal).toBe(false);
+  });
+
+  it("keeps an older payload on the current HUD extras", () => {
+    const config = normalizeHudConfig({
+      filters: { chat: true },
+    });
+    expect(config.compact).toBe(false);
+    expect(config.hiddenNetwork).toBe("");
+    expect(config.pinLastGift).toBe(false);
+    expect(config.showGoal).toBe(false);
+  });
+
+  it("accepts the four optional HUD extras", () => {
+    const config = normalizeHudConfig({
+      compact: true,
+      hiddenNetwork: "kick",
+      pinLastGift: true,
+      showGoal: true,
+    });
+    expect(config.compact).toBe(true);
+    expect(config.hiddenNetwork).toBe("kick");
+    expect(config.pinLastGift).toBe(true);
+    expect(config.showGoal).toBe(true);
+    expect(normalizeHudConfig({ hiddenNetwork: "instagram" }).hiddenNetwork).toBe("");
   });
 });
 

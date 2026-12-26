@@ -72,5 +72,6 @@ for (const { from, to } of artifacts) {
 // espeak data when it is present so the installer does not ship dictionaries the
 // bundled es_MX voice does not load.
 await run([process.execPath, "scripts/prune-piper-es-mx.ts"]);
+await run([process.execPath, "scripts/stage-copy-ffmpeg.ts"]);
 
 console.log(`\nReady: bun run tauri:build`);

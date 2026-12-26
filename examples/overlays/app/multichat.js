@@ -9581,6 +9581,10 @@
       const input = $(`hud-filter-${key}`);
       if (input) input.checked = config.filters?.[key] !== false;
     }
+    if ($("hud-compact")) $("hud-compact").checked = config.compact === true;
+    if ($("hud-pin-gift")) $("hud-pin-gift").checked = config.pinLastGift === true;
+    if ($("hud-show-goal")) $("hud-show-goal").checked = config.showGoal === true;
+    if ($("hud-hidden-network")) $("hud-hidden-network").value = config.hiddenNetwork || "";
     document.querySelectorAll("#hud-position-preset [data-hud-preset]").forEach((button) => {
       button.classList.toggle("is-active", button.dataset.hudPreset === (config.positionPreset || ""));
     });
@@ -9615,6 +9619,10 @@
       customCss: $("hud-custom-css").value,
       customJs: $("hud-custom-js").value,
       positionPreset: preset && HUD_PRESET_KEYS.includes(preset) ? preset : null,
+      compact: $("hud-compact") ? $("hud-compact").checked : base.compact === true,
+      pinLastGift: $("hud-pin-gift") ? $("hud-pin-gift").checked : base.pinLastGift === true,
+      showGoal: $("hud-show-goal") ? $("hud-show-goal").checked : base.showGoal === true,
+      hiddenNetwork: $("hud-hidden-network") ? $("hud-hidden-network").value : base.hiddenNetwork || "",
     };
   }
 

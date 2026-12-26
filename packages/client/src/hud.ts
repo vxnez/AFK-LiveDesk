@@ -34,6 +34,12 @@ export interface HudFilters {
 /** Corner the HUD snaps to when the user picks a preset. */
 export type HudPositionPreset = "topleft" | "topright" | "bottomleft" | "bottomright";
 
+/** Networks the HUD can hide. Empty keeps every connected network visible. */
+export const HUD_NETWORKS = ["tiktok", "twitch", "kick", "youtube"] as const;
+
+/** One live network the HUD header can hide. */
+export type HudNetwork = (typeof HUD_NETWORKS)[number];
+
 /** Full HUD configuration, as persisted by the desktop shell. */
 export interface HudConfig {
   /** Show the HUD automatically when the main window is minimized. */
@@ -64,6 +70,14 @@ export interface HudConfig {
   customJs: string;
   /** Corner preset the window was last snapped to, if any. */
   positionPreset: HudPositionPreset | null;
+  /** Counters-only panel. Off keeps the chat feed. Missing in older configs, so it stays off. */
+  compact: boolean;
+  /** One network hidden from the header chips. Empty shows every connected network. */
+  hiddenNetwork: HudNetwork | "";
+  /** Keep the last gift on the micro-strip. Off lets it expire with the other events. */
+  pinLastGift: boolean;
+  /** Show the live overlay goal. Off leaves the HUD without a goal row. */
+  showGoal: boolean;
 }
 
 /** Every filter the HUD understands. */
@@ -129,6 +143,10 @@ export const HUD_DEFAULT_CONFIG: HudConfig = {
   customCss: "",
   customJs: "",
   positionPreset: null,
+  compact: false,
+  hiddenNetwork: "",
+  pinLastGift: false,
+  showGoal: false,
 };
 
 /**
@@ -264,6 +282,12 @@ function isPreset(value: unknown): value is HudPositionPreset {
   return typeof value === "string" && HUD_POSITION_PRESETS.some((preset) => preset.id === value);
 }
 
+function hiddenNetworkOr(value: unknown): HudNetwork | "" {
+  return typeof value === "string" && (HUD_NETWORKS as readonly string[]).includes(value)
+    ? (value as HudNetwork)
+    : "";
+}
+
 /**
  * Coerce an arbitrary payload (usually the JSON returned by `hud_get_config`) into a
  * complete, valid {@link HudConfig}. Missing or malformed fields fall back to the
@@ -300,6 +324,10 @@ export function normalizeHudConfig(raw: unknown): HudConfig {
     customCss: textOr(source.customCss, HUD_DEFAULT_CONFIG.customCss),
     customJs: textOr(source.customJs, HUD_DEFAULT_CONFIG.customJs),
     positionPreset: isPreset(source.positionPreset) ? source.positionPreset : null,
+    compact: boolOr(source.compact, HUD_DEFAULT_CONFIG.compact),
+    hiddenNetwork: hiddenNetworkOr(source.hiddenNetwork),
+    pinLastGift: boolOr(source.pinLastGift, HUD_DEFAULT_CONFIG.pinLastGift),
+    showGoal: boolOr(source.showGoal, HUD_DEFAULT_CONFIG.showGoal),
   };
 }
 
