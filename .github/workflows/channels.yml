@@ -148,6 +148,7 @@ jobs:
           New-Item -ItemType Directory -Force packages/server/vendor | Out-Null
           Expand-Archive -Path afklivedesk-vendor-assets.zip -DestinationPath packages/server/vendor -Force
           Remove-Item afklivedesk-vendor-assets.zip
+          bun scripts/prune-piper-es-mx.ts
 
       - name: Escribir build-info (tag del release embebido en el binario)
         shell: pwsh
@@ -236,6 +237,7 @@ jobs:
           New-Item -ItemType Directory -Force packages/server/vendor | Out-Null
           Expand-Archive -Path afklivedesk-vendor-assets.zip -DestinationPath packages/server/vendor -Force
           Remove-Item afklivedesk-vendor-assets.zip
+          bun scripts/prune-piper-es-mx.ts
 
       - name: Escribir build-info (tag del release embebido en el binario)
         shell: pwsh

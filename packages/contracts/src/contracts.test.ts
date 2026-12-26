@@ -641,6 +641,8 @@ describe("overlay appearance", () => {
     expect(Schema.is(OverlayAppearance)({})).toBe(true);
     expect(Schema.is(OverlayAppearance)({ baseTheme: "dark" })).toBe(true);
     expect(Schema.is(OverlayAppearance)({ opacity: 0.5 })).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ glassLight: true })).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ glassLight: "yes" })).toBe(false);
   });
 
   it("ObsSettings includes optional appearance", () => {

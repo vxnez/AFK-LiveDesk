@@ -42,6 +42,7 @@
     translucentSurface: 0.86,
     transparentBackground: true,
     glassBlur: 20,
+    glassLight: false,
     borderRadius: 16,
     borderOpacity: 0.14,
     shadowIntensity: 0.12,
@@ -702,6 +703,7 @@
     } else stopHudSync();
     if (view === "interactividad") void loadInteractivity();
     if (view === "golive") refreshGoLive();
+    syncGoLivePoll();
     document.dispatchEvent(new CustomEvent("multichat:view", { detail: { view } }));
     if (view === "obs") {
       mountOverlayPreview();
@@ -6601,6 +6603,22 @@
         $(config.resetId)?.addEventListener("click", () => resetOverlayAppearanceProperty(config.key));
       }
 
+      // Lighter glass keeps the current look as the default. The switch only drops backdrop-filter.
+      const ovGlassLight = $("ov-glass-light");
+      ovGlassLight?.addEventListener("click", async () => {
+        const next = ovGlassLight.getAttribute("aria-checked") !== "true";
+        ovGlassLight.setAttribute("aria-checked", String(next));
+        const ok = await saveOverlayAppearance({ glassLight: next });
+        if (!ok) {
+          ovGlassLight.setAttribute("aria-checked", String(!next));
+          renderOverlayAppearanceControls();
+          return;
+        }
+        applyAppearancePatch({ glassLight: next });
+        broadcastAppearanceUpdate({ glassLight: next });
+      });
+      $("ov-reset-glass-light")?.addEventListener("click", () => resetOverlayAppearanceProperty("glassLight"));
+
       // Transparent background switch
       const ovTransparent = $("ov-transparent");
       ovTransparent.addEventListener("click", async () => {
@@ -6671,6 +6689,7 @@
 
     // Reflect current state in controls whose value lives outside the sliders
     $("ov-transparent").setAttribute("aria-checked", String(appearance.transparentBackground));
+    $("ov-glass-light")?.setAttribute("aria-checked", String(appearance.glassLight === true));
     for (const config of APPEARANCE_COLOR_CONFIG) {
       const picker = $(config.pickerId);
       const text = $(config.textId);
@@ -6702,6 +6721,10 @@
     if (cleanPatch.transparentBackground !== undefined) {
       const ovTransparent = $("ov-transparent");
       ovTransparent.setAttribute("aria-checked", String(cleanPatch.transparentBackground));
+    }
+
+    if (cleanPatch.glassLight !== undefined) {
+      $("ov-glass-light")?.setAttribute("aria-checked", String(cleanPatch.glassLight === true));
     }
 
     if (cleanPatch.accentTone) {
@@ -10886,6 +10909,24 @@
   // o el heartbeat desistía, la UI seguía mostrando "En directo" con relés muertos. Este
   // sondeo reconcilia el flag contra la verdad viva que reporta el puente: sala activa + relés.
   const GOLIVE_POLL_MS = 5000;
+  let golivePollTimer = null;
+
+  function goliveShouldPoll() {
+    return IS_DESKTOP_APP && (state.view === "golive" || goliveState.streaming);
+  }
+
+  function syncGoLivePoll() {
+    if (!goliveShouldPoll()) {
+      if (golivePollTimer) {
+        clearInterval(golivePollTimer);
+        golivePollTimer = null;
+      }
+      return;
+    }
+    if (golivePollTimer) return;
+    void golivePollLiveState();
+    golivePollTimer = setInterval(() => void golivePollLiveState(), GOLIVE_POLL_MS);
+  }
   function goliveRelayFailureDetail(failure) {
     const f = failure && typeof failure === "object" ? failure : null;
     const code =
@@ -10960,6 +11001,7 @@
       return;
     }
     goliveState.streaming = roomAlive;
+    syncGoLivePoll();
     if (roomAlive) {
       if (closePending) {
         goliveSetError(
@@ -11506,6 +11548,7 @@
     try {
       const session = await goliveInvoke("tiktok_start_stream", { cookiesPath: path, config: config });
       goliveState.streaming = true;
+      syncGoLivePoll();
       goliveState.closePending = false;
       goliveState.heartbeatLost = false;
       goliveState.relayDegraded = false;
@@ -11524,6 +11567,7 @@
       if (data && String(data.kind) === "already_active") {
         // The server already streams; mirror that state instead of blocking the UI.
         goliveState.streaming = true;
+        syncGoLivePoll();
         goliveState.session = null;
       }
       throw err;
@@ -11592,6 +11636,7 @@
       // El backend conserva el registro de sala para reintentar el cierre: la UI sigue
       // en modo transmisión (Detener habilitado, Iniciar bloqueado) hasta confirmarlo.
       goliveState.streaming = true;
+      syncGoLivePoll();
       goliveState.closePending = true;
       goliveState.heartbeatLost = false;
       goliveState.relayDegraded = false;
@@ -11604,6 +11649,7 @@
       return;
     }
     goliveState.streaming = false;
+    syncGoLivePoll();
     goliveState.closePending = false;
     goliveState.heartbeatLost = false;
     goliveState.relayDegraded = false;
@@ -11860,8 +11906,7 @@
       if (pathInput) pathInput.value = goliveReadPath();
       void goliveDiagnose(pathInput ? pathInput.value : "");
       void goliveRefreshSdk();
-      void golivePollLiveState();
-      setInterval(() => void golivePollLiveState(), GOLIVE_POLL_MS);
+      syncGoLivePoll();
     }
     void goliveLoadTopics();
     if (pathInput) {

@@ -243,6 +243,10 @@ This is an additive change to the multichat surface; `MULTICHAT_PROTOCOL_VERSION
 Interactividad uses `GET`/`POST`/`DELETE /api/poll`, `POST /api/poll/close`, `GET`/`PUT /api/wheel`
 and `POST /api/wheel/spin`.
 
+Overlay appearance accepts an optional `glassLight` boolean. Absent or `false` keeps the
+current glass blur. `true` is an additive appearance field, so `MULTICHAT_PROTOCOL_VERSION`
+stays at 1.
+
 `GET /api/multichat/status` and the multichat `status` / `snapshot` messages include optional
 `stats.platforms`. Each entry is the real session counter for one platform: `live` is true only
 after that platform was live, simulated events are excluded, and `peakViewers` is `null` until the

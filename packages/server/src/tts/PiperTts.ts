@@ -29,6 +29,9 @@ import {
 export const MAX_TTS_TEXT = 600;
 const MAX_ERROR_LENGTH = 4000;
 const DEFAULT_TIMEOUT_MS = 30_000;
+/** Repeated phrases reuse a recent WAV. The speak queue limits stay in TtsQueue. */
+const TTS_WAV_CACHE_MAX_ENTRIES = 32;
+const TTS_WAV_CACHE_MAX_BYTES = 8 * 1024 * 1024;
 const VOICE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.onnx$/;
 const VOICE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // Source lives in src/tts; the bundle lives in dist. In both cases the vendor folder
@@ -296,12 +299,45 @@ const make = (options: PiperOptions) => {
   const piperDir = options.piperDir ?? process.env.AFKLIVEDESK_PIPER_DIR?.trim() ?? DEFAULT_PIPER_DIR;
   const voicesDirs =
     options.voicesDirs ??
-    (process.env.AFKLIVEDESK_VOICES_DIR?.trim() ? [process.env.AFKLIVEDESK_VOICES_DIR.trim()] : [DEFAULT_VOICES_DIR]);
+    (process.env.AFKLIVEDESK_VOICES_DIR?.trim()
+      ? [process.env.AFKLIVEDESK_VOICES_DIR.trim()]
+      : [DEFAULT_VOICES_DIR]);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const binary = join(piperDir, process.platform === "win32" ? "piper.exe" : "piper");
   const espeakData = join(piperDir, "espeak-ng-data");
 
   const available = () => existsSync(binary) && existsSync(espeakData);
+  const wavCache = new Map<string, Uint8Array>();
+  let wavCacheBytes = 0;
+
+  const wavCacheKey = (voiceId: string, text: string, lengthScale: number) =>
+    `${voiceId}\0${text}\0${Math.min(2, Math.max(0.5, lengthScale)).toFixed(3)}`;
+
+  const readCachedWav = (key: string): Uint8Array | undefined => {
+    const cached = wavCache.get(key);
+    if (!cached) return undefined;
+    wavCache.delete(key);
+    wavCache.set(key, cached);
+    return cached.slice();
+  };
+
+  const rememberWav = (key: string, wav: Uint8Array) => {
+    if (wav.byteLength > TTS_WAV_CACHE_MAX_BYTES) return;
+    const previous = wavCache.get(key);
+    if (previous) {
+      wavCache.delete(key);
+      wavCacheBytes -= previous.byteLength;
+    }
+    wavCache.set(key, wav);
+    wavCacheBytes += wav.byteLength;
+    while (wavCache.size > TTS_WAV_CACHE_MAX_ENTRIES || wavCacheBytes > TTS_WAV_CACHE_MAX_BYTES) {
+      const oldest = wavCache.keys().next().value;
+      if (oldest === undefined) break;
+      const evicted = wavCache.get(oldest);
+      wavCache.delete(oldest);
+      wavCacheBytes -= evicted?.byteLength ?? 0;
+    }
+  };
 
   const status = Effect.promise(async (): Promise<PiperStatus> => {
     const voices = (await scanVoices(voicesDirs)).map(({ id, name, language, sampleRate, quality }) => ({
@@ -349,6 +385,11 @@ const make = (options: PiperOptions) => {
         return yield* Effect.fail(ttsError("unknownVoice", `Voice "${voiceId}" was not found.`));
       }
 
+      const scale = Math.min(2, Math.max(0.5, lengthScale));
+      const cacheKey = wavCacheKey(voiceId, clean, scale);
+      const cached = readCachedWav(cacheKey);
+      if (cached) return cached;
+
       const outputPath = join(tmpdir(), `afklivedesk-tts-${randomUUID()}.wav`);
       const args = [
         "--model",
@@ -360,25 +401,17 @@ const make = (options: PiperOptions) => {
         "--espeak_data",
         espeakData,
         "--length_scale",
-        Math.min(2, Math.max(0.5, lengthScale)).toFixed(3),
+        scale.toFixed(3),
         "--quiet",
       ];
 
-      return yield* Effect.tryPromise({
+      const wav = yield* Effect.tryPromise({
         try: async (signal) => {
           try {
             const native = nativeBinaryPath();
             if (native) {
               try {
-                return await runPiperNative(
-                  binary,
-                  located,
-                  espeakData,
-                  Math.min(2, Math.max(0.5, lengthScale)),
-                  outputPath,
-                  clean,
-                  signal,
-                );
+                return await runPiperNative(binary, located, espeakData, scale, outputPath, clean, signal);
               } catch (cause) {
                 if (!(cause instanceof NativeUnavailableError)) throw cause;
               }
@@ -395,6 +428,8 @@ const make = (options: PiperOptions) => {
           orElse: () => Effect.fail(ttsError("timeout", "Piper took too long to generate the audio.")),
         }),
       );
+      rememberWav(cacheKey, wav);
+      return wav;
     });
 
   return { status, synthesize };

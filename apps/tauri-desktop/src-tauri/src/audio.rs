@@ -31,7 +31,7 @@ use rodio::buffer::SamplesBuffer;
 use rodio::cpal::traits::HostTrait;
 use rodio::{Decoder, DeviceTrait, Player, Source};
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
+use tauri::{AppHandle, Emitter, Manager};
 
 /// A decoded sound is kept fully in memory; 25 MB is far above any alert clip and
 /// bounds what a page can make the native process fetch.
@@ -53,7 +53,7 @@ const DEFAULT_DEVICE_ID: &str = "default";
 /// Name of the settings file inside the app config dir that remembers the output device.
 const DEVICE_SETTINGS_FILE: &str = "audio-device.json";
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerStatus {
     pub playing: bool,
@@ -135,10 +135,12 @@ enum AudioCommand {
 /// Handle to the native playback worker. Cheap to clone through Tauri state. Commands
 /// are sent over a channel so no caller blocks the UI thread; `audio_play` additionally
 /// waits (off-thread) for the worker's per-track answer. `status` is a snapshot the
-/// worker refreshes, so polling it from the UI never touches the audio thread.
+/// worker refreshes. The UI listens for `audio:status` when that snapshot changes,
+/// so the hidden player does not have to poll the worker once a second.
 pub struct NativeAudio {
     tx: Mutex<Sender<AudioCommand>>,
     status: Arc<Mutex<PlayerStatus>>,
+    app: Arc<Mutex<Option<AppHandle>>>,
 }
 
 impl NativeAudio {
@@ -146,13 +148,23 @@ impl NativeAudio {
         let (tx, rx) = mpsc::channel();
         let status = Arc::new(Mutex::new(PlayerStatus::idle(1.0, "abriendo salida", None)));
         let worker_status = Arc::clone(&status);
+        let app = Arc::new(Mutex::new(None));
+        let worker_app = Arc::clone(&app);
         std::thread::Builder::new()
             .name("afklivedesk-native-audio".to_string())
-            .spawn(move || worker(rx, port, worker_status))
+            .spawn(move || worker(rx, port, worker_status, worker_app))
             .expect("could not start the native audio thread");
         Self {
             tx: Mutex::new(tx),
             status,
+            app,
+        }
+    }
+
+    /// Lets the worker emit `audio:status` once the Tauri app handle exists.
+    pub fn attach_app(&self, app: AppHandle) {
+        if let Ok(mut slot) = self.app.lock() {
+            *slot = Some(app);
         }
     }
 
@@ -261,7 +273,12 @@ impl Engine {
     }
 }
 
-fn worker(rx: Receiver<AudioCommand>, port: u16, status: Arc<Mutex<PlayerStatus>>) {
+fn worker(
+    rx: Receiver<AudioCommand>,
+    port: u16,
+    status: Arc<Mutex<PlayerStatus>>,
+    app: Arc<Mutex<Option<AppHandle>>>,
+) {
     let mut master_volume = 1.0_f64;
     let mut last_error: Option<String> = None;
     // The output the user picked. Kept so a retry after a disconnect reopens the same
@@ -385,7 +402,7 @@ fn worker(rx: Receiver<AudioCommand>, port: u16, status: Arc<Mutex<PlayerStatus>
             }
         }
 
-        publish_status(&status, engine.as_ref(), master_volume, &last_error);
+        publish_status(&status, &app, engine.as_ref(), master_volume, &last_error);
     }
 }
 
@@ -433,6 +450,7 @@ fn play_test_tone(engine: &mut Option<Engine>, master_volume: f64) -> Result<(),
 
 fn publish_status(
     slot: &Arc<Mutex<PlayerStatus>>,
+    app: &Arc<Mutex<Option<AppHandle>>>,
     engine: Option<&Engine>,
     master_volume: f64,
     last_error: &Option<String>,
@@ -448,8 +466,19 @@ fn publish_status(
         },
         None => PlayerStatus::idle(master_volume, "sin salida", last_error.clone()),
     };
-    if let Ok(mut slot) = slot.lock() {
-        *slot = next;
+    let changed = if let Ok(mut slot) = slot.lock() {
+        let changed = *slot != next;
+        *slot = next.clone();
+        changed
+    } else {
+        false
+    };
+    if !changed {
+        return;
+    }
+    let handle = app.lock().ok().and_then(|slot| slot.clone());
+    if let Some(handle) = handle {
+        let _ = handle.emit("audio:status", next);
     }
 }
 

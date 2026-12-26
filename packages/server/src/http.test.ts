@@ -1233,6 +1233,11 @@ describe("static files and client bundle", () => {
         expect(identity.headers.etag).toBeTruthy();
         expect(identity.headers["last-modified"]).toBeTruthy();
         expect(identity.body.equals(Buffer.from(expected, "utf8"))).toBe(true);
+
+        const brotliAgain = await rawBytes(base.port, path, { "accept-encoding": "br, gzip" });
+        expect(brotliAgain.headers["content-encoding"]).toBe("br");
+        expect(brotliAgain.headers.etag).toBe(brotli.headers.etag);
+        expect(brotliAgain.body.equals(brotli.body)).toBe(true);
       }
     });
   });
