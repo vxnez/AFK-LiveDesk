@@ -13,6 +13,7 @@
     &tiktokTitle= &instagramTitle= &kickTitle= &youtubeTitle= &twitchTitle= &discordTitle=
     &position=bottom-left  top-left, top-center, top-right, middle-left, center,
                        middle-right, bottom-left, bottom-center, bottom-right
+    &layout=vertical   1080×1920 canvas; also accepts portrait. horizontal keeps 1920×1080
     &demo=1          sample networks when nothing is configured
     &token=…         if the server requires one
 -->
@@ -32,20 +33,26 @@
         overflow: visible;
       }
       #stage {
+        /* Landscape keeps the original 28 px inset. Portrait safe zones replace it
+           when they are larger: 104 px top and 148 px bottom on TikTok LIVE. */
         --social-inset: calc(28px * var(--ov-density));
+        --social-top: max(var(--social-inset), var(--safe-top));
+        --social-right: max(var(--social-inset), var(--safe-right));
+        --social-bottom: max(var(--social-inset), var(--safe-bottom));
+        --social-left: max(var(--social-inset), var(--safe-left));
         position: fixed;
-        left: var(--social-inset);
-        bottom: var(--social-inset);
+        left: var(--social-left);
+        bottom: var(--social-bottom);
         z-index: 1;
         box-sizing: border-box;
         width: max-content;
-        max-width: min(420px, var(--ov-max-width));
-        max-height: var(--ov-max-height);
+        max-width: min(420px, var(--ov-max-width), calc(100vw - var(--social-left) - var(--social-right)));
+        max-height: min(var(--ov-max-height, 100vh), calc(100vh - var(--social-top) - var(--social-bottom)));
       }
       #stage[data-position="top-left"],
       #stage[data-position="top-center"],
       #stage[data-position="top-right"] {
-        top: var(--social-inset);
+        top: var(--social-top);
         bottom: auto;
       }
       #stage[data-position="middle-left"],
@@ -58,7 +65,7 @@
       #stage[data-position="middle-right"],
       #stage[data-position="bottom-right"] {
         left: auto;
-        right: var(--social-inset);
+        right: var(--social-right);
       }
       #stage[data-position="top-center"],
       #stage[data-position="center"],
@@ -262,6 +269,10 @@
       } from "/overlays/overlays-fx.js";
 
       const params = new URLSearchParams(location.search);
+      // Optional layout override: ?layout=vertical|horizontal (auto-detects otherwise).
+      const layout = params.get("layout");
+      if (layout === "vertical" || layout === "portrait") document.documentElement.classList.add("is-portrait");
+      else if (layout === "horizontal" || layout === "landscape") document.documentElement.classList.add("is-landscape");
       const appearance = parseOverlayAppearanceFromUrl(params);
       applyOverlayAppearance(document.documentElement, appearance);
       document.documentElement.dataset.ovTransparent = appearance.transparentBackground ? "true" : "false";

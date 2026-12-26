@@ -115,7 +115,9 @@ finishing your own room; it never uses third-party signing services.
 
 **ffmpeg resolution.** The app checks the bundled `ffmpeg.exe` next to the executable first, then
 `AFKLIVEDESK_FFMPEG_PATH`, PATH and common installs (WinGet, Scoop, Chocolatey, Kdenlive, Stremio). Each candidate
-must be a PE/x64 binary that answers `-version`. If `%LOCALAPPDATA%\AFK LiveDesk\ffmpeg.exe` is invalid, it is moved
+must be a PE/x64 binary that answers `-version`. The bundled build is a Windows x86_64 copy-only binary for the
+existing relay command (`-c copy`, FLV, RTMP and RTMPS). Packaging copies that same file over `vendor/ffmpeg.exe`
+after the vendor assets are restored, so the relay still finds it. If `%LOCALAPPDATA%\AFK LiveDesk\ffmpeg.exe` is invalid, it is moved
 to `%LOCALAPPDATA%\AFK LiveDesk\quarantine\` (never deleted) and the search continues. The Go LIVE diagnostics show
 the sanitized path and state, with a one-click copy of an `AFKLIVEDESK_FFMPEG_PATH` example; set the variable to the
 full `ffmpeg.exe` path and restart the app if no valid build is found automatically.

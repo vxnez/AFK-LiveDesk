@@ -757,6 +757,10 @@ mod tests {
         assert!(!loaded.filters.chat);
         assert!(loaded.filters.platforms);
         assert!(loaded.filters.likes);
+        assert!(!loaded.compact);
+        assert!(loaded.hidden_network.is_empty());
+        assert!(!loaded.pin_last_gift);
+        assert!(!loaded.show_goal);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -770,5 +774,9 @@ mod tests {
         assert!(body.contains("\"customCss\""));
         assert!(body.contains("\"customJs\""));
         assert!(body.contains("\"filters\""));
+        assert!(body.contains("\"compact\""));
+        assert!(body.contains("\"hiddenNetwork\""));
+        assert!(body.contains("\"pinLastGift\""));
+        assert!(body.contains("\"showGoal\""));
     }
 }

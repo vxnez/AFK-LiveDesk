@@ -250,6 +250,74 @@
         display: none;
       }
 
+      .hud-goal {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        padding: 6px 10px;
+        background: var(--faint);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-sm);
+      }
+
+      .hud-goal[hidden] {
+        display: none;
+      }
+
+      .hud-goal-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        min-width: 0;
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .hud-goal-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--muted);
+      }
+
+      .hud-goal-count {
+        flex: none;
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .hud-goal-track {
+        height: 6px;
+        border-radius: 999px;
+        background: var(--line);
+        overflow: hidden;
+      }
+
+      .hud-goal-fill {
+        height: 100%;
+        width: 0;
+        background: var(--accent);
+      }
+
+      html.hud-compact .hud-feed,
+      html.hud-compact .feed-jump,
+      html.hud-compact .hud-custom {
+        display: none;
+      }
+
+      html.hud-compact .hud-content {
+        grid-template-rows: none;
+        grid-auto-rows: auto;
+        align-content: start;
+      }
+
+      html.hud-compact .hud-viewer-bar {
+        align-self: start;
+        height: auto;
+      }
+
       .session-chip {
         display: inline-flex;
         align-items: center;
@@ -868,6 +936,16 @@
 
         <div class="hud-session" id="sessionBar" hidden aria-label="Resumen de la sesión"></div>
 
+        <div class="hud-goal" id="goalBar" hidden aria-label="Objetivo en vivo">
+          <div class="hud-goal-head">
+            <span class="hud-goal-label" id="goalLabel">Objetivo</span>
+            <span class="hud-goal-count" id="goalCount">0 / 0</span>
+          </div>
+          <div class="hud-goal-track" aria-hidden="true">
+            <div class="hud-goal-fill" id="goalFill"></div>
+          </div>
+        </div>
+
         <!-- Zone 2: micro event strip; hidden while there are no recent events -->
         <div class="hud-event-strip" id="eventStrip" hidden aria-label="Eventos recientes"></div>
 
@@ -988,6 +1066,7 @@
         likeSeen: { tiktok: false, twitch: false, kick: false, youtube: false },
         // Real per-platform connection flags, fed by the hub status pushed over the socket.
         connected: { tiktok: false, twitch: false, kick: false, youtube: false },
+        stats: null,
         feed: [],
         maxFeedItems: 80,
         ws: null,
@@ -1025,6 +1104,10 @@
       const viewerBar = $("viewerBar");
       const eventStrip = $("eventStrip");
       const customHost = $("hudCustom");
+      const goalBar = $("goalBar");
+      const goalLabel = $("goalLabel");
+      const goalCount = $("goalCount");
+      const goalFill = $("goalFill");
 
       // ---- Platform config ----
       const PLATFORM_LABEL = { tiktok: "TikTok", twitch: "Twitch", kick: "Kick", youtube: "YouTube" };
@@ -1204,12 +1287,19 @@
             state.likeSeen[platform] = false;
           }
         }
+        if (payload.stats) state.stats = payload.stats;
         updateViewerBar();
+        renderGoal();
         return changed;
       }
 
       function connectedPlatforms() {
         return PLATFORM_ORDER.filter((platform) => state.connected[platform]);
+      }
+
+      function visiblePlatforms() {
+        const hidden = hiddenNetwork();
+        return connectedPlatforms().filter((platform) => platform !== hidden);
       }
 
       function headerFilters() {
@@ -1286,18 +1376,19 @@
 
       function updateViewerBar() {
         const shown = headerFilters();
-        const active = connectedPlatforms();
-        state.viewers.total = active.reduce((sum, p) => sum + (state.viewers[p] || 0), 0);
+        const connected = connectedPlatforms();
+        const active = visiblePlatforms();
+        state.viewers.total = connected.reduce((sum, p) => sum + (state.viewers[p] || 0), 0);
         const likeActive = likePlatforms();
         // One combined total. Platform chips never repeat the like count.
         state.likes.total = likeActive.reduce((sum, p) => sum + (state.likes[p] || 0), 0);
         const showLikes = shown.likes && likeActive.length > 0;
-        const showPlatforms = shown.platforms || shown.viewers;
-        const nextKey = `${active.join(",")}|${shown.platforms ? 1 : 0}${shown.viewers ? 1 : 0}${showLikes ? 1 : 0}`;
+        const showPlatforms = (shown.platforms || shown.viewers) && active.length > 0;
+        const nextKey = `${connected.join(",")}|${active.join(",")}|${shown.platforms ? 1 : 0}${shown.viewers ? 1 : 0}${showLikes ? 1 : 0}`;
 
         if (nextKey !== headerKey) {
           headerKey = nextKey;
-          if (active.length === 0) {
+          if (connected.length === 0) {
             const idle = document.createElement("div");
             idle.className = "viewer-idle";
             const dot = document.createElement("span");
@@ -1326,7 +1417,7 @@
           viewerBar.replaceChildren(...chips);
         }
 
-        if (active.length === 0) return;
+        if (connected.length === 0) return;
         setChipCount(viewerBar.querySelector("#viewerTotal"), state.viewers.total);
         setChipCount(viewerBar.querySelector("#likeTotal"), state.likes.total);
         if (shown.viewers) {
@@ -1348,6 +1439,7 @@
         if (!state.connected[platform]) return;
         state.viewers[platform] = Number(count) || 0;
         scheduleViewerBar();
+        renderGoal();
       }
 
       function handleLikeUpdate(event) {
@@ -1360,6 +1452,7 @@
         state.likes[platform] = Number.isFinite(total) && total >= 0 ? total : (state.likes[platform] || 0) + batch;
         state.likeSeen[platform] = true;
         scheduleViewerBar();
+        renderGoal();
       }
 
       let headerFrame = 0;
@@ -1432,17 +1525,29 @@
         }
       }
 
+      function lastGiftIndex() {
+        for (let i = stripEntries.length - 1; i >= 0; i--) {
+          if (stripEntries[i].kind === "gift") return i;
+        }
+        return -1;
+      }
+
       function pruneStrip() {
         const now = Date.now();
+        const pinned = pinLastGift() ? lastGiftIndex() : -1;
         let changed = false;
         for (let i = stripEntries.length - 1; i >= 0; i--) {
+          if (i === pinned) continue;
           if (now - stripEntries[i].at > STRIP_TTL_MS) {
             stripEntries.splice(i, 1);
             changed = true;
           }
         }
         while (stripEntries.length > STRIP_MAX_ITEMS) {
-          stripEntries.shift();
+          const pinnedNow = pinLastGift() ? lastGiftIndex() : -1;
+          const drop = stripEntries.findIndex((_, index) => index !== pinnedNow);
+          if (drop < 0) break;
+          stripEntries.splice(drop, 1);
           changed = true;
         }
         if (changed || eventStrip.childElementCount !== stripEntries.length) renderStrip();
@@ -1918,6 +2023,84 @@
         return state.filters ?? DEFAULT_FILTERS;
       }
 
+      const HUD_NETWORKS = ["tiktok", "twitch", "kick", "youtube"];
+      const GOAL_LABELS = {
+        likes: "Likes",
+        diamonds: "Coins",
+        follows: "Follows",
+        shares: "Shares",
+        viewers: "Viewers",
+      };
+
+      function extrasFromUrl() {
+        return {
+          compact: params.get("compact") === "1",
+          hiddenNetwork: HUD_NETWORKS.includes(params.get("hide") || "") ? params.get("hide") : "",
+          pinLastGift: params.get("pinGift") === "1",
+          showGoal: params.get("showGoal") === "1" || params.get("goal") === "1",
+        };
+      }
+
+      function hudExtras() {
+        const url = extrasFromUrl();
+        const config = state.config || {};
+        return {
+          compact: url.compact || config.compact === true,
+          hiddenNetwork: url.hiddenNetwork || (HUD_NETWORKS.includes(config.hiddenNetwork) ? config.hiddenNetwork : ""),
+          pinLastGift: url.pinLastGift || config.pinLastGift === true,
+          showGoal: url.showGoal || config.showGoal === true,
+        };
+      }
+
+      function hiddenNetwork() {
+        return hudExtras().hiddenNetwork;
+      }
+
+      function pinLastGift() {
+        return hudExtras().pinLastGift;
+      }
+
+      function readGoalParams() {
+        let saved = {};
+        try {
+          saved = JSON.parse(localStorage.getItem("multichat.overlayParams") || "{}") || {};
+        } catch {
+          saved = {};
+        }
+        const goal = saved.goal && typeof saved.goal === "object" ? saved.goal : {};
+        const metric = Object.hasOwn(GOAL_LABELS, goal.metric) ? goal.metric : "likes";
+        const target = Math.max(1, Number(goal.target) || 10000);
+        const label = typeof goal.label === "string" && goal.label.trim() ? goal.label.trim() : GOAL_LABELS[metric];
+        return { metric, target, label };
+      }
+
+      function goalValue(metric) {
+        if (metric === "likes") return Number(state.likes.total) || 0;
+        if (metric === "viewers") return Number(state.viewers.total) || 0;
+        const platforms = Array.isArray(state.stats?.platforms) ? state.stats.platforms : [];
+        const field = metric === "diamonds" ? "coins" : metric;
+        return platforms.reduce((sum, row) => sum + (Number(row?.[field]) || 0), 0);
+      }
+
+      function renderGoal() {
+        if (!goalBar) return;
+        if (!hudExtras().showGoal) {
+          goalBar.hidden = true;
+          return;
+        }
+        const goal = readGoalParams();
+        const value = goalValue(goal.metric);
+        const pct = Math.max(0, Math.min(100, (value / goal.target) * 100));
+        goalBar.hidden = false;
+        if (goalLabel && goalLabel.textContent !== goal.label) goalLabel.textContent = goal.label;
+        const countText = `${value.toLocaleString()} / ${goal.target.toLocaleString()}`;
+        if (goalCount && goalCount.textContent !== countText) goalCount.textContent = countText;
+        if (goalFill) {
+          const width = `${pct}%`;
+          if (goalFill.style.width !== width) goalFill.style.width = width;
+        }
+      }
+
       function eventAllowed(type) {
         if (hudHelpers.feedAllowed) {
           try {
@@ -2034,6 +2217,10 @@
         state.config = config;
         state.filters = { ...DEFAULT_FILTERS, ...(config?.filters ?? {}) };
 
+        const extras = hudExtras();
+        document.documentElement.classList.toggle("hud-compact", extras.compact);
+        headerKey = "";
+
         const opacity = Number(config?.opacity);
         if (Number.isFinite(opacity)) {
           document.documentElement.style.setProperty("--hud-opacity", String(opacity));
@@ -2048,6 +2235,8 @@
         }
         updateViewerBar();
         renderSession();
+        renderGoal();
+        pruneStrip();
 
         applyCustomCss(config?.customCss ?? "");
         applyCustomHtml(config?.customHtml ?? "");
@@ -2133,6 +2322,7 @@
               handleViewerUpdate(event);
               handleLikeUpdate(event);
               pushFeedEvent(event);
+              if (event.type === "gift" || event.type === "follow" || event.type === "share") renderGoal();
             }
           }
         });
@@ -2395,6 +2585,7 @@
       }
 
       connectWS();
+      applyHudConfig(state.config);
       updateViewerBar();
 
       // ---- Teardown ----

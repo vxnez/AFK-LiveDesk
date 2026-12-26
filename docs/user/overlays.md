@@ -253,11 +253,12 @@ Shows one configured social network, then hides it until the next interval. The 
 | `tiktok`, `instagram`, `kick`, `youtube`, `twitch`, `discord` | empty | Handle shown for that network |
 | `tiktokTitle`, `instagramTitle`, `kickTitle`, `youtubeTitle`, `twitchTitle`, `discordTitle` | network name | Title above the handle |
 | `position` | `bottom-left` | One of the nine screen quadrants: `top-left`, `top-center`, `top-right`, `middle-left`, `center`, `middle-right`, `bottom-left`, `bottom-center`, `bottom-right`. The Tamaño panel shows this 3×3 picker for Redes sociales |
+| `layout` | auto | `vertical` or `portrait` uses the 1080×1920 TikTok safe area (`--safe-bottom` 148 px). `horizontal` or `landscape` keeps 1920×1080. Without this parameter the canvas orientation decides |
 | `demo` | off | `1` shows sample networks when none are configured |
 
 The interval is saved with the other overlay options in this browser and written into the overlay URL when it differs from the default. A save that stored the interval in minutes is converted back to seconds.
 
-Example: `/overlays/social.html?interval=45&hold=8&position=top-right&instagram=afklivedesk&instagramTitle=Sígueme&discord=afk-livedesk`
+Example: `/overlays/social.html?interval=45&hold=8&position=top-right&layout=vertical&instagram=afklivedesk&instagramTitle=Sígueme&discord=afk-livedesk`
 
 ## Actions player: `/overlays/actions.html`
 
@@ -332,6 +333,10 @@ You configure it from the dashboard, in the sidebar section **HUD Flotante** (ca
   chat messages, gifts, follows, subscriptions, shares and special events. Likes come from TikTok today.
   If another connected network starts sending likes, those likes join the same total. Like bursts
   update that one header total and stay out of the chat feed.
+- **Optional extras, off by default:** **Solo contadores** hides the chat feed and keeps the counters.
+  **Ocultar una red** removes one network chip; the combined likes total stays. **Fijar el último regalo**
+  keeps that gift on the strip after the other events expire. **Mostrar el objetivo** shows the live
+  goal from the overlay options. An older `hud-config.json` without these fields keeps the previous HUD.
 - **Custom HTML, CSS and JavaScript:** three editors for the HUD's structure, styles and logic. The custom HTML is
   injected into the HUD, the custom CSS is added as a stylesheet, and the custom JavaScript runs isolated, so a
   mistake can't break the live connection or the viewer counters. The code can use `window.hudApi` (`config`,

@@ -3814,6 +3814,13 @@ input[type="range"].appearance-range::-moz-range-thumb {
   gap: 6px;
   align-content: start;
 }
+.hud-hide-network {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+}
+.hud-hide-network select {
+  min-width: 120px;
+}
 .hud-studio label.check {
   min-height: 32px;
   padding: 5px 8px;

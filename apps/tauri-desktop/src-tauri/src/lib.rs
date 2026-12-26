@@ -145,6 +145,18 @@ pub struct HudSettings {
     /// Last used position preset (for UI).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub position_preset: Option<HudPositionPreset>,
+    /// Counters-only panel. Missing in older configs, so it stays off.
+    #[serde(default)]
+    pub compact: bool,
+    /// One network hidden from the header. Empty shows every connected network.
+    #[serde(default)]
+    pub hidden_network: String,
+    /// Keep the last gift on the micro-strip. Missing in older configs, so it stays off.
+    #[serde(default)]
+    pub pin_last_gift: bool,
+    /// Show the live overlay goal. Missing in older configs, so it stays off.
+    #[serde(default)]
+    pub show_goal: bool,
 }
 
 impl Default for HudSettings {
@@ -164,6 +176,10 @@ impl Default for HudSettings {
             custom_css: String::new(),
             custom_js: String::new(),
             position_preset: None,
+            compact: false,
+            hidden_network: String::new(),
+            pin_last_gift: false,
+            show_goal: false,
         }
     }
 }
