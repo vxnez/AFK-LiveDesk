@@ -351,7 +351,7 @@ export type PlatformStatus = typeof PlatformStatus.Type;
 export const OverlayBaseTheme = Schema.Literals(["light", "dark", "auto"]);
 export type OverlayBaseTheme = typeof OverlayBaseTheme.Type;
 
-export const OverlayKey = Schema.Literals(["chat", "alerts", "goal", "leaderboard", "poll", "wheel"]);
+export const OverlayKey = Schema.Literals(["chat", "alerts", "goal", "leaderboard", "poll", "wheel", "social"]);
 export type OverlayKey = typeof OverlayKey.Type;
 
 
@@ -412,6 +412,7 @@ export const OverlayAppearanceProfiles = Schema.Struct({
   leaderboard: Schema.optionalKey(OverlayAppearance),
   poll: Schema.optionalKey(OverlayAppearance),
   wheel: Schema.optionalKey(OverlayAppearance),
+  social: Schema.optionalKey(OverlayAppearance),
 });
 export type OverlayAppearanceProfiles = typeof OverlayAppearanceProfiles.Type;
 

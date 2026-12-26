@@ -58,7 +58,23 @@
     maxHeight: null,
   };
 
-  const OVERLAY_APPEARANCE_KEYS = ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"];
+  const OVERLAY_APPEARANCE_KEYS = ["chat", "alerts", "goal", "leaderboard", "poll", "wheel", "social"];
+  const SOCIAL_POSITIONS = [
+    "top-left",
+    "top-center",
+    "top-right",
+    "middle-left",
+    "center",
+    "middle-right",
+    "bottom-left",
+    "bottom-center",
+    "bottom-right",
+  ];
+  const SOCIAL_POSITION_DEFAULT = "bottom-left";
+
+  function socialPosition(value) {
+    return SOCIAL_POSITIONS.includes(value) ? value : SOCIAL_POSITION_DEFAULT;
+  }
 
   function hydrateOverlayProfiles(legacyAppearance, savedProfiles) {
     const legacy = { ...DEFAULT_OVERLAY_APPEARANCE, ...sanitizeOverlayAppearancePatch(legacyAppearance) };
@@ -6101,6 +6117,30 @@
         { key: "label", label: "Etiqueta", kind: "text", def: "", max: 60, placeholder: "Ruleta" },
       ],
     },
+    {
+      id: "social",
+      label: "Redes sociales",
+      description:
+        "Muestra cada red un momento y la oculta. El intervalo entre apariciones se mide en segundos.",
+      path: "/overlays/social.html",
+      needsUsername: false,
+      fields: [
+        { key: "interval", label: "Intervalo (s)", kind: "number", def: 30, min: 3, max: 600 },
+        { key: "hold", label: "Visible (s)", kind: "number", def: 6, min: 2, max: 30 },
+        { key: "tiktok", label: "TikTok", kind: "text", def: "", max: 80, placeholder: "@usuario" },
+        { key: "tiktokTitle", label: "Título TikTok", kind: "text", def: "", max: 40, placeholder: "TikTok" },
+        { key: "instagram", label: "Instagram", kind: "text", def: "", max: 80, placeholder: "@usuario" },
+        { key: "instagramTitle", label: "Título Instagram", kind: "text", def: "", max: 40, placeholder: "Instagram" },
+        { key: "kick", label: "Kick", kind: "text", def: "", max: 80, placeholder: "canal" },
+        { key: "kickTitle", label: "Título Kick", kind: "text", def: "", max: 40, placeholder: "Kick" },
+        { key: "youtube", label: "YouTube", kind: "text", def: "", max: 120, placeholder: "@canal o URL" },
+        { key: "youtubeTitle", label: "Título YouTube", kind: "text", def: "", max: 40, placeholder: "YouTube" },
+        { key: "twitch", label: "Twitch", kind: "text", def: "", max: 80, placeholder: "canal" },
+        { key: "twitchTitle", label: "Título Twitch", kind: "text", def: "", max: 40, placeholder: "Twitch" },
+        { key: "discord", label: "Discord", kind: "text", def: "", max: 80, placeholder: "discord.gg/…" },
+        { key: "discordTitle", label: "Título Discord", kind: "text", def: "", max: 40, placeholder: "Discord" },
+      ],
+    },
   ];
   // Test events now use the multichat simulator (POST /api/multichat/simulate, live pipeline):
   // no open TikTok session required, and every event runs unified rules, sounds/TTS,
@@ -6191,22 +6231,42 @@
     }
     const params = {};
     for (const def of OBS_OVERLAY_DEFS) {
-      const entry = saved[def.id] ?? {};
+      const entry = def.id === "social" ? migrateSocialParams(saved[def.id] ?? {}) : (saved[def.id] ?? {});
       params[def.id] = {};
       for (const field of def.fields) {
         const raw = entry[field.key];
         params[def.id][field.key] =
           raw === undefined || raw === null ? field.def : coerceOverlayField(field, raw, true);
       }
+      if (def.id === "social") params.social.position = socialPosition(entry.position);
     }
     return params;
+  }
+
+  // A short-lived save stored the social interval in minutes. The overlay uses seconds.
+  function migrateSocialParams(entry) {
+    const next = { ...entry };
+    if (next.intervalUnit === "min") {
+      const minutes = Number(next.interval);
+      if (Number.isFinite(minutes)) {
+        next.interval = Math.max(3, Math.min(600, Math.round(minutes * 60)));
+      }
+    }
+    delete next.intervalUnit;
+    return next;
   }
 
   let overlayParams = loadOverlayParams();
 
   function saveOverlayParams() {
     try {
-      localStorage.setItem(OVERLAY_PARAMS_KEY, JSON.stringify(overlayParams));
+      localStorage.setItem(
+        OVERLAY_PARAMS_KEY,
+        JSON.stringify({
+          ...overlayParams,
+          social: { ...overlayParams.social },
+        }),
+      );
     } catch {
       /* storage is a convenience only */
     }
@@ -6223,6 +6283,10 @@
       if (!field.always && value === field.def) continue;
       params.set(field.key, field.kind === "switch" ? (value ? "1" : "0") : String(value));
     }
+    if (id === "social") {
+      const position = socialPosition(overlayParams.social?.position);
+      if (position !== SOCIAL_POSITION_DEFAULT) params.set("position", position);
+    }
     // OBS URL stays canonical: appearance is hydrated live, never encoded in the query.
     return params.toString();
   }
@@ -6235,10 +6299,28 @@
 
   // The preview shows realistic demo data when there is no real poll or wheel yet.
   // Copy/open links keep using overlayUrl(), so OBS never receives ?demo=1.
+  function socialOverlayHasNetworks() {
+    const settings = state.settings || {};
+    const params = overlayParams.social || {};
+    return Boolean(
+      String(params.instagram || "").trim() ||
+        String(params.discord || "").trim() ||
+        String(params.tiktok || "").trim() ||
+        String(params.twitch || "").trim() ||
+        String(params.kick || "").trim() ||
+        String(params.youtube || "").trim() ||
+        String(settings.tiktok?.username || "").trim() ||
+        String(settings.twitch?.channel || "").trim() ||
+        String(settings.kick?.channel || "").trim() ||
+        String(settings.youtube?.source || "").trim(),
+    );
+  }
+
   function overlayPreviewUrl(id) {
     const url = new URL(overlayUrl(id));
     if (id === "poll" && pollLive === null) url.searchParams.set("demo", "1");
     if (id === "wheel" && wheelRows.length === 0) url.searchParams.set("demo", "1");
+    if (id === "social" && !socialOverlayHasNetworks()) url.searchParams.set("demo", "1");
     return url.toString();
   }
 
@@ -6399,8 +6481,38 @@
   }
 
   // ---------- Overlay Appearance (global parametric theme) ----------
+  function renderSocialPositionControls() {
+    const section = $("ov-social-position");
+    if (!section) return;
+    const socialSelected = (state.overlaySelectedAppearance || state.obsPreviewOverlay) === "social";
+    section.hidden = !socialSelected;
+    if (!socialSelected) return;
+    const current = socialPosition(overlayParams.social?.position);
+    section.querySelectorAll("[data-social-position]").forEach((button) => {
+      const active = button.dataset.socialPosition === current;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-checked", String(active));
+    });
+  }
+
+  function bindSocialPositionControls() {
+    const section = $("ov-social-position");
+    if (!section || section.dataset.bound === "1") return;
+    section.dataset.bound = "1";
+    section.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-social-position]");
+      if (!button || !section.contains(button)) return;
+      overlayParams.social.position = socialPosition(button.dataset.socialPosition);
+      saveOverlayParams();
+      renderSocialPositionControls();
+      scheduleOverlaySync();
+    });
+  }
+
   function renderOverlayAppearanceControls() {
     const appearance = state.overlayAppearance;
+    bindSocialPositionControls();
+    renderSocialPositionControls();
 
     // Range inputs with value displays + paired numeric (stepper) inputs. Listeners are bound
     // once (the dashboard cards are static markup); each render only syncs values.

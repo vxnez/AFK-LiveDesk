@@ -1,0 +1,449 @@
+<!doctype html>
+<!--
+  Social networks overlay for OBS.
+    http://localhost:8080/overlays/social.html
+  Shows one configured network, then hides until the next interval.
+  Overlay options can set each handle and title. Empty TikTok, Twitch,
+  Kick and YouTube handles fall back to the saved account settings.
+  Options:
+    &interval=30     seconds between appearances, 3-600 (default 30)
+    &intervalUnit=min  optional marker for a short-lived URL that stored minutes
+    &hold=6          seconds each network stays on screen, 2-30 (default 6)
+    &tiktok= &instagram= &kick= &youtube= &twitch= &discord=
+    &tiktokTitle= &instagramTitle= &kickTitle= &youtubeTitle= &twitchTitle= &discordTitle=
+    &position=bottom-left  top-left, top-center, top-right, middle-left, center,
+                       middle-right, bottom-left, bottom-center, bottom-right
+    &demo=1          sample networks when nothing is configured
+    &token=…         if the server requires one
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <title>AFK LiveDesk · redes sociales</title>
+    <link rel="stylesheet" href="/overlays/overlays-theme.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--ov-root-bg);
+        font-family: var(--font-ui);
+        overflow: visible;
+      }
+      #stage {
+        --social-inset: calc(28px * var(--ov-density));
+        position: fixed;
+        left: var(--social-inset);
+        bottom: var(--social-inset);
+        z-index: 1;
+        box-sizing: border-box;
+        width: max-content;
+        max-width: min(420px, var(--ov-max-width));
+        max-height: var(--ov-max-height);
+      }
+      #stage[data-position="top-left"],
+      #stage[data-position="top-center"],
+      #stage[data-position="top-right"] {
+        top: var(--social-inset);
+        bottom: auto;
+      }
+      #stage[data-position="middle-left"],
+      #stage[data-position="center"],
+      #stage[data-position="middle-right"] {
+        top: 50%;
+        bottom: auto;
+      }
+      #stage[data-position="top-right"],
+      #stage[data-position="middle-right"],
+      #stage[data-position="bottom-right"] {
+        left: auto;
+        right: var(--social-inset);
+      }
+      #stage[data-position="top-center"],
+      #stage[data-position="center"],
+      #stage[data-position="bottom-center"] {
+        left: 50%;
+        right: auto;
+      }
+      #stage[data-position="top-center"],
+      #stage[data-position="bottom-center"] {
+        transform: translateX(-50%);
+      }
+      #stage[data-position="middle-left"],
+      #stage[data-position="middle-right"] {
+        transform: translateY(-50%);
+      }
+      #stage[data-position="center"] {
+        transform: translate(-50%, -50%);
+      }
+      .social {
+        box-sizing: border-box;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: calc(10px * var(--ov-density));
+        min-width: min(280px, 100%);
+        max-width: min(420px, var(--ov-max-width));
+        padding: calc(12px * var(--ov-density)) calc(16px * var(--ov-density));
+        border: 1px solid var(--studio-border);
+        border-radius: var(--ov-border-radius);
+        background: var(--studio-surface);
+        color: var(--studio-text);
+        box-shadow: var(--glass-shadow);
+        -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+        backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+        text-shadow: var(--glass-text-shadow);
+        opacity: 0;
+        transform: translateY(18px) scale(0.86);
+        pointer-events: none;
+        overflow: hidden;
+        transform-origin: 18% 100%;
+      }
+      #stage[data-position="top-left"] .social,
+      #stage[data-position="middle-left"] .social {
+        transform-origin: 0% 50%;
+      }
+      #stage[data-position="top-center"] .social,
+      #stage[data-position="center"] .social,
+      #stage[data-position="bottom-center"] .social {
+        transform-origin: 50% 50%;
+      }
+      #stage[data-position="top-right"] .social,
+      #stage[data-position="middle-right"] .social {
+        transform-origin: 100% 50%;
+      }
+      #stage[data-position="bottom-right"] .social {
+        transform-origin: 82% 100%;
+      }
+      .social[hidden] {
+        display: none;
+      }
+      .social.is-in {
+        animation: tl-social-in 0.78s var(--ease-spring) both;
+      }
+      .social.is-out {
+        overflow: visible;
+        animation: tl-social-out 0.62s var(--ease-soft) both;
+      }
+      .social.is-out::after {
+        content: "";
+        position: absolute;
+        inset: -22%;
+        border-radius: inherit;
+        border: 3px solid color-mix(in srgb, var(--social-color, #ffffff) 88%, white);
+        box-shadow:
+          0 0 18px color-mix(in srgb, var(--social-color, #ffffff) 90%, transparent),
+          0 0 42px color-mix(in srgb, var(--social-color, #ffffff) 70%, transparent);
+        animation: tl-social-burst 0.62s var(--ease-soft) both;
+        pointer-events: none;
+      }
+      .social-row {
+        display: flex;
+        align-items: center;
+        gap: calc(14px * var(--ov-density));
+        min-width: 0;
+      }
+      .social-icon {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: calc(52px * var(--ov-font-scale));
+        height: calc(52px * var(--ov-font-scale));
+        border: 0;
+        background: transparent;
+        color: var(--social-color, var(--ov-accent-tone));
+      }
+      .social-icon svg {
+        display: block;
+        width: calc(40px * var(--ov-font-scale));
+        height: calc(40px * var(--ov-font-scale));
+      }
+      .social-copy {
+        min-width: 0;
+      }
+      .social-kicker {
+        margin: 0 0 2px;
+        color: var(--studio-muted);
+        font-size: calc(11px * var(--ov-font-scale));
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+      .social-handle {
+        margin: 0;
+        color: var(--studio-text);
+        font-size: calc(20px * var(--ov-font-scale));
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      @keyframes tl-social-in {
+        0% {
+          opacity: 0;
+          transform: translateY(72px) scale(0.28) rotate(-16deg);
+          filter: blur(16px) brightness(1.8);
+        }
+        52% {
+          opacity: 1;
+          transform: translateY(-16px) scale(1.18) rotate(4deg);
+          filter: blur(0) brightness(1.45);
+        }
+        76% {
+          transform: translateY(5px) scale(0.96) rotate(-1.5deg);
+          filter: blur(0) brightness(1.1);
+        }
+        100% {
+          opacity: 1;
+          transform: translateY(0) scale(1) rotate(0deg);
+          filter: blur(0) brightness(1);
+        }
+      }
+      @keyframes tl-social-burst {
+        0% {
+          opacity: 1;
+          transform: scale(0.7);
+        }
+        70% {
+          opacity: 0.85;
+          transform: scale(1.45);
+        }
+        100% {
+          opacity: 0;
+          transform: scale(1.9);
+        }
+      }
+      @keyframes tl-social-out {
+        0% {
+          opacity: 1;
+          transform: scale(1) rotate(0deg);
+          filter: blur(0) brightness(1);
+        }
+        28% {
+          opacity: 1;
+          transform: scale(1.28) rotate(-6deg);
+          filter: blur(0) brightness(2);
+        }
+        100% {
+          opacity: 0;
+          transform: scale(1.9) rotate(18deg);
+          filter: blur(14px) brightness(2.6);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .social.is-in,
+        .social.is-out,
+        .social.is-out::after {
+          animation-duration: 0.01ms;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage" data-position="bottom-left">
+      <div class="social" id="social" hidden>
+        <div class="social-row">
+          <div class="social-icon" id="icon" aria-hidden="true"></div>
+          <div class="social-copy">
+            <p class="social-kicker" id="kicker"></p>
+            <p class="social-handle" id="handle"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module">
+      import {
+        parseOverlayAppearanceFromUrl,
+        applyOverlayAppearance,
+        syncOverlayAppearanceFromServer,
+        listenForAppearancePostMessage,
+      } from "/overlays/overlays-fx.js";
+
+      const params = new URLSearchParams(location.search);
+      const appearance = parseOverlayAppearanceFromUrl(params);
+      applyOverlayAppearance(document.documentElement, appearance);
+      document.documentElement.dataset.ovTransparent = appearance.transparentBackground ? "true" : "false";
+      const applyLiveAppearance = (next) => {
+        applyOverlayAppearance(document.documentElement, next);
+        document.documentElement.dataset.ovTransparent = next.transparentBackground ? "true" : "false";
+      };
+      syncOverlayAppearanceFromServer(applyLiveAppearance);
+      listenForAppearancePostMessage(applyLiveAppearance);
+
+      const clamp = (value, min, max, fallback) => {
+        const number = Number(value);
+        if (!Number.isFinite(number)) return fallback;
+        return Math.min(max, Math.max(min, number));
+      };
+      const intervalSec = (() => {
+        const raw = params.get("interval");
+        if (params.get("intervalUnit") === "min") {
+          const minutes = Number(raw);
+          if (!Number.isFinite(minutes)) return 30;
+          return clamp(Math.round(minutes * 60), 3, 600, 30);
+        }
+        return clamp(raw, 3, 600, 30);
+      })();
+      const holdSec = clamp(params.get("hold"), 2, 30, 6);
+      const SOCIAL_POSITIONS = [
+        "top-left",
+        "top-center",
+        "top-right",
+        "middle-left",
+        "center",
+        "middle-right",
+        "bottom-left",
+        "bottom-center",
+        "bottom-right",
+      ];
+      const requestedPosition = params.get("position") || "bottom-left";
+      document.getElementById("stage").dataset.position = SOCIAL_POSITIONS.includes(requestedPosition)
+        ? requestedPosition
+        : "bottom-left";
+      const demo = params.get("demo") === "1" || params.get("username") === "demo";
+      const token = params.get("token") || "";
+
+      const ICONS = {
+        instagram:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1" fill="currentColor" stroke="none"/></svg>',
+        discord:
+          '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.4 7.2c2.3-.9 4.9-.9 7.2 0l.5 1.1c1.7.4 3.1 1.2 4.2 2.3.8 3.1.6 6.1-.4 8.9-1.5 1.1-3 1.8-4.6 2.2l-.9-1.5c.6-.2 1.2-.5 1.7-.9-1.5.7-3.1 1-4.6 1s-3.1-.3-4.6-1c.5.4 1.1.7 1.7.9l-.9 1.5c-1.6-.4-3.1-1.1-4.6-2.2-1-2.8-1.2-5.8-.4-8.9 1.1-1.1 2.5-1.9 4.2-2.3l.5-1.1zm.9 8.1c.8 0 1.4-.7 1.4-1.6s-.6-1.6-1.4-1.6-1.4.7-1.4 1.6.6 1.6 1.4 1.6zm5.4 0c.8 0 1.4-.7 1.4-1.6s-.6-1.6-1.4-1.6-1.4.7-1.4 1.6.6 1.6 1.4 1.6z"/></svg>',
+        tiktok:
+          '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M14.2 3h2.3c.2 1.7 1.2 3.2 2.7 4.1 1 .6 2.1.9 3.3.9v2.4c-1.6 0-3.1-.4-4.4-1.2v6.5c0 3.3-2.7 6-6 6s-6-2.7-6-6 2.7-6 6-6c.3 0 .7 0 1 .1v2.5a3.6 3.6 0 0 0-1-.1 3.6 3.6 0 1 0 3.6 3.6V3z"/></svg>',
+        twitch:
+          '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 3h16v11.2L16.2 19H12l-2.4 2.4V19H5V3zm2.2 2.2v10.2h3.2v2.1l2.1-2.1h3.3l2.8-2.8V5.2H7.2zM14.2 8h1.8v4.2h-1.8V8zm-4 0H12v4.2h-1.8V8z"/></svg>',
+        kick:
+          '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h5.2v5.1L13.4 4H20l-6.4 7.2L20 20h-6.6l-4.2-5.2V20H4V4z"/></svg>',
+        youtube:
+          '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.6 7.4a2.7 2.7 0 0 0-1.9-1.9C18 5.1 12 5.1 12 5.1s-6 0-7.7.4A2.7 2.7 0 0 0 2.4 7.4 28 28 0 0 0 2 12a28 28 0 0 0 .4 4.6 2.7 2.7 0 0 0 1.9 1.9c1.7.4 7.7.4 7.7.4s6 0 7.7-.4a2.7 2.7 0 0 0 1.9-1.9A28 28 0 0 0 22 12a28 28 0 0 0-.4-4.6zM10.2 15.1V8.9L15.5 12l-5.3 3.1z"/></svg>',
+      };
+      const COLORS = {
+        instagram: "#e1306c",
+        discord: "#5865f2",
+        tiktok: "#f2f4f7",
+        twitch: "#9146ff",
+        kick: "#53fc18",
+        youtube: "#ff0033",
+      };
+      const LABELS = {
+        instagram: "Instagram",
+        discord: "Discord",
+        tiktok: "TikTok",
+        twitch: "Twitch",
+        kick: "Kick",
+        youtube: "YouTube",
+      };
+      const ORDER = ["tiktok", "instagram", "kick", "youtube", "twitch", "discord"];
+
+      const card = document.getElementById("social");
+      const iconEl = document.getElementById("icon");
+      const kickerEl = document.getElementById("kicker");
+      const handleEl = document.getElementById("handle");
+
+      const cleanHandle = (value) => String(value ?? "").trim();
+      const youtubeLabel = (source) => {
+        const text = cleanHandle(source);
+        if (!text) return "";
+        try {
+          const url = new URL(text);
+          const handle = url.pathname.split("/").filter(Boolean).find((part) => part.startsWith("@"));
+          return handle || text;
+        } catch {
+          return text;
+        }
+      };
+      const atHandle = (value) => {
+        const text = cleanHandle(value);
+        if (!text) return "";
+        return text.startsWith("@") ? text : `@${text}`;
+      };
+
+      const demoNetworks = () =>
+        ORDER.map((id) => ({
+          id,
+          handle: id === "discord" ? "afk-livedesk" : id === "tiktok" || id === "instagram" || id === "youtube" ? "@demo" : "demo",
+          title: LABELS[id],
+        }));
+
+      async function loadSettings() {
+        const url = new URL("/api/multichat/settings", location.origin);
+        if (token) url.searchParams.set("token", token);
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok) return null;
+        return response.json();
+      }
+
+      function networksFrom(settings) {
+        const fallback = {
+          tiktok: cleanHandle(settings?.tiktok?.username),
+          twitch: cleanHandle(settings?.twitch?.channel),
+          kick: cleanHandle(settings?.kick?.channel),
+          youtube: youtubeLabel(settings?.youtube?.source),
+        };
+        const items = [];
+        for (const id of ORDER) {
+          const custom = cleanHandle(params.get(id));
+          const handleRaw = custom || fallback[id] || "";
+          if (!handleRaw) continue;
+          const handle =
+            id === "tiktok" || id === "instagram" || id === "youtube" ? atHandle(youtubeLabel(handleRaw) || handleRaw) : handleRaw;
+          items.push({
+            id,
+            handle,
+            title: cleanHandle(params.get(`${id}Title`)) || LABELS[id],
+          });
+        }
+        if (items.length === 0 && demo) return demoNetworks();
+        return items;
+      }
+
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+      function paint(network) {
+        card.style.setProperty("--social-color", COLORS[network.id] || "var(--ov-accent-tone)");
+        iconEl.innerHTML = ICONS[network.id] || "";
+        kickerEl.textContent = network.title || LABELS[network.id] || network.id;
+        handleEl.textContent = network.handle;
+        card.dataset.network = network.id;
+      }
+
+      async function show(network) {
+        paint(network);
+        card.hidden = false;
+        card.classList.remove("is-out");
+        card.classList.add("is-in");
+        await sleep(holdSec * 1000);
+        card.classList.remove("is-in");
+        card.classList.add("is-out");
+        await sleep(640);
+        card.hidden = true;
+        card.classList.remove("is-out");
+      }
+
+      let index = 0;
+      async function loop() {
+        while (true) {
+          let networks = [];
+          try {
+            networks = networksFrom(await loadSettings());
+          } catch {
+            networks = demo ? demoNetworks() : [];
+          }
+          if (networks.length === 0) {
+            card.hidden = true;
+            await sleep(intervalSec * 1000);
+            continue;
+          }
+          const network = networks[index % networks.length];
+          index += 1;
+          await show(network);
+          await sleep(intervalSec * 1000);
+        }
+      }
+
+      loop();
+    </script>
+  </body>
+</html>

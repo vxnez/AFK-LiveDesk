@@ -58,7 +58,7 @@ function mergeObs(raw: unknown): unknown {
   const profilesRaw = isObject(raw.overlayProfiles) ? raw.overlayProfiles : {};
   const legacy = { ...defaults.appearance, ...appearanceRaw };
   const overlayProfiles: Record<string, unknown> = {};
-  for (const key of ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"]) {
+  for (const key of ["chat", "alerts", "goal", "leaderboard", "poll", "wheel", "social"]) {
     overlayProfiles[key] = {
       ...legacy,
       ...(isObject(profilesRaw[key]) ? profilesRaw[key] : {}),
@@ -70,7 +70,7 @@ function mergeObs(raw: unknown): unknown {
     if (!isObject(preset)) continue;
     if (isObject(preset.overlays)) {
       const overlays: Record<string, unknown> = {};
-      for (const key of ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"]) {
+      for (const key of ["chat", "alerts", "goal", "leaderboard", "poll", "wheel", "social"]) {
         overlays[key] = isObject(preset.overlays[key])
           ? { ...legacy, ...preset.overlays[key] }
           : { ...legacy };
@@ -80,7 +80,7 @@ function mergeObs(raw: unknown): unknown {
       const flat = { ...legacy, ...preset };
       appearancePresets[name] = {
         overlays: Object.fromEntries(
-          ["chat", "alerts", "goal", "leaderboard", "poll", "wheel"].map((key) => [key, { ...flat }]),
+          ["chat", "alerts", "goal", "leaderboard", "poll", "wheel", "social"].map((key) => [key, { ...flat }]),
         ),
       };
     }

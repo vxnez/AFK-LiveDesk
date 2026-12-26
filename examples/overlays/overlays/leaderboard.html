@@ -32,26 +32,34 @@
         width: min(var(--layout-board-width), var(--ov-max-width));
         min-width: 0;
         max-width: calc(100vw - var(--safe-left) - var(--safe-right));
-        max-height: min(var(--layout-board-max-height), var(--ov-max-height));
+        max-height: min(calc(460px * var(--ov-density)), var(--ov-max-height));
         padding: calc(13px * var(--ov-density)) calc(14px * var(--ov-density)) calc(12px * var(--ov-density));
         border-radius: var(--ov-border-radius);
         isolation: isolate;
         overflow: hidden;
         box-sizing: border-box;
         background: var(--studio-surface);
-        border: 1px solid var(--studio-border);
+        border: 0;
         box-shadow: var(--glass-shadow);
+        animation: tl-lb-board-in 0.42s var(--ease-out) both;
         -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
         backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
       }
       .board > * {
         position: relative;
       }
+      .board-head {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 10px;
+        margin: 0 1px 12px;
+      }
       .title {
         display: flex;
         align-items: center;
         gap: 8px;
-        margin: 0 1px 10px;
+        margin: 0;
         color: var(--glass-gold);
         font-size: calc(clamp(13px, 1.05vw, 16px) * var(--ov-font-scale));
         font-weight: 700;
@@ -64,10 +72,19 @@
       .title::before {
         content: "";
         flex: none;
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
         background: currentColor;
+        transform: rotate(45deg);
+      }
+      .board-kicker {
+        color: var(--studio-muted);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        white-space: nowrap;
       }
       .columns {
         display: flex;
@@ -118,16 +135,69 @@
       .row {
         --user-color: var(--glass-cyan);
         position: relative;
-        display: flex;
+        display: grid;
+        grid-template-columns: 42px 34px minmax(0, 1fr) auto;
+        grid-template-rows: auto auto;
         align-items: center;
-        gap: 9px;
-        height: 48px;
+        column-gap: 9px;
+        row-gap: 4px;
+        min-height: 56px;
         min-width: 0;
-        padding: 0 10px 0 8px;
-        border-radius: 10px;
-        border: 1px solid var(--studio-border-soft);
-        background: var(--studio-surface-soft);
+        padding: 7px 10px 8px 8px;
+        border-radius: 12px;
+        border: 0;
+        background: transparent;
         box-sizing: border-box;
+      }
+      .row .rank { grid-column: 1; grid-row: 1 / span 2; }
+      .row .avatar { grid-column: 2; grid-row: 1 / span 2; }
+      .row .meta {
+        grid-column: 3;
+        grid-row: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+      .row .score {
+        grid-column: 4;
+        grid-row: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 1px;
+      }
+      .row .meter {
+        grid-column: 3 / span 2;
+        grid-row: 2;
+        position: relative;
+        height: 5px;
+        border-radius: 999px;
+        overflow: hidden;
+        background: var(--studio-surface-softer);
+        box-shadow: inset 0 0 0 1px var(--studio-border-soft);
+      }
+      .row .meter-fill {
+        display: block;
+        height: 100%;
+        width: 0;
+        border-radius: inherit;
+        background: var(--col-accent, var(--glass-gold));
+        transition: width 0.45s var(--ease-out);
+      }
+      .row .unit {
+        color: var(--studio-muted);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .row .share {
+        color: var(--studio-faint);
+        font-family: var(--font-numeric);
+        font-size: 11px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
       }
       .row.enter {
         animation: tl-lb-row-enter 0.35s var(--ease-out) both;
@@ -167,7 +237,7 @@
         width: 34px;
         height: 34px;
         border-radius: 50%;
-        border: 1px solid var(--studio-border);
+        border: 0;
         object-fit: cover;
         background: var(--studio-surface-soft);
         color: var(--studio-text);
@@ -181,7 +251,6 @@
         text-shadow: none;
       }
       .name {
-        flex: 1 1 auto;
         min-width: 0;
         color: color-mix(in srgb, var(--user-color, var(--glass-cyan)) 35%, var(--studio-text));
         font-size: calc(clamp(14px, 1.05vw, 17px) * var(--ov-font-scale));
@@ -207,35 +276,40 @@
         transform-origin: 100% 50%;
       }
       .row.rank-1 {
-        border-color: color-mix(in srgb, var(--glass-gold) 28%, transparent);
-        background: color-mix(in srgb, var(--glass-gold) 8%, transparent);
+        min-height: 64px;
+        background: color-mix(in srgb, var(--glass-gold) 10%, transparent);
       }
       .row.rank-1 .rank {
         color: var(--glass-gold);
       }
       .row.rank-1 .avatar {
-        box-shadow: 0 0 0 1px color-mix(in srgb, var(--glass-gold) 55%, transparent);
+        width: 38px;
+        height: 38px;
+      }
+      .row.rank-2 {
+        background: transparent;
       }
       .row.rank-2 .rank {
-        color: var(--studio-muted);
+        color: var(--studio-text);
       }
-      .row.rank-2 .avatar {
-        box-shadow: 0 0 0 1px color-mix(in srgb, var(--studio-muted) 48%, transparent);
+      .row.rank-3 {
+        background: transparent;
       }
       .row.rank-3 .rank {
-        color: var(--studio-faint);
+        color: var(--glass-amber);
       }
-      .row.rank-3 .avatar {
-        box-shadow: 0 0 0 1px color-mix(in srgb, var(--studio-faint) 48%, transparent);
+      .row.leave {
+        animation: tl-lb-row-leave 0.32s var(--ease-soft) forwards;
+        pointer-events: none;
       }
       .empty {
         display: flex;
         align-items: center;
-        height: 48px;
+        height: 56px;
         padding: 0 12px;
-        border-radius: 10px;
-        border: 1px dashed var(--studio-border);
-        background: var(--studio-surface-soft);
+        border-radius: 12px;
+        border: 0;
+        background: transparent;
         color: var(--studio-faint);
         font-size: 15px;
         font-weight: 500;
@@ -244,12 +318,20 @@
       .empty.enter {
         animation: tl-lb-empty-in 0.3s var(--ease-out) both;
       }
+      .board[data-metric="both"] {
+        width: min(calc(560px * var(--ov-density)), calc(100vw - var(--safe-left) - var(--safe-right)));
+      }
       .board[data-cols="2"] .columns {
-        gap: 8px;
+        gap: 10px;
+      }
+      .board[data-cols="2"] .share {
+        display: none;
       }
       .board[data-cols="2"] .row {
-        gap: 5px;
-        padding: 0 6px 0 5px;
+        grid-template-columns: 25px 26px minmax(0, 1fr) auto;
+        column-gap: 5px;
+        min-height: 48px;
+        padding: 6px 6px 7px 5px;
       }
       .board[data-cols="2"] .rank {
         width: 25px;
@@ -259,7 +341,8 @@
         width: 9px;
         height: 9px;
       }
-      .board[data-cols="2"] .avatar {
+      .board[data-cols="2"] .avatar,
+      .board[data-cols="2"] .rank-1 .avatar {
         width: 26px;
         height: 26px;
         font-size: 11px;
@@ -269,6 +352,20 @@
       }
       .board[data-cols="2"] .value {
         font-size: 13px;
+      }
+      .board[data-cols="2"] .share,
+      .board[data-cols="2"] .unit {
+        font-size: 9px;
+      }
+      @keyframes tl-lb-board-in {
+        from {
+          opacity: 0;
+          transform: translateY(calc(var(--layout-board-translate) + 10px));
+        }
+        to {
+          opacity: 1;
+          transform: translateY(var(--layout-board-translate));
+        }
       }
       @keyframes tl-lb-row-enter {
         0% {
@@ -280,6 +377,16 @@
           transform: translateX(0);
         }
       }
+      @keyframes tl-lb-row-leave {
+        from {
+          opacity: 1;
+          transform: translateX(0);
+        }
+        to {
+          opacity: 0;
+          transform: translateX(12px);
+        }
+      }
       @keyframes tl-lb-empty-in {
         from {
           opacity: 0;
@@ -289,7 +396,9 @@
         }
       }
       @media (prefers-reduced-motion: reduce) {
+        .board,
         .row.enter,
+        .row.leave,
         .empty.enter {
           animation: none;
         }
@@ -298,7 +407,10 @@
   </head>
   <body>
     <div class="board glass-surface" id="board">
-      <div class="title" id="title"></div>
+      <div class="board-head">
+        <div class="title" id="title"></div>
+        <div class="board-kicker" id="board-kicker">En vivo</div>
+      </div>
       <div class="columns" id="columns"></div>
     </div>
     <script type="module">
@@ -350,6 +462,7 @@
         points: { heading: "Points", field: "points", css: "points" },
       };
       const EMPTY = { coins: "No gifts yet", likes: "No likes yet", points: "No points yet" };
+      const UNIT = { coins: "coins", likes: "likes", points: "pts" };
       const columnKeys =
         metric === "both"
           ? ["coins", "likes"]
@@ -553,6 +666,19 @@
         );
         const rank = document.createElement("span");
         rank.className = "rank";
+        const meta = document.createElement("span");
+        meta.className = "meta";
+        const score = document.createElement("span");
+        score.className = "score";
+        const unit = document.createElement("span");
+        unit.className = "unit";
+        const share = document.createElement("span");
+        share.className = "share";
+        const meter = document.createElement("span");
+        meter.className = "meter";
+        const meterFill = document.createElement("span");
+        meterFill.className = "meter-fill";
+        meter.append(meterFill);
         const avatarUrl = safeUrl(entry.avatar);
         let avatar;
         if (avatarUrl) {
@@ -575,7 +701,9 @@
         name.className = "name";
         const value = document.createElement("span");
         value.className = "value";
-        li.append(rank, avatar, name, value);
+        meta.append(name, share);
+        score.append(value, unit);
+        li.append(rank, avatar, meta, score, meter);
         li.dataset.userId = String(entry.userId);
         li.style.setProperty("--user-color", userColor(entry.nickname || entry.userId || ""));
         return li;
@@ -622,16 +750,28 @@
         if (valueChanged) bumpValue(li);
       }
 
-      function updateRow(li, entry, field, rank) {
+      function updateRow(li, entry, field, rank, leaderValue, columnTotal) {
         const rankEl = li.querySelector(".rank");
         const nameEl = li.querySelector(".name");
         const valueEl = li.querySelector(".value");
+        const unitEl = li.querySelector(".unit");
+        const shareEl = li.querySelector(".share");
+        const meterFill = li.querySelector(".meter-fill");
         const rankText = String(rank);
         const nameText = String(entry.nickname ?? "");
-        const valueText = finiteNumber(entry[field], 0).toLocaleString();
+        const amount = finiteNumber(entry[field], 0);
+        const valueText = amount.toLocaleString();
         if (rankEl.textContent !== rankText) rankEl.textContent = rankText;
         if (nameEl.textContent !== nameText) nameEl.textContent = nameText;
         if (valueEl.textContent !== valueText) valueEl.textContent = valueText;
+        if (unitEl) unitEl.textContent = UNIT[field] || field;
+        const sharePct = columnTotal > 0 ? Math.round((amount / columnTotal) * 100) : 0;
+        const shareText = `${sharePct}%`;
+        if (shareEl && shareEl.textContent !== shareText) shareEl.textContent = shareText;
+        if (meterFill) {
+          const width = leaderValue > 0 ? Math.max(6, Math.round((amount / leaderValue) * 100)) : 0;
+          meterFill.style.width = `${width}%`;
+        }
 
         li.style.setProperty("--user-color", userColor(entry.nickname || entry.userId || ""));
         const avatarEl = li.querySelector(".avatar");
@@ -658,6 +798,8 @@
         if (motion) for (const [id, li] of rows) before.set(id, li.getBoundingClientRect().top);
 
         const keep = new Set();
+        const leaderValue = ranked[0] ? valueOf(ranked[0]) : 0;
+        const columnTotal = ranked.reduce((sum, entry) => sum + valueOf(entry), 0);
         ranked.forEach((entry, i) => {
           let li = rows.get(entry.userId);
           if (!li) {
@@ -665,14 +807,20 @@
             rows.set(entry.userId, li);
           }
           li.style.setProperty("--enter-delay", `${Math.min(i, 8) * 35}ms`);
-          updateRow(li, entry, field, i + 1);
+          updateRow(li, entry, field, i + 1, leaderValue, columnTotal);
           list.append(li);
           keep.add(entry.userId);
         });
         for (const [id, li] of rows) {
           if (!keep.has(id)) {
-            li.remove();
             rows.delete(id);
+            if (!motion) {
+              li.remove();
+              continue;
+            }
+            li.classList.remove("enter");
+            li.classList.add("leave");
+            setTimeout(() => li.remove(), 340);
           }
         }
 

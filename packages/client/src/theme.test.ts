@@ -569,7 +569,9 @@ describe("Shared overlay theme and standalone overlays", () => {
     expect(goal).not.toContain("hexToRgba(");
     expect(goal).toContain("--goal-color: var(--glass-red);");
     expect(goal).toContain('const color = done ? "var(--glass-green)" : "var(--glass-red)";');
-    expect(goal).toContain("color-mix(in srgb, ${color} 40%, transparent)");
+    expect(goal).toContain("color-mix(in srgb, ${barColor} 40%, transparent)");
+    expect(goal).toContain("platformEffectColors");
+    expect(goal).toContain("spawnBubbles");
 
     const chat = await readRepoFile("examples/overlays/overlays/chat.html");
     expect(chat).toContain(

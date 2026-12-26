@@ -170,10 +170,11 @@
 
       /* Main layout: three zones, the chat hub takes the dominant height. */
       .hud-content {
+        position: relative;
         flex: 1;
         min-height: 0;
         display: grid;
-        grid-template-rows: auto auto minmax(0, 1fr);
+        grid-template-rows: auto auto auto minmax(0, 1fr);
         gap: 8px;
         padding: 8px;
         overflow: hidden;
@@ -226,12 +227,58 @@
         color: var(--text);
       }
 
-      .viewer-item .like-count {
-        color: var(--muted);
+      .viewer-item.likes {
+        background: var(--accent-soft);
       }
 
-      .viewer-item .like-count::before {
-        content: "♥ ";
+      .hud-session {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 4px 8px;
+        min-width: 0;
+        padding: 4px 2px 0;
+      }
+
+      .hud-session[hidden] {
+        display: none;
+      }
+
+      .session-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--faint);
+        border: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+        flex: 0 0 auto;
+        max-width: 100%;
+      }
+
+      .session-chip .count {
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .session-chip[hidden] {
+        display: none;
+      }
+
+      .session-chip.top {
+        min-width: 0;
+        overflow: hidden;
+      }
+
+      .session-chip .who {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: var(--text);
+        max-width: 140px;
       }
 
       .viewer-item.total {
@@ -305,6 +352,9 @@
         min-width: 0;
         max-width: 45%;
         overflow: hidden;
+      }
+
+      .strip-item.is-new {
         animation: stripIn 0.22s ease-out;
       }
 
@@ -591,6 +641,43 @@
         font-size: 13px;
       }
 
+      .feed-jump {
+        position: absolute;
+        left: 50%;
+        bottom: 10px;
+        transform: translateX(-50%);
+        border: 1px solid var(--line-strong);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 10px;
+        cursor: pointer;
+        z-index: 4;
+      }
+
+      .feed-jump[hidden] {
+        display: none;
+      }
+
+      .hud-link {
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0;
+        text-transform: none;
+      }
+
+      .hud-link[data-state="live"] {
+        color: var(--success);
+      }
+
+      .hud-link[data-state="down"] {
+        color: var(--warning);
+      }
+
       /* Resize handle */
       .hud-resize-handle {
         position: absolute;
@@ -724,6 +811,7 @@
             <path d="M12 7v5l4 2" />
           </svg>
           <span>AFK LiveDesk HUD</span>
+          <span class="hud-link" id="hudLink" data-state="down">Conectando</span>
         </div>
         <div class="hud-drag-controls">
           <button
@@ -768,9 +856,11 @@
           class="hud-viewer-bar"
           id="viewerBar"
           role="status"
-          aria-live="polite"
+          aria-live="off"
           aria-label="Plataformas en vivo, espectadores y likes"
         ></div>
+
+        <div class="hud-session" id="sessionBar" hidden aria-label="Resumen de la sesión"></div>
 
         <!-- Zone 2: micro event strip; hidden while there are no recent events -->
         <div class="hud-event-strip" id="eventStrip" hidden aria-label="Eventos recientes"></div>
@@ -800,6 +890,7 @@
             <p>Esperando eventos…<br />Conecta una plataforma para ver el feed</p>
           </div>
         </div>
+        <button class="feed-jump" id="feedJump" type="button" hidden>Ir al final</button>
 
         <!-- Custom HTML injected from the dashboard -->
         <div class="hud-custom" id="hudCustom"></div>
@@ -1155,7 +1246,7 @@
         return divider;
       }
 
-      function platformChip(platform, viewers, likes) {
+      function platformChip(platform, viewers) {
         const chip = document.createElement("div");
         chip.className = "viewer-item";
         chip.dataset.platform = platform;
@@ -1169,12 +1260,15 @@
         }
         chip.appendChild(spanEl("label", PLATFORM_LABEL[platform]));
         if (viewers !== null) chip.appendChild(spanEl("count", viewers.toLocaleString()));
-        if (likes !== null) {
-          const likeCount = spanEl("count like-count", likes.toLocaleString());
-          likeCount.title = "Likes";
-          chip.appendChild(likeCount);
-        }
         return chip;
+      }
+
+      function setChipCount(chip, value) {
+        if (!chip) return;
+        const count = chip.querySelector(".count");
+        if (!count) return;
+        const text = Number(value || 0).toLocaleString();
+        if (count.textContent !== text) count.textContent = text;
       }
 
       function likePlatforms() {
@@ -1182,44 +1276,58 @@
         return connectedPlatforms().filter((platform) => platform === "tiktok" || state.likeSeen[platform]);
       }
 
+      let headerKey = "";
+
       function updateViewerBar() {
         const shown = headerFilters();
-        state.viewers.total = connectedPlatforms().reduce((sum, p) => sum + (state.viewers[p] || 0), 0);
-        const likeActive = likePlatforms();
-        state.likes.total = likeActive.reduce((sum, p) => sum + (state.likes[p] || 0), 0);
-
         const active = connectedPlatforms();
-        if (active.length === 0) {
-          const idle = document.createElement("div");
-          idle.className = "viewer-idle";
-          const dot = document.createElement("span");
-          dot.className = "idle-dot";
-          idle.appendChild(dot);
-          idle.appendChild(document.createTextNode("Sin plataformas conectadas"));
-          viewerBar.replaceChildren(idle);
-          return;
+        state.viewers.total = active.reduce((sum, p) => sum + (state.viewers[p] || 0), 0);
+        const likeActive = likePlatforms();
+        // One combined total. Platform chips never repeat the like count.
+        state.likes.total = likeActive.reduce((sum, p) => sum + (state.likes[p] || 0), 0);
+        const showLikes = shown.likes && likeActive.length > 0;
+        const showPlatforms = shown.platforms || shown.viewers;
+        const nextKey = `${active.join(",")}|${shown.platforms ? 1 : 0}${shown.viewers ? 1 : 0}${showLikes ? 1 : 0}`;
+
+        if (nextKey !== headerKey) {
+          headerKey = nextKey;
+          if (active.length === 0) {
+            const idle = document.createElement("div");
+            idle.className = "viewer-idle";
+            const dot = document.createElement("span");
+            dot.className = "idle-dot";
+            idle.appendChild(dot);
+            idle.appendChild(document.createTextNode("Sin plataformas conectadas"));
+            viewerBar.replaceChildren(idle);
+            return;
+          }
+
+          const chips = [];
+          if (shown.viewers) {
+            chips.push(metricChip("viewerTotal", "Total", state.viewers.total, "#icon-viewers"));
+          }
+          if (showLikes) {
+            const likes = metricChip("likeTotal", "Likes", state.likes.total, "#icon-likes");
+            likes.classList.add("likes");
+            chips.push(likes);
+          }
+          if (showPlatforms) {
+            if (chips.length > 0) chips.push(dividerEl());
+            for (const platform of active) {
+              chips.push(platformChip(platform, shown.viewers ? state.viewers[platform] || 0 : null));
+            }
+          }
+          viewerBar.replaceChildren(...chips);
         }
 
-        const chips = [];
+        if (active.length === 0) return;
+        setChipCount(viewerBar.querySelector("#viewerTotal"), state.viewers.total);
+        setChipCount(viewerBar.querySelector("#likeTotal"), state.likes.total);
         if (shown.viewers) {
-          chips.push(metricChip("viewerTotal", "Total", state.viewers.total, "#icon-viewers"));
-        }
-        if (shown.likes && likeActive.length > 0) {
-          chips.push(metricChip("likeTotal", "Likes", state.likes.total, "#icon-likes"));
-        }
-        const showPlatforms = shown.platforms || shown.viewers || (shown.likes && likeActive.length > 0);
-        if (showPlatforms) {
-          if (chips.length > 0) chips.push(dividerEl());
           for (const platform of active) {
-            const likes =
-              shown.likes && likeActive.includes(platform) ? state.likes[platform] || 0 : null;
-            if (!shown.platforms && !shown.viewers && likes === null) continue;
-            chips.push(
-              platformChip(platform, shown.viewers ? state.viewers[platform] || 0 : null, likes),
-            );
+            setChipCount(viewerBar.querySelector(`[data-platform="${platform}"]`), state.viewers[platform] || 0);
           }
         }
-        viewerBar.replaceChildren(...chips);
       }
 
       function handleViewerUpdate(event) {
@@ -1233,7 +1341,7 @@
         // Only connected platforms contribute; disconnected ones stay out of the header.
         if (!state.connected[platform]) return;
         state.viewers[platform] = Number(count) || 0;
-        updateViewerBar();
+        scheduleViewerBar();
       }
 
       function handleLikeUpdate(event) {
@@ -1245,7 +1353,16 @@
         const batch = Number(event.count ?? event.likeCount) || 0;
         state.likes[platform] = Number.isFinite(total) && total >= 0 ? total : (state.likes[platform] || 0) + batch;
         state.likeSeen[platform] = true;
-        updateViewerBar();
+        scheduleViewerBar();
+      }
+
+      let headerFrame = 0;
+      function scheduleViewerBar() {
+        if (headerFrame) return;
+        headerFrame = requestAnimationFrame(() => {
+          headerFrame = 0;
+          updateViewerBar();
+        });
       }
 
       // ---- Zone 2: micro event strip ----
@@ -1263,6 +1380,19 @@
         return null;
       }
 
+      function stripLabel(event, kind) {
+        const who = nameOf(event.user);
+        if (kind === "gift") {
+          const gift = event.gift || {};
+          const count = Number(gift.count || event.giftCount || event.repeatCount) || 1;
+          const giftName = giftNameEs(gift.name || event.giftName || "Regalo");
+          return `${who} · ${count > 1 ? `${count}× ` : ""}${giftName}`;
+        }
+        if (kind === "follow") return `${who} empezó a seguirte`;
+        if (kind === "share") return `${who} compartió el stream`;
+        return `${who} se suscribió`;
+      }
+
       function renderStrip() {
         if (stripEntries.length === 0) {
           eventStrip.hidden = true;
@@ -1270,29 +1400,46 @@
           return;
         }
         eventStrip.hidden = false;
-        const nodes = stripEntries.map((entry) => {
-          const item = document.createElement("span");
-          item.className = "strip-item";
-          item.style.setProperty("--plat-color", PLATFORM_COLOR[entry.platform] || "var(--accent)");
-          const kind = document.createElement("span");
-          kind.className = "strip-kind";
-          kind.textContent = STRIP_KIND_LABEL[entry.kind] || entry.kind;
-          const who = document.createElement("span");
-          who.className = "strip-who";
-          who.textContent = entry.who;
-          item.append(kind, who);
-          return item;
-        });
-        eventStrip.replaceChildren(...nodes);
+        const keep = new Set(stripEntries.map((entry) => entry.id));
+        for (const node of [...eventStrip.children]) {
+          if (!keep.has(node.dataset.id)) node.remove();
+        }
+        for (const entry of stripEntries) {
+          let item = eventStrip.querySelector(`[data-id="${CSS.escape(entry.id)}"]`);
+          if (!item) {
+            item = document.createElement("span");
+            item.className = "strip-item is-new";
+            item.dataset.id = entry.id;
+            item.style.setProperty("--plat-color", PLATFORM_COLOR[entry.platform] || "var(--accent)");
+            const kind = document.createElement("span");
+            kind.className = "strip-kind";
+            const who = document.createElement("span");
+            who.className = "strip-who";
+            item.append(kind, who);
+            eventStrip.appendChild(item);
+          }
+          const kind = item.querySelector(".strip-kind");
+          const who = item.querySelector(".strip-who");
+          const kindText = STRIP_KIND_LABEL[entry.kind] || entry.kind;
+          if (kind && kind.textContent !== kindText) kind.textContent = kindText;
+          if (who && who.textContent !== entry.who) who.textContent = entry.who;
+        }
       }
 
       function pruneStrip() {
         const now = Date.now();
+        let changed = false;
         for (let i = stripEntries.length - 1; i >= 0; i--) {
-          if (now - stripEntries[i].at > STRIP_TTL_MS) stripEntries.splice(i, 1);
+          if (now - stripEntries[i].at > STRIP_TTL_MS) {
+            stripEntries.splice(i, 1);
+            changed = true;
+          }
         }
-        while (stripEntries.length > STRIP_MAX_ITEMS) stripEntries.shift();
-        renderStrip();
+        while (stripEntries.length > STRIP_MAX_ITEMS) {
+          stripEntries.shift();
+          changed = true;
+        }
+        if (changed || eventStrip.childElementCount !== stripEntries.length) renderStrip();
         if (stripEntries.length > 0 && !stripTimer) {
           stripTimer = setInterval(() => {
             pruneStrip();
@@ -1307,17 +1454,24 @@
       function pushStripEvent(event) {
         const kind = stripCategory(event.type);
         if (!kind) return;
-        const who = nameOf(event.user);
-        const label =
-          kind === "gift"
-            ? `${who} envió un regalo`
-            : kind === "follow"
-              ? `${who} empezó a seguirte`
-              : kind === "share"
-                ? `${who} compartió el stream`
-                : `${who} se suscribió`;
-        stripEntries.push({ kind, platform: event.platform, who: label, at: Date.now() });
+        const comboKey = kind === "gift" ? giftComboKey(event) : "";
+        const existing = comboKey ? stripEntries.find((entry) => entry.comboKey === comboKey) : null;
+        if (existing) {
+          existing.who = stripLabel(event, kind);
+          existing.at = Date.now();
+          renderStrip();
+        } else {
+          stripEntries.push({
+            id: `strip-${Date.now()}-${stripEntries.length}`,
+            comboKey,
+            kind,
+            platform: event.platform,
+            who: stripLabel(event, kind),
+            at: Date.now(),
+          });
+        }
         pruneStrip();
+        if (!existing) renderStrip();
       }
 
       // ---- Feed rendering ----
@@ -1492,10 +1646,15 @@
         );
       }
 
+      document.getElementById("feedJump")?.addEventListener("click", () => {
+        followFeedBottom(true);
+      });
+
       feedContainer.addEventListener(
         "scroll",
         () => {
-          feedPinned = isFeedAtBottom();
+            feedPinned = isFeedAtBottom();
+          if (feedPinned) clearUnread();
         },
         { passive: true },
       );
@@ -1506,15 +1665,189 @@
         if (feedScrollFrame) return;
         feedScrollFrame = requestAnimationFrame(() => {
           feedScrollFrame = 0;
-          feedContainer.scrollTo({
-            top: feedContainer.scrollHeight,
-            behavior: reducedMotion.matches ? "auto" : "smooth",
-          });
+          feedContainer.scrollTop = feedContainer.scrollHeight;
+          clearUnread();
         });
+      }
+
+      const session = { gifts: 0, follows: 0, shares: 0, subs: 0 };
+      const gifterCoins = new Map();
+      let unreadCount = 0;
+      let appliedFilterKey = "";
+
+      function setLinkState(kind, text) {
+        const link = document.getElementById("hudLink");
+        if (!link) return;
+        link.dataset.state = kind;
+        if (link.textContent !== text) link.textContent = text;
+      }
+
+      function sessionChip(id, label) {
+        const chip = document.createElement("span");
+        chip.className = "session-chip";
+        chip.id = id;
+        chip.appendChild(spanEl("label", label));
+        chip.appendChild(spanEl("count", "0"));
+        return chip;
+      }
+
+      function renderSession() {
+        const bar = document.getElementById("sessionBar");
+        if (!bar) return;
+        const filters = currentFilters();
+        const top = [...gifterCoins.entries()].sort((a, b) => b[1] - a[1])[0];
+        const show =
+          (filters.gifts !== false && session.gifts > 0) ||
+          (filters.follows !== false && session.follows > 0) ||
+          (filters.shares !== false && session.shares > 0) ||
+          (filters.subscriptions !== false && session.subs > 0) ||
+          Boolean(top);
+        bar.hidden = !show;
+        if (!show) {
+          bar.replaceChildren();
+          return;
+        }
+        if (!bar.dataset.ready) {
+          bar.replaceChildren(
+            sessionChip("sessionGifts", "Regalos"),
+            sessionChip("sessionFollows", "Follows"),
+            sessionChip("sessionShares", "Shares"),
+            sessionChip("sessionSubs", "Subs"),
+          );
+          const peak = document.createElement("span");
+          peak.className = "session-chip top";
+          peak.id = "sessionTop";
+          peak.appendChild(spanEl("label", "Top"));
+          peak.appendChild(spanEl("who", ""));
+          peak.appendChild(spanEl("count", "0"));
+          bar.appendChild(peak);
+          bar.dataset.ready = "1";
+        }
+        const set = (id, value, visible) => {
+          const chip = bar.querySelector(`#${id}`);
+          if (!chip) return;
+          chip.hidden = !visible;
+          const count = chip.querySelector(".count");
+          const text = Number(value || 0).toLocaleString();
+          if (count && count.textContent !== text) count.textContent = text;
+        };
+        set("sessionGifts", session.gifts, filters.gifts !== false && session.gifts > 0);
+        set("sessionFollows", session.follows, filters.follows !== false && session.follows > 0);
+        set("sessionShares", session.shares, filters.shares !== false && session.shares > 0);
+        set("sessionSubs", session.subs, filters.subscriptions !== false && session.subs > 0);
+        const peak = bar.querySelector("#sessionTop");
+        if (peak) {
+          peak.hidden = !top || filters.gifts === false;
+          const who = peak.querySelector(".who");
+          const count = peak.querySelector(".count");
+          if (top && who && who.textContent !== top[0]) who.textContent = top[0];
+          if (top && count) {
+            const text = top[1].toLocaleString();
+            if (count.textContent !== text) count.textContent = text;
+          }
+        }
+      }
+
+      function rememberGifter(event, coins) {
+        if (!(coins > 0)) return;
+        const name = nameOf(event.user);
+        gifterCoins.set(name, (gifterCoins.get(name) || 0) + coins);
+        if (gifterCoins.size > 200) {
+          const weakest = [...gifterCoins.entries()].sort((a, b) => a[1] - b[1])[0];
+          if (weakest) gifterCoins.delete(weakest[0]);
+        }
+      }
+
+      function noteSession(event) {
+        if (event.type === "gift") {
+          session.gifts += giftCountOf(event);
+          rememberGifter(event, giftCoinsOf(event));
+        } else if (event.type === "follow") session.follows += 1;
+        else if (event.type === "share") session.shares += 1;
+        else if (event.type === "subscribe" || event.type === "resubscribe" || event.type === "giftSubscribe") {
+          session.subs += 1;
+        } else return;
+        renderSession();
+      }
+
+      function noteGiftDelta(event, delta) {
+        if (delta > 0) session.gifts += delta;
+        const coins = giftCoinsOf(event);
+        const name = nameOf(event.user);
+        // The stored gift row already carries the latest total, so the top gifter
+        // is refreshed from that total instead of adding the same coins twice.
+        if (coins > 0) gifterCoins.set(name, Math.max(gifterCoins.get(name) || 0, coins));
+        renderSession();
+      }
+
+      function noteUnread() {
+        unreadCount += 1;
+        const jump = document.getElementById("feedJump");
+        if (!jump) return;
+        jump.hidden = false;
+        jump.textContent = unreadCount === 1 ? "1 nuevo" : `${unreadCount} nuevos`;
+      }
+
+      function clearUnread() {
+        unreadCount = 0;
+        const jump = document.getElementById("feedJump");
+        if (jump) jump.hidden = true;
+      }
+
+      function giftComboKey(event) {
+        if (!event || event.type !== "gift") return "";
+        const gift = event.gift || {};
+        const giftName = String(gift.name || event.giftName || "Regalo").trim().toLowerCase();
+        const user = event.user?.username || event.user?.uniqueId || nameOf(event.user);
+        return `${event.platform || ""}:${user}:${giftName}`;
+      }
+
+      function giftCountOf(event) {
+        const gift = event.gift || {};
+        return Math.max(1, Number(gift.count || event.giftCount || event.repeatCount) || 1);
+      }
+
+      function giftCoinsOf(event) {
+        const gift = event.gift || {};
+        const total = Number(gift.totalCoins ?? event.totalCoins) || 0;
+        if (total > 0) return total;
+        const coins = Number(gift.coins ?? event.giftCoins ?? event.coins) || 0;
+        return coins > 0 ? coins * giftCountOf(event) : 0;
+      }
+
+      function mergeGiftRow(event) {
+        const key = giftComboKey(event);
+        if (!key) return false;
+        const last = state.feed[state.feed.length - 1];
+        if (!last || giftComboKey(last) !== key) return false;
+        const incoming = giftCountOf(event);
+        const previous = giftCountOf(last);
+        const cumulative = event.gift?.streaking === true || event.platform === "tiktok" || incoming > 1;
+        const count = cumulative ? Math.max(previous, incoming) : previous + incoming;
+        last.gift = { ...(last.gift || {}), ...(event.gift || {}), count, name: last.gift?.name || event.gift?.name || event.giftName };
+        last.giftCount = count;
+        last.repeatCount = count;
+        const coins = Math.max(giftCoinsOf(last), giftCoinsOf(event));
+        if (coins > 0) {
+          last.gift = { ...last.gift, coins, totalCoins: coins };
+          last.giftCoins = coins;
+        }
+        const row = feedList.querySelector(`[data-combo="${CSS.escape(key)}"]`);
+        if (row && eventAllowed("gift")) {
+          const next = renderFeedItem(last);
+          next.classList.add("is-combo");
+          row.replaceWith(next);
+        }
+        noteGiftDelta(last, Math.max(0, count - previous));
+        pushStripEvent(last);
+        notifyCustomHandlers(event);
+        return true;
       }
 
       function addFeedItem(event) {
         const li = renderFeedItem(event);
+        const combo = giftComboKey(event);
+        if (combo) li.dataset.combo = combo;
         feedList.appendChild(li);
 
         // Strict DOM limit: oldest node first.
@@ -1522,7 +1855,8 @@
           feedList.firstElementChild?.remove();
         }
         feedEmpty.hidden = true;
-        followFeedBottom();
+        if (feedPinned) followFeedBottom();
+        else noteUnread();
       }
 
       function addFeedItems(events) {
@@ -1538,10 +1872,12 @@
           notifyCustomHandlers(event);
           return;
         }
+        if (event.type === "gift" && mergeGiftRow(event)) return;
         state.feed.push(event);
         while (state.feed.length > state.maxFeedItems) state.feed.shift();
         if (eventAllowed(event.type)) addFeedItem(event);
         pushStripEvent(event);
+        noteSession(event);
         notifyCustomHandlers(event);
       }
 
@@ -1705,12 +2041,17 @@
           viewerBar.hidden = !shown.platforms && !shown.viewers && !shown.likes;
         }
         updateViewerBar();
+        renderSession();
 
         applyCustomCss(config?.customCss ?? "");
         applyCustomHtml(config?.customHtml ?? "");
         runCustomJs(config?.customJs ?? "");
 
-        renderFeed();
+        const filterKey = JSON.stringify(state.filters);
+        if (filterKey !== appliedFilterKey) {
+          appliedFilterKey = filterKey;
+          renderFeed();
+        }
       }
 
       // ---- WebSocket connection ----
@@ -1751,6 +2092,7 @@
 
         socket.addEventListener("open", () => {
           state.wsAttempts = 0;
+          setLinkState("live", "En vivo");
           console.log("[HUD] WebSocket connected");
         });
 
@@ -1795,6 +2137,7 @@
         });
 
         socket.addEventListener("close", () => {
+          setLinkState("down", "Reconectando");
           console.log("[HUD] WebSocket closed, reconnecting...");
           scheduleReconnect();
         });

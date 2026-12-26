@@ -2690,6 +2690,7 @@
                       <button data-overlay="leaderboard" type="button">Ranking</button>
                       <button data-overlay="poll" type="button">Encuesta</button>
                       <button data-overlay="wheel" type="button">Ruleta</button>
+                      <button data-overlay="social" type="button">Redes sociales</button>
                     </div>
                     <div
                       class="segmented alert-controls"
@@ -2812,6 +2813,7 @@
                     <button type="button" role="tab" data-overlay-key="leaderboard">Ranking</button>
                     <button type="button" role="tab" data-overlay-key="poll">Encuesta</button>
                     <button type="button" role="tab" data-overlay-key="wheel">Ruleta</button>
+                    <button type="button" role="tab" data-overlay-key="social">Redes sociales</button>
                   </div>
 
                   <div class="appearance-sections">
@@ -2936,6 +2938,21 @@
                           <div class="appearance-range-head"><label for="ov-max-height">Alto máximo</label><output id="ov-max-height-value"></output><button id="ov-reset-max-height" type="button">Restablecer</button></div>
                           <input class="range appearance-range" id="ov-max-height" type="range" min="160" max="2000" step="10" aria-label="Alto máximo" />
                         </div>
+                      </div>
+                    </section>
+                    <section class="appearance-section" id="ov-social-position" hidden aria-labelledby="appearance-position">
+                      <div class="appearance-section-head"><h3 id="appearance-position">Posición</h3></div>
+                      <p class="card-note">Elige uno de los nueve cuadrantes de la pantalla.</p>
+                      <div class="social-position-grid" role="radiogroup" aria-label="Posición de Redes sociales">
+                        <button type="button" role="radio" data-social-position="top-left" aria-label="Esquina superior izquierda"></button>
+                        <button type="button" role="radio" data-social-position="top-center" aria-label="Centro superior"></button>
+                        <button type="button" role="radio" data-social-position="top-right" aria-label="Esquina superior derecha"></button>
+                        <button type="button" role="radio" data-social-position="middle-left" aria-label="Centro izquierda"></button>
+                        <button type="button" role="radio" data-social-position="center" aria-label="Centro"></button>
+                        <button type="button" role="radio" data-social-position="middle-right" aria-label="Centro derecha"></button>
+                        <button type="button" role="radio" data-social-position="bottom-left" aria-label="Esquina inferior izquierda"></button>
+                        <button type="button" role="radio" data-social-position="bottom-center" aria-label="Centro inferior"></button>
+                        <button type="button" role="radio" data-social-position="bottom-right" aria-label="Esquina inferior derecha"></button>
                       </div>
                     </section>
                   </div>

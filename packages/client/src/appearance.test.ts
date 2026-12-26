@@ -42,6 +42,7 @@ const OVERLAY_APPEARANCE_PAGES = [
   "examples/overlays/overlays/leaderboard.html",
   "examples/overlays/overlays/poll.html",
   "examples/overlays/overlays/wheel.html",
+  "examples/overlays/overlays/social.html",
 ];
 
 describe("OverlayAppearance end-to-end wiring", () => {

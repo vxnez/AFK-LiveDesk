@@ -54,22 +54,30 @@
         max-height: var(--ov-max-height);
         text-align: center;
         transform: translate(-50%, -50%);
-        transition: opacity 0.35s ease;
+        animation: tl-wheel-in 0.42s ease both;
       }
       .wheel.hidden {
         opacity: 0;
+        animation: tl-wheel-out 0.32s ease forwards;
         pointer-events: none;
       }
       .wheel.gone {
         display: none;
       }
       .caption {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto 14px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
         color: var(--studio-text);
         font-weight: 800;
-        font-size: calc(20px * var(--ov-font-scale));
-        letter-spacing: 0.04em;
+        font-size: calc(16px * var(--ov-font-scale));
+        letter-spacing: 0.12em;
         text-transform: uppercase;
-        margin: 0 0 10px;
         text-shadow: var(--caption-shadow);
       }
       .caption.gone {
@@ -86,40 +94,66 @@
         height: 100%;
         display: block;
         border-radius: 50%;
-        box-shadow:
-          0 0 0 8px var(--ring),
-          var(--ring-shadow);
+        box-shadow: var(--ring-shadow);
       }
       .pointer {
         position: absolute;
-        top: -14px;
+        top: -18px;
         left: 50%;
         transform: translateX(-50%);
+        width: 18px;
+        height: 28px;
+        z-index: 2;
+        filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+      }
+      .pointer::before {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 0;
+        width: 16px;
+        height: 16px;
+        border-radius: 50% 50% 50% 0;
+        background: var(--accent);
+        border: 2px solid var(--studio-text);
+        transform: translateX(-50%) rotate(-45deg);
+      }
+      .pointer::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 14px;
         width: 0;
         height: 0;
-        border-left: 14px solid transparent;
-        border-right: 14px solid transparent;
-        border-top: 26px solid var(--accent);
-        filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
-        z-index: 2;
+        border-left: 8px solid transparent;
+        border-right: 8px solid transparent;
+        border-top: 14px solid var(--accent);
+        transform: translateX(-50%);
       }
       .hub {
         position: absolute;
         inset: 50% auto auto 50%;
         transform: translate(-50%, -50%);
-        width: 14%;
-        height: 14%;
+        width: 16%;
+        height: 16%;
         border-radius: 50%;
         background: var(--hub);
-        box-shadow: 0 0 0 4px var(--hub-ring);
+        box-shadow: none;
         z-index: 1;
       }
+      .hub::after {
+        content: "";
+        position: absolute;
+        inset: 28%;
+        border-radius: 50%;
+        background: var(--accent);
+      }
       .banner {
-        margin: calc(14px * var(--ov-density)) auto 0;
+        margin: calc(16px * var(--ov-density)) auto 0;
         max-width: calc(var(--w, 360px) + 60px);
-        padding: calc(10px * var(--ov-density)) calc(16px * var(--ov-density));
+        padding: calc(12px * var(--ov-density)) calc(18px * var(--ov-density));
         border-radius: var(--ov-border-radius);
-        border: 1px solid var(--studio-border);
+        border: 0;
         background: var(--banner);
         color: var(--studio-text);
         font-weight: 800;
@@ -136,18 +170,73 @@
       .banner.show {
         opacity: 1;
         transform: none;
+        animation: tl-wheel-banner-in 0.32s ease both;
+      }
+      .banner.leaving {
+        opacity: 0;
+        transform: translateY(8px);
+        animation: tl-wheel-banner-out 0.28s ease forwards;
       }
       .banner.gone {
         display: none;
       }
       .banner small {
         display: block;
-        font-size: calc(12px * var(--ov-font-scale));
+        margin-bottom: 4px;
+        font-size: calc(11px * var(--ov-font-scale));
         color: var(--studio-muted);
-        font-weight: 600;
-        opacity: 0.7;
-        letter-spacing: 0.06em;
+        font-weight: 700;
+        opacity: 0.9;
+        letter-spacing: 0.14em;
         text-transform: uppercase;
+      }
+      @keyframes tl-wheel-in {
+        from {
+          opacity: 0;
+          transform: translate(-50%, calc(-50% + 16px)) scale(0.96);
+        }
+        to {
+          opacity: 1;
+          transform: translate(-50%, -50%) scale(1);
+        }
+      }
+      @keyframes tl-wheel-out {
+        from {
+          opacity: 1;
+          transform: translate(-50%, -50%) scale(1);
+        }
+        to {
+          opacity: 0;
+          transform: translate(-50%, calc(-50% + 12px)) scale(0.98);
+        }
+      }
+      @keyframes tl-wheel-banner-in {
+        from {
+          opacity: 0;
+          transform: translateY(8px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      @keyframes tl-wheel-banner-out {
+        from {
+          opacity: 1;
+          transform: none;
+        }
+        to {
+          opacity: 0;
+          transform: translateY(8px);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .wheel,
+        .wheel.hidden,
+        .banner.show,
+        .banner.leaving {
+          animation: none;
+        }
       }
     </style>
   </head>
@@ -159,7 +248,7 @@
         <canvas id="canvas"></canvas>
         <div class="hub"></div>
       </div>
-      <div class="banner gone" id="banner"><small>Result</small><span id="winner"></span></div>
+      <div class="banner gone" id="banner"><small>Resultado</small><span id="winner"></span></div>
     </div>
     <script type="module">
       import { parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from "/overlays/overlays-fx.js";
@@ -239,6 +328,11 @@
           ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--segment-stroke").trim() || "rgba(15,23,42,0.22)";
           ctx.lineWidth = Math.max(1.5, radius * 0.012);
           ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(radius, radius, radius - 10, angle, angle + sweep);
+          ctx.strokeStyle = "rgba(255,255,255,0.08)";
+          ctx.lineWidth = Math.max(2, radius * 0.018);
+          ctx.stroke();
           // Label along the arc middle, kept upright-ish and truncated.
           const middle = angle + sweep / 2;
           ctx.save();
@@ -298,7 +392,7 @@
         const from = rotation;
         const to = rotation + delta + 360 * turns;
         const start = performance.now();
-        banner.classList.remove("show");
+        banner.classList.remove("show", "leaving");
         animating = true;
         const frame = (now) => {
           const t = Math.min(1, (now - start) / duration);
@@ -319,12 +413,13 @@
       function showResult(label) {
         clearTimeout(bannerTimer);
         winnerEl.textContent = label;
-        banner.classList.remove("gone");
+        banner.classList.remove("gone", "leaving");
         requestAnimationFrame(() => banner.classList.add("show"));
         if (hold > 0) {
           bannerTimer = setTimeout(() => {
             banner.classList.remove("show");
-            banner.classList.add("gone");
+            banner.classList.add("leaving");
+            bannerTimer = setTimeout(() => banner.classList.add("gone"), 300);
           }, hold * 1000);
         }
       }

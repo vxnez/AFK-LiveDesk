@@ -35,8 +35,8 @@
         justify-content: center;
         padding: var(--layout-alerts-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
         box-sizing: border-box;
-        overflow: hidden;
-        perspective: 1200px;
+        overflow: visible;
+        perspective: 1400px;
       }
       .alert {
         --accent: var(--glass-gold);
@@ -52,8 +52,7 @@
         max-height: min(calc(88px * var(--ov-font-scale)), var(--ov-max-height));
         padding: calc(8px * var(--ov-density)) calc(12px * var(--ov-density));
         border-radius: var(--ov-border-radius);
-        /* The gift/event art leans out of the frame (see .alert-art); the card
-           itself must not clip it. */
+        /* Keep the card from clipping the gift art or the round status badge. */
         overflow: visible;
         isolation: isolate;
         box-sizing: border-box;
@@ -64,7 +63,15 @@
         box-shadow: var(--glass-shadow);
         -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
         backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-        animation: tl-alert-gift-in 0.4s var(--ease-out) both;
+        text-shadow: var(--glass-text-shadow);
+        animation: tl-alert-gift-in 0.92s cubic-bezier(0.16, 1.35, 0.3, 1) both;
+      }
+      .alert.glass-surface {
+        background: var(--studio-surface);
+        border: 1px solid var(--studio-border);
+        box-shadow: var(--glass-shadow);
+        -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+        backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
       }
       .alert.type-follow {
         --studio-alert-accent: var(--glass-cyan);
@@ -85,11 +92,38 @@
       }
       .alert.type-raid {
         --studio-alert-accent: var(--glass-cyan);
-        animation-name: tl-alert-follow-in;
+        animation-name: tl-alert-raid-in;
+      }
+      .alert.type-bits {
+        animation-name: tl-alert-bits-in;
       }
       .alert.leaving {
-        animation: tl-alert-leave 0.32s var(--ease-soft) forwards;
+        animation: tl-alert-leave 0.64s var(--ease-soft) forwards;
         pointer-events: none;
+      }
+      .alert.leaving.type-gift {
+        animation-name: tl-alert-gift-out;
+        animation-duration: 0.72s;
+      }
+      .alert.leaving.type-bits {
+        animation-name: tl-alert-bits-out;
+        animation-duration: 0.68s;
+      }
+      .alert.leaving.type-share {
+        animation-name: tl-alert-share-out;
+        animation-duration: 0.7s;
+      }
+      .alert.leaving.type-follow {
+        animation-name: tl-alert-follow-out;
+        animation-duration: 0.68s;
+      }
+      .alert.leaving.type-raid {
+        animation-name: tl-alert-raid-out;
+        animation-duration: 0.72s;
+      }
+      .alert.leaving.type-subscribe {
+        animation-name: tl-alert-sub-out;
+        animation-duration: 0.7s;
       }
       .alert.leaving .timer-ring {
         opacity: 0;
@@ -99,13 +133,7 @@
         animation-play-state: paused;
       }
       .timer-ring {
-        position: absolute;
-        inset: 0;
-        z-index: 3;
-        width: 100%;
-        height: 100%;
-        overflow: visible;
-        pointer-events: none;
+        display: none;
       }
       .timer-track,
       .timer-progress {
@@ -124,8 +152,139 @@
         stroke-dashoffset: 0;
         animation: tl-alert-countdown var(--alert-duration, 5000ms) linear forwards;
       }
-      .alert-glow {
-        display: none;
+      .alert-burst {
+        position: absolute;
+        inset: 0;
+        z-index: 3;
+        pointer-events: none;
+        overflow: visible;
+      }
+      .alert::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        border-radius: inherit;
+        pointer-events: none;
+        animation: tl-card-bloom 0.86s var(--ease-out) both;
+      }
+      .alert-wave {
+        position: absolute;
+        left: 36px;
+        top: 50%;
+        width: 34px;
+        height: 34px;
+        margin: -17px 0 0 -17px;
+        border-radius: 50%;
+        border: 4px solid var(--studio-alert-accent);
+        box-shadow: 0 0 16px color-mix(in srgb, var(--studio-alert-accent) 65%, transparent);
+        opacity: 0;
+        animation: tl-wave-gift 1.05s var(--ease-out) both;
+      }
+      .alert-wave-late {
+        animation-delay: 0.14s;
+      }
+      .alert.type-follow .alert-wave {
+        animation-name: tl-wave-follow;
+      }
+      .alert.type-share .alert-wave {
+        left: auto;
+        right: 18px;
+        margin-right: -17px;
+        border-radius: 40%;
+        animation-name: tl-wave-share;
+      }
+      .alert.type-subscribe .alert-wave {
+        animation-name: tl-wave-sub;
+      }
+      .alert.type-bits .alert-wave {
+        border-radius: 30%;
+        animation-name: tl-wave-bits;
+      }
+      .alert.type-raid .alert-wave {
+        animation-name: tl-wave-raid;
+      }
+      .alert-spark {
+        position: absolute;
+        left: 36px;
+        top: 50%;
+        width: 14px;
+        height: 14px;
+        margin: -7px 0 0 -7px;
+        border-radius: 50%;
+        background: var(--studio-alert-accent);
+        box-shadow: 0 0 14px color-mix(in srgb, var(--studio-alert-accent) 80%, transparent);
+        opacity: 0;
+        animation: tl-spark-burst 1.15s var(--ease-out) both;
+        animation-delay: var(--delay, 0ms);
+      }
+      .alert.type-follow .alert-spark {
+        width: 14px;
+        height: 12px;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+        color: var(--studio-alert-accent);
+        font-size: 16px;
+        line-height: 1;
+        text-shadow: 0 0 8px color-mix(in srgb, var(--studio-alert-accent) 70%, transparent);
+        animation-name: tl-spark-follow;
+      }
+      .alert.type-follow .alert-spark::before {
+        content: "♥";
+      }
+      .alert.type-share .alert-spark {
+        left: auto;
+        right: 22px;
+        width: 22px;
+        height: 4px;
+        margin: -2px -11px 0 0;
+        border-radius: 999px;
+        animation-name: tl-spark-share;
+      }
+      .alert.type-subscribe .alert-spark {
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        rotate: 45deg;
+        animation-name: tl-spark-sub;
+      }
+      .alert.type-bits .alert-spark {
+        width: 4px;
+        height: 18px;
+        margin: -9px 0 0 -2px;
+        border-radius: 999px;
+        animation-name: tl-spark-bits;
+      }
+      .alert.type-raid .alert-spark {
+        width: 13px;
+        height: 13px;
+        border-radius: 3px;
+        animation-name: tl-spark-raid;
+      }
+      .alert-thanks {
+        position: absolute;
+        left: 50%;
+        top: calc(100% + 8px);
+        z-index: 5;
+        transform: translateX(-50%);
+        padding: 2px 8px;
+        color: var(--studio-text);
+        font-size: calc(14px * var(--ov-font-scale));
+        font-weight: 800;
+        line-height: 1.2;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+        text-shadow: var(--glass-text-shadow);
+        pointer-events: none;
+        animation: tl-thanks-in 0.62s 0.28s cubic-bezier(0.16, 1.3, 0.3, 1) both;
+      }
+      .alert.leaving::after,
+      .alert.leaving .alert-thanks,
+      .alert.leaving .alert-spark,
+      .alert.leaving .alert-wave {
+        animation: none;
+        opacity: 0;
       }
       .alert-content {
         position: relative;
@@ -151,18 +310,10 @@
         height: 52px;
         margin: 0;
         overflow: visible;
-        /* Break the rigid rectangle: the whole art tile leans slightly out of
-           the card's left border and up past the tile line. */
-        transform: translate(-14px, -3px);
-      }
-      .alert-art::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        border-radius: 12px;
-        border: 1px solid var(--studio-border);
-        background: var(--studio-surface-soft);
-        pointer-events: none;
+        border-radius: 0;
+        background: transparent;
+        border: 0;
+        box-shadow: none;
       }
       .alert-art > * {
         position: relative;
@@ -176,9 +327,7 @@
         width: 58px;
         height: 58px;
         object-fit: contain;
-        /* Larger than the 52px tile, pulled up and left so the gift pokes out
-           of the frame instead of sitting flat inside a square. */
-        transform: translate(calc(-50% - 4px), calc(-50% - 8px));
+        transform: translate(-50%, -50%);
         filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.4));
       }
       .alert img.avatar {
@@ -187,7 +336,7 @@
         height: 42px;
         border-radius: 50%;
         object-fit: cover;
-        border: 1px solid var(--studio-border-strong);
+        border: 0;
         background: var(--studio-surface-soft);
       }
       .alert .art-fallback {
@@ -196,7 +345,7 @@
         width: 42px;
         height: 42px;
         border-radius: 50%;
-        border: 1px solid var(--studio-border-strong);
+        border: 0;
         color: var(--studio-text);
         font-family: var(--font-ui);
         font-size: calc(17px * var(--ov-font-scale));
@@ -217,7 +366,7 @@
         border-radius: 50%;
         color: var(--studio-on-accent);
         background: var(--studio-alert-accent);
-        box-shadow: 0 0 0 2px var(--studio-surface-strong);
+        box-shadow: none;
       }
       .alert-emblem svg {
         display: block;
@@ -231,10 +380,9 @@
         align-items: center;
         gap: 5px;
         max-width: 100%;
-        padding: 2px 7px;
-        border-radius: 5px;
-        border: 1px solid color-mix(in srgb, var(--studio-alert-accent) 28%, transparent);
-        background: color-mix(in srgb, var(--studio-alert-accent) 9%, transparent);
+        padding: 0;
+        border: 0;
+        background: transparent;
         color: var(--studio-alert-accent);
         font-family: var(--font-ui);
         font-size: calc(10px * var(--ov-font-scale));
@@ -295,9 +443,8 @@
         display: inline-flex;
         align-items: center;
         padding: 2px 9px;
-        border-radius: var(--radius-pill);
-        border: 1px solid color-mix(in srgb, var(--studio-alert-accent) 45%, transparent);
-        background: color-mix(in srgb, var(--studio-alert-accent) 14%, var(--studio-surface-strong));
+        border: 0;
+        background: transparent;
         color: var(--studio-text);
         font-family: var(--font-numeric);
         font-size: calc(14px * var(--ov-font-scale));
@@ -329,26 +476,56 @@
           transform: scale(1) rotate(0deg);
         }
       }
-      /* ---- Per-type icon micro-animations (entrance accents live below) ---- */
-      .alert[data-type="gift"] .alert-art {
-        animation: tl-art-pop 0.55s var(--ease-spring) both;
+      /* ---- Per-type icon motion: entrance, then a living hold ---- */
+      .alert[data-type="gift"] .alert-art,
+      .alert[data-type="bits"] .alert-art {
+        animation: tl-art-pop 0.86s cubic-bezier(0.16, 1.4, 0.3, 1) both;
       }
       .alert[data-type="gift"] .alert-art img.main {
-        animation: tl-icon-float 2.6s ease-in-out 0.65s infinite;
+        animation:
+          tl-gift-spin 0.92s cubic-bezier(0.16, 1.35, 0.3, 1) both,
+          tl-gift-idle 1.8s ease-in-out 0.95s infinite;
       }
-      .alert[data-type="gift"] .title b {
-        text-shadow: 0 0 14px color-mix(in srgb, var(--studio-alert-accent) 38%, transparent);
+      .alert[data-type="bits"] .alert-art :is(img.avatar, .art-fallback) {
+        animation:
+          tl-bits-flip 0.84s cubic-bezier(0.16, 1.3, 0.3, 1) both,
+          tl-bits-idle 1.5s ease-in-out 0.9s infinite;
       }
-      .alert[data-type="follow"] .alert-art :is(img.avatar, .art-fallback),
-      .alert[data-type="bits"] .alert-art :is(img.avatar, .art-fallback),
       .alert[data-type="raid"] .alert-art :is(img.avatar, .art-fallback) {
-        animation: tl-icon-pulse 0.6s var(--ease-out) 0.5s 2;
+        animation:
+          tl-raid-pulse 0.88s cubic-bezier(0.16, 1.35, 0.3, 1) both,
+          tl-raid-idle 1.4s ease-in-out 0.95s infinite;
+      }
+      .alert[data-type="gift"] .title b,
+      .alert[data-type="bits"] .title b {
+        text-shadow: 0 0 16px color-mix(in srgb, var(--studio-alert-accent) 46%, transparent);
+      }
+      .alert[data-type="follow"] .alert-art :is(img.avatar, .art-fallback) {
+        animation:
+          tl-follow-heart 0.96s cubic-bezier(0.16, 1.4, 0.3, 1) both,
+          tl-follow-idle 1.7s ease-in-out 1s infinite;
       }
       .alert[data-type="share"] .alert-art :is(img.avatar, .art-fallback) {
-        animation: tl-icon-tilt 0.85s var(--ease-out) 0.5s 2;
+        animation:
+          tl-share-swing 0.92s cubic-bezier(0.16, 1.3, 0.3, 1) both,
+          tl-share-idle 1.9s ease-in-out 0.98s infinite;
       }
       .alert[data-type="subscribe"] .alert-art :is(img.avatar, .art-fallback) {
-        animation: tl-icon-pulse 0.6s var(--ease-out) 0.5s 1;
+        animation:
+          tl-sub-crown 0.94s cubic-bezier(0.16, 1.35, 0.3, 1) both,
+          tl-sub-idle 2s ease-in-out 1s infinite;
+      }
+      .alert .alert-kicker {
+        animation: tl-copy-in 0.48s 0.16s var(--ease-out) both;
+      }
+      .alert .title {
+        animation: tl-copy-in 0.56s 0.24s var(--ease-out) both;
+      }
+      .alert .sub {
+        animation: tl-copy-in 0.5s 0.34s var(--ease-out) both;
+      }
+      .alert-emblem {
+        animation: tl-emblem-pop 0.7s 0.18s cubic-bezier(0.16, 1.45, 0.3, 1) both;
       }
       @keyframes tl-art-pop {
         0% {
@@ -403,58 +580,598 @@
           stroke-dashoffset: 100;
         }
       }
-      @keyframes tl-alert-gift-in {
+      @keyframes tl-copy-in {
         0% {
           opacity: 0;
-          transform: translateY(10px) scale(0.97);
+          transform: translateY(8px);
         }
         100% {
           opacity: 1;
+          transform: translateY(0);
+        }
+      }
+      @keyframes tl-emblem-pop {
+        0% {
+          opacity: 0;
+          transform: scale(0.2);
+        }
+        70% {
+          opacity: 1;
+          transform: scale(1.28);
+        }
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+      @keyframes tl-thanks-in {
+        0% {
+          opacity: 0;
+          transform: translateX(-50%) translateY(-8px) scale(0.86);
+        }
+        70% {
+          opacity: 1;
+          transform: translateX(-50%) translateY(2px) scale(1.06);
+        }
+        100% {
+          opacity: 1;
+          transform: translateX(-50%) translateY(0) scale(1);
+        }
+      }
+      @keyframes tl-card-bloom {
+        0% {
+          box-shadow: 0 0 0 0 transparent;
+        }
+        38% {
+          box-shadow: 0 0 26px 4px color-mix(in srgb, var(--studio-alert-accent) 55%, transparent);
+        }
+        100% {
+          box-shadow: 0 0 0 0 transparent;
+        }
+      }
+      @keyframes tl-wave-gift {
+        0% {
+          opacity: 1;
+          transform: scale(0.35);
+        }
+        45% {
+          opacity: 0.85;
+        }
+        100% {
+          opacity: 0;
+          transform: scale(3.6);
+        }
+      }
+      @keyframes tl-wave-follow {
+        0% {
+          opacity: 0.2;
+          transform: scale(0.5);
+        }
+        40% {
+          opacity: 0.9;
+          transform: scale(1.5);
+        }
+        70% {
+          opacity: 0.55;
+          transform: scale(2.1);
+        }
+        100% {
+          opacity: 0;
+          transform: scale(2.8);
+        }
+      }
+      @keyframes tl-wave-share {
+        0% {
+          opacity: 0.85;
+          transform: scaleX(0.4) scaleY(0.7);
+        }
+        100% {
+          opacity: 0;
+          transform: translateX(28px) scaleX(2.6) scaleY(1.5);
+        }
+      }
+      @keyframes tl-wave-sub {
+        0% {
+          opacity: 0;
+          transform: translateY(-16px) scale(0.4);
+        }
+        45% {
+          opacity: 0.9;
+          transform: translateY(0) scale(1.8);
+        }
+        100% {
+          opacity: 0;
+          transform: translateY(10px) scale(3.1);
+        }
+      }
+      @keyframes tl-wave-bits {
+        0% {
+          opacity: 1;
+          transform: scale(0.3) rotate(0deg);
+        }
+        40% {
+          opacity: 0.85;
+          transform: scale(1.7) rotate(18deg);
+        }
+        100% {
+          opacity: 0;
+          transform: scale(3.2) rotate(32deg);
+        }
+      }
+      @keyframes tl-wave-raid {
+        0% {
+          opacity: 1;
+          transform: scale(0.25);
+        }
+        100% {
+          opacity: 0;
+          transform: scale(4);
+        }
+      }
+      @keyframes tl-spark-burst {
+        0% {
+          opacity: 0;
+          transform: translate(0, 0) scale(0.35);
+        }
+        14% {
+          opacity: 1;
+          transform: translate(calc(var(--dx) * 0.28), calc(var(--dy) * 0.28)) scale(1.15);
+        }
+        62% {
+          opacity: 1;
+        }
+        100% {
+          opacity: 0;
+          transform: translate(var(--dx), var(--dy)) scale(0.25);
+        }
+      }
+      @keyframes tl-spark-follow {
+        0% {
+          opacity: 0;
+          transform: translate(0, 6px) scale(0.4);
+        }
+        18% {
+          opacity: 1;
+        }
+        64% {
+          opacity: 1;
+        }
+        100% {
+          opacity: 0;
+          transform: translate(var(--dx), var(--dy)) scale(1.2);
+        }
+      }
+      @keyframes tl-spark-share {
+        0% {
+          opacity: 0;
+          transform: translate(-8px, 0) scaleX(0.3);
+        }
+        16% {
+          opacity: 1;
+        }
+        62% {
+          opacity: 1;
+        }
+        100% {
+          opacity: 0;
+          transform: translate(var(--dx), var(--dy)) scaleX(1.25);
+        }
+      }
+      @keyframes tl-spark-sub {
+        0% {
+          opacity: 0;
+          transform: translate(0, -12px) scale(0.3) rotate(0deg);
+        }
+        16% {
+          opacity: 1;
+        }
+        62% {
+          opacity: 1;
+        }
+        100% {
+          opacity: 0;
+          transform: translate(var(--dx), var(--dy)) scale(0.45) rotate(140deg);
+        }
+      }
+      @keyframes tl-spark-bits {
+        0% {
+          opacity: 0;
+          transform: translate(0, 0) scaleY(0.2);
+        }
+        12% {
+          opacity: 1;
+        }
+        60% {
+          opacity: 1;
+        }
+        100% {
+          opacity: 0;
+          transform: translate(var(--dx), var(--dy)) scaleY(0.45);
+        }
+      }
+      @keyframes tl-spark-raid {
+        0% {
+          opacity: 0;
+          transform: translate(0, 0) scale(0.4) rotate(0deg);
+        }
+        14% {
+          opacity: 1;
+        }
+        62% {
+          opacity: 1;
+        }
+        100% {
+          opacity: 0;
+          transform: translate(var(--dx), var(--dy)) scale(0.35) rotate(80deg);
+        }
+      }
+      @keyframes tl-gift-spin {
+        0% {
+          transform: translate(-50%, -50%) scale(0.12) rotate(-42deg);
+        }
+        48% {
+          transform: translate(-50%, -50%) scale(1.34) rotate(16deg);
+        }
+        72% {
+          transform: translate(-50%, -50%) scale(0.92) rotate(-6deg);
+        }
+        100% {
+          transform: translate(-50%, -50%) scale(1) rotate(0deg);
+        }
+      }
+      @keyframes tl-gift-idle {
+        0%,
+        100% {
+          transform: translate(-50%, -50%) translateY(0) rotate(0deg);
+        }
+        50% {
+          transform: translate(-50%, -50%) translateY(-4px) rotate(4deg);
+        }
+      }
+      @keyframes tl-follow-heart {
+        0% {
+          transform: scale(0.28);
+        }
+        38% {
+          transform: scale(1.36);
+        }
+        58% {
+          transform: scale(0.9);
+        }
+        76% {
+          transform: scale(1.12);
+        }
+        100% {
+          transform: scale(1);
+        }
+      }
+      @keyframes tl-follow-idle {
+        0%,
+        100% {
+          transform: scale(1);
+        }
+        28% {
+          transform: scale(1.08);
+        }
+        42% {
+          transform: scale(0.98);
+        }
+        58% {
+          transform: scale(1.05);
+        }
+      }
+      @keyframes tl-share-swing {
+        0% {
+          transform: rotate(-32deg) scale(0.45);
+        }
+        46% {
+          transform: rotate(16deg) scale(1.22);
+        }
+        70% {
+          transform: rotate(-6deg) scale(0.96);
+        }
+        100% {
+          transform: rotate(0deg) scale(1);
+        }
+      }
+      @keyframes tl-share-idle {
+        0%,
+        100% {
+          transform: translateX(0) rotate(0deg);
+        }
+        50% {
+          transform: translateX(3px) rotate(5deg);
+        }
+      }
+      @keyframes tl-sub-crown {
+        0% {
+          transform: translateY(-22px) scale(0.36);
+        }
+        52% {
+          transform: translateY(6px) scale(1.24);
+        }
+        74% {
+          transform: translateY(-2px) scale(0.96);
+        }
+        100% {
           transform: translateY(0) scale(1);
+        }
+      }
+      @keyframes tl-sub-idle {
+        0%,
+        100% {
+          transform: translateY(0);
+        }
+        50% {
+          transform: translateY(-3px);
+        }
+      }
+      @keyframes tl-bits-flip {
+        0% {
+          transform: rotateY(96deg) scale(0.4);
+        }
+        46% {
+          transform: rotateY(-18deg) scale(1.22);
+        }
+        70% {
+          transform: rotateY(8deg) scale(0.96);
+        }
+        100% {
+          transform: rotateY(0deg) scale(1);
+        }
+      }
+      @keyframes tl-bits-idle {
+        0%,
+        100% {
+          transform: rotateY(0deg) scale(1);
+        }
+        50% {
+          transform: rotateY(12deg) scale(1.04);
+        }
+      }
+      @keyframes tl-raid-pulse {
+        0% {
+          transform: scale(0.3);
+        }
+        36% {
+          transform: scale(1.38);
+        }
+        58% {
+          transform: scale(0.92);
+        }
+        100% {
+          transform: scale(1);
+        }
+      }
+      @keyframes tl-raid-idle {
+        0%,
+        100% {
+          transform: scale(1);
+        }
+        40% {
+          transform: scale(1.08);
+        }
+      }
+      @keyframes tl-alert-gift-in {
+        0% {
+          opacity: 0;
+          transform: translateY(72px) scale(0.42) rotate(-8deg);
+          filter: brightness(2);
+        }
+        46% {
+          opacity: 1;
+          transform: translateY(-18px) scale(1.12) rotate(2.5deg);
+          filter: brightness(1.35);
+        }
+        68% {
+          transform: translateY(8px) scale(0.96) rotate(-1deg);
+        }
+        84% {
+          transform: translateY(-3px) scale(1.03) rotate(0.4deg);
+        }
+        100% {
+          opacity: 1;
+          transform: translateY(0) scale(1) rotate(0deg);
+          filter: brightness(1);
         }
       }
       @keyframes tl-alert-follow-in {
         0% {
           opacity: 0;
-          transform: translateX(-26px);
+          transform: translateX(-110px) scale(0.7) rotate(-4deg);
+          filter: brightness(1.7);
+        }
+        52% {
+          opacity: 1;
+          transform: translateX(18px) scale(1.06) rotate(1deg);
+          filter: brightness(1.18);
+        }
+        74% {
+          transform: translateX(-6px) scale(0.98);
         }
         100% {
           opacity: 1;
-          transform: translateX(0);
+          transform: translateX(0) scale(1) rotate(0deg);
+          filter: brightness(1);
         }
       }
       @keyframes tl-alert-share-in {
         0% {
           opacity: 0;
-          transform: translateX(18px) rotate(1.6deg) scale(0.98);
+          transform: translateX(120px) rotate(12deg) scale(0.58);
+          filter: brightness(1.8);
         }
-        60% {
+        48% {
           opacity: 1;
-          transform: translateX(-3px) rotate(-0.6deg) scale(1);
+          transform: translateX(-22px) rotate(-5deg) scale(1.08);
+        }
+        70% {
+          transform: translateX(8px) rotate(2deg) scale(0.98);
         }
         100% {
           opacity: 1;
           transform: translateX(0) rotate(0deg) scale(1);
+          filter: brightness(1);
         }
       }
       @keyframes tl-alert-sub-in {
         0% {
           opacity: 0;
-          transform: translateY(8px) scale(0.96);
+          transform: translateY(-78px) scale(0.5);
+          filter: brightness(1.9);
+        }
+        50% {
+          opacity: 1;
+          transform: translateY(14px) scale(1.1);
+        }
+        72% {
+          transform: translateY(-5px) scale(0.97);
         }
         100% {
           opacity: 1;
           transform: translateY(0) scale(1);
+          filter: brightness(1);
+        }
+      }
+      @keyframes tl-alert-bits-in {
+        0% {
+          opacity: 0;
+          transform: translateY(36px) scale(0.4) rotate(14deg) skewX(-8deg);
+          filter: brightness(2.1);
+        }
+        42% {
+          opacity: 1;
+          transform: translateY(-12px) scale(1.14) rotate(-4deg) skewX(4deg);
+        }
+        64% {
+          transform: translateY(5px) scale(0.97) rotate(2deg) skewX(-2deg);
+        }
+        100% {
+          opacity: 1;
+          transform: translateY(0) scale(1) rotate(0deg) skewX(0deg);
+          filter: brightness(1);
+        }
+      }
+      @keyframes tl-alert-raid-in {
+        0% {
+          opacity: 0;
+          transform: translateX(130px) scale(0.62);
+          filter: brightness(1.9);
+        }
+        40% {
+          opacity: 1;
+          transform: translateX(-26px) scale(1.1);
+        }
+        62% {
+          transform: translateX(10px) scale(0.97);
+        }
+        100% {
+          opacity: 1;
+          transform: translateX(0) scale(1);
+          filter: brightness(1);
         }
       }
       @keyframes tl-alert-leave {
         0% {
           opacity: 1;
-          transform: translateY(0);
+          transform: translateY(0) scale(1);
         }
         100% {
           opacity: 0;
-          transform: translateY(-8px);
+          transform: translateY(-22px) scale(0.9);
+        }
+      }
+      @keyframes tl-alert-gift-out {
+        0% {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+          filter: brightness(1);
+        }
+        28% {
+          opacity: 1;
+          transform: translateY(-10px) scale(1.14);
+          filter: brightness(1.55);
+        }
+        100% {
+          opacity: 0;
+          transform: translateY(-64px) scale(0.55) rotate(10deg);
+          filter: brightness(1.9);
+        }
+      }
+      @keyframes tl-alert-follow-out {
+        0% {
+          opacity: 1;
+          transform: translateX(0) scale(1);
+        }
+        26% {
+          opacity: 1;
+          transform: translateX(-14px) scale(1.07);
+        }
+        100% {
+          opacity: 0;
+          transform: translateX(96px) scale(0.74);
+        }
+      }
+      @keyframes tl-alert-share-out {
+        0% {
+          opacity: 1;
+          transform: translateX(0) rotate(0deg) scale(1);
+        }
+        24% {
+          opacity: 1;
+          transform: translateX(16px) rotate(4deg) scale(1.06);
+        }
+        100% {
+          opacity: 0;
+          transform: translateX(-120px) rotate(-14deg) scale(0.7);
+        }
+      }
+      @keyframes tl-alert-sub-out {
+        0% {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+        }
+        28% {
+          opacity: 1;
+          transform: translateY(8px) scale(1.1);
+        }
+        100% {
+          opacity: 0;
+          transform: translateY(58px) scale(0.62);
+        }
+      }
+      @keyframes tl-alert-bits-out {
+        0% {
+          opacity: 1;
+          transform: translateY(0) scale(1) skewX(0deg);
+          filter: brightness(1);
+        }
+        26% {
+          opacity: 1;
+          transform: scale(1.12) skewX(6deg);
+          filter: brightness(1.6);
+        }
+        100% {
+          opacity: 0;
+          transform: translateY(48px) scale(0.58) rotate(-10deg) skewX(-10deg);
+          filter: brightness(1.8);
+        }
+      }
+      @keyframes tl-alert-raid-out {
+        0% {
+          opacity: 1;
+          transform: translateX(0) scale(1);
+          filter: brightness(1);
+        }
+        26% {
+          opacity: 1;
+          transform: scale(1.12);
+          filter: brightness(1.5);
+        }
+        100% {
+          opacity: 0;
+          transform: translateX(-110px) scale(0.68);
+          filter: brightness(1.7);
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -467,19 +1184,38 @@
         .alert.type-raid {
           animation: tl-fade-in 0.2s ease-out both;
         }
-        .alert.leaving {
+        .alert.leaving,
+        .alert.leaving.type-gift,
+        .alert.leaving.type-bits,
+        .alert.leaving.type-share,
+        .alert.leaving.type-follow,
+        .alert.leaving.type-raid,
+        .alert.leaving.type-subscribe,
+        .alert.leaving.type-bits {
           animation: tl-fade-out 0.2s linear forwards;
         }
+        .alert::after,
+        .alert-wave,
+        .alert-spark,
+        .alert-thanks,
+        .alert-emblem,
+        .alert .alert-kicker,
+        .alert .title,
+        .alert .sub,
         .alert[data-type="gift"] .alert-art,
+        .alert[data-type="bits"] .alert-art,
         .alert[data-type="gift"] .alert-art img.main,
         .alert[data-type="follow"] .alert-art :is(img.avatar, .art-fallback),
         .alert[data-type="bits"] .alert-art :is(img.avatar, .art-fallback),
         .alert[data-type="raid"] .alert-art :is(img.avatar, .art-fallback),
         .alert[data-type="share"] .alert-art :is(img.avatar, .art-fallback),
         .alert[data-type="subscribe"] .alert-art :is(img.avatar, .art-fallback),
-        .alert[data-type="subscribe"]::after,
         .combo-badge.bump {
           animation: none !important;
+        }
+        .alert-thanks {
+          opacity: 1;
+          transform: translateX(-50%);
         }
       }
     </style>
@@ -574,14 +1310,57 @@
 
       // Four clearly distinct event skins (accent, emblem, kicker, entrance).
       const ALERT_TYPES = {
-        gift: { cls: "gift", kicker: "Regalo", icon: ICONS.gift, accent: "var(--glass-gold)" },
-        follow: { cls: "follow", kicker: "Nuevo seguidor", icon: ICONS.follow, accent: "var(--glass-cyan)" },
-        share: { cls: "share", kicker: "Compartió", icon: ICONS.share, accent: "var(--glass-green)" },
-        subscribe: { cls: "subscribe", kicker: "Suscripción", icon: ICONS.subscribe, accent: "var(--glass-violet)" },
-        bits: { cls: "bits", kicker: "Bits", icon: ICONS.bits, accent: "var(--glass-gold)" },
-        raid: { cls: "raid", kicker: "Raid", icon: ICONS.raid, accent: "var(--glass-cyan)" },
-        alert: { cls: "gift", kicker: "Alerta", icon: ICONS.alert, accent: "var(--glass-gold)" },
+        gift: {
+          cls: "gift",
+          kicker: "Regalo",
+          thanks: "¡Gracias por el regalo!",
+          icon: ICONS.gift,
+          accent: "var(--glass-gold)",
+        },
+        follow: {
+          cls: "follow",
+          kicker: "Nuevo seguidor",
+          thanks: "¡Gracias por seguir!",
+          icon: ICONS.follow,
+          accent: "var(--glass-cyan)",
+        },
+        share: {
+          cls: "share",
+          kicker: "Compartió",
+          thanks: "¡Gracias por compartir!",
+          icon: ICONS.share,
+          accent: "var(--glass-green)",
+        },
+        subscribe: {
+          cls: "subscribe",
+          kicker: "Suscripción",
+          thanks: "¡Gracias por la suscripción!",
+          icon: ICONS.subscribe,
+          accent: "var(--glass-violet)",
+        },
+        bits: {
+          cls: "bits",
+          kicker: "Bits",
+          thanks: "¡Gracias por los bits!",
+          icon: ICONS.bits,
+          accent: "var(--glass-gold)",
+        },
+        raid: {
+          cls: "raid",
+          kicker: "Raid",
+          thanks: "¡Gracias por el raid!",
+          icon: ICONS.raid,
+          accent: "var(--glass-cyan)",
+        },
+        alert: {
+          cls: "gift",
+          kicker: "Alerta",
+          thanks: "¡Gracias!",
+          icon: ICONS.alert,
+          accent: "var(--glass-gold)",
+        },
       };
+      const LEAVE_MS = 820;
 
       // ---- Alert queue, cancelable so the dashboard can skip or clear alerts ----
       const queue = [];
@@ -682,6 +1461,59 @@
       window.addEventListener("resize", () => {
         if (currentEl) sizeTimer(currentEl);
       });
+
+      function sparkOffset(type, index, total) {
+        const turn = (Math.PI * 2 * index) / total;
+        if (type === "follow") {
+          return {
+            dx: Math.round(Math.cos(turn) * (28 + (index % 3) * 10)),
+            dy: Math.round(-48 - (index % 4) * 18),
+          };
+        }
+        if (type === "share") {
+          return {
+            dx: Math.round(72 + (index % 4) * 22),
+            dy: Math.round(-36 + (index % 5) * 18),
+          };
+        }
+        if (type === "subscribe") {
+          return {
+            dx: Math.round(Math.cos(turn) * (40 + (index % 3) * 12)),
+            dy: Math.round(Math.sin(turn) * 28 - 18),
+          };
+        }
+        const reach = type === "raid" || type === "gift" ? 108 : 86;
+        return {
+          dx: Math.round(Math.cos(turn) * (reach + (index % 3) * 14)),
+          dy: Math.round(Math.sin(turn) * (reach * 0.7 + (index % 2) * 10)),
+        };
+      }
+
+      function decorateAlert(el, spec) {
+        const burst = document.createElement("div");
+        burst.className = "alert-burst";
+        burst.setAttribute("aria-hidden", "true");
+        const wave = document.createElement("span");
+        wave.className = "alert-wave";
+        const waveLate = document.createElement("span");
+        waveLate.className = "alert-wave alert-wave-late";
+        burst.append(wave, waveLate);
+        const total = spec.cls === "gift" || spec.cls === "raid" ? 14 : 10;
+        for (let i = 0; i < total; i++) {
+          const spark = document.createElement("span");
+          spark.className = "alert-spark";
+          const offset = sparkOffset(spec.cls, i, total);
+          spark.style.setProperty("--dx", `${offset.dx}px`);
+          spark.style.setProperty("--dy", `${offset.dy}px`);
+          spark.style.setProperty("--delay", `${(i % 5) * 24}ms`);
+          burst.append(spark);
+        }
+        const thanks = document.createElement("div");
+        thanks.className = "alert-thanks";
+        thanks.textContent = spec.thanks;
+        el.prepend(burst);
+        el.append(thanks);
+      }
 
       function emblemNode(spec) {
         const emblem = document.createElement("span");
@@ -786,7 +1618,7 @@
             timerResize?.disconnect();
             el.remove();
             next();
-          }, 400);
+          }, LEAVE_MS);
         }, duration);
       }
 
@@ -847,7 +1679,6 @@
         // Static trusted markup only.
         el.innerHTML =
           '<svg class="timer-ring" aria-hidden="true"><rect class="timer-track"/><rect class="timer-progress" pathLength="100"/></svg>' +
-          '<div class="alert-glow" aria-hidden="true"></div>' +
           '<div class="alert-content"></div>';
         const content = el.querySelector(".alert-content");
 
@@ -874,6 +1705,7 @@
           content.append(sub);
         }
 
+        decorateAlert(el, spec);
         stage.replaceChildren(el);
         currentEl = el;
         sizeTimer(el);
@@ -905,7 +1737,7 @@
           leaveTimer = undefined;
           el.remove();
           next();
-        }, 400);
+        }, LEAVE_MS);
       }
 
       // Clear drops everything instantly: the streamer asked for silence now.
