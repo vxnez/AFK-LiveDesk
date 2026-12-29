@@ -328,6 +328,11 @@ You configure it from the dashboard, in the sidebar section **HUD Flotante** (ca
   chat messages, gifts, follows, subscriptions, shares and special events. Likes come from TikTok today.
   If another connected network starts sending likes, those likes join the same total. Like bursts
   update that one header total and stay out of the chat feed.
+- **Chat filter in the HUD:** the selector in the floating window's header switches the chat feed between
+  **Todo el chat**, **Seguidores**, **Suscriptores**, **Moderadores**, **Gifters** and **Ocultar chat**.
+  The choice is saved locally in the HUD. Other signals (gifts, follows, alerts and counters) keep showing when
+  chat is hidden. When TikTok does not report whether a viewer follows, the followers filter keeps those comments
+  visible and labels the option **Seguidores (sin dato)** instead of silently dropping them.
 - **Custom HTML, CSS and JavaScript:** three editors for the HUD's structure, styles and logic. The custom HTML is
   injected into the HUD, the custom CSS is added as a stylesheet, and the custom JavaScript runs isolated, so a
   mistake can't break the live connection or the viewer counters. The code can use `window.hudApi` (`config`,

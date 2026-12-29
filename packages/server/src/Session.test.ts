@@ -8,7 +8,7 @@ import * as Core from "@afklivedesk/core";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
-import { fakeTikTokWebLayer, fakeWebSocketLayer } from "@afklivedesk/core/testing";
+import { chatFrame, fakeTikTokWebLayer, fakeWebSocketLayer } from "@afklivedesk/core/testing";
 import * as Session from "./Session.ts";
 
 const USER = { userId: "1", uniqueId: "viewer", nickname: "Viewer", profilePictureUrl: "" };
@@ -90,6 +90,30 @@ describe("Session with a live streamer", () => {
       }).pipe(Effect.provide(liveLayer())),
     ),
   );
+
+  it.live("emits recent TikTok comments replayed as history on join", () => {
+    const ws = fakeWebSocketLayer();
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const session = yield* Session.make("someone");
+        yield* waitForState(session, "live");
+        yield* waitUntil(
+          Effect.sync(() => ws.sockets.length > 0 && ws.sockets[0]!.sent.length > 0),
+          (ready) => ready,
+          "enter frame",
+        );
+        ws.sockets[0]!.receive(chatFrame("9101", "hola historia", "9100", undefined, true));
+        const history = yield* waitUntil(
+          session.recentEvents,
+          (events) => events.some((event) => event.type === "chat" && event.comment === "hola historia"),
+          "history chat event",
+        );
+        expect(history).toContainEqual(
+          expect.objectContaining({ type: "chat", comment: "hola historia" }),
+        );
+      }).pipe(Effect.provide(Layer.mergeAll(fakeTikTokWebLayer({ live: true }), ws.layer))),
+    );
+  });
 
   it.live("reports TikTok's stream start time, cover and HLS URL when the room has them", () =>
     Effect.scoped(

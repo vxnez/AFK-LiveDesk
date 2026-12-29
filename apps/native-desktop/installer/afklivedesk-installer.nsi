@@ -1,18 +1,18 @@
-; AFK LiveDesk - Instalador nativo de escritorio (NSIS)
+; AFK Live Desk - Instalador nativo de escritorio (NSIS)
 ; Genera AFK-LiveDesk-Setup.exe con acceso directo Inicio/Escritorio,
 ; desinstalador, metadatos de version y actualizacion in situ.
 
-!define APP_NAME "AFK LiveDesk"
+!define APP_NAME "AFK Live Desk"
 !define APP_PACKAGE "AFK-LiveDesk"
 !define APP_EXE "afklivedesk-native-desktop.exe"
 !define SERVER_EXE "afklivedesk-server-x86_64-pc-windows-msvc.exe"
 !define FFMPEG_EXE "ffmpeg.exe"
 !define VERSION "0.1.0"
-!define PUBLISHER "AFK LiveDesk"
+!define PUBLISHER "AFK Live Desk"
 !define HELP_URL "https://github.com/vxnez/AFK-LiveDesk"
 !define UPDATE_URL "https://github.com/vxnez/AFK-LiveDesk/releases"
 
-!define INSTALL_REG_KEY "Software\AFK LiveDesk"
+!define INSTALL_REG_KEY "Software\AFK Live Desk"
 !define INSTALL_REG_VALUE_NAME "InstallPath"
 
 !include "MUI2.nsh"
@@ -34,7 +34,7 @@ VIAddVersionKey ProductName "${APP_NAME}"
 VIAddVersionKey ProductVersion "${VERSION}"
 VIAddVersionKey FileVersion "${VERSION}"
 VIAddVersionKey CompanyName "${PUBLISHER}"
-VIAddVersionKey LegalCopyright "Copyright (C) AFK LiveDesk. MIT licensed."
+VIAddVersionKey LegalCopyright "Copyright (C) AFK Live Desk. MIT licensed."
 VIAddVersionKey FileDescription "${APP_NAME} instalador"
 
 !define MUI_PAGE_HEADER_TEXT "Bienvenido al instalador de ${APP_NAME}"

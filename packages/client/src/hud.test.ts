@@ -1,10 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   HUD_BASE_TEMPLATE,
+  HUD_CHAT_FILTERS,
+  HUD_CHAT_FILTER_LABELS,
   HUD_DEFAULT_CONFIG,
   HUD_FILTER_KEYS,
   HUD_FILTER_LABELS,
   HUD_POSITION_PRESETS,
+  hudChatFilterAllows,
+  hudChatFollowerState,
   hudDisplayName,
   hudEventAllowed,
   hudEventBucket,
@@ -12,6 +16,7 @@ import {
   hudPositionForPreset,
   isLikeEvent,
   isViewerCountEvent,
+  normalizeHudChatFilter,
   normalizeHudConfig,
 } from "./hud.ts";
 
@@ -191,6 +196,68 @@ describe("hudFeedAllowed", () => {
   });
 });
 
+describe("HUD chat audience filters", () => {
+  const chat = (user: Record<string, unknown>) => ({
+    type: "chat",
+    platform: "tiktok",
+    id: `tiktok:${String(user.id ?? "x")}`,
+    timestamp: 1,
+    user,
+    message: { text: "hola", fragments: [{ type: "text", text: "hola" }] },
+    source: {},
+    metadata: {},
+  });
+
+  it("offers all, audience roles and hide chat with labels", () => {
+    expect(HUD_CHAT_FILTERS).toEqual([
+      "all",
+      "followers",
+      "subscribers",
+      "moderators",
+      "gifters",
+      "off",
+    ]);
+    for (const filter of HUD_CHAT_FILTERS) {
+      expect(HUD_CHAT_FILTER_LABELS[filter].length).toBeGreaterThan(0);
+    }
+    expect(normalizeHudChatFilter("followers")).toBe("followers");
+    expect(normalizeHudChatFilter("nope")).toBe("all");
+  });
+
+  it("detects followers and treats missing TikTok metadata as unknown", () => {
+    expect(hudChatFollowerState({ isFollower: true })).toBe("follower");
+    expect(hudChatFollowerState({ isFollower: false })).toBe("not-follower");
+    expect(hudChatFollowerState({ followStatus: "friend" })).toBe("follower");
+    expect(hudChatFollowerState({ badges: [{ setId: "follower", id: "1", label: "Seguidor" }] })).toBe(
+      "follower",
+    );
+    expect(hudChatFollowerState({ username: "fan" })).toBe("unknown");
+  });
+
+  it("filters chat by audience while keeping non-chat events untouched", () => {
+    const follower = chat({ id: "1", isFollower: true });
+    const notFollower = chat({ id: "2", isFollower: false });
+    const unknown = chat({ id: "3" });
+    const subscriber = chat({ id: "4", isSubscriber: true });
+    const moderator = chat({ id: "5", isModerator: true });
+    const gifter = chat({ id: "6", badges: [{ setId: "gifter", id: "1", label: "Gifter" }] });
+    const gift = { type: "gift", platform: "tiktok", id: "tiktok:g", timestamp: 1 };
+
+    expect(hudChatFilterAllows("all", follower)).toBe(true);
+    expect(hudChatFilterAllows("followers", follower)).toBe(true);
+    expect(hudChatFilterAllows("followers", unknown)).toBe(true);
+    expect(hudChatFilterAllows("followers", notFollower)).toBe(false);
+    expect(hudChatFilterAllows("subscribers", subscriber)).toBe(true);
+    expect(hudChatFilterAllows("subscribers", follower)).toBe(false);
+    expect(hudChatFilterAllows("moderators", moderator)).toBe(true);
+    expect(hudChatFilterAllows("moderators", subscriber)).toBe(false);
+    expect(hudChatFilterAllows("gifters", gifter)).toBe(true);
+    expect(hudChatFilterAllows("gifters", follower)).toBe(false);
+    expect(hudChatFilterAllows("off", follower)).toBe(false);
+    expect(hudChatFilterAllows("off", gift)).toBe(true);
+  });
+});
+
 describe("hudDisplayName", () => {
   it("prefers the display name over the username", () => {
     expect(hudDisplayName({ platform: "tiktok", username: "ana_tt", displayName: "Ana" })).toBe("Ana");
@@ -314,6 +381,17 @@ describe("HUD contract with the overlay pages", () => {
     const html = await readRepoFile("examples/overlays/overlays/hud.html");
     expect(html).toContain("hudHelpers.displayName");
     expect(html).toContain("for (const candidate of candidates)");
+  });
+
+  it("adds a persisted chat audience selector and keeps old snapshot comments", async () => {
+    const html = await readRepoFile("examples/overlays/overlays/hud.html");
+    expect(html).toContain('id="chatFilter"');
+    expect(html).toContain("hudHelpers.chatFilterAllows");
+    expect(html).toContain("hudHelpers.followerState");
+    expect(html).toContain("localStorage.setItem(CHAT_FILTER_STORAGE_KEY");
+    expect(html).toContain("chat,chatDelete");
+    expect(html).toContain("system,viewerCount");
+    expect(html).not.toContain("REPLAY_WINDOW_MS");
   });
 
   it("lets the HUD panel fill the resized window and keeps viewer chips from overlapping", async () => {

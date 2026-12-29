@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AFK LiveDesk",
+  "productName": "AFK Live Desk",
   "version": "2.1.1",
   "identifier": "app.afklivedesk.desktop",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "AFK LiveDesk",
+        "title": "AFK Live Desk",
         "width": 1280,
         "height": 860,
         "minWidth": 720,

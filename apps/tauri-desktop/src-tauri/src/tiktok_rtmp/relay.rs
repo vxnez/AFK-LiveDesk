@@ -335,7 +335,7 @@ pub fn normalize_diagnostic_path(path: &str) -> String {
 
 /// Compares two Windows paths ignoring case and extended-length prefixes, and
 /// falls back to canonicalization when possible. Used only to recognize the
-/// local AFK LiveDesk ffmpeg candidate, never to display it.
+/// local AFK Live Desk ffmpeg candidate, never to display it.
 fn windows_paths_match(left: &Path, right: &Path) -> bool {
     let fold = |path: &Path| {
         strip_windows_extended_prefix(&path.to_string_lossy())
@@ -376,16 +376,16 @@ fn quarantine_invalid_local_ffmpeg(program: &Path) -> Option<PathBuf> {
     quarantine_invalid_local_ffmpeg_under(&local, program)
 }
 
-/// Moves a broken `%LOCALAPPDATA%\AFK LiveDesk\ffmpeg.exe` into its quarantine
+/// Moves a broken `%LOCALAPPDATA%\AFK Live Desk\ffmpeg.exe` into its quarantine
 /// folder so the cascade can continue and the invalid file stays available for
 /// diagnosis. Never moves any other candidate and never deletes the file.
 #[cfg(windows)]
 fn quarantine_invalid_local_ffmpeg_under(local: &Path, program: &Path) -> Option<PathBuf> {
-    let expected = local.join(r"AFK LiveDesk").join("ffmpeg.exe");
+    let expected = local.join(r"AFK Live Desk").join("ffmpeg.exe");
     if !windows_paths_match(program, &expected) {
         return None;
     }
-    let quarantine_dir = local.join(r"AFK LiveDesk").join("quarantine");
+    let quarantine_dir = local.join(r"AFK Live Desk").join("quarantine");
     std::fs::create_dir_all(&quarantine_dir).ok()?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -463,7 +463,7 @@ fn ffmpeg_candidates() -> Vec<PathBuf> {
     candidates.push(PathBuf::from(FFMPEG_PATH_NAME));
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         let local = PathBuf::from(local);
-        candidates.push(local.join(r"AFK LiveDesk").join("ffmpeg.exe"));
+        candidates.push(local.join(r"AFK Live Desk").join("ffmpeg.exe"));
         candidates.push(local.join(r"Microsoft\WinGet\Links\ffmpeg.exe"));
         candidates.push(local.join(r"scoop\shims\ffmpeg.exe"));
         candidates.push(local.join(r"scoop\apps\ffmpeg\current\bin\ffmpeg.exe"));
@@ -1481,7 +1481,7 @@ mod tests {
             std::env::temp_dir().join(format!("afklivedesk-quarantine-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let local = root.join("local");
-        let app_dir = local.join("AFK LiveDesk");
+        let app_dir = local.join("AFK Live Desk");
         std::fs::create_dir_all(&app_dir).expect("app dir");
         let program = app_dir.join("ffmpeg.exe");
         std::fs::write(&program, b"not a valid PE").expect("write invalid ffmpeg");
@@ -1492,7 +1492,7 @@ mod tests {
         assert!(!program.exists());
         assert!(moved.is_file());
         assert_eq!(std::fs::read(&moved).expect("read quarantined"), b"not a valid PE");
-        assert!(moved.starts_with(local.join(r"AFK LiveDesk").join("quarantine")));
+        assert!(moved.starts_with(local.join(r"AFK Live Desk").join("quarantine")));
 
         let other = root.join("other-ffmpeg.exe");
         std::fs::write(&other, b"not local").expect("write other");
@@ -1504,23 +1504,23 @@ mod tests {
     #[test]
     fn extended_windows_paths_are_normalized_and_redacted() {
         assert_eq!(
-            normalize_diagnostic_path(r"\\?\C:\Users\alice\AppData\Local\AFK LiveDesk\ffmpeg.exe"),
-            r"C:\Users\[redacted]\AppData\Local\AFK LiveDesk\ffmpeg.exe"
+            normalize_diagnostic_path(r"\\?\C:\Users\alice\AppData\Local\AFK Live Desk\ffmpeg.exe"),
+            r"C:\Users\[redacted]\AppData\Local\AFK Live Desk\ffmpeg.exe"
         );
         assert_eq!(
             normalize_diagnostic_path(r"\\?\UNC\server\share\ffmpeg.exe"),
             r"\\server\share\ffmpeg.exe"
         );
         assert!(windows_paths_match(
-            Path::new(r"\\?\C:\Users\alice\AppData\Local\AFK LiveDesk\ffmpeg.exe"),
-            Path::new(r"c:\users\ALICE\appdata\local\AFK LiveDesk\FFMPEG.EXE"),
+            Path::new(r"\\?\C:\Users\alice\AppData\Local\AFK Live Desk\ffmpeg.exe"),
+            Path::new(r"c:\users\ALICE\appdata\local\AFK Live Desk\FFMPEG.EXE"),
         ));
         assert!(!windows_paths_match(
-            Path::new(r"C:\Users\alice\AppData\Local\AFK LiveDesk\ffmpeg.exe"),
+            Path::new(r"C:\Users\alice\AppData\Local\AFK Live Desk\ffmpeg.exe"),
             Path::new(r"C:\Users\alice\AppData\Local\Other\ffmpeg.exe"),
         ));
         let redacted = redact_diagnostic_text(
-            r"\\?\C:\Users\alice\AppData\Local\AFK LiveDesk\ffmpeg.exe rtmp://host/live/stream-key cookie=secret",
+            r"\\?\C:\Users\alice\AppData\Local\AFK Live Desk\ffmpeg.exe rtmp://host/live/stream-key cookie=secret",
         );
         assert!(redacted.contains(r"C:\Users\[redacted]"), "got {redacted}");
         assert!(!redacted.contains("alice"));

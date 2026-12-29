@@ -254,7 +254,7 @@ pub(crate) fn ffmpeg_candidates() -> Vec<(PathBuf, &'static str)> {
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         let local = PathBuf::from(local);
-        candidates.push((local.join(r"AFK LiveDesk\ffmpeg.exe"), "Instalación local"));
+        candidates.push((local.join(r"AFK Live Desk\ffmpeg.exe"), "Instalación local"));
         candidates.push((local.join(r"Microsoft\WinGet\Links\ffmpeg.exe"), "WinGet"));
         candidates.push((local.join(r"scoop\shims\ffmpeg.exe"), "Scoop"));
         candidates.push((local.join(r"Programs\LNV\Stremio-4\ffmpeg.exe"), "Stremio"));

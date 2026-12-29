@@ -1163,7 +1163,7 @@ pub async fn tiktok_browser_login_start(
         BROWSER_WINDOW_LABEL,
         tauri::WebviewUrl::External(url),
     )
-    .title("Iniciar sesión en TikTok — AFK LiveDesk")
+    .title("Iniciar sesión en TikTok — AFK Live Desk")
     .inner_size(980.0, 780.0)
     .min_inner_size(640.0, 480.0)
     .resizable(true)

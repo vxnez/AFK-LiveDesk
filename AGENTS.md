@@ -5,7 +5,7 @@ Protocol details are in [docs/PROTOCOL.md](docs/PROTOCOL.md). Design notes are i
 
 ## What this is
 
-AFK LiveDesk is a standalone multistream desktop application and event server for OBS overlays. It combines a
+AFK Live Desk is a standalone multistream desktop application and event server for OBS overlays. It combines a
 Tauri v2 desktop shell, a loopback server, TikTok LIVE ingestion, Twitch/Kick/YouTube chat connectors and a
 rule engine. The underlying TikTok LIVE connector turns TikTok's LIVE WebSocket into typed JSON events. It's MIT
 licensed.
@@ -32,7 +32,7 @@ apps/tauri-desktop   Tauri v2 desktop shell (Rust + WebView2): server sidecar on
 crates/afklivedesk-native Optional Rust engine (Piper TTS + ZIP) invoked by packages/server through
                      src/native/nativeEngine.ts. The server falls back to pure TypeScript when absent.
 examples/overlays    Multichat dashboard, settings, media/library pages and OBS overlays (plain HTML, no build step)
-docs/                Index in docs/README.md. user/ (using AFK LiveDesk), operations/ (releases),
+docs/                Index in docs/README.md. user/ (using AFK Live Desk), operations/ (releases),
                      PROTOCOL.md, ARCHITECTURE.md
 patches/             Patch to @effect/vitest (see Gotchas)
 .repos/              Gitignored reference repos. Read-only, never committed.

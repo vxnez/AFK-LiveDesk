@@ -1,4 +1,4 @@
-//! HUD overlay window management for AFK LiveDesk.
+//! HUD overlay window management for AFK Live Desk.
 //!
 //! Provides a transparent, always-on-top, click-through capable overlay window
 //! that shows the unified multichat feed and active viewer counts.
@@ -532,7 +532,7 @@ pub fn configure_hud_window(
         w
     } else {
         WebviewWindowBuilder::new(app, HUD_WINDOW_LABEL, WebviewUrl::External(target))
-            .title("AFK LiveDesk HUD")
+            .title("AFK Live Desk HUD")
             .inner_size(settings.width, settings.height)
             .position(settings.x, settings.y)
             .visible(settings.visible)

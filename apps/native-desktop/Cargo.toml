@@ -1,6 +1,6 @@
 [package]
 name = "afklivedesk-native-desktop"
-description = "Native Rust desktop UI for AFK LiveDesk"
+description = "Native Rust desktop UI for AFK Live Desk"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

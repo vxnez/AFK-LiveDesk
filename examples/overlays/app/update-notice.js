@@ -1,4 +1,4 @@
-// Startup update notice for AFK LiveDesk.
+// Startup update notice for AFK Live Desk.
 // Reuses the desktop bridge shim (window.afklivedeskDesktop.updates), so the check, download and
 // installer launch stay in the existing update flow. Any failure stays silent: the notice is
 // only shown when the server reports an available release for the configured channel.

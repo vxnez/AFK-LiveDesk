@@ -1,0 +1,607 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-28T00:00:00.000Z",
+  "title": "Design System: AFK Live Desk Desktop",
+  "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Lienzo",
+        "canonical": "#0f1216",
+        "tonalRamp": [
+          "#0f1216",
+          "#171b21",
+          "#22262d",
+          "#2f343b",
+          "#454a52",
+          "#6b7078",
+          "#a3a8b0",
+          "#e4e7ec"
+        ]
+      },
+      "workspace": {
+        "role": "neutral",
+        "displayName": "Espacio de Trabajo",
+        "canonical": "#14191f",
+        "tonalRamp": [
+          "#14191f",
+          "#1b2128",
+          "#252b33",
+          "#343b44",
+          "#4a525c",
+          "#6d7681",
+          "#a0a9b4",
+          "#e2e7ed"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Superficie",
+        "canonical": "#1a2028",
+        "tonalRamp": [
+          "#1a2028",
+          "#222932",
+          "#2d353f",
+          "#3c4652",
+          "#515d6b",
+          "#727f8e",
+          "#a5b0bc",
+          "#e3e9f0"
+        ]
+      },
+      "surface-raised": {
+        "role": "neutral",
+        "displayName": "Superficie Elevada",
+        "canonical": "#222a34",
+        "tonalRamp": [
+          "#222a34",
+          "#2a333e",
+          "#35404d",
+          "#465362",
+          "#5b6a7b",
+          "#7d8b9c",
+          "#adb8c6",
+          "#e6ecf3"
+        ]
+      },
+      "surface-overlay": {
+        "role": "neutral",
+        "displayName": "Superficie de Superposición",
+        "canonical": "#28313d",
+        "tonalRamp": [
+          "#28313d",
+          "#303a47",
+          "#3b4655",
+          "#4c596a",
+          "#617083",
+          "#8291a4",
+          "#b1bccb",
+          "#e8eef5"
+        ]
+      },
+      "surface-sunken": {
+        "role": "neutral",
+        "displayName": "Superficie Hundida",
+        "canonical": "#12171d",
+        "tonalRamp": [
+          "#12171d",
+          "#191f26",
+          "#242b33",
+          "#333c46",
+          "#48525e",
+          "#6a7582",
+          "#9ea8b4",
+          "#e0e6ed"
+        ]
+      },
+      "surface-field": {
+        "role": "neutral",
+        "displayName": "Superficie de Campo",
+        "canonical": "#11161c",
+        "tonalRamp": [
+          "#11161c",
+          "#181e24",
+          "#232a32",
+          "#333c46",
+          "#47525e",
+          "#697482",
+          "#9da7b3",
+          "#e0e5ec"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Borde",
+        "canonical": "#2b3542",
+        "tonalRamp": [
+          "#2b3542",
+          "#333e4c",
+          "#404c5c",
+          "#546173",
+          "#69788c",
+          "#8a99ac",
+          "#b8c4d3",
+          "#eaeff5"
+        ]
+      },
+      "border-strong": {
+        "role": "neutral",
+        "displayName": "Borde Fuerte",
+        "canonical": "#6b7a8d",
+        "tonalRamp": [
+          "#6b7a8d",
+          "#768598",
+          "#8796a8",
+          "#9caab9",
+          "#b2bfcc",
+          "#c8d3dd",
+          "#dde5ec",
+          "#f1f5f9"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Texto",
+        "canonical": "#eef2f7",
+        "tonalRamp": [
+          "#eef2f7",
+          "#f1f4f9",
+          "#f4f7fa",
+          "#f7f9fc",
+          "#fafbfd",
+          "#fcfdfe",
+          "#fefeff",
+          "#ffffff"
+        ]
+      },
+      "text-muted": {
+        "role": "neutral",
+        "displayName": "Texto Atenuado",
+        "canonical": "#a9b5c4",
+        "tonalRamp": [
+          "#a9b5c4",
+          "#b3becc",
+          "#bfc9d5",
+          "#cbd3de",
+          "#d8dee7",
+          "#e4e9ef",
+          "#f0f3f7",
+          "#fbfcfd"
+        ]
+      },
+      "text-faint": {
+        "role": "neutral",
+        "displayName": "Texto Tenue",
+        "canonical": "#8f9caf",
+        "tonalRamp": [
+          "#8f9caf",
+          "#9ba7b8",
+          "#a8b3c2",
+          "#b7c1ce",
+          "#c6cfda",
+          "#d6dde6",
+          "#e5eaf0",
+          "#f5f7fa"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Cian Pizarra",
+        "canonical": "#85ced1",
+        "tonalRamp": [
+          "#1f3a3d",
+          "#2c5357",
+          "#3a6e73",
+          "#4a8a90",
+          "#5fa7ad",
+          "#85ced1",
+          "#b3e3e5",
+          "#e3f6f7"
+        ]
+      },
+      "accent-strong": {
+        "role": "primary",
+        "displayName": "Cian Pizarra Claro",
+        "canonical": "#a5dde0",
+        "tonalRamp": [
+          "#234145",
+          "#315b60",
+          "#42767c",
+          "#559297",
+          "#6bb0b6",
+          "#85ced1",
+          "#a5dde0",
+          "#d6f2f4"
+        ]
+      },
+      "accent-soft": {
+        "role": "primary",
+        "displayName": "Cian Pizarra Suave",
+        "canonical": "rgba(133, 206, 209, 0.14)",
+        "tonalRamp": [
+          "rgba(133,206,209,0.06)",
+          "rgba(133,206,209,0.09)",
+          "rgba(133,206,209,0.12)",
+          "rgba(133,206,209,0.14)",
+          "rgba(133,206,209,0.18)",
+          "rgba(133,206,209,0.24)",
+          "rgba(133,206,209,0.32)",
+          "rgba(133,206,209,0.42)"
+        ]
+      },
+      "on-accent": {
+        "role": "primary",
+        "displayName": "Sobre Acento",
+        "canonical": "#082629",
+        "tonalRamp": [
+          "#082629",
+          "#0c3438",
+          "#104247",
+          "#155259",
+          "#1a646c",
+          "#22808a",
+          "#2fa2ad",
+          "#4ec9d4"
+        ]
+      },
+      "status-success": {
+        "role": "semantic",
+        "displayName": "Éxito",
+        "canonical": "#7bd3a0",
+        "tonalRamp": [
+          "#173326",
+          "#214a36",
+          "#2c6448",
+          "#3a805d",
+          "#4b9e75",
+          "#7bd3a0",
+          "#a9e4c2",
+          "#dbf5e8"
+        ]
+      },
+      "status-warning": {
+        "role": "semantic",
+        "displayName": "Advertencia",
+        "canonical": "#e6c06a",
+        "tonalRamp": [
+          "#3a2f14",
+          "#54441c",
+          "#705b26",
+          "#8e7431",
+          "#b08f3e",
+          "#e6c06a",
+          "#efd79c",
+          "#faefd4"
+        ]
+      },
+      "status-danger": {
+        "role": "semantic",
+        "displayName": "Peligro",
+        "canonical": "#ff9a9a",
+        "tonalRamp": [
+          "#3d1e1e",
+          "#582a2a",
+          "#763737",
+          "#984747",
+          "#bf5c5c",
+          "#ff9a9a",
+          "#ffbebe",
+          "#ffe4e4"
+        ]
+      },
+      "glass-surface": {
+        "role": "neutral",
+        "displayName": "Vidrio",
+        "canonical": "rgba(26, 32, 40, 0.86)",
+        "tonalRamp": [
+          "rgba(26,32,40,0.70)",
+          "rgba(26,32,40,0.74)",
+          "rgba(26,32,40,0.78)",
+          "rgba(26,32,40,0.82)",
+          "rgba(26,32,40,0.86)",
+          "rgba(26,32,40,0.90)",
+          "rgba(26,32,40,0.94)",
+          "rgba(26,32,40,0.98)"
+        ]
+      },
+      "glass-surface-strong": {
+        "role": "neutral",
+        "displayName": "Vidrio Fuerte",
+        "canonical": "rgba(30, 37, 46, 0.96)",
+        "tonalRamp": [
+          "rgba(30,37,46,0.80)",
+          "rgba(30,37,46,0.84)",
+          "rgba(30,37,46,0.88)",
+          "rgba(30,37,46,0.92)",
+          "rgba(30,37,46,0.96)",
+          "rgba(30,37,46,0.98)",
+          "rgba(30,37,46,1)",
+          "rgba(30,37,46,1)"
+        ]
+      },
+      "glass-border": {
+        "role": "neutral",
+        "displayName": "Borde de Vidrio",
+        "canonical": "rgba(255, 255, 255, 0.09)",
+        "tonalRamp": [
+          "rgba(255,255,255,0.04)",
+          "rgba(255,255,255,0.06)",
+          "rgba(255,255,255,0.08)",
+          "rgba(255,255,255,0.09)",
+          "rgba(255,255,255,0.12)",
+          "rgba(255,255,255,0.16)",
+          "rgba(255,255,255,0.22)",
+          "rgba(255,255,255,0.30)"
+        ]
+      },
+      "overlay-surface": {
+        "role": "neutral",
+        "displayName": "Superficie de Overlay",
+        "canonical": "#121216",
+        "tonalRamp": [
+          "#121216",
+          "#1a1a1f",
+          "#24242a",
+          "#313138",
+          "#44444c",
+          "#666670",
+          "#9a9aa4",
+          "#e2e2e8"
+        ]
+      },
+      "overlay-text": {
+        "role": "neutral",
+        "displayName": "Texto de Overlay",
+        "canonical": "#f2f4f7",
+        "tonalRamp": [
+          "#f2f4f7",
+          "#f4f6f9",
+          "#f6f8fa",
+          "#f8f9fc",
+          "#fafbfd",
+          "#fcfdfe",
+          "#fdfeff",
+          "#ffffff"
+        ]
+      },
+      "overlay-muted": {
+        "role": "neutral",
+        "displayName": "Atenuado de Overlay",
+        "canonical": "#abb2bd",
+        "tonalRamp": [
+          "#abb2bd",
+          "#b6bcc6",
+          "#c1c7d0",
+          "#ccd1d8",
+          "#d7dbe1",
+          "#e2e5e9",
+          "#edeff2",
+          "#f8f9fa"
+        ]
+      },
+      "overlay-accent": {
+        "role": "neutral",
+        "displayName": "Acento de Overlay",
+        "canonical": "#334155",
+        "tonalRamp": [
+          "#334155",
+          "#3d4b60",
+          "#4a596f",
+          "#59697f",
+          "#6a7a90",
+          "#8191a5",
+          "#a3b0c0",
+          "#d3dae3"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Títulos de vista y encabezados principales."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Títulos de sección y tarjetas."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Texto base, descripciones y chat."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Botones, etiquetas de sección y ayudas."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Rutas, IDs, URLs de overlay y valores técnicos."
+      },
+      "kpi": {
+        "displayName": "KPI",
+        "purpose": "Contadores grandes de sesión con cifras tabulares."
+      }
+    },
+    "shadows": [
+      {
+        "name": "glass-shadow-dark",
+        "value": "0 8px 26px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.04)",
+        "purpose": "Tarjetas, grupos y tiles de vidrio en tema oscuro."
+      },
+      {
+        "name": "glass-shadow-light",
+        "value": "0 1px 2px rgba(15, 23, 42, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.65)",
+        "purpose": "Tarjetas de vidrio en tema claro."
+      },
+      {
+        "name": "surface-shadow-dark",
+        "value": "0 2px 6px rgba(0, 0, 0, 0.22), 0 16px 38px rgba(0, 0, 0, 0.38)",
+        "purpose": "Toasts y contenedores flotantes en tema oscuro."
+      },
+      {
+        "name": "surface-shadow-light",
+        "value": "0 1px 2px rgba(15, 23, 42, 0.06), 0 10px 28px rgba(15, 23, 42, 0.08)",
+        "purpose": "Toasts y contenedores flotantes en tema claro."
+      },
+      {
+        "name": "primary-button",
+        "value": "0 8px 22px rgba(0, 0, 0, 0.22)",
+        "purpose": "Elevación del botón primario."
+      },
+      {
+        "name": "overlay-glass",
+        "value": "0 12px 32px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06)",
+        "purpose": "Superficies de vidrio de los overlays OBS."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-studio",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Salida y entradas de overlays."
+      },
+      {
+        "name": "ease-soft-studio",
+        "value": "cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Transiciones suaves de estado en overlays."
+      },
+      {
+        "name": "ease-button",
+        "value": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "purpose": "Transformación de botones en hover/active."
+      },
+      {
+        "name": "duration-button",
+        "value": "120ms",
+        "purpose": "Respuesta de botones y controles."
+      },
+      {
+        "name": "duration-theme-switch",
+        "value": "240ms",
+        "purpose": "Cambio de tema sin recarga."
+      },
+      {
+        "name": "duration-skeleton",
+        "value": "1.4s",
+        "purpose": "Ciclo del shimmer del skeleton."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "narrow-shell",
+        "value": "860px"
+      },
+      {
+        "name": "row-container",
+        "value": "560px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Botón Primario",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Acción principal de la vista en cian pizarra sólido.",
+      "html": "<button class=\"ds-btn-primary\">Guardar cambios</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border: 1px solid rgba(133, 206, 209, 0.3); border-radius: 10px; background: #85ced1; color: #082629; font-family: \"Instrument Sans\", system-ui, sans-serif; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22); transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 120ms ease; } .ds-btn-primary:hover:not(:disabled) { background: #a5dde0; transform: translateY(-1px); } .ds-btn-primary:active:not(:disabled) { background: #6abcc2; transform: translateY(0) scale(0.98); } .ds-btn-primary:focus-visible { outline: 3px solid #85ced1; outline-offset: 2px; } .ds-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }"
+    },
+    {
+      "name": "Botón Secundario",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Acción alterna con superficie y borde neutro.",
+      "html": "<button class=\"ds-btn-secondary\">Cancelar</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border: 1px solid #6b7a8d; border-radius: 10px; background: #1a2028; color: #eef2f7; font-family: \"Instrument Sans\", system-ui, sans-serif; font-size: 13px; font-weight: 500; line-height: 1; cursor: pointer; transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 120ms ease; } .ds-btn-secondary:hover:not(:disabled) { background: #222a34; border-color: #8a99ac; transform: translateY(-1px); } .ds-btn-secondary:active:not(:disabled) { background: #25303c; transform: translateY(0) scale(0.98); } .ds-btn-secondary:focus-visible { outline: 3px solid #85ced1; outline-offset: 2px; } .ds-btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }"
+    },
+    {
+      "name": "Campo de Texto",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Input de texto estándar para formularios y configuración.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"Nombre de usuario\" />",
+      "css": ".ds-input { box-sizing: border-box; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid #6b7a8d; border-radius: 10px; background: #11161c; color: #eef2f7; font-family: \"Instrument Sans\", system-ui, sans-serif; font-size: 14px; } .ds-input::placeholder { color: #8f9caf; } .ds-input:focus { outline: 2px solid #85ced1; outline-offset: 0; } .ds-input:disabled { color: #647383; opacity: 0.5; cursor: not-allowed; }"
+    },
+    {
+      "name": "Tarjeta de Vidrio",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Superficie de vidrio con borde de 1 px para agrupar contenido.",
+      "html": "<div class=\"ds-card\"><strong>Cuenta de TikTok</strong><p>Conectada y recibiendo eventos.</p></div>",
+      "css": ".ds-card { padding: 16px 18px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 16px; background: rgba(26, 32, 40, 0.86); box-shadow: 0 8px 26px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.04); color: #eef2f7; font-family: \"Instrument Sans\", system-ui, sans-serif; font-size: 14px; line-height: 1.45; -webkit-backdrop-filter: blur(12px) saturate(140%); backdrop-filter: blur(12px) saturate(140%); } .ds-card p { margin: 4px 0 0; color: #a9b5c4; font-size: 13px; }"
+    },
+    {
+      "name": "Chip de Filtro",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Píldora compacta para filtros activos o etiquetas seleccionables.",
+      "html": "<span class=\"ds-chip\">Solo seguidores</span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 4px 9px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 999px; background: rgba(133, 206, 209, 0.14); color: #eef2f7; font-family: \"Instrument Sans\", system-ui, sans-serif; font-size: 12px; }"
+    },
+    {
+      "name": "Ítem de Navegación",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Entrada de la barra lateral con estado activo en acento.",
+      "html": "<a class=\"ds-nav-item ds-nav-active\" href=\"#inicio\">Inicio</a>",
+      "css": ".ds-nav-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 10px; border-radius: 10px; color: #a9b5c4; font-family: \"Instrument Sans\", system-ui, sans-serif; font-size: 14px; text-decoration: none; transition: background-color 120ms ease, color 120ms ease; } .ds-nav-item:hover { background: rgba(133, 206, 209, 0.08); color: #eef2f7; } .ds-nav-active { background: #25303c; color: #eef2f7; box-shadow: inset 2px 0 0 #85ced1; }"
+    },
+    {
+      "name": "KPI",
+      "kind": "card",
+      "refersTo": "kpi",
+      "description": "Contador grande con cifra monoespaciada tabular.",
+      "html": "<div class=\"ds-kpi\"><span class=\"ds-kpi-label\">Espectadores</span><span class=\"ds-kpi-value\">1,248</span></div>",
+      "css": ".ds-kpi { display: flex; flex-direction: column; justify-content: space-between; min-height: 104px; padding: 16px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 16px; background: rgba(26, 32, 40, 0.86); box-shadow: 0 8px 26px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.04); font-family: \"Instrument Sans\", system-ui, sans-serif; } .ds-kpi-label { color: #a9b5c4; font-size: 12px; } .ds-kpi-value { color: #eef2f7; font-family: \"Spline Sans Mono\", ui-monospace, Consolas, monospace; font-size: 26px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums lining-nums; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "La Consola Nocturna",
+    "overview": "La consola se comporta como una mesa de control de estudio: superficies de vidrio discretas sobre un lienzo pizarra oscuro, un único acento cian pizarra que marca acción y foco, y tipografía Instrument Sans con cifras y etiquetas técnicas en Spline Sans Mono. El visitante está operando un directo, no leyendo una landing: la jerarquía se apoya en superficies, espaciado y foco, nunca en decoración.\n\nEl panel Multichat vive en un WebView2 dentro de Tauri v2 y comparte tokens con los overlays de OBS (`examples/overlays/app/app.css` como fuente de verdad del panel y `examples/overlays/overlays/overlays-theme.css` como referencia secundaria). El tema Oscuro (Nocturno) es el predeterminado; Claro, Papel, Medianoche, Bosque, Brasa y Contraste derivan de la misma estructura semántica. Los overlays mantienen deliberadamente su propio vidrio neutro fijo para leerse sobre cualquier fondo de transmisión, con zonas seguras 16:9 y 9:16.\n\nEl tono visual rechaza el dashboard de tarjetas de colores y el marketing: sin barras laterales de color, sin badges para estados normales, sin modas decorativas. La identidad de plataforma se comunica con etiqueta neutra, y el color semántico (verde, ámbar, rojo) se reserva para estado real.",
+    "keyCharacteristics": [
+      "Lienzo pizarra oscuro con superficies de vidrio y un solo acento cian pizarra.",
+      "Instrument Sans para UI y display; Spline Sans Mono para etiquetas técnicas, código y KPI.",
+      "Radios contenidos (8–16 px) y píldoras solo para chips y estados excepcionales.",
+      "Movimiento corto y funcional (120–240 ms) con soporte de `prefers-reduced-motion`.",
+      "Overlays OBS con vidrio neutro paramétrico (`--ov-*`), no adaptados al tema claro/oscuro del panel."
+    ],
+    "rules": [
+      {
+        "name": "The One Accent Rule",
+        "body": "Un solo acento cian pizarra comunica acción y foco; cualquier otro color solo aparece como estado semántico o color de dato elegido por el usuario.",
+        "section": "colors"
+      },
+      {
+        "name": "The Neutral Platform Rule",
+        "body": "Las plataformas (TikTok, Twitch, Kick, YouTube) se muestran como etiquetas neutras; su identidad no se pinta con colores de marca.",
+        "section": "colors"
+      },
+      {
+        "name": "The Single Glass Layer Rule",
+        "body": "Cada nivel de superficie usa como máximo un `backdrop-filter`; el vidrio no se anida dentro de otro vidrio para evitar borrosidad acumulada.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Usar los tokens de `examples/overlays/app/app.css` como fuente única del tema del panel y `overlays-theme.css` para los overlays de OBS.",
+      "Mantener el tema Oscuro (Nocturno) como predeterminado y derivar las variantes claras de la misma jerarquía semántica.",
+      "Reservar el acento cian pizarra para acción, foco y selección; verde, ámbar y rojo solo para estado semántico.",
+      "Escribir copy directo en es-MX y eliminar notas que repitan título, etiqueta o estado.",
+      "Usar un solo `backdrop-filter` por nivel, bordes completos de 1 px y radios de 10–16 px.",
+      "Reservar dimensiones para imágenes, iframes y contadores (`tabular-nums`) y usar el skeleton compartido para cargas.",
+      "Respetar `prefers-reduced-motion` y `prefers-reduced-transparency` y mantener foco visible por teclado."
+    ],
+    "donts": [
+      "Usar `border-left` o `border-inline-start` decorativos, ni barras laterales en pseudo-elementos.",
+      "Pintar plataformas con colores de marca ni añadir acentos decorativos fuera del cian pizarra.",
+      "Usar badges o pills para estados normales (`Conectado`, `Activo`, `0 segmentos`) ni anidar modales `<dialog>`.",
+      "Mezclar spinners con skeletons ni usar frases de relleno o marketing en la interfaz.",
+      "Duplicar paletas o `@font-face` fuera de `app.css`; `multichat.css` no declara colores ni fuentes.",
+      "Inventar testimonios, métricas, precios o capturas que no existan en el repositorio."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "1b9e98579a4cdb6584c3de769777424a5b73c941e7c5fd49227e67acc068cc6c"
+  }
+}

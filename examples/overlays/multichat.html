@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AFK LiveDesk</title>
+    <title>AFK Live Desk</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/app/app.css" />
     <link rel="stylesheet" href="/app/multichat.css" />
@@ -637,7 +637,7 @@
     <div class="app" data-sidebar="docked">
       <aside class="sidebar">
         <div class="sidebar-top">
-          <div class="brand" aria-label="AFK LiveDesk">
+          <div class="brand" aria-label="AFK Live Desk">
             <strong class="brand-afk">AFK</strong>
             <span class="brand-live">Live</span>
             <span class="brand-desk">Desk</span>
@@ -823,7 +823,7 @@
         <header class="topbar">
           <div class="topbar-title">
             <h1 id="view-title">Inicio</h1>
-            <p id="view-subtitle">Estado general de tus transmisiones y del servidor local.</p>
+            <p id="view-subtitle">Resumen de transmisiones y servidor.</p>
           </div>
           <div class="topbar-pills">
             <button class="status-pill" id="pill-obs" data-goto="obs" type="button">
@@ -871,7 +871,7 @@
                       <p id="home-tiktok-channel">Sin canal</p>
                     </div>
                   </div>
-                  <span class="badge" id="home-tiktok-state">Desconectado</span>
+                  <span class="badge" id="home-tiktok-state" hidden>Desconectado</span>
                 </div>
                 <p class="card-note" id="home-tiktok-note">
                   Conexión de solo lectura. Los mensajes se reciben, no se envían.
@@ -905,7 +905,7 @@
                       <p id="home-twitch-channel">Sin canal</p>
                     </div>
                   </div>
-                  <span class="badge" id="home-twitch-state">Desconectado</span>
+                  <span class="badge" id="home-twitch-state" hidden>Desconectado</span>
                 </div>
                 <p class="card-note" id="home-twitch-note">
                   EventSub + envío por Helix con tu cuenta autorizada.
@@ -939,7 +939,7 @@
                       <p id="home-kick-channel">Sin canal</p>
                     </div>
                   </div>
-                  <span class="badge" id="home-kick-state">Desconectado</span>
+                  <span class="badge" id="home-kick-state" hidden>Desconectado</span>
                 </div>
                 <p class="card-note" id="home-kick-note">
                   Chat en vivo por Pusher. Solo lectura: los mensajes se reciben, no se envían.
@@ -973,7 +973,7 @@
                       <p id="home-youtube-channel">Sin directo</p>
                     </div>
                   </div>
-                  <span class="badge" id="home-youtube-state">Desconectado</span>
+                  <span class="badge" id="home-youtube-state" hidden>Desconectado</span>
                 </div>
                 <p class="card-note" id="home-youtube-note">
                   Live Chat por polling ligero (InnerTube). Incluye Super Chats y miembros.
@@ -1020,7 +1020,7 @@
                   autocomplete="off"
                 />
               </form>
-              <span class="badge" id="home-obs-state">Desconectado</span>
+              <span class="badge" id="home-obs-state" hidden>Desconectado</span>
               <div class="card-actions">
                 <button class="btn btn-small btn-primary" data-action="obs-connect" type="button">
                   Conectar
@@ -1080,7 +1080,7 @@
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-alert-triangle"></use></svg
                     ></span>
                     <h2>Incidencias</h2>
-                    <span class="badge" id="home-issues-count">0</span>
+                    <span class="badge" id="home-issues-count" hidden>0</span>
                   </div>
                   <div class="issue-list" id="home-issues"><p class="empty">Todo en orden.</p></div>
                 </article>
@@ -1097,11 +1097,10 @@
                     ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-monitor"></use></svg
                   ></span>
                   <h2>HUD flotante</h2>
-                  <span class="badge" id="hud-state-badge">Inactivo</span>
+                  <span class="muted" id="hud-state-badge">Inactivo</span>
                 </div>
                 <p class="card-note" id="hud-status" aria-live="polite">
-                  Ventana flotante y transparente con el feed y los espectadores en vivo. Se controla desde
-                  la app de escritorio.
+                  Ventana transparente con feed y espectadores.
                 </p>
                 <div class="hud-switch-grid">
                   <label class="check">
@@ -2169,7 +2168,7 @@
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-golive"></use></svg
                     ></span>
                     <h2>Estado de la cuenta</h2>
-                    <span class="pill" id="golive-status-pill"
+                    <span class="golive-status" id="golive-status-pill"
                       ><span class="status-dot" id="golive-status-dot" data-state="idle"></span
                       ><span id="golive-status-text">Sin verificar</span></span
                     >
@@ -2233,14 +2232,13 @@
                       <p class="form-note">Se guarda solo la ruta. Las cookies no se copian.</p>
                     </div>
                     <div class="golive-mode-panel" data-golive-panel="qr" hidden>
-                      <p class="form-note">
-                        Abre la ventana de TikTok, escanea el QR y confirma. “Generar código” es un intento
-                        secundario: TikTok suele rechazarlo.
-                      </p>
+                      <p class="form-note">Escanea el QR desde TikTok. “Generar código” suele fallar.</p>
                       <div class="golive-qr-box">
                         <img
                           id="golive-qr-img"
                           class="golive-qr-img"
+                          width="128"
+                          height="128"
                           alt="Código QR de inicio de sesión de TikTok"
                           hidden
                         />
@@ -2338,7 +2336,7 @@
                     </div>
                   </div>
                   <div class="golive-catalog-controls">
-                    <span class="badge" id="golive-topic-source">Respaldo local</span>
+                    <span class="badge" id="golive-topic-source" hidden>Respaldo local</span>
                     <p class="form-note golive-field-note" id="golive-topic-status" aria-live="polite">
                       Inicia sesión para consultar el catálogo de TikTok.
                     </p>
@@ -2621,7 +2619,7 @@
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-monitor"></use></svg
                     ></span>
                     <h2>Vista previa</h2>
-                    <span class="badge" id="obs-preview-name">Chat</span>
+                    <span class="muted" id="obs-preview-name">Chat</span>
                   </div>
                   <div class="obs-test-actions">
                       <div class="menu-wrap">
@@ -2746,7 +2744,7 @@
                       src="about:blank"
                     ></iframe>
                   </div>
-                  <p class="card-note obs-preview-note">Lienzo de 1920×1080, como en OBS.</p>
+                  <p class="card-note obs-preview-note">1920×1080.</p>
                 </article>
               </div>
               <div class="stack obs-studio-panel">
@@ -2771,12 +2769,9 @@
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-external"></use></svg
                     ></span>
                     <h2 id="obs-overlay-title">Chat</h2>
-                    <span class="badge overlay-state-badge" id="obs-overlay-badge" data-customized-badge="chat"></span>
+                    <span class="muted overlay-state-badge" id="obs-overlay-badge" data-customized-badge="chat" hidden></span>
                   </div>
-                  <p class="card-note" id="obs-overlay-note">
-                    Opciones y URL solo de este overlay. La apariencia está en las pestañas Colores, Cristal y
-                    Tamaño, y también queda guardada solo para él.
-                  </p>
+                  <p class="card-note" id="obs-overlay-note">Opciones y URL de este overlay.</p>
                   <div class="obs-overlay-url">
                     <code id="obs-overlay-url"></code>
                     <div class="obs-overlay-url-actions">
@@ -2802,8 +2797,7 @@
                     </button>
                   </div>
                   <p class="card-note" id="ov-appearance-scope">
-                    Estos controles solo cambian Chat. La vista previa se actualiza en vivo, sin recargar.
-                    Los overlays usan una superficie neutra fija que no cambia con el tema Claro/Oscuro de la app.
+                    Solo cambia Chat. Superficie neutra fija que no cambia con el tema Claro/Oscuro de la app.
                   </p>
 
                   <div class="ov-overlay-selector" id="ov-overlay-select" role="tablist" aria-label="Overlay seleccionado">
@@ -3451,7 +3445,7 @@
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-link"></use></svg
                     ></span>
                     <h2>Acciones de reglas con OBS</h2>
-                    <span class="badge" id="obs-state-badge">Desconectado</span>
+                    <span class="badge" id="obs-state-badge" hidden>Desconectado</span>
                   </summary>
                   <p class="card-note" id="obs-connection-note">
                     Los overlays no necesitan esta conexión. Úsala solo si una regla debe mostrar, ocultar o
@@ -3550,7 +3544,7 @@
                     ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-list-checks"></use></svg
                   ></span>
                   <h2>Encuesta en vivo</h2>
-                  <span class="badge" id="poll-state-badge">Sin encuesta</span>
+                  <span class="muted" id="poll-state-badge">Sin encuesta</span>
                 </div>
                 <p class="card-note" id="poll-status" aria-live="polite">
                   El chat vota con el número o la palabra clave.
@@ -3624,7 +3618,7 @@
                       ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-wheel"></use></svg
                     ></span>
                     <h2>Ruleta</h2>
-                    <span class="badge" id="wheel-count-badge">0 segmentos</span>
+                    <span class="muted" id="wheel-count-badge">0 segmentos</span>
                   </div>
                   <div id="wheel-segments">
                     <p class="empty">Sin segmentos. Añade premios y castigos antes de girar.</p>
@@ -4171,11 +4165,10 @@
                   ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-refresh"></use></svg></span
                 >Actualizaciones
               </h2>
-              <p class="card-note">
-                Muestra la versión instalada, la cuenta que publica AFK LiveDesk y el estado de los canales
-                Estable y Canary. Descarga el instalador de Windows y ejecútalo desde la app de escritorio.
-              </p>
-              <div id="updates-panel"><p class="card-note">Cargando panel de actualizaciones…</p></div>
+              <p class="card-note">Versión instalada, canal y actualizaciones disponibles.</p>
+              <div id="updates-panel">
+                <div class="empty is-loading" role="status" aria-label="Cargando actualizaciones"></div>
+              </div>
             </article>
           </section>
         </main>
@@ -4196,7 +4189,7 @@
             ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-code"></use></svg></span
           >Personalizar overlay
         </h2>
-        <span class="badge" id="overlay-code-state" data-state="disabled">Original</span>
+        <span class="muted overlay-state-badge" id="overlay-code-state" data-state="disabled" hidden>Original</span>
       </div>
       <div class="code-modal-bar">
         <div class="segmented" id="overlay-code-tabs" role="group" aria-label="Archivo del overlay">
@@ -4216,9 +4209,7 @@
         aria-label="Código del overlay"
       ></textarea>
       <p class="form-note">
-        El CSS y el JS se inyectan en sus bloques originales del documento, así el overlay sigue conectado a
-        <code>/afklivedesk.js</code> y admite los parámetros de la URL. Guardar actualiza la vista previa al
-        instante.
+        El CSS y el JS se inyectan en los bloques originales. Guardar actualiza la vista previa.
       </p>
       <div class="card-actions wrap">
         <button class="btn btn-primary" id="overlay-code-save" type="button">Guardar y previsualizar</button>

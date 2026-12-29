@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <!-- AFK LiveDesk — multichat mark: four platform chat bubbles, no single-platform palette. -->
+  <!-- AFK Live Desk — multichat mark: four platform chat bubbles, no single-platform palette. -->
   <rect width="512" height="512" rx="112" fill="#12151c"/>
   <path d="M118 168c0-42 38-74 92-74s92 32 92 74-38 74-92 74c-12 0-24-2-34-6l-42 28 12-40c-18-14-28-32-28-56z" fill="#9146ff"/>
   <path d="M250 214c0-40 36-70 86-70s86 30 86 70-36 70-86 70c-11 0-22-2-32-5l-40 26 12-38c-16-13-26-30-26-53z" fill="#3dcc6e"/>

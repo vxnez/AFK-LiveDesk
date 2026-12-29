@@ -176,7 +176,7 @@ describe("Deterministic page bootstraps and poll options", () => {
       expect(html, page).toContain(
         `window.location.replace("multichat.html" + window.location.search + "#${view}");`,
       );
-      expect(html, page).toContain(`<a href="multichat.html#${view}">AFK LiveDesk</a>`);
+      expect(html, page).toContain(`<a href="multichat.html#${view}">AFK Live Desk</a>`);
       expect(html, page).not.toContain("<style");
       expect(html, page).not.toContain("stylesheet");
       expect(html, page).not.toContain("<script src");

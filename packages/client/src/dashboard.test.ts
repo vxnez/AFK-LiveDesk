@@ -16,7 +16,7 @@ describe("Dashboard navigation, accessible settings tabs and shared states", () 
     expect(js).toContain('state.view = viewFromLocation() || "inicio";');
     expect(js).toContain("history.pushState({ view }, \"\", targetHash);");
     expect(js).toContain('window.addEventListener("popstate", syncViewFromLocation);');
-    expect(js).toContain("document.title = `${meta[0]} · AFK LiveDesk`;");
+    expect(js).toContain("document.title = `${meta[0]} · AFK Live Desk`;");
     expect(js).toContain('button.setAttribute("aria-current", "page");');
     expect(js).toContain('showView(state.view, { history: location.hash ? "replace" : "none" });');
     // OBS connection state still follows the effective (enabled + connected) status.

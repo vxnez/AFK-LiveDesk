@@ -45,6 +45,14 @@ if (shell) {
     return node;
   }
 
+  function loadingBlock(label = "Cargando") {
+    const node = el("div", "empty is-loading");
+    node.setAttribute("role", "status");
+    node.setAttribute("aria-label", label);
+    for (let i = 0; i < 3; i++) node.appendChild(el("span", "skeleton-line"));
+    return node;
+  }
+
   function toast(message, kind) {
     const stack = $("toasts");
     if (!stack) return;
@@ -784,7 +792,7 @@ if (shell) {
       return block;
     }
     if (s.loading) {
-      block.appendChild(el("p", "media-note", "Buscando..."));
+      block.appendChild(loadingBlock("Buscando..."));
       return block;
     }
     if (s.results.length === 0 && s.done) {
@@ -967,7 +975,7 @@ if (shell) {
       const savedBlock = el("div", "media-kind-saved");
       savedBlock.appendChild(el("h4", null, copy.saved));
       if (!state.loaded) {
-        savedBlock.appendChild(el("p", "media-note", "Cargando..."));
+        savedBlock.appendChild(loadingBlock("Cargando biblioteca"));
       } else if (saved.length === 0) {
         savedBlock.appendChild(el("p", "media-note", state.query ? "Nada guardado coincide con ese nombre." : copy.empty));
       } else if (kind === "audio") {

@@ -1,5 +1,5 @@
 /*
- * AFK LiveDesk desktop design system: single source of truth for tokens, reset and shared
+ * AFK Live Desk desktop design system: single source of truth for tokens, reset and shared
  * primitives. Loaded before multichat.css by the app shell. No theme overrides live elsewhere.
  *
  * Palette: slate monochrome with one accent (cian pizarra). Dark is the default (Nocturno);
@@ -763,27 +763,32 @@ textarea:disabled {
   color: var(--color-status-danger);
 }
 .empty.is-loading {
+  display: grid;
+  justify-items: stretch;
+  align-content: center;
+  gap: 10px;
+  min-height: 84px;
   border-style: solid;
   border-color: var(--color-hairline);
-  background:
-    linear-gradient(
-      90deg,
-      transparent 0%,
-      color-mix(in srgb, var(--color-accent) 10%, transparent) 50%,
-      transparent 100%
-    )
-    no-repeat;
-  background-size: 200% 100%;
-  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  background: transparent;
+  animation: none;
+  font-size: 0;
 }
 .empty.is-loading::before {
   content: "";
-  width: 28px;
-  height: 28px;
-  border: 2px solid var(--color-border);
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: skeleton-spin 0.9s linear infinite;
+  display: block;
+  width: 100%;
+  height: 11px;
+  border-radius: 999px;
+  background:
+    linear-gradient(
+      90deg,
+      var(--color-surface-raised) 0%,
+      var(--color-hover) 50%,
+      var(--color-surface-raised) 100%
+    );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
 }
 @keyframes skeleton-shimmer {
   0% {
@@ -793,33 +798,24 @@ textarea:disabled {
     background-position: -200% 0;
   }
 }
-@keyframes skeleton-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 .skeleton-line {
   display: block;
-  height: 10px;
+  height: 11px;
   border-radius: 999px;
   background:
     linear-gradient(
       90deg,
       var(--color-surface-raised) 0%,
-      color-mix(in srgb, var(--color-accent) 12%, var(--color-surface-raised)) 50%,
+      var(--color-hover) 50%,
       var(--color-surface-raised) 100%
     );
   background-size: 200% 100%;
   animation: skeleton-shimmer 1.4s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .empty.is-loading,
   .empty.is-loading::before,
   .skeleton-line {
     animation: none;
-  }
-  .empty.is-loading::before {
-    display: none;
   }
   *,
   *::before,

@@ -201,10 +201,10 @@ export const make = (
     const runLive = Effect.gen(function* () {
       while (true) {
         yield* setState("connecting", error);
-        const result = yield* LiveConnection.connect(username, options.connection).pipe(
-          Stream.runForEach(onConnection),
-          Effect.result,
-        );
+        const result = yield* LiveConnection.connect(username, {
+          includeHistory: true,
+          ...options.connection,
+        }).pipe(Stream.runForEach(onConnection), Effect.result);
         if (result._tag === "Success") {
           liveSince = undefined;
           yield* setState("waiting");

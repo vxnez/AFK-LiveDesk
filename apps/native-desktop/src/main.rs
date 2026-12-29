@@ -17,13 +17,13 @@ use shell::NativeDesktop;
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("AFK LiveDesk · Native")
+            .with_title("AFK Live Desk · Native")
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([960.0, 640.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "AFK LiveDesk",
+        "AFK Live Desk",
         options,
         Box::new(|context| Ok(Box::new(NativeDesktop::new(context)))),
     )

@@ -1,6 +1,6 @@
 # Desktop app
 
-> **AFK LiveDesk** incluye Twitch, un chat unificado, un dashboard propio y
+> **AFK Live Desk** incluye Twitch, un chat unificado, un dashboard propio y
 > control de escenas de OBS por WebSocket. Ver
 > [multichat.md](./multichat.md) para el instalador de Windows, la configuración
 > y las limitaciones conocidas. Las notas siguientes describen el dashboard
@@ -115,8 +115,8 @@ finishing your own room; it never uses third-party signing services.
 
 **ffmpeg resolution.** The app checks the bundled `ffmpeg.exe` next to the executable first, then
 `AFKLIVEDESK_FFMPEG_PATH`, PATH and common installs (WinGet, Scoop, Chocolatey, Kdenlive, Stremio). Each candidate
-must be a PE/x64 binary that answers `-version`. If `%LOCALAPPDATA%\AFK LiveDesk\ffmpeg.exe` is invalid, it is moved
-to `%LOCALAPPDATA%\AFK LiveDesk\quarantine\` (never deleted) and the search continues. The Go LIVE diagnostics show
+must be a PE/x64 binary that answers `-version`. If `%LOCALAPPDATA%\AFK Live Desk\ffmpeg.exe` is invalid, it is moved
+to `%LOCALAPPDATA%\AFK Live Desk\quarantine\` (never deleted) and the search continues. The Go LIVE diagnostics show
 the sanitized path and state, with a one-click copy of an `AFKLIVEDESK_FFMPEG_PATH` example; set the variable to the
 full `ffmpeg.exe` path and restart the app if no valid build is found automatically.
 

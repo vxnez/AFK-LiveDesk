@@ -435,7 +435,7 @@ pub fn run() {
     let app = match built {
         Ok(app) => app,
         Err(error) => startup::fatal(&format!(
-            "No se pudo crear la interfaz de AFK LiveDesk: {error}.\n\n\
+            "No se pudo crear la interfaz de AFK Live Desk: {error}.\n\n\
              Si menciona WebView2, instala el runtime desde \
              https://developer.microsoft.com/microsoft-edge/webview2/ y vuelve a abrir la app.\n\
              Registro de arranque: {}",
@@ -596,7 +596,7 @@ fn build_tray(app: &tauri::AppHandle) {
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("AFK LiveDesk")
+        .tooltip("AFK Live Desk")
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -649,7 +649,7 @@ fn show_dashboard(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
     }
     // The window was closed to the tray: rebuild it against the running sidecar.
     WebviewWindowBuilder::new(app, "main", WebviewUrl::External(target))
-        .title("AFK LiveDesk")
+        .title("AFK Live Desk")
         .inner_size(1280.0, 860.0)
         .min_inner_size(720.0, 480.0)
         .visible(true)
@@ -662,7 +662,7 @@ fn show_dashboard(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
 /// Hidden webview that runs the actions player (rule speech, sounds and soundboard pads).
 /// It is never focused or shown, but it must stay alive: closing it silences the app.
 /// The injected bridge points its playback at the Rust WASAPI worker, so the audio
-/// session belongs to `AFK LiveDesk.exe` instead of `msedgewebview2.exe`.
+/// session belongs to `AFK Live Desk.exe` instead of `msedgewebview2.exe`.
 fn open_player(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
     let target: tauri::Url = url.parse().map_err(|e| format!("invalid player url: {e}"))?;
     if let Some(window) = app.get_webview_window("player") {
@@ -672,7 +672,7 @@ fn open_player(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
         return Ok(());
     }
     WebviewWindowBuilder::new(app, "player", WebviewUrl::External(target))
-        .title("AFK LiveDesk audio")
+        .title("AFK Live Desk audio")
         .visible(false)
         .skip_taskbar(true)
         .initialization_script(&updates::bridge_script())

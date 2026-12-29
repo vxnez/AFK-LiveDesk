@@ -1,6 +1,6 @@
 # afklivedesk-tauri-desktop
 
-Tauri v2 shell for AFK LiveDesk: a lightweight native window that supervises the Bun server as a
+Tauri v2 shell for AFK Live Desk: a lightweight native window that supervises the Bun server as a
 sidecar process, shows the dashboard, lives in the system tray and registers the soundboard's global
 shortcuts natively (no keyboard focus required, no console window).
 
@@ -60,7 +60,7 @@ bundle time and installs, side by side with the app executable:
 
 ```
 <install dir>/
-├── AFK LiveDesk.exe        (Tauri shell)
+├── AFK Live Desk.exe        (Tauri shell)
 ├── afklivedesk-server.exe           (standalone Bun server; overlays and /afklivedesk.js are embedded)
 ├── afklivedesk-native.exe           (Piper TTS + ZIP accelerator; nativeEngine.ts finds it as a sibling)
 └── vendor/                      (piper/ runtime + voices/*.onnx; PiperTts.ts falls back to the

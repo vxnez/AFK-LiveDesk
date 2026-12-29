@@ -1,10 +1,10 @@
-# AFK LiveDesk
+# AFK Live Desk
 
 Aplicación de escritorio y servidor de eventos en tiempo real para directos multistream. Centraliza la
 actividad de TikTok LIVE, Twitch, Kick y YouTube en un solo panel, ejecuta reglas y alertas sobre eventos,
 administra puntos y rankings por sala y alimenta overlays de OBS mediante URLs locales fijas.
 
-AFK LiveDesk es un proyecto independiente bajo licencia MIT. El núcleo de conexión con TikTok LIVE es de solo
+AFK Live Desk es un proyecto independiente bajo licencia MIT. El núcleo de conexión con TikTok LIVE es de solo
 lectura: usa HTTPS directo a `tiktok.com` con una cookie anónima `ttwid`, sin servicios de firma de terceros,
 sin inicio de sesión de TikTok y sin navegador headless.
 

@@ -1,4 +1,4 @@
-/* AFK LiveDesk dashboard. Talks only to the local server. */
+/* AFK Live Desk dashboard. Talks only to the local server. */
 (() => {
   "use strict";
 
@@ -612,18 +612,28 @@
     disabled: "Desactivado",
   };
 
+  const EXCEPTION_STATES = new Set([
+    "initializing",
+    "authenticating",
+    "connecting",
+    "reconnecting",
+    "waiting",
+    "error",
+  ]);
+  const isExceptionState = (value) => EXCEPTION_STATES.has(value);
+
   const VIEW_META = {
-    inicio: ["Inicio", "Estado general de tus transmisiones y del servidor local."],
-    hud: ["HUD Flotante", "Ventana flotante y transparente con el feed y los espectadores en vivo."],
-    chat: ["Multichat", "TikTok, Twitch, Kick y YouTube en una sola línea temporal."],
-    alertas: ["Alertas y eventos", "Reglas unificadas y eventos especiales en tiempo real."],
-    golive: ["RTMP TikTok", "Inicia el directo de TikTok desde el escritorio con relés RTMP locales."],
-    media: ["Biblioteca", "Sonidos, imágenes y clips que usan tus reglas y pads."],
-    obs: ["OBS Studio", "Vista previa, apariencia y URL de cada overlay."],
-    stats: ["Estadísticas", "Actividad real recibida durante esta sesión."],
-    interactividad: ["Interactividad", "Encuestas por chat y ruleta de premios."],
-    config: ["Configuración", "Cuentas, conexiones, chat, apariencia y almacenamiento."],
-    updates: ["Actualizaciones", "Compara con GitHub, descarga e instala el instalador de Windows."],
+    inicio: ["Inicio", "Resumen de transmisiones y servidor."],
+    hud: ["HUD Flotante", "Feed y espectadores en ventana flotante."],
+    chat: ["Multichat", "Chat unificado de TikTok, Twitch, Kick y YouTube."],
+    alertas: ["Alertas y eventos", "Reglas y eventos en tiempo real."],
+    golive: ["RTMP TikTok", "Directo de TikTok con RTMP local."],
+    media: ["Biblioteca", "Sonidos, imágenes y clips."],
+    obs: ["OBS Studio", "Overlays, apariencia y URLs."],
+    stats: ["Estadísticas", "Actividad de esta sesión."],
+    interactividad: ["Interactividad", "Encuestas y ruleta."],
+    config: ["Configuración", "Cuentas, conexiones y apariencia."],
+    updates: ["Actualizaciones", "Actualizaciones de la app."],
   };
 
   // Deep-linking: #<view> (or #view=<view>) selects a panel on load and via back/forward.
@@ -684,7 +694,7 @@
     const meta = VIEW_META[view];
     $("view-title").textContent = meta[0];
     $("view-subtitle").textContent = meta[1];
-    document.title = `${meta[0]} · AFK LiveDesk`;
+    document.title = `${meta[0]} · AFK Live Desk`;
     const targetHash = `#${view}`;
     const historyMode = options.history || "push";
     try {
@@ -919,6 +929,7 @@
     const pill = (id, value, detail) => {
       const node = $(id);
       node.dataset.state = value;
+      node.dataset.exception = isExceptionState(value) ? "true" : "false";
       node.querySelector(".pill-state").textContent = STATE_LABEL[value] || value;
       node.title = detail;
       const label = node.querySelector(".pill-label")?.textContent || "";
@@ -932,6 +943,7 @@
 
     const card = (prefix, value, note, channel, platform) => {
       const badge = $(`home-${prefix}-state`);
+      badge.hidden = !isExceptionState(value);
       badge.textContent = STATE_LABEL[value] || value;
       badge.dataset.state = value;
       const homeCard = badge.closest(".platform-card");
@@ -1038,6 +1050,7 @@
 
     const obsBadge = $("obs-state-badge");
     if (obsBadge) {
+      obsBadge.hidden = !isExceptionState(values.obs);
       obsBadge.textContent = STATE_LABEL[values.obs] || values.obs;
       obsBadge.dataset.state = values.obs;
     }
@@ -1101,7 +1114,10 @@
     const obs = state.status?.obs || {};
     if (effectiveState("obs", obs) !== "disabled" && obs.error)
       issues.push({ text: `OBS: ${obs.error}`, error: true });
-    $("home-issues-count").textContent = String(issues.length);
+    const issueCount = $("home-issues-count");
+    issueCount.textContent = String(issues.length);
+    issueCount.hidden = issues.length === 0;
+    issueCount.dataset.state = issues.length ? "error" : "disabled";
     if (issues.length === 0) {
       list.appendChild(el("p", "empty", "Todo en orden."));
       return;
@@ -1149,6 +1165,7 @@
       }
       const badge = el("span", "badge", STATE_LABEL[value] || value);
       badge.dataset.state = value;
+      badge.hidden = !isExceptionState(value);
       const actions = el("div", "connection-actions");
       if (key === "obs") {
         const open = el("button", "btn btn-small", "Abrir OBS");
@@ -1164,6 +1181,7 @@
         disconnect.dataset.action = `${key}-disconnect`;
         actions.append(connect, disconnect);
       }
+      row.classList.toggle("has-exception", !badge.hidden);
       row.append(info, actions, badge);
       list.appendChild(row);
     }
@@ -4534,7 +4552,7 @@
     void refreshAudioDevices();
   } else if (audioDeviceNote) {
     audioDeviceNote.textContent =
-      "En el navegador el audio lo reproduce el propio navegador, así que no hay dispositivo que elegir aquí. Instala la app de escritorio (AFK LiveDesk.exe) para elegir la salida WASAPI y mandarla directa a OBS Studio.";
+      "En el navegador el audio lo reproduce el propio navegador, así que no hay dispositivo que elegir aquí. Instala la app de escritorio (AFK Live Desk.exe) para elegir la salida WASAPI y mandarla directa a OBS Studio.";
     if (audioDeviceSelect) audioDeviceSelect.disabled = true;
     if (audioDeviceRefresh) audioDeviceRefresh.hidden = true;
     if (audioDeviceTest) audioDeviceTest.hidden = true;
@@ -6390,18 +6408,15 @@
     const title = $("obs-overlay-title");
     if (title) title.textContent = def.label;
     const note = $("obs-overlay-note");
-    if (note) {
-      note.textContent =
-        `${def.description} Estas opciones y la URL pertenecen solo a ${def.label}.` +
-        " La apariencia está en Colores, Cristal y Tamaño.";
-    }
+    if (note) note.textContent = def.description;
     const previewName = $("obs-preview-name");
     if (previewName) previewName.textContent = def.label;
     const appearanceTitle = $("ov-appearance-title");
     if (appearanceTitle) appearanceTitle.textContent = `Apariencia de ${def.label}`;
     const appearanceScope = $("ov-appearance-scope");
     if (appearanceScope) {
-      appearanceScope.textContent = `Estos controles solo cambian ${def.label}. La vista previa se actualiza en vivo, sin recargar. Los overlays usan una superficie neutra fija que no cambia con el tema Claro/Oscuro de la app.`;
+      appearanceScope.textContent =
+        `Solo ${def.label}. Superficie neutra fija que no cambia con el tema Claro/Oscuro de la app.`;
     }
     const urlNode = $("obs-overlay-url");
     if (urlNode) {
@@ -7385,7 +7400,7 @@
       const card = el("article", `overlay-url-card${def.id === state.obsPreviewOverlay ? " is-active" : ""}`);
       const head = el("div", "overlay-url-head");
       head.appendChild(el("strong", "", def.label));
-      const badge = el("span", "badge overlay-state-badge", "");
+      const badge = el("span", "muted overlay-state-badge", "");
       badge.dataset.customizedBadge = def.id;
       head.appendChild(badge);
       card.appendChild(head);
@@ -7422,7 +7437,7 @@
   // ---------- Editor de código de overlays (Personalizar) ----------
   // Edits the user's copy of a factory overlay. The server stores the parts under
   // <dataDir>/custom-overlays/ and serves them in place of /overlays/<name>.html.
-  const overlayEditor = { name: "", lang: "html", source: null };
+  const overlayEditor = { name: "", lang: "html", source: null, opener: null };
   const OVERLAY_EDITOR_FILES = {
     html: "template.html · estructura",
     css: "style.css · estilos",
@@ -7432,7 +7447,8 @@
   function applyOverlayBadges() {
     document.querySelectorAll("[data-customized-badge]").forEach((node) => {
       const customized = state.overlayCustomized[node.dataset.customizedBadge] === true;
-      node.textContent = customized ? "Personalizado" : "Original";
+      node.hidden = !customized;
+      node.textContent = customized ? "Personalizado" : "";
       node.dataset.state = customized ? "connected" : "disabled";
     });
   }
@@ -7458,7 +7474,8 @@
     const customized = state.overlayCustomized[overlayEditor.name] === true;
     const badge = $("overlay-code-state");
     if (badge) {
-      badge.textContent = customized ? "Personalizado" : "Original";
+      badge.hidden = !customized;
+      badge.textContent = customized ? "Personalizado" : "";
       badge.dataset.state = customized ? "connected" : "disabled";
     }
     document.querySelectorAll("#overlay-code-tabs [data-lang]").forEach((button) => {
@@ -7498,6 +7515,7 @@
     editor.value = "Cargando el código del overlay…";
     renderOverlayEditorChrome();
     const trigger = activeDialogTrigger();
+    overlayEditor.opener = trigger;
     showModalDialog(modal, trigger);
     try {
       const loaded = await loadOverlayEditorSource(id);
@@ -7546,6 +7564,15 @@
 
   async function restoreOverlayCode() {
     if (!overlayEditor.name) return;
+    const modal = $("overlay-code-modal");
+    const modalWasOpen = modal?.open === true;
+    if (modalWasOpen) modal.close();
+    const reopenModal = () => {
+      if (!modalWasOpen || !modal || modal.open) return;
+      showModalDialog(modal, overlayEditor.opener || undefined);
+      const editor = $("overlay-code-editor");
+      if (editor && overlayEditor.source) editor.focus();
+    };
     const confirmed = await window.afkConfirm({
       title: "Restaurar overlay original",
       message:
@@ -7553,7 +7580,10 @@
       confirmLabel: "Restaurar original",
       danger: true,
     });
-    if (!confirmed) return;
+    if (!confirmed) {
+      reopenModal();
+      return;
+    }
     const button = $("overlay-code-restore");
     if (button) button.disabled = true;
     try {
@@ -7571,6 +7601,7 @@
       toast(`No se pudo restaurar: ${errorMessage(error)}`, "error");
     } finally {
       if (button) button.disabled = false;
+      reopenModal();
     }
   }
 
@@ -8713,11 +8744,10 @@
       channel.appendChild(option);
     }
     channel.value = followedChannel();
-    const channelBadge = el("span", "badge update-channel-badge", CHANNEL_LABEL[channel.value] || "Estable");
     const checkMeta = el("p", "update-meta", `Última consulta: ${updateDateTime(state.lastUpdateCheckAt)}`);
     const checkButton = el("button", "btn btn-small", "Buscar en ambos canales");
     checkButton.type = "button";
-    controls.append(channelLabel, channel, channelBadge, checkButton);
+    controls.append(channelLabel, channel, checkButton);
 
     const switchHost = el("div", "update-switch");
     const progress = el("div", "update-progress");
@@ -8831,7 +8861,6 @@
       const saved = data.updateChannel === "canary" ? "canary" : "stable";
       if (state.settings) state.settings.updateChannel = saved;
       channel.value = saved;
-      channelBadge.textContent = CHANNEL_LABEL[saved];
       followedValue.textContent = CHANNEL_LABEL[saved];
       paintSwitch();
       if (announce) toast(`Canal de actualizaciones: ${CHANNEL_LABEL[saved]}.`, "ok");
@@ -10032,9 +10061,9 @@
     bad_result: () => "El SDK devolvió un resultado ilegible.",
     no_tokens: () => "TikTok no devolvió tokens de emisión.",
     ffmpeg_not_found: () =>
-      "No hay una compilación válida de ffmpeg.exe 64-bit para el relé RTMP. Vuelve a extraer o instala ffmpeg.exe x64 en %LOCALAPPDATA%\\AFK LiveDesk; si está en otra carpeta, define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
+      "No hay una compilación válida de ffmpeg.exe 64-bit para el relé RTMP. Vuelve a extraer o instala ffmpeg.exe x64 en %LOCALAPPDATA%\\AFK Live Desk; si está en otra carpeta, define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
     ffmpeg_invalid: () =>
-      "ffmpeg.exe está corrupto, truncado o no es PE/x64. Se apartó el binario local inválido en cuarentena; vuelve a extraer o reemplaza ffmpeg.exe por una compilación x64 válida en %LOCALAPPDATA%\\AFK LiveDesk, o define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
+      "ffmpeg.exe está corrupto, truncado o no es PE/x64. Se apartó el binario local inválido en cuarentena; vuelve a extraer o reemplaza ffmpeg.exe por una compilación x64 válida en %LOCALAPPDATA%\\AFK Live Desk, o define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
     spawn_failed: () => "No se pudo iniciar el relé RTMP local.",
     port_in_use: () =>
       "El puerto local del relé RTMP ya está ocupado. Cierra la otra aplicación o relé que lo use y vuelve a intentarlo.",
@@ -10469,13 +10498,16 @@
     const badge = $("golive-topic-source");
     if (!badge) return;
     const fromTikTok = source === "live" || source === "cache" || source === "stale";
-    badge.textContent = fromTikTok ? "Catálogo de TikTok" : "Respaldo local";
+    const isFallback = source === "stale" || source === "fallback";
+    badge.hidden = !isFallback;
+    badge.textContent = source === "stale" ? "Catálogo en caché" : "Respaldo local";
     badge.dataset.source = fromTikTok ? "tiktok" : "local";
+    if (isFallback) badge.dataset.state = "warning";
     badge.title =
       source === "stale"
         ? "Se muestra la última copia de TikTok disponible."
         : fromTikTok
-          ? "Temas oficiales de TikTok."
+          ? ""
           : "Respaldo local mientras TikTok no entrega su catálogo.";
   }
 
@@ -10815,7 +10847,7 @@
       if (d.ffmpegError) facts.push(`Detalle: ${clipText(String(d.ffmpegError), 180)}.`);
       if (d.ffmpegPath) facts.push(`Ruta descartada: ${clipText(String(d.ffmpegPath), 160)}.`);
       facts.push(
-        "Recuperación: vuelve a extraer o coloca un ffmpeg.exe PE/x64 válido junto a la aplicación o en %LOCALAPPDATA%\\AFK LiveDesk; si está en otra carpeta, define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
+        "Recuperación: vuelve a extraer o coloca un ffmpeg.exe PE/x64 válido junto a la aplicación o en %LOCALAPPDATA%\\AFK Live Desk; si está en otra carpeta, define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
       );
     }
     facts.push(`WebView2: ${d.webview2 ? "instalado" : "faltante"}.`);

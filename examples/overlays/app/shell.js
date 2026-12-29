@@ -1,5 +1,5 @@
 /**
- * Utilidades compartidas de AFK LiveDesk (sin navegación ni sidebar propios).
+ * Utilidades compartidas de AFK Live Desk (sin navegación ni sidebar propios).
  * Módulo ES sin build; los estilos viven en ./app.css y la app principal es multichat.html.
  *
  * Exporta helpers DOM y de red, resolución de tema claro/oscuro (con migración de valores
@@ -865,7 +865,7 @@ function updatePanel() {
       const version = state.availableVersion ?? "";
       const confirmed = await window.afkConfirm?.({
         title: "Instalar actualización",
-        message: `¿Reiniciar AFK LiveDesk para instalar la versión ${version}? Las conexiones en vivo se cortarán brevemente.`,
+        message: `¿Reiniciar AFK Live Desk para instalar la versión ${version}? Las conexiones en vivo se cortarán brevemente.`,
         confirmLabel: "Reiniciar e instalar",
         danger: true,
       });

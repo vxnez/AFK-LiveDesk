@@ -55,15 +55,15 @@ export function normalizeTikTokEvent(event: LiveEvent): UnifiedEvent {
         user: userFromTikTok(event.user),
         message: {
           text: event.comment,
-          fragments:
-            event.emotes.length > 0
-              ? event.emotes.map((emote) => ({
-                  type: "emote" as const,
-                  text: emote.emoteId,
-                  id: emote.emoteId,
-                  imageUrl: emote.imageUrl,
-                }))
-              : [{ type: "text" as const, text: event.comment }],
+          fragments: [
+            ...(event.comment.length > 0 ? [{ type: "text" as const, text: event.comment }] : []),
+            ...event.emotes.map((emote) => ({
+              type: "emote" as const,
+              text: emote.emoteId,
+              id: emote.emoteId,
+              imageUrl: emote.imageUrl,
+            })),
+          ],
         },
         sourceId,
       };

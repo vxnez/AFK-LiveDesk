@@ -89,7 +89,7 @@ impl NativeDesktop {
         let (brand_response, brand_painter) =
             ui.allocate_painter(Vec2::new(36.0, 36.0), Sense::hover());
         paint_brand(&brand_painter, brand_response.rect, p);
-        let _ = brand_response.on_hover_text("AFK LiveDesk · shell nativo");
+        let _ = brand_response.on_hover_text("AFK Live Desk · shell nativo");
         ui.add_space(6.0);
         hairline(ui, p);
         ui.add_space(6.0);

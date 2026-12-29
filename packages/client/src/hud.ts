@@ -218,6 +218,102 @@ export function hudFeedAllowed(filters: HudFilters, type: string): boolean {
   return !isViewerCountEvent(type) && !isLikeEvent(type) && hudEventAllowed(filters, type);
 }
 
+/** Quick chat audience filters offered inside the floating HUD. */
+export const HUD_CHAT_FILTERS = [
+  "all",
+  "followers",
+  "subscribers",
+  "moderators",
+  "gifters",
+  "off",
+] as const;
+
+/** A single floating-HUD chat audience filter. */
+export type HudChatFilter = (typeof HUD_CHAT_FILTERS)[number];
+
+/** Spanish labels of the floating-HUD chat filters. */
+export const HUD_CHAT_FILTER_LABELS: Readonly<Record<HudChatFilter, string>> = {
+  all: "Todo el chat",
+  followers: "Seguidores",
+  subscribers: "Suscriptores",
+  moderators: "Moderadores",
+  gifters: "Gifters",
+  off: "Ocultar chat",
+};
+
+/** Coerce a stored or URL-provided value into a supported chat filter. */
+export function normalizeHudChatFilter(value: unknown): HudChatFilter {
+  return typeof value === "string" && (HUD_CHAT_FILTERS as readonly string[]).includes(value)
+    ? (value as HudChatFilter)
+    : "all";
+}
+
+type UnknownRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): UnknownRecord | null {
+  return typeof value === "object" && value !== null ? (value as UnknownRecord) : null;
+}
+
+function badgeMatches(user: UnknownRecord, pattern: RegExp): boolean {
+  const badges = user.badges;
+  if (!Array.isArray(badges)) return false;
+  return badges.some((badge) => {
+    const item = asRecord(badge);
+    if (!item) return false;
+    return [item.setId, item.id, item.label, item.name].some(
+      (value) => typeof value === "string" && pattern.test(value.toLowerCase()),
+    );
+  });
+}
+
+/**
+ * Follower state reported by the server. TikTok's normalized chat events only include
+ * `isFollower` when it is known; `unknown` lets callers fail open instead of dropping comments.
+ */
+export type HudChatFollowerState = "follower" | "not-follower" | "unknown";
+
+export function hudChatFollowerState(user: unknown): HudChatFollowerState {
+  const record = asRecord(user);
+  if (!record) return "unknown";
+  if (typeof record.isFollower === "boolean") return record.isFollower ? "follower" : "not-follower";
+  if (record.followStatus === "follower" || record.followStatus === "friend") return "follower";
+  if (record.followStatus === "none") return "not-follower";
+  if (badgeMatches(record, /follower|seguidor/)) return "follower";
+  return "unknown";
+}
+
+function hasRoleFlag(user: UnknownRecord, field: string, badgePattern: RegExp): boolean {
+  if (user[field] === true) return true;
+  return badgeMatches(user, badgePattern);
+}
+
+/**
+ * Whether a chat message passes the selected audience filter. Only chat events are affected;
+ * gifts, follows, alerts and counters keep flowing. "Follow" filters fail open when TikTok did
+ * not report follower metadata for that message, so a follower comment is never silently lost.
+ */
+export function hudChatFilterAllows(filter: HudChatFilter, event: unknown): boolean {
+  const record = asRecord(event);
+  if (!record || (record.type !== "chat" && record.type !== "chatDelete")) return true;
+  if (filter === "all") return true;
+  if (filter === "off") return false;
+  if (record.type !== "chat") return true;
+  const user = asRecord(record.user);
+  if (!user) return filter !== "followers";
+  switch (filter) {
+    case "followers":
+      return hudChatFollowerState(user) !== "not-follower";
+    case "subscribers":
+      return hasRoleFlag(user, "isSubscriber", /subscriber|suscriptor/);
+    case "moderators":
+      return hasRoleFlag(user, "isModerator", /moderator|moderador/);
+    case "gifters":
+      return hasRoleFlag(user, "isGifter", /gifter|gift/);
+    default:
+      return true;
+  }
+}
+
 const DISPLAY_NAME_FIELDS = [
   "nickname",
   "displayName",

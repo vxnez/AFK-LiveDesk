@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
   HUD Overlay: Floating transparent window showing unified multichat feed and active viewers.
-  Designed for the AFK LiveDesk desktop app (Tauri v2).
+  Designed for the AFK Live Desk desktop app (Tauri v2).
   Loaded as http://127.0.0.1:8090/overlays/hud.html inside the `hud-overlay` WebView window.
   Options: &token=… if the server requires one
 
@@ -16,7 +16,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AFK LiveDesk HUD</title>
+    <title>AFK Live Desk HUD</title>
     <link rel="icon" href="data:," />
     <style>
       :root {
@@ -166,6 +166,39 @@
       .hud-drag-btn svg {
         width: 14px;
         height: 14px;
+      }
+
+      .hud-chat-filter {
+        height: 24px;
+        max-width: 118px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: 10.5px;
+        font-weight: 600;
+        padding: 0 4px;
+        cursor: pointer;
+      }
+
+      .hud-chat-filter:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
+
+      .chat-emote {
+        display: inline-flex;
+        align-items: center;
+        vertical-align: middle;
+        margin: 0 1px;
+        font-weight: 600;
+      }
+
+      .chat-emote img {
+        width: 24px;
+        height: 24px;
+        object-fit: contain;
       }
 
       /* Main layout: three zones, the chat hub takes the dominant height. */
@@ -345,7 +378,6 @@
         border-radius: 999px;
         background: var(--faint);
         border: 1px solid var(--line);
-        border-inline-start: 3px solid var(--plat-color, var(--accent));
         font-size: 11.5px;
         font-weight: 500;
         color: var(--text);
@@ -443,7 +475,6 @@
         border-radius: var(--radius-sm);
         background: var(--faint);
         border: 1px solid var(--line);
-        border-inline-start: 3px solid var(--plat-color, var(--accent));
         animation: slideUp 0.25s ease-out;
         min-width: 0;
       }
@@ -810,10 +841,23 @@
             <path d="M3 3v5h5" />
             <path d="M12 7v5l4 2" />
           </svg>
-          <span>AFK LiveDesk HUD</span>
+          <span>AFK Live Desk HUD</span>
           <span class="hud-link" id="hudLink" data-state="down">Conectando</span>
         </div>
         <div class="hud-drag-controls">
+          <select
+            class="hud-chat-filter"
+            id="chatFilter"
+            aria-label="Filtro de chat"
+            title="Filtro de chat"
+          >
+            <option value="all">Todo el chat</option>
+            <option value="followers">Seguidores</option>
+            <option value="subscribers">Suscriptores</option>
+            <option value="moderators">Moderadores</option>
+            <option value="gifters">Gifters</option>
+            <option value="off">Ocultar chat</option>
+          </select>
           <button
             class="hud-drag-btn"
             id="btnClickThrough"
@@ -922,6 +966,12 @@
           feedAllowed: typeof mod.hudFeedAllowed === "function" ? mod.hudFeedAllowed : null,
           isViewerCount: typeof mod.isViewerCountEvent === "function" ? mod.isViewerCountEvent : null,
           displayName: typeof mod.hudDisplayName === "function" ? mod.hudDisplayName : null,
+          normalizeChatFilter:
+            typeof mod.normalizeHudChatFilter === "function" ? mod.normalizeHudChatFilter : null,
+          chatFilterAllows:
+            typeof mod.hudChatFilterAllows === "function" ? mod.hudChatFilterAllows : null,
+          followerState:
+            typeof mod.hudChatFollowerState === "function" ? mod.hudChatFollowerState : null,
         }))
         .catch(() => ({
           normalize: null,
@@ -929,7 +979,52 @@
           feedAllowed: null,
           isViewerCount: null,
           displayName: null,
+          normalizeChatFilter: null,
+          chatFilterAllows: null,
+          followerState: null,
         }));
+
+      const CHAT_FILTER_STORAGE_KEY = "afklivedesk.hud.chatFilter";
+      const CHAT_FILTER_FALLBACKS = ["all", "followers", "subscribers", "moderators", "gifters", "off"];
+
+      function normalizeChatFilter(value) {
+        if (hudHelpers.normalizeChatFilter) {
+          try {
+            return hudHelpers.normalizeChatFilter(value);
+          } catch {
+            /* use the local fallback below */
+          }
+        }
+        return CHAT_FILTER_FALLBACKS.includes(value) ? value : "all";
+      }
+
+      function readStoredChatFilter() {
+        try {
+          return normalizeChatFilter(localStorage.getItem(CHAT_FILTER_STORAGE_KEY));
+        } catch {
+          return "all";
+        }
+      }
+
+      function followerStateOf(user) {
+        if (hudHelpers.followerState) {
+          try {
+            return hudHelpers.followerState(user);
+          } catch {
+            /* use the local fallback below */
+          }
+        }
+        if (!user || typeof user !== "object") return "unknown";
+        if (typeof user.isFollower === "boolean") return user.isFollower ? "follower" : "not-follower";
+        if (user.followStatus === "follower" || user.followStatus === "friend") return "follower";
+        if (user.followStatus === "none") return "not-follower";
+        const badges = Array.isArray(user.badges) ? user.badges : [];
+        const isFollowerBadge = badges.some((badge) => {
+          const text = `${badge?.setId ?? ""} ${badge?.id ?? ""} ${badge?.label ?? ""}`.toLowerCase();
+          return text.includes("follower") || text.includes("seguidor");
+        });
+        return isFollowerBadge ? "follower" : "unknown";
+      }
 
       // ---- Overlay Appearance (parametric) ----
       const { parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } =
@@ -992,6 +1087,7 @@
         resizeState: null,
         config: null,
         filters: null,
+        chatFilter: readStoredChatFilter(),
       };
 
       // Every timer and frame registered here is released on `beforeunload`.
@@ -1013,6 +1109,7 @@
       const resizeHandle = $("resizeHandle");
       const btnClickThrough = $("btnClickThrough");
       const btnClose = $("btnClose");
+      const chatFilterSelect = $("chatFilter");
       const feedList = $("feedList");
       const feedContainer = $("feedContainer");
       const feedEmpty = $("feedEmpty");
@@ -1251,7 +1348,6 @@
         chip.className = "viewer-item";
         chip.dataset.platform = platform;
         chip.style.setProperty("--plat-color", PLATFORM_COLOR[platform]);
-        chip.style.borderInlineStart = "3px solid var(--plat-color)";
         const icon = platformIconEl(platform, 14);
         if (icon) {
           icon.setAttribute("class", "platform-icon");
@@ -1535,9 +1631,38 @@
         const quoted = (value) => `\u201C${String(value)}\u201D`;
 
         switch (event.type) {
-          case "chat":
-            textEl.textContent = event.message?.text || event.message || "";
+          case "chat": {
+            const message = event.message;
+            const text = typeof message === "string" ? message : message?.text || "";
+            const fragments =
+              message && typeof message === "object" && Array.isArray(message.fragments)
+                ? message.fragments
+                : [];
+            if (fragments.length === 0) {
+              textEl.textContent = text;
+              break;
+            }
+            for (const fragment of fragments) {
+              if (!fragment || typeof fragment !== "object") continue;
+              if (fragment.type === "emote") {
+                const emote = spanEl("chat-emote", fragment.text || fragment.id || "[emote]");
+                if (fragment.imageUrl && /^https?:/i.test(String(fragment.imageUrl))) {
+                  const image = document.createElement("img");
+                  image.src = String(fragment.imageUrl);
+                  image.alt = fragment.text || fragment.id || "emote";
+                  image.referrerPolicy = "no-referrer";
+                  image.loading = "lazy";
+                  emote.replaceChildren(image);
+                  emote.title = fragment.text || fragment.id || "emote";
+                }
+                textEl.appendChild(emote);
+              } else {
+                textEl.appendChild(document.createTextNode(fragment.text || ""));
+              }
+            }
+            if (!textEl.textContent && text) textEl.textContent = text;
             break;
+          }
           case "gift": {
             const gift = event.gift || {};
             const count = Number(gift.count || event.giftCount || event.repeatCount) || 0;
@@ -1649,6 +1774,19 @@
       document.getElementById("feedJump")?.addEventListener("click", () => {
         followFeedBottom(true);
       });
+
+      if (chatFilterSelect) {
+        chatFilterSelect.value = normalizeChatFilter(state.chatFilter);
+        chatFilterSelect.addEventListener("change", () => {
+          state.chatFilter = normalizeChatFilter(chatFilterSelect.value);
+          try {
+            localStorage.setItem(CHAT_FILTER_STORAGE_KEY, state.chatFilter);
+          } catch {
+            /* storage may be disabled; the in-memory filter still applies */
+          }
+          renderFeed();
+        });
+      }
 
       feedContainer.addEventListener(
         "scroll",
@@ -1875,7 +2013,8 @@
         if (event.type === "gift" && mergeGiftRow(event)) return;
         state.feed.push(event);
         while (state.feed.length > state.maxFeedItems) state.feed.shift();
-        if (eventAllowed(event.type)) addFeedItem(event);
+        if (event.type === "chat") updateChatFilterState();
+        if (eventAllowed(event.type, event)) addFeedItem(event);
         pushStripEvent(event);
         noteSession(event);
         notifyCustomHandlers(event);
@@ -1884,7 +2023,7 @@
       function renderFeed() {
         feedList.replaceChildren();
         for (const event of state.feed) {
-          if (!eventAllowed(event.type)) continue;
+          if (!eventAllowed(event.type, event)) continue;
           feedList.appendChild(renderFeedItem(event));
         }
         while (feedList.children.length > state.maxFeedItems) {
@@ -1892,6 +2031,29 @@
         }
         feedEmpty.hidden = feedList.children.length > 0;
         followFeedBottom(true);
+        updateChatFilterState();
+      }
+
+      function updateChatFilterState() {
+        if (!chatFilterSelect) return;
+        const filter = normalizeChatFilter(state.chatFilter);
+        chatFilterSelect.value = filter;
+        const unknownFollowers =
+          filter === "followers" &&
+          state.feed.some(
+            (event) => event.type === "chat" && followerStateOf(event.user) === "unknown",
+          );
+        const followersOption = chatFilterSelect.querySelector('option[value="followers"]');
+        if (followersOption) {
+          followersOption.textContent = unknownFollowers ? "Seguidores (sin dato)" : "Seguidores";
+        }
+        chatFilterSelect.title = unknownFollowers
+          ? "Filtro de chat · TikTok no informó el estado de seguir; se muestran todos los comentarios"
+          : "Filtro de chat";
+        chatFilterSelect.setAttribute(
+          "aria-label",
+          unknownFollowers ? "Filtro de chat (estado de seguidores no disponible)" : "Filtro de chat",
+        );
       }
 
       // ---- Configuration (owned by the desktop shell) ----
@@ -1912,23 +2074,62 @@
         return state.filters ?? DEFAULT_FILTERS;
       }
 
-      function eventAllowed(type) {
-        if (hudHelpers.feedAllowed) {
+      function localChatFilterAllows(filter, event) {
+        if (filter === "all") return true;
+        if (filter === "off") return false;
+        if (!event || (event.type !== "chat" && event.type !== "chatDelete")) return true;
+        if (event.type !== "chat") return true;
+        const user = event.user;
+        if (!user) return filter !== "followers";
+        const badges = Array.isArray(user.badges) ? user.badges : [];
+        const hasBadge = (pattern) =>
+          badges.some((badge) => {
+            const text = `${badge?.setId ?? ""} ${badge?.id ?? ""} ${badge?.label ?? ""}`.toLowerCase();
+            return pattern.test(text);
+          });
+        if (filter === "followers") return followerStateOf(user) !== "not-follower";
+        if (filter === "subscribers") {
+          return user.isSubscriber === true || hasBadge(/subscriber|suscriptor/);
+        }
+        if (filter === "moderators") {
+          return user.isModerator === true || hasBadge(/moderator|moderador/);
+        }
+        if (filter === "gifters") return user.isGifter === true || hasBadge(/gifter|gift/);
+        return true;
+      }
+
+      function chatFilterAllows(filter, event) {
+        if (hudHelpers.chatFilterAllows) {
           try {
-            return hudHelpers.feedAllowed(currentFilters(), type);
+            return hudHelpers.chatFilterAllows(filter, event);
           } catch (error) {
-            console.warn("[HUD] filtro inválido, se aplica el filtro local", error);
-            return !isViewerCountType(type);
+            console.warn("[HUD] filtro de chat inválido, se aplica el filtro local", error);
           }
         }
+        return localChatFilterAllows(filter, event);
+      }
+
+      function eventAllowed(type, event) {
         if (isViewerCountType(type) || type === "like") return false;
-        if (!hudHelpers.allowed) return true;
-        try {
-          return hudHelpers.allowed(currentFilters(), type);
-        } catch (error) {
-          console.warn("[HUD] filtro inválido, el evento se muestra", error);
-          return true;
+        let baseAllowed = true;
+        if (hudHelpers.feedAllowed) {
+          try {
+            baseAllowed = hudHelpers.feedAllowed(currentFilters(), type);
+          } catch (error) {
+            console.warn("[HUD] filtro inválido, se aplica el filtro local", error);
+            baseAllowed = true;
+          }
+        } else if (hudHelpers.allowed) {
+          try {
+            baseAllowed = hudHelpers.allowed(currentFilters(), type);
+          } catch (error) {
+            console.warn("[HUD] filtro inválido, el evento se muestra", error);
+            baseAllowed = true;
+          }
         }
+        if (!baseAllowed) return false;
+        if (type !== "chat" && type !== "chatDelete") return true;
+        return chatFilterAllows(normalizeChatFilter(state.chatFilter), event);
       }
 
       function applyCustomCss(css) {
@@ -2076,8 +2277,7 @@
           return;
 
         const types =
-          "chat,gift,follow,subscribe,resubscribe,giftSubscribe,share,viewers,bits,raid,like,join,question,streamEnd,viewerCount,viewersUpdate";
-        const REPLAY_WINDOW_MS = 15000;
+          "chat,chatDelete,gift,follow,subscribe,resubscribe,giftSubscribe,share,viewers,bits,raid,like,join,question,streamEnd,system,viewerCount,viewersUpdate";
         const wsUrl = `${wsScheme}//${location.host}/ws/multichat?subscribe=1&replay=1&types=${types}${token ? `&token=${encodeURIComponent(token)}` : ""}`;
 
         let socket;
@@ -2120,9 +2320,6 @@
                 event.id ||
                 `${event.platform}:${event.type}:${event.timestamp}:${event.user?.username || event.user?.uniqueId || ""}`;
               if (!rememberId(id)) continue;
-              const timestamp = Number(event.timestamp);
-              if (Number.isFinite(timestamp) && timestamp > 0 && timestamp < Date.now() - REPLAY_WINDOW_MS)
-                continue;
 
               handleViewerUpdate(event);
               handleLikeUpdate(event);
@@ -2233,7 +2430,7 @@
 
       dragHandle.addEventListener("mousedown", (e) => {
         if (e.button !== 0) return;
-        if (e.target.closest(".hud-drag-btn")) return; // Don't drag when clicking buttons
+        if (e.target.closest(".hud-drag-btn, .hud-chat-filter")) return; // Don't drag when clicking controls
         e.preventDefault();
         if (window.__afklivedeskTauri?.invoke && !state.nativeDragUnavailable) {
           window.__afklivedeskTauri.invoke("hud_start_drag").catch(() => {

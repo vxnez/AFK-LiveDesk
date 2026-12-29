@@ -1,4 +1,4 @@
-/* AFK LiveDesk app layout and view styles.
+/* AFK Live Desk app layout and view styles.
  * Design tokens, fonts, reset and shared async states live in app.css (loaded before this file).
  * This file contains no palette declarations, no @font-face and no theme overrides.
  */
@@ -668,32 +668,9 @@
   margin-left: auto;
 }
 .platform-card {
-  position: relative;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-.platform-card::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 1px;
-  background: var(--border-strong);
-}
-.platform-card[data-platform="tiktok"]::before {
-  background: var(--tiktok-2);
-}
-.platform-card[data-platform="twitch"]::before {
-  background: var(--twitch);
-}
-.platform-card[data-platform="kick"]::before {
-  background: var(--kick);
-}
-.platform-card[data-platform="youtube"]::before {
-  background: var(--youtube);
-}
-.platform-card[data-platform="obs"]::before {
-  background: var(--accent);
 }
 .platform-id {
   display: flex;
@@ -786,11 +763,17 @@
 .badge[data-state="authenticating"],
 .badge[data-state="connecting"],
 .badge[data-state="reconnecting"],
-.badge[data-state="waiting"] {
+.badge[data-state="waiting"],
+.badge[data-state="warning"] {
   color: var(--warning);
 }
 .badge[data-state="disabled"] {
   color: var(--muted);
+}
+.badge[hidden],
+.overlay-state-badge[hidden],
+.status-pill [hidden] {
+  display: none !important;
 }
 
 .counter {
@@ -1029,28 +1012,10 @@ input[type="checkbox"] {
   font-size: 11px;
   line-height: 1.5;
   color: var(--muted);
-  border-left: 2px solid var(--border-strong);
+  border: 1px solid var(--border);
   background: var(--panel-2);
   border-radius: var(--radius-sm);
   padding: 7px 10px;
-}
-.compat-note[data-compat="shared"] {
-  border-left-color: var(--accent);
-}
-.compat-note[data-compat="tiktok"] {
-  border-left-color: var(--tiktok-2);
-}
-.compat-note[data-compat="twitch"] {
-  border-left-color: var(--twitch);
-}
-.compat-note[data-compat="kick"] {
-  border-left-color: var(--kick);
-}
-.compat-note[data-compat="youtube"] {
-  border-left-color: var(--youtube);
-}
-.compat-note[data-compat="both-specific"] {
-  border-left-color: var(--warning);
 }
 .field-error {
   display: block;
@@ -2024,7 +1989,21 @@ html[data-compact="1"] .chat-line {
 .empty.is-error {
   color: var(--color-status-danger);
 }
+.empty.is-loading::before {
+  animation: skeleton-bar 1.4s ease-in-out infinite;
+}
+@keyframes skeleton-bar {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  .empty.is-loading::before {
+    animation: none;
+  }
   .skeleton-line::after {
     animation: none;
     opacity: 0;
@@ -3491,6 +3470,9 @@ input[type="range"].appearance-range::-moz-range-thumb {
 }
 .overlay-state-badge {
   margin-left: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
 }
 .toast-stack {
   position: fixed;
@@ -4530,7 +4512,7 @@ input[type="range"] {
   padding: 8px 10px;
   max-height: 220px;
   overflow: auto;
-  border-left: 3px solid var(--border-strong);
+  border: 1px solid var(--border);
   background: var(--panel);
   border-radius: var(--radius-sm);
   color: var(--subtle);
@@ -5005,7 +4987,6 @@ input[type="range"] {
   margin-top: 14px;
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--color-status-danger) 40%, transparent);
-  border-left: 3px solid var(--danger);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-status-danger) 8%, transparent);
   color: var(--text);
@@ -5051,7 +5032,6 @@ input[type="range"] {
   margin-top: 12px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--border-strong, var(--border));
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-text) 3%, transparent);
 }
@@ -5738,7 +5718,6 @@ summary:focus-visible {
 
 .test-banner {
   border: 1px solid color-mix(in srgb, var(--color-status-warning) 48%, transparent);
-  border-left-width: 4px;
   border-radius: var(--radius-sm);
   text-align: left;
 }
@@ -5853,7 +5832,6 @@ summary:focus-visible {
 
 #twitch-logout {
   margin-left: auto;
-  border-left: 1px solid var(--border);
 }
 
 .connection {
@@ -5956,16 +5934,6 @@ summary:focus-visible {
   font-size: 12px;
 }
 
-.update-channel-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 10px;
-  text-transform: none;
-}
-
 .update-meta,
 .update-checksum {
   color: var(--muted);
@@ -6006,7 +5974,6 @@ summary:focus-visible {
 
   #twitch-logout {
     margin-left: 0;
-    border-left: 0;
   }
 
   .update-controls {
@@ -7173,9 +7140,12 @@ label.check:has(input[type="checkbox"]:checked) {
 }
 #config-panel-conexiones .connection {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 11.25rem 8.75rem;
+  grid-template-columns: minmax(0, 1fr) 11.25rem;
   align-items: center;
   column-gap: 12px;
+}
+#config-panel-conexiones .connection.has-exception {
+  grid-template-columns: minmax(0, 1fr) 11.25rem 8.75rem;
 }
 #config-panel-conexiones .connection-info,
 #config-panel-conexiones .connection-actions,
@@ -7209,7 +7179,6 @@ label.check:has(input[type="checkbox"]:checked) {
 }
 #twitch-logout {
   margin-left: 0;
-  border-left: 0;
 }
 #config-panel-chat #chat-history {
   max-width: 180px;
@@ -7281,4 +7250,31 @@ label.check:has(input[type="checkbox"]:checked) {
   .config-layout {
     gap: 12px;
   }
+}
+
+/* Status pills stay quiet unless a connection needs attention. */
+.topbar .status-pill:not([data-exception="true"]) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.topbar .status-pill:not([data-exception="true"]):hover {
+  border-color: var(--color-border-strong);
+  background: var(--surface-glass-strong);
+}
+.topbar .status-pill:not([data-exception="true"]) .dot,
+.topbar .status-pill:not([data-exception="true"]) .pill-state {
+  display: none;
+}
+.topbar .status-pill:not([data-exception="true"]) .pill-label {
+  color: var(--muted);
+}
+.golive-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
 }

@@ -1,8 +1,8 @@
 # Release runbook
 
-> For maintainers. Using AFK LiveDesk? See [docs/user](../user/).
+> For maintainers. Using AFK Live Desk? See [docs/user](../user/).
 
-AFK LiveDesk ships as a Tauri v2 desktop installer for Windows (NSIS `.exe` and MSI `.msi`).
+AFK Live Desk ships as a Tauri v2 desktop installer for Windows (NSIS `.exe` and MSI `.msi`).
 Releases use a dual-channel workflow with GitHub Actions and the local `scripts/release-channel.ts` helper.
 
 ## Code vs binaries
