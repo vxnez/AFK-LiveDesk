@@ -721,6 +721,18 @@ export const ObsSettings = Schema.Struct({
 });
 export type ObsSettings = typeof ObsSettings.Type;
 
+/** Template for automatic Discord stream-start notifications. */
+export const DEFAULT_DISCORD_MESSAGE_TEMPLATE = "🔴 {streamer} está en vivo: {title}\n{url}";
+
+export const DiscordSettings = Schema.Struct({
+  enabled: Schema.Boolean,
+  /** The webhook URL is stored outside settings in the secret store; only its presence is exposed. */
+  hasWebhookUrl: Schema.Boolean,
+  messageTemplate: Schema.String.check(Schema.isMaxLength(500)),
+  cooldownMs: Schema.Int.check(Schema.isBetween({ minimum: 60_000, maximum: 43_200_000 })),
+});
+export type DiscordSettings = typeof DiscordSettings.Type;
+
 // ---- TTS queue policy and per-platform voice profiles ----
 
 /**
@@ -792,6 +804,7 @@ export const MultichatSettings = Schema.Struct({
   youtube: YouTubeSettings,
   chat: ChatSettings,
   obs: ObsSettings,
+  discord: DiscordSettings,
   tts: TtsSettings,
 });
 export type MultichatSettings = typeof MultichatSettings.Type;
@@ -840,6 +853,12 @@ export const DEFAULT_MULTICHAT_SETTINGS: MultichatSettings = {
     },
     overlayProfiles: {},
     appearancePresets: {},
+  },
+  discord: {
+    enabled: false,
+    hasWebhookUrl: false,
+    messageTemplate: DEFAULT_DISCORD_MESSAGE_TEMPLATE,
+    cooldownMs: 20 * 60_000,
   },
   tts: {
     enabled: true,
@@ -939,6 +958,29 @@ export const SaveObsSettingsRequest = Schema.Struct({
   appearancePresets: Schema.optionalKey(Schema.Record(Schema.String, OverlayAppearancePreset)),
 });
 export type SaveObsSettingsRequest = typeof SaveObsSettingsRequest.Type;
+
+export const SaveDiscordSettingsRequest = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  /** New Discord webhook URL. Omit to keep the saved one; only https URLs are accepted. */
+  webhookUrl: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isMaxLength(512),
+      Schema.isPattern(/^https:\/\/[^\s]+$/i, { expected: "an https:// URL" }),
+    ),
+  ),
+  clearWebhookUrl: Schema.optionalKey(Schema.Boolean),
+  messageTemplate: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
+  cooldownMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 60_000, maximum: 43_200_000 }))),
+});
+export type SaveDiscordSettingsRequest = typeof SaveDiscordSettingsRequest.Type;
+
+export const DiscordTestResult = Schema.Struct({
+  ok: Schema.Boolean,
+  delivered: Schema.Boolean,
+  attempts: Schema.Int,
+  error: Schema.optionalKey(Schema.String),
+});
+export type DiscordTestResult = typeof DiscordTestResult.Type;
 
 export const ConnectTikTokRequest = Schema.Struct({
   username: Schema.String.check(

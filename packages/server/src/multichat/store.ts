@@ -112,6 +112,7 @@ function mergeSettings(raw: unknown): unknown {
     youtube: merge("youtube", defaults.youtube),
     chat: merge("chat", defaults.chat),
     obs: mergeObs(raw.obs),
+    discord: merge("discord", defaults.discord),
     // The policy is merged field by field: partial older files keep the other defaults.
     tts:
       ttsRaw === undefined

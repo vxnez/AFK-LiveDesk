@@ -157,15 +157,15 @@ A progress bar driven by the streamer's running totals. The fill grows with a sh
 | `username` | `demo`     | Streamer to follow                                            |
 | `metric`   | `likes`    | `likes`, `diamonds` (coins), `follows`, `shares` or `viewers` |
 | `target`   | `1000`     | Goal value                                                    |
-| `label`    | per metric | Custom label text                                             |
+| `label`    | per metric | Custom label text. Defaults: `Meta de likes`, `Meta de monedas`, `Meta de seguidores`, `Meta de compartidos`, `Meta de espectadores` |
 
-Example: `/overlays/goal.html?username=yourname&metric=diamonds&target=5000&label=Coin%20goal`
+Example: `/overlays/goal.html?username=yourname&metric=diamonds&target=5000&label=Meta%20de%20monedas`
 
 ## Timer: `/overlays/timer.html`
 
 A subathon countdown. It starts at `start` minutes and counts down in real time. Gifts, follows, subscribes and
 shares add time. Each addition shows a short toast such as `+2:30 · nickname`. When the clock hits zero it shows
-**Time's up!** and stops adding time.
+**¡Se acabó el tiempo!** and stops adding time.
 
 The end time is saved in the browser, so an OBS reload keeps the remaining time. Each `id` has its own saved time.
 
@@ -203,7 +203,7 @@ Gifts and likes sent while the page is closed aren't counted, because the overla
 | `username` | `demo`     | Streamer to follow                                                          |
 | `metric`   | `gifts`    | `gifts` (coins), `likes`, `both` (two columns), or `points` (viewer points) |
 | `limit`    | `5`        | Rows per column, 1 to 10                                                    |
-| `title`    | per metric | Heading. Defaults to Top gifters, Top likers, Top supporters or Top viewers |
+| `title`    | per metric | Heading. Defaults to Más monedas, Más likes, Más apoyo or Más puntos |
 | `id`       | `default`  | Name for the saved totals                                                   |
 | `reset`    | off        | `1` clears the saved totals on load                                         |
 

@@ -223,6 +223,20 @@ La opción **Solo comentarios en español** evita que el TTS lea comentarios
 mayormente en inglés, pero permite mensajes en español con palabras o expresiones
 en inglés. Ambos ajustes se guardan con `PUT /api/multichat/settings/alerts`.
 
+### Notificaciones de Discord
+
+En **Configuración → Notificaciones** puedes activar un aviso por webhook cuando
+empiece una transmisión en vivo. Se dispara con una sesión confirmada como en vivo
+o cuando OBS informa `OBS_WEBSOCKET_OUTPUT_STARTED`; los mensajes del chat o los
+reconexiones breves no lo disparan. La espera mínima es configurable (20 minutos por
+defecto) y la plantilla admite `{streamer}`, `{title}` y `{url}`. **Enviar prueba**
+manda un mensaje inmediato sin afectar la deduplicación de transmisiones.
+
+La URL del webhook se guarda en `SecretStorage` o, como alternativa, en
+`AFKLIVEDESK_DISCORD_WEBHOOK_URL` o `DISCORD_WEBHOOK_URL`. Nunca se devuelve por la
+API ni se escribe en los logs. Endpoints: `PUT /api/multichat/settings/discord` y
+`POST /api/multichat/discord/test`.
+
 ## 7. OBS Studio
 
 Hay **dos rutas oficiales** para meter el audio de las alertas y el TTS en OBS. Las
@@ -444,9 +458,11 @@ Carpeta de datos: `%APPDATA%\app.afklivedesk.desktop`.
 - Reglas unificadas: `multichat/rules.json`.
 - Contadores, soundboard, rueda y medios: `multichat/`, `media/`, `points/`,
   `rules.json`.
-- Tokens de Twitch y contraseña de OBS: el servidor los guarda en su
-  `SecretStorage`; sin almacén cifrado configurado (el caso actual del sidecar)
-  viven solo en memoria y hay que re-autorizar tras cada arranque.
+- Tokens de Twitch, contraseña de OBS y URL del webhook de Discord: el servidor
+  los guarda en su `SecretStorage`; sin almacén cifrado configurado (el caso actual
+  del sidecar) viven solo en memoria y hay que re-autorizar (o redefinir el webhook)
+  tras cada arranque. La URL del webhook también puede fijarse con
+  `AFKLIVEDESK_DISCORD_WEBHOOK_URL` o `DISCORD_WEBHOOK_URL`.
 
 El sidecar Rust lanza `afklivedesk-server.exe` con `--data-dir` apuntando a esa
 carpeta. La UI corre en el WebView2 del shell, sin acceso directo al sistema de

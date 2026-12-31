@@ -8,6 +8,7 @@
 !define SERVER_EXE "afklivedesk-server-x86_64-pc-windows-msvc.exe"
 !define FFMPEG_EXE "ffmpeg.exe"
 !define VERSION "0.1.0"
+!define VERSION_QUAD "0.1.0.0"
 !define PUBLISHER "AFK Live Desk"
 !define HELP_URL "https://github.com/vxnez/AFK-LiveDesk"
 !define UPDATE_URL "https://github.com/vxnez/AFK-LiveDesk/releases"
@@ -18,8 +19,12 @@
 !include "MUI2.nsh"
 !include "x64.nsh"
 
+!ifndef STAGING_DIR
 !define STAGING_DIR "."
+!endif
+!ifndef OUT_FILE
 !define OUT_FILE "${APP_PACKAGE}-Setup.exe"
+!endif
 
 Name "${APP_NAME} ${VERSION}"
 OutFile "${OUT_FILE}"
@@ -29,7 +34,7 @@ RequestExecutionLevel admin
 ShowInstDetails show
 ShowUninstDetails show
 
-VIProductVersion ${VERSION}
+VIProductVersion ${VERSION_QUAD}
 VIAddVersionKey ProductName "${APP_NAME}"
 VIAddVersionKey ProductVersion "${VERSION}"
 VIAddVersionKey FileVersion "${VERSION}"
@@ -82,6 +87,4 @@ Section Uninstall
     RMDir "$INSTDIR"
 SectionEnd
 
-Function .onFinish
-    MessageBox MB_OK "La instalacion de ${APP_NAME} ha finalizado. Ejecute ${APP_NAME} desde Inicio o el Escritorio."
-FunctionEnd
+

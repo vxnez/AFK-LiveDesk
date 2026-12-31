@@ -450,6 +450,540 @@ describe("multichat status and settings", () => {
   );
 });
 
+describe("Discord stream-start notifications", () => {
+  const WEBHOOK = "https://discord.com/api/webhooks/42/secret-token";
+  type Posted = { readonly url: string; readonly body: Msg };
+
+  const recordingFetch = () => {
+    const calls: Array<Posted> = [];
+    const fetch = async (url: string, init?: RequestInit): Promise<Response> => {
+      calls.push({ url, body: JSON.parse(String(init?.body)) as Msg });
+      return new Response(null, { status: 204 });
+    };
+    return { calls, fetch };
+  };
+
+  const pause = (ms = 30) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  const enableObsDiscord = async (base: Base, obsUrl = "ws://127.0.0.1:4455"): Promise<void> => {
+    expect(
+      (
+        await put(base, "/api/multichat/settings/discord", {
+          enabled: true,
+          webhookUrl: WEBHOOK,
+          cooldownMs: 60_000,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await put(base, "/api/multichat/settings/obs", {
+          enabled: true,
+          url: obsUrl,
+          autoConnect: true,
+          clearPassword: false,
+        })
+      ).status,
+    ).toBe(200);
+  };
+
+  const waitObsConnected = async (
+    obsSockets: Array<FakeObsSocket>,
+    index: number,
+  ): Promise<FakeObsSocket> => {
+    await waitUntil(`obs socket ${index}`, () => obsSockets.length > index);
+    const socket = obsSockets[index]!;
+    await waitUntil(`obs connected ${index}`, () => socket.requestTypes().includes("GetSceneList"));
+    return socket;
+  };
+
+  const obsStatus = async (base: Base): Promise<Msg> => {
+    const status = await json(await fetch(`${base.http}/api/multichat/status`));
+    return status.obs as Msg;
+  };
+
+  it.live("saves Discord settings, hides the webhook URL and sends a test notification", () =>
+    serve(
+      { dataDir: dataDir(), discordFetch: recordingFetch().fetch },
+      async (base) => {
+        const defaults = await json(await fetch(`${base.http}/api/multichat/settings`));
+        expect(defaults.discord).toEqual({
+          enabled: false,
+          hasWebhookUrl: false,
+          messageTemplate: "🔴 {streamer} está en vivo: {title}\n{url}",
+          cooldownMs: 1_200_000,
+        });
+        expect(Object.hasOwn(defaults.discord, "webhookUrl")).toBe(false);
+
+        const insecure = await put(base, "/api/multichat/settings/discord", {
+          webhookUrl: "http://discord.com/api/webhooks/1/x",
+        });
+        expect(insecure.status).toBe(400);
+        expect(await json(insecure)).toEqual({ error: "Invalid Discord settings" });
+
+        const shortCooldown = await put(base, "/api/multichat/settings/discord", { cooldownMs: 1_000 });
+        expect(shortCooldown.status).toBe(400);
+
+        const saved = await put(base, "/api/multichat/settings/discord", {
+          enabled: true,
+          webhookUrl: WEBHOOK,
+          messageTemplate: "{streamer} — {title} {url}",
+          cooldownMs: 900_000,
+        });
+        expect(saved.status).toBe(200);
+        const savedText = await saved.text();
+        expect(savedText).not.toContain("secret-token");
+        expect(JSON.parse(savedText).discord).toEqual({
+          enabled: true,
+          hasWebhookUrl: true,
+          messageTemplate: "{streamer} — {title} {url}",
+          cooldownMs: 900_000,
+        });
+
+        const reloaded = await fetch(`${base.http}/api/multichat/settings`);
+        const reloadedText = await reloaded.text();
+        expect(reloadedText).not.toContain("secret-token");
+        expect(JSON.parse(reloadedText).discord.hasWebhookUrl).toBe(true);
+
+        const tested = await fetch(`${base.http}/api/multichat/discord/test`, { method: "POST" });
+        expect(tested.status).toBe(200);
+        expect(await json(tested)).toEqual({ ok: true, delivered: true, attempts: 1 });
+      },
+    ),
+  );
+
+  it.live("uses the saved webhook for the internal test and reports clearing it", () => {
+    const recorder = recordingFetch();
+    return serve({ dataDir: dataDir(), discordFetch: recorder.fetch }, async (base) => {
+      expect(
+        (
+          await put(base, "/api/multichat/settings/discord", {
+            enabled: true,
+            webhookUrl: WEBHOOK,
+            messageTemplate: "{streamer} — {title} {url}",
+            cooldownMs: 600_000,
+          })
+        ).status,
+      ).toBe(200);
+
+      const tested = await fetch(`${base.http}/api/multichat/discord/test`, { method: "POST" });
+      expect(tested.status).toBe(200);
+      expect(await json(tested)).toEqual({ ok: true, delivered: true, attempts: 1 });
+      expect(recorder.calls).toHaveLength(1);
+      expect(recorder.calls[0]?.url).toBe(WEBHOOK);
+      expect(recorder.calls[0]?.body).toEqual({
+        content: "AFK Live Desk — Notificación de prueba",
+        allowed_mentions: { parse: [] },
+      });
+
+      const cleared = await put(base, "/api/multichat/settings/discord", { clearWebhookUrl: true });
+      expect(cleared.status).toBe(200);
+      expect((await json(cleared)).discord.hasWebhookUrl).toBe(false);
+
+      const missing = await fetch(`${base.http}/api/multichat/discord/test`, { method: "POST" });
+      expect(missing.status).toBe(400);
+      expect(await json(missing)).toEqual({ error: "Configura un webhook de Discord primero." });
+      expect(recorder.calls).toHaveLength(1);
+    });
+  });
+
+  it.live("notifies once on OBS StreamStateChanged start and again after stop plus cooldown", () => {
+    const recorder = recordingFetch();
+    const obsSockets: Array<FakeObsSocket> = [];
+    let now = 5_000_000;
+    return serve(
+      {
+        dataDir: dataDir(),
+        discordFetch: recorder.fetch,
+        discordNow: () => now,
+        obsSocketFactory: () => {
+          const socket = new FakeObsSocket();
+          obsSockets.push(socket);
+          return socket;
+        },
+      },
+      async (base) => {
+        expect(
+          (
+            await put(base, "/api/multichat/settings/discord", {
+              enabled: true,
+              webhookUrl: WEBHOOK,
+              cooldownMs: 60_000,
+            })
+          ).status,
+        ).toBe(200);
+        expect(
+          (
+            await put(base, "/api/multichat/settings/obs", {
+              enabled: true,
+              url: "ws://127.0.0.1:4455",
+              autoConnect: true,
+              clearPassword: false,
+            })
+          ).status,
+        ).toBe(200);
+        await waitUntil("obs socket", () => obsSockets.length > 0);
+        await waitUntil("obs connected", () => obsSockets[0]!.requestTypes().includes("GetSceneList"));
+        const socket = obsSockets[0]!;
+        const emit = (outputActive: boolean, outputState: string): void => {
+          socket.onmessage?.({
+            data: JSON.stringify({
+              op: 5,
+              d: { eventType: "StreamStateChanged", eventData: { outputActive, outputState } },
+            }),
+          });
+        };
+
+        emit(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await waitUntil("discord start", () => recorder.calls.length === 1);
+        expect(recorder.calls[0]?.body.content).toContain("AFK Live Desk");
+
+        // Repeated active events never send a second notification for the same stream.
+        emit(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        emit(true, "OBS_WEBSOCKET_OUTPUT_STARTING");
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(recorder.calls).toHaveLength(1);
+
+        // Explicit stop clears the live lock, but the cooldown still blocks a quick restart.
+        emit(false, "OBS_WEBSOCKET_OUTPUT_STOPPED");
+        emit(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(recorder.calls).toHaveLength(1);
+
+        // Once the cooldown expires, a new stream start is announced again.
+        emit(false, "OBS_WEBSOCKET_OUTPUT_STOPPED");
+        now += 60_000;
+        emit(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await waitUntil("discord second start", () => recorder.calls.length === 2);
+      },
+    );
+  });
+
+  it.live("reconciles OBS live state after an abrupt disconnect and notifies only a new stream", () => {
+    const recorder = recordingFetch();
+    const obsSockets: Array<FakeObsSocket> = [];
+    let now = 5_000_000;
+    return serve(
+      {
+        dataDir: dataDir(),
+        discordFetch: recorder.fetch,
+        discordNow: () => now,
+        obsSocketFactory: () => {
+          const socket = new FakeObsSocket();
+          obsSockets.push(socket);
+          return socket;
+        },
+      },
+      async (base) => {
+        await enableObsDiscord(base);
+        const first = await waitObsConnected(obsSockets, 0);
+        first.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await waitUntil("first stream notification", () => recorder.calls.length === 1);
+
+        first.dropConnection(1006);
+        // A delayed event from the dead transport must not restore the live lock.
+        first.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await pause();
+        expect(recorder.calls).toHaveLength(1);
+
+        const reconnected = await waitObsConnected(obsSockets, 1);
+        await pause();
+        expect(recorder.calls).toHaveLength(1);
+
+        now += 60_000;
+        reconnected.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await waitUntil("new stream after reconnect", () => recorder.calls.length === 2);
+        await pause();
+        expect(recorder.calls).toHaveLength(2);
+
+        // Repeated active events on the connected socket stay deduplicated.
+        reconnected.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        reconnected.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTING");
+        await pause();
+        expect(recorder.calls).toHaveLength(2);
+
+        // A normal stop followed by a later start still notifies once.
+        reconnected.emitStreamState(false, "OBS_WEBSOCKET_OUTPUT_STOPPED");
+        now += 60_000;
+        reconnected.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await waitUntil("third stream notification", () => recorder.calls.length === 3);
+        await pause();
+        expect(recorder.calls).toHaveLength(3);
+      },
+    );
+  });
+
+  it.live("keeps an uninterrupted OBS stream silent across reconnect until a real stop and start", () => {
+    const recorder = recordingFetch();
+    const obsSockets: Array<FakeObsSocket> = [];
+    let now = 5_000_000;
+    return serve(
+      {
+        dataDir: dataDir(),
+        discordFetch: recorder.fetch,
+        discordNow: () => now,
+        obsSocketFactory: () => {
+          const socket = new FakeObsSocket();
+          obsSockets.push(socket);
+          return socket;
+        },
+      },
+      async (base) => {
+        await enableObsDiscord(base);
+        const first = await waitObsConnected(obsSockets, 0);
+        first.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await waitUntil("stream notification", () => recorder.calls.length === 1);
+
+        first.dropConnection(1006);
+        const reconnected = await waitObsConnected(obsSockets, 1);
+        await pause();
+        expect(recorder.calls).toHaveLength(1);
+
+        reconnected.emitStreamState(false, "OBS_WEBSOCKET_OUTPUT_STOPPED");
+        now += 60_000;
+        reconnected.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await waitUntil("restart notification", () => recorder.calls.length === 2);
+        await pause();
+        expect(recorder.calls).toHaveLength(2);
+      },
+    );
+  });
+
+  it.live("handles transport errors and repeated disconnects before notifying a later OBS start", () => {
+    const recorder = recordingFetch();
+    const obsSockets: Array<FakeObsSocket> = [];
+    let now = 5_000_000;
+    return serve(
+      {
+        dataDir: dataDir(),
+        discordFetch: recorder.fetch,
+        discordNow: () => now,
+        obsSocketFactory: () => {
+          const socket = new FakeObsSocket();
+          obsSockets.push(socket);
+          return socket;
+        },
+      },
+      async (base) => {
+        await enableObsDiscord(base);
+        const first = await waitObsConnected(obsSockets, 0);
+        first.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await waitUntil("stream notification", () => recorder.calls.length === 1);
+
+        first.failTransport();
+        first.failTransport();
+        first.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await pause();
+        expect(recorder.calls).toHaveLength(1);
+
+        first.dropConnection(1006);
+        const second = await waitObsConnected(obsSockets, 1);
+        await pause();
+        expect(recorder.calls).toHaveLength(1);
+
+        second.dropConnection(1006);
+        const third = await waitObsConnected(obsSockets, 2);
+        await pause();
+        expect(recorder.calls).toHaveLength(1);
+
+        now += 60_000;
+        third.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await waitUntil("later stream notification", () => recorder.calls.length === 2);
+        await pause();
+        expect(recorder.calls).toHaveLength(2);
+      },
+    );
+  });
+
+  it.live("deduplicates repeated reconnect handshakes and StreamStateChanged events", () => {
+    const recorder = recordingFetch();
+    const obsSockets: Array<FakeObsSocket> = [];
+    let now = 5_000_000;
+    return serve(
+      {
+        dataDir: dataDir(),
+        discordFetch: recorder.fetch,
+        discordNow: () => now,
+        obsSocketFactory: () => {
+          const socket = new FakeObsSocket();
+          obsSockets.push(socket);
+          return socket;
+        },
+      },
+      async (base) => {
+        await enableObsDiscord(base);
+        const socket = await waitObsConnected(obsSockets, 0);
+        socket.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await waitUntil("stream notification", () => recorder.calls.length === 1);
+
+        socket.emit({ op: 2, d: { negotiatedRpcVersion: 1 } });
+        socket.emit({ op: 2, d: { negotiatedRpcVersion: 1 } });
+        socket.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        socket.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTING");
+        await pause();
+        expect(recorder.calls).toHaveLength(1);
+
+        socket.emitStreamState(false, "OBS_WEBSOCKET_OUTPUT_STOPPED");
+        now += 60_000;
+        socket.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await waitUntil("restart notification", () => recorder.calls.length === 2);
+        await pause();
+        expect(recorder.calls).toHaveLength(2);
+      },
+    );
+  });
+
+  it.live("ignores a late failure from the previous OBS client after rebuilding the connection", () => {
+    const recorder = recordingFetch();
+    const obsSockets: Array<FakeObsSocket> = [];
+    return serve(
+      {
+        dataDir: dataDir(),
+        discordFetch: recorder.fetch,
+        obsSocketFactory: () => {
+          const socket = new FakeObsSocket();
+          const index = obsSockets.length;
+          if (index === 0) socket.holdSceneListResponses = true;
+          if (index === 1) socket.holdIdentifyResponses = true;
+          obsSockets.push(socket);
+          return socket;
+        },
+      },
+      async (base) => {
+        await enableObsDiscord(base);
+        await waitUntil("first obs query pending", () => {
+          const socket = obsSockets[0];
+          return socket?.requestTypes().includes("GetSceneList") === true;
+        });
+        await waitUntil("first obs connected", async () => (await obsStatus(base)).state === "connected");
+
+        expect(
+          (
+            await put(base, "/api/multichat/settings/obs", {
+              enabled: true,
+              url: "ws://127.0.0.1:4456",
+              autoConnect: true,
+              clearPassword: false,
+            })
+          ).status,
+        ).toBe(200);
+        await waitUntil(
+          "rebuilt obs socket",
+          () => obsSockets.length > 1 && obsSockets[1]!.sent.some((message) => message.op === 1),
+        );
+        const second = obsSockets[1]!;
+        await pause();
+        expect((await obsStatus(base)).state).toBe("connecting");
+
+        second.emit({ op: 2, d: { negotiatedRpcVersion: 1 } });
+        await waitUntil("rebuilt obs connected", async () => {
+          const status = await obsStatus(base);
+          return status.state === "connected" && status.currentScene === "Live";
+        });
+        second.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await waitUntil("stream after rebuild", () => recorder.calls.length === 1);
+        await pause();
+        expect((await obsStatus(base)).state).toBe("connected");
+        expect(recorder.calls).toHaveLength(1);
+      },
+    );
+  });
+
+  it.live("ignores a late scene response from a connection replaced during reconnect", () => {
+    const recorder = recordingFetch();
+    const obsSockets: Array<FakeObsSocket> = [];
+    return serve(
+      {
+        dataDir: dataDir(),
+        discordFetch: recorder.fetch,
+        obsSocketFactory: () => {
+          const socket = new FakeObsSocket();
+          if (obsSockets.length === 0) socket.holdSceneListResponses = true;
+          obsSockets.push(socket);
+          return socket;
+        },
+      },
+      async (base) => {
+        await enableObsDiscord(base);
+        const first = await waitObsConnected(obsSockets, 0);
+        await waitUntil("first obs connected", async () => (await obsStatus(base)).state === "connected");
+        const requestId = first.sent
+          .filter((message) => message.op === 6)
+          .map((message) => message.d as { requestId: string; requestType: string })
+          .find((request) => request.requestType === "GetSceneList")?.requestId;
+        expect(requestId).toBeDefined();
+
+        first.dropConnection(1006);
+        const second = await waitObsConnected(obsSockets, 1);
+        await waitUntil("second scene list", async () => (await obsStatus(base)).currentScene === "Live");
+
+        first.emit({
+          op: 7,
+          d: {
+            requestId,
+            requestType: "GetSceneList",
+            requestStatus: { result: true, code: 100 },
+            responseData: {
+              currentProgramSceneName: "Stale",
+              scenes: [{ sceneName: "Stale" }],
+            },
+          },
+        });
+        await pause();
+        const status = await obsStatus(base);
+        expect(status.state).toBe("connected");
+        expect(status.currentScene).toBe("Live");
+        expect(status.scenes).toEqual(["Live", "Jugando"]);
+
+        second.emitStreamState(true, "OBS_WEBSOCKET_OUTPUT_STARTED");
+        await waitUntil("stream after reconnect", () => recorder.calls.length === 1);
+        await pause();
+        expect(recorder.calls).toHaveLength(1);
+      },
+    );
+  });
+
+  it.live("notifies Discord when the TikTok session becomes live, not for chat activity", () => {
+    const recorder = recordingFetch();
+    const tiktokFake = fakeWebSocketLayer();
+    return serve(
+      {
+        dataDir: dataDir(),
+        tiktok: Layer.mergeAll(fakeTikTokWebLayer({ live: true }), tiktokFake.layer),
+        discordFetch: recorder.fetch,
+      },
+      async (base) => {
+        expect(
+          (
+            await put(base, "/api/multichat/settings/discord", {
+              enabled: true,
+              webhookUrl: WEBHOOK,
+              cooldownMs: 600_000,
+            })
+          ).status,
+        ).toBe(200);
+
+        const connected = await fetch(`${base.http}/api/multichat/tiktok`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ username: "fake" }),
+        });
+        expect(connected.status).toBe(200);
+        await waitUntil("discord session start", () => recorder.calls.length === 1);
+        const content = String(recorder.calls[0]?.body.content);
+        expect(content).toContain("Fake");
+        expect(content).toContain("Fake room");
+        expect(content).toContain("https://www.tiktok.com/@fake/live");
+
+        await waitUntil("tiktok socket", () => tiktokFake.sockets.length > 0);
+        tiktokFake.sockets[0]!.receive(chatFrame("1", "hola", "9101", Date.now()));
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        expect(recorder.calls).toHaveLength(1);
+      },
+    );
+  });
+});
+
 describe("unified rules API", () => {
   it.live("saves rules, rejects stale revisions and duplicate ids", () =>
     serve({ dataDir: dataDir() }, async (base) => {
@@ -1411,6 +1945,8 @@ class FakeObsSocket {
   onerror: ((event: unknown) => void) | null = null;
   onclose: ((event: { readonly code?: number; readonly reason?: string }) => void) | null = null;
   readonly sent: Array<Record<string, unknown>> = [];
+  holdIdentifyResponses = false;
+  holdSceneListResponses = false;
   constructor() {
     // A real OBS server greets the client with Hello (op 0) as soon as it opens.
     queueMicrotask(() => {
@@ -1422,11 +1958,12 @@ class FakeObsSocket {
     const message = JSON.parse(data) as Record<string, unknown>;
     this.sent.push(message);
     if (message.op === 1) {
-      this.#later({ op: 2, d: { negotiatedRpcVersion: 1 } });
+      if (!this.holdIdentifyResponses) this.#later({ op: 2, d: { negotiatedRpcVersion: 1 } });
       return;
     }
     if (message.op !== 6) return;
     const d = message.d as { requestId: string; requestType: string; requestData?: Record<string, unknown> };
+    if (d.requestType === "GetSceneList" && this.holdSceneListResponses) return;
     const responseData =
       d.requestType === "GetSceneList"
         ? { currentProgramSceneName: "Live", scenes: [{ sceneName: "Live" }, { sceneName: "Jugando" }] }
@@ -1445,6 +1982,24 @@ class FakeObsSocket {
   }
   close(): void {
     this.readyState = 3;
+  }
+  emit(message: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(message) });
+  }
+  emitStreamState(outputActive: boolean, outputState: string): void {
+    this.emit({
+      op: 5,
+      d: { eventType: "StreamStateChanged", eventData: { outputActive, outputState } },
+    });
+  }
+  failTransport(): void {
+    this.onerror?.({});
+  }
+  /** Simulates the OBS server or the network dropping the WebSocket. */
+  dropConnection(code = 1006): void {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.onclose?.({ code });
   }
   #later(message: unknown): void {
     queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(message) }));

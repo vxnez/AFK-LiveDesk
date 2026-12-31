@@ -740,7 +740,15 @@ describe("2026 glass UI upgrade", () => {
       expect(html).not.toContain(`data-config-panel="${stub}"`);
     }
     const tabs = [...html.matchAll(/data-config-tab="([^"]+)"/g)].map((match) => match[1]);
-    expect(tabs).toEqual(["cuentas", "conexiones", "apariencia", "chat", "audio", "almacenamiento"]);
+    expect(tabs).toEqual([
+      "cuentas",
+      "conexiones",
+      "apariencia",
+      "chat",
+      "audio",
+      "notificaciones",
+      "almacenamiento",
+    ]);
     const panels = [...html.matchAll(/data-config-panel="([^"]+)"/g)].map((match) => match[1]);
     expect(panels).toEqual(tabs);
     expect(html).not.toContain("data-open-classic-rules");

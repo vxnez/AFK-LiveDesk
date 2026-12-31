@@ -988,10 +988,7 @@ pub(crate) fn lock_slot<T>(slot: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// App data dir or a clean error kind.
 pub(crate) fn app_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, LoginError> {
-    use tauri::Manager;
-    app.path()
-        .app_data_dir()
-        .map_err(|_| LoginError::NoAppDataDir)
+    Ok(crate::resolve_app_data_dir(app))
 }
 
 #[derive(Serialize)]

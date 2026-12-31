@@ -484,7 +484,7 @@ export class YouTubeConnector {
       const parsed = parseYouTubeLiveChat(payload, this.#now);
       for (const event of parsed.events) {
         if (event.type === "system") continue;
-        const key = (event as { readonly sourceId?: string }).sourceId ?? event.id;
+        const key = event.id;
         if (this.#seenIds.has(key)) continue;
         this.#seenIds.add(key);
         if (this.#seenIds.size > 5_000) {

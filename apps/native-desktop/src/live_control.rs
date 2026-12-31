@@ -1,5 +1,8 @@
 use crate::acquisition::{action_line, AcquisitionState};
-use crate::backend::{BackendRuntime, BackendSnapshot, StreamAction};
+use crate::backend::{
+    BackendCommand, BackendRuntime, BackendSnapshot, PlatformSnapshot, StreamAction,
+};
+use crate::hud_store;
 use crate::model::*;
 use crate::relay_diag::*;
 use crate::shell::NativeDesktop;
@@ -101,15 +104,17 @@ impl NativeDesktop {
 
         let chat = &mut self.chat;
         let hud = &mut self.hud;
+        let connect = &mut self.connect;
+        let runtime = &self.runtime;
         if ui.available_width() >= 780.0 {
             ui.columns(2, |cols| {
-                multichat_pane(&mut cols[0], p, &mut *chat, snapshot);
-                hud_pane(&mut cols[1], p, &mut *hud);
+                multichat_pane(&mut cols[0], p, runtime, &mut *chat, connect, snapshot);
+                hud_pane(&mut cols[1], p, runtime, &mut *hud);
             });
         } else {
-            multichat_pane(ui, p, &mut *chat, snapshot);
+            multichat_pane(ui, p, runtime, &mut *chat, connect, snapshot);
             ui.add_space(8.0);
-            hud_pane(ui, p, &mut *hud);
+            hud_pane(ui, p, runtime, &mut *hud);
         }
     }
 
@@ -701,7 +706,9 @@ pub(crate) fn room_pane(
 pub(crate) fn multichat_pane(
     ui: &mut egui::Ui,
     p: &Palette,
+    runtime: &BackendRuntime,
     chat: &mut ChatState,
+    connect: &mut ConnectDraft,
     snapshot: &BackendSnapshot,
 ) {
     card(ui, p, |ui| {
@@ -725,10 +732,36 @@ pub(crate) fn multichat_pane(
             ui.label(
                 RichText::new(redact_diagnostic_text(&snapshot.error))
                     .size(10.0)
-                    .color(p.muted),
+                    .color(p.bad),
             );
         }
         ui.add_space(4.0);
+        hairline(ui, p);
+        ui.add_space(6.0);
+
+        ui.label(
+            RichText::new("PLATAFORMAS Y OBS")
+                .size(9.5)
+                .strong()
+                .color(p.muted),
+        );
+        for key in ["tiktok", "twitch", "kick", "youtube"] {
+            let fallback = PlatformSnapshot {
+                platform: key.to_string(),
+                name: platform_display_name(key).to_string(),
+                state: "disconnected".to_string(),
+                viewers: 0,
+                detail: String::new(),
+            };
+            let platform = snapshot
+                .platforms
+                .iter()
+                .find(|item| item.platform == key)
+                .unwrap_or(&fallback);
+            platform_card(ui, p, runtime, connect, platform);
+        }
+        obs_card(ui, p, runtime, &snapshot.obs);
+        ui.add_space(6.0);
         hairline(ui, p);
         ui.add_space(6.0);
 
@@ -827,6 +860,169 @@ pub(crate) fn multichat_pane(
     });
 }
 
+fn connection_tone(state: &str) -> Tone {
+    let lower = state.to_ascii_lowercase();
+    if lower == "connected" || lower == "live" || lower == "ready" {
+        Tone::Good
+    } else if lower.contains("error") || lower.contains("failed") {
+        Tone::Bad
+    } else if lower.is_empty() || lower == "disconnected" || lower == "idle" {
+        Tone::Neutral
+    } else {
+        Tone::Warn
+    }
+}
+
+fn connection_active(state: &str) -> bool {
+    matches!(connection_tone(state), Tone::Good)
+}
+
+fn platform_card(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    runtime: &BackendRuntime,
+    connect: &mut ConnectDraft,
+    platform: &PlatformSnapshot,
+) {
+    Frame::new()
+        .fill(p.panel_alt)
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(3)
+        .inner_margin(Margin::symmetric(8, 6))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(&platform.name)
+                        .size(11.0)
+                        .strong()
+                        .color(p.text),
+                );
+                let state = if platform.state.is_empty() {
+                    "disconnected"
+                } else {
+                    platform.state.as_str()
+                };
+                badge(ui, p, &state.to_ascii_uppercase(), connection_tone(state));
+                if platform.viewers > 0 {
+                    ui.label(mono(format!("{} viewers", platform.viewers), 9.5, p.muted));
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if connection_active(state) {
+                        if mini_button(ui, p, "Desconectar").clicked() {
+                            runtime.send(BackendCommand::Disconnect {
+                                platform: platform.platform.clone(),
+                            });
+                            ui.ctx().request_repaint();
+                        }
+                    } else {
+                        let can_connect =
+                            platform.platform != "tiktok" || !connect.tiktok.trim().is_empty();
+                        if mini_button(ui, p, "Conectar").clicked() && can_connect {
+                            runtime.send(BackendCommand::Connect {
+                                platform: platform.platform.clone(),
+                                value: connect.value_for(&platform.platform),
+                            });
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                });
+            });
+            match platform.platform.as_str() {
+                "tiktok" => {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut connect.tiktok)
+                            .hint_text("Usuario de TikTok LIVE")
+                            .desired_width(f32::INFINITY),
+                    );
+                }
+                "kick" => {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut connect.kick)
+                            .hint_text("Canal de Kick (opcional)")
+                            .desired_width(f32::INFINITY),
+                    );
+                }
+                "youtube" => {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut connect.youtube)
+                            .hint_text("Fuente de YouTube (opcional)")
+                            .desired_width(f32::INFINITY),
+                    );
+                }
+                _ => {}
+            }
+            if !platform.detail.is_empty() {
+                ui.label(
+                    RichText::new(redact_diagnostic_text(&platform.detail))
+                        .size(9.5)
+                        .color(p.muted),
+                );
+            }
+        });
+}
+
+fn obs_card(ui: &mut egui::Ui, p: &Palette, runtime: &BackendRuntime, obs: &ObsSnapshot) {
+    Frame::new()
+        .fill(p.panel_alt)
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(3)
+        .inner_margin(Margin::symmetric(8, 6))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            let state = if obs.state.is_empty() {
+                "disconnected"
+            } else {
+                obs.state.as_str()
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new("OBS Studio")
+                        .size(11.0)
+                        .strong()
+                        .color(p.text),
+                );
+                badge(ui, p, &state.to_ascii_uppercase(), connection_tone(state));
+                if !obs.current_scene.is_empty() {
+                    ui.label(
+                        RichText::new(format!("Escena: {}", obs.current_scene))
+                            .size(9.5)
+                            .color(p.muted),
+                    );
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if connection_active(state) {
+                        if mini_button(ui, p, "Desconectar").clicked() {
+                            runtime.send(BackendCommand::Disconnect {
+                                platform: "obs".to_string(),
+                            });
+                            ui.ctx().request_repaint();
+                        }
+                    } else if mini_button(ui, p, "Conectar").clicked() {
+                        runtime.send(BackendCommand::Connect {
+                            platform: "obs".to_string(),
+                            value: String::new(),
+                        });
+                        ui.ctx().request_repaint();
+                    }
+                });
+            });
+            if !obs.error.is_empty() {
+                ui.label(
+                    RichText::new(redact_diagnostic_text(&obs.error))
+                        .size(10.0)
+                        .color(p.bad),
+                );
+            } else if !obs.scenes.is_empty() {
+                ui.label(
+                    RichText::new(format!("{} escenas disponibles", obs.scenes.len()))
+                        .size(9.5)
+                        .color(p.muted),
+                );
+            }
+        });
+}
+
 pub(crate) fn feed_row(ui: &mut egui::Ui, p: &Palette, item: &FeedMessage) {
     Frame::new()
         .fill(p.panel_alt)
@@ -837,6 +1033,13 @@ pub(crate) fn feed_row(ui: &mut egui::Ui, p: &Palette, item: &FeedMessage) {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(mono(item.time.clone(), 9.5, p.dim));
+                ui.label(
+                    RichText::new(platform_display_name(&item.platform))
+                        .size(9.5)
+                        .color(p.accent),
+                );
+                let short_id: String = item.id.chars().take(10).collect();
+                ui.label(mono(short_id, 9.0, p.dim));
                 ui.label(
                     RichText::new(item.user.clone())
                         .size(11.0)
@@ -852,7 +1055,12 @@ pub(crate) fn feed_row(ui: &mut egui::Ui, p: &Palette, item: &FeedMessage) {
         });
 }
 
-pub(crate) fn hud_pane(ui: &mut egui::Ui, p: &Palette, hud: &mut HudState) {
+pub(crate) fn hud_pane(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    runtime: &BackendRuntime,
+    hud: &mut HudState,
+) {
     card(ui, p, |ui| {
         ui.horizontal(|ui| {
             ui.label(
@@ -1010,14 +1218,17 @@ pub(crate) fn hud_pane(ui: &mut egui::Ui, p: &Palette, hud: &mut HudState) {
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             if mini_button(ui, p, "Actualizar vista").clicked() {
-                hud.last_action = "Vista previa actualizada (estado local).".to_string();
+                runtime.send(BackendCommand::Refresh);
+                hud.last_action =
+                    "Vista previa actualizada con el estado del servidor.".to_string();
             }
             if mini_button(ui, p, "Reiniciar HUD").clicked() {
-                hud.last_action = "Vista previa del HUD reiniciada (estado local).".to_string();
+                let _ = hud_store::load_into(hud);
+                hud.last_action = "Configuración del HUD recargada desde disco.".to_string();
             }
             if mini_button(ui, p, "Restaurar valores").clicked() {
-                *hud = HudState::default();
-                hud.last_action = "HUD restaurado a valores locales predeterminados.".to_string();
+                hud_store::reset(hud);
+                hud.last_action = "HUD restaurado a valores predeterminados.".to_string();
             }
         });
         ui.label(

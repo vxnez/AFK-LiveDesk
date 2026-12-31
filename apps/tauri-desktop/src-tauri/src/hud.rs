@@ -616,10 +616,7 @@ pub fn hide_hud_window(app: &AppHandle) -> Result<(), String> {
 
 /// Path to the HUD settings file.
 fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| format!("Failed to get config dir: {e}"))?;
+    let dir = crate::resolve_app_config_dir(app)?;
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("Failed to create config dir: {e}"))?;
     Ok(dir.join(HUD_SETTINGS_FILE))

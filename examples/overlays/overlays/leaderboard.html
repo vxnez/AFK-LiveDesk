@@ -10,7 +10,7 @@
   &token=… if the server requires one
   Totals are saved per stream, so a browser reload keeps them. A new stream starts from zero.
 -->
-<html>
+<html lang="es-MX">
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
@@ -402,6 +402,9 @@
         .empty.enter {
           animation: none;
         }
+        .row .meter-fill {
+          transition: none;
+        }
       }
     </style>
   </head>
@@ -441,10 +444,10 @@
       });
 
       const METRICS = {
-        gifts: "Top gifters",
-        likes: "Top likers",
-        both: "Top supporters",
-        points: "Top viewers",
+        gifts: "Más monedas",
+        likes: "Más likes",
+        both: "Más apoyo",
+        points: "Más puntos",
       };
       const metric = Object.hasOwn(METRICS, params.get("metric")) ? params.get("metric") : "gifts";
       const pointsMode = metric === "points";
@@ -457,12 +460,12 @@
 
       // One column per tally. `field` is the tally this column ranks by.
       const COLUMNS = {
-        coins: { heading: "Coins", field: "coins", css: "coins" },
+        coins: { heading: "Monedas", field: "coins", css: "coins" },
         likes: { heading: "Likes", field: "likes", css: "likes" },
-        points: { heading: "Points", field: "points", css: "points" },
+        points: { heading: "Puntos", field: "points", css: "points" },
       };
-      const EMPTY = { coins: "No gifts yet", likes: "No likes yet", points: "No points yet" };
-      const UNIT = { coins: "coins", likes: "likes", points: "pts" };
+      const EMPTY = { coins: "Aún no hay regalos", likes: "Aún no hay likes", points: "Aún no hay puntos" };
+      const UNIT = { coins: "monedas", likes: "likes", points: "pts" };
       const columnKeys =
         metric === "both"
           ? ["coins", "likes"]
@@ -982,7 +985,8 @@
       }
       if (pointsMode) {
         pollPoints();
-        setInterval(pollPoints, 5000);
+        const pollId = setInterval(pollPoints, 5000);
+        addEventListener("pagehide", () => clearInterval(pollId), { once: true });
       }
       render();
     </script>

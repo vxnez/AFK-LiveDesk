@@ -31,7 +31,6 @@ use rodio::buffer::SamplesBuffer;
 use rodio::cpal::traits::HostTrait;
 use rodio::{Decoder, DeviceTrait, Player, Source};
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
 
 /// A decoded sound is kept fully in memory; 25 MB is far above any alert clip and
 /// bounds what a page can make the native process fetch.
@@ -786,9 +785,7 @@ fn resolve_device(requested: &str) -> (String, bool) {
 
 /// Where the selected output is remembered between runs.
 fn device_settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .app_config_dir()
+    let dir = crate::resolve_app_config_dir(app)
         .map_err(|error| format!("No se pudo localizar la carpeta de configuración: {error}"))?;
     std::fs::create_dir_all(&dir)
         .map_err(|error| format!("No se pudo crear la carpeta de configuración: {error}"))?;

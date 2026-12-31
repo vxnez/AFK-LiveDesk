@@ -7,7 +7,7 @@
   label: text (Subathon)  id: saved-state name (default)   reset=1: clear saved time on load
   &token=… if the server requires one
 -->
-<html>
+<html lang="es-MX">
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
@@ -90,6 +90,17 @@
       .toast.fade {
         opacity: 0;
       }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
       @keyframes slide-in {
         from {
           transform: translateY(-8px);
@@ -99,6 +110,7 @@
       @media (prefers-reduced-motion: reduce) {
         .toast {
           animation: none;
+          transition: none;
         }
       }
     </style>
@@ -108,7 +120,8 @@
       <div class="label" id="label"></div>
       <div class="clock" id="clock">--:--:--</div>
     </div>
-    <div id="toasts"></div>
+    <div id="toasts" role="status" aria-atomic="false"></div>
+    <div class="sr-only" id="status" role="status"></div>
     <script type="module">
       import { AfkLiveDesk } from "/afklivedesk.js";
 
@@ -131,8 +144,9 @@
 
       const timerEl = document.getElementById("timer");
       const clockEl = document.getElementById("clock");
+      const labelEl = document.getElementById("label");
+      const statusEl = document.getElementById("status");
       const toasts = document.getElementById("toasts");
-      document.getElementById("label").textContent = label;
 
       const live = new AfkLiveDesk({ events: ["gift", "follow", "subscribe", "share"] });
       const storeKey = `afklivedesk.timer.${live.username}.${id}`;
@@ -214,15 +228,32 @@
         }, 3000);
       }
 
+      let lastClock = "";
+      let lastDone = null;
+      let timerId = 0;
+      function stopTimer() {
+        if (!timerId) return;
+        clearInterval(timerId);
+        timerId = 0;
+      }
       function render() {
         const rem = remaining();
-        clockEl.textContent = fmtClock(rem);
+        const clock = fmtClock(rem);
+        if (clock !== lastClock) {
+          clockEl.textContent = clock;
+          lastClock = clock;
+        }
         const done = rem === 0;
+        if (done) stopTimer();
+        if (done === lastDone) return;
+        lastDone = done;
         timerEl.classList.toggle("done", done);
-        document.getElementById("label").textContent = done ? "Time's up!" : label;
+        labelEl.textContent = done ? "¡Se acabó el tiempo!" : label;
+        if (done) statusEl.textContent = "¡Se acabó el tiempo!";
       }
       render();
-      setInterval(render, 250);
+      if (!lastDone) timerId = setInterval(render, 250);
+      addEventListener("pagehide", stopTimer, { once: true });
 
       live.on("gift", (e, meta) => {
         // Streakable gifts repeat while the combo runs. Only the final event carries the combo total.

@@ -14,7 +14,7 @@
     &hideAfter=15   seconds the result stays on screen after closing, 0 = keep (default 15)
     &token=…        if the server requires one
 -->
-<html>
+<html lang="es-MX">
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
@@ -65,16 +65,6 @@
         color: var(--studio-text);
         text-shadow: var(--glass-text-shadow);
         animation: tl-poll-in 0.4s var(--ease-out, ease) both;
-      }
-      .poll::before {
-        content: "";
-        position: absolute;
-        left: 0;
-        top: 14px;
-        bottom: 14px;
-        width: 3px;
-        border-radius: 0 3px 3px 0;
-        background: var(--accent);
       }
       .poll[data-place="center"] {
         inset: auto;
@@ -269,6 +259,9 @@
         .poll.gone {
           animation: none;
         }
+        .fill {
+          transition: none;
+        }
       }
     </style>
   </head>
@@ -378,17 +371,37 @@
           row.pct.textContent = `${Math.round(share)}% · ${option.votes}`;
           row.opt.classList.toggle("winner", poll.status === "closed" && option.key === poll.winnerKey);
         });
-        totalEl.textContent = `${total} vote${total === 1 ? "" : "s"}`;
+        totalEl.textContent = `${total} voto${total === 1 ? "" : "s"}`;
         card.classList.toggle("closed", poll.status === "closed");
-        timerEl.textContent = poll.status === "open" ? "…" : "closed";
+        lastTimerText = poll.status === "open" ? "…" : "cerrada";
+        timerEl.textContent = lastTimerText;
         hintEl.textContent = poll.status === "open" ? "Vota en el chat: escribe el número" : "Resultado final";
         tick();
       }
 
+      let tickId = 0;
+      let lastTimerText = "";
+      function stopTick() {
+        if (!tickId) return;
+        clearInterval(tickId);
+        tickId = 0;
+      }
+      function syncTick() {
+        const needed = Boolean(poll && ((poll.status === "open" && poll.endsAt) || (poll.status === "closed" && hideAfter > 0)));
+        if (needed && !tickId) tickId = setInterval(tick, 250);
+        else if (!needed && tickId) stopTick();
+      }
       function tick() {
-        if (!poll) return;
+        if (!poll) {
+          stopTick();
+          return;
+        }
         if (poll.status === "open" && poll.endsAt) {
-          timerEl.textContent = fmtTime(poll.endsAt - Date.now());
+          const text = fmtTime(poll.endsAt - Date.now());
+          if (text !== lastTimerText) {
+            timerEl.textContent = text;
+            lastTimerText = text;
+          }
         }
         if (
           poll.status === "closed" &&
@@ -399,7 +412,7 @@
           show(null);
         }
       }
-      setInterval(tick, 250);
+      addEventListener("pagehide", stopTick, { once: true });
 
       function show(next) {
         clearTimeout(hideTimer);
@@ -407,6 +420,7 @@
         poll = next;
         if (!poll) {
           card.classList.add("hidden");
+          syncTick();
           // Remove from the layout once the fade-out finished (clean "no poll" state).
           hideTimer = setTimeout(() => card.classList.add("gone"), 400);
           return;
@@ -421,6 +435,7 @@
         } else {
           paint();
         }
+        syncTick();
       }
 
       const withToken = (url) => {

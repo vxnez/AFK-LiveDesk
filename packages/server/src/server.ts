@@ -45,6 +45,13 @@ export interface ServerOptions extends HttpOptions {
   readonly voicesDirs?: ReadonlyArray<string>;
   /** Overrides the OBS WebSocket transport (tests). Default: global WebSocket. */
   readonly obsSocketFactory?: import("./obs/ObsClient.ts").ObsSocketFactory;
+  /** Optional local/env Discord webhook fallback when no secret is saved. */
+  readonly discordWebhookUrl?: string;
+  /** Test seams for the Discord notifier. */
+  readonly discordFetch?: import("./discord/DiscordNotifier.ts").DiscordFetch;
+  readonly discordSleep?: (ms: number) => Promise<void>;
+  readonly discordNow?: () => number;
+  readonly streamEndGraceMs?: number;
 }
 
 /**
@@ -83,6 +90,11 @@ export const layer = (
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.twitchClientId ? { twitchClientId: options.twitchClientId } : {}),
     ...(options.obsSocketFactory ? { obsSocketFactory: options.obsSocketFactory } : {}),
+    ...(options.discordWebhookUrl ? { discordWebhookUrl: options.discordWebhookUrl } : {}),
+    ...(options.discordFetch ? { discordFetch: options.discordFetch } : {}),
+    ...(options.discordSleep ? { discordSleep: options.discordSleep } : {}),
+    ...(options.discordNow ? { discordNow: options.discordNow } : {}),
+    ...(options.streamEndGraceMs !== undefined ? { streamEndGraceMs: options.streamEndGraceMs } : {}),
     counters,
   }).pipe(Layer.provideMerge(Layer.mergeAll(sessionsBase, points)));
 

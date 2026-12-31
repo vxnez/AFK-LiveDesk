@@ -468,7 +468,6 @@ impl RoomPhase {
 pub(crate) struct RoomControls {
     pub(crate) handle: String,
     pub(crate) title: String,
-    pub(crate) phase: RoomPhase,
     pub(crate) dual_layout: bool,
 }
 
@@ -477,7 +476,6 @@ impl Default for RoomControls {
         Self {
             handle: String::new(),
             title: String::new(),
-            phase: RoomPhase::Draft,
             dual_layout: true,
         }
     }
@@ -498,9 +496,236 @@ pub(crate) struct RankEntry {
     pub(crate) points: u32,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct MediaItem {
+    pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) kind: String,
+    pub(crate) raw_kind: String,
     pub(crate) meta: String,
+    pub(crate) url: String,
+    pub(crate) content_type: String,
+    pub(crate) size: u64,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct MediaSearchResult {
+    pub(crate) title: String,
+    pub(crate) url: String,
+    pub(crate) thumb: String,
+    pub(crate) page_url: String,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct SoundboardPad {
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) shortcut: String,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct OverlaySource {
+    pub(crate) name: String,
+    pub(crate) html: String,
+    pub(crate) css: String,
+    pub(crate) js: String,
+    pub(crate) customized: bool,
+    pub(crate) loaded: bool,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct ObsSnapshot {
+    pub(crate) state: String,
+    pub(crate) current_scene: String,
+    pub(crate) scenes: Vec<String>,
+    pub(crate) error: String,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct TtsSnapshot {
+    pub(crate) pending: u32,
+    pub(crate) speaking: String,
+    pub(crate) muted: bool,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct MediaPreview {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) kind: String,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) error: String,
+}
+
+#[derive(Clone)]
+pub(crate) struct RuleDraft {
+    pub(crate) original_id: String,
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) trigger_types: String,
+    pub(crate) keyword: String,
+    pub(crate) steps: String,
+    pub(crate) enabled: bool,
+}
+
+impl Default for RuleDraft {
+    fn default() -> Self {
+        Self {
+            original_id: String::new(),
+            id: String::new(),
+            name: String::new(),
+            trigger_types: "chat".to_string(),
+            keyword: String::new(),
+            steps: String::new(),
+            enabled: true,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct SimDraft {
+    pub(crate) platform: String,
+    pub(crate) event_type: String,
+    pub(crate) username: String,
+    pub(crate) message: String,
+    pub(crate) gift_name: String,
+    pub(crate) gift_count: u32,
+}
+
+impl Default for SimDraft {
+    fn default() -> Self {
+        Self {
+            platform: "tiktok".to_string(),
+            event_type: "chat".to_string(),
+            username: String::new(),
+            message: String::new(),
+            gift_name: String::new(),
+            gift_count: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MediaKindFilter {
+    All,
+    Image,
+    Video,
+    Audio,
+}
+
+impl MediaKindFilter {
+    pub(crate) const ALL: [MediaKindFilter; 4] = [
+        MediaKindFilter::All,
+        MediaKindFilter::Image,
+        MediaKindFilter::Video,
+        MediaKindFilter::Audio,
+    ];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::All => "Todo",
+            Self::Image => "Imagen",
+            Self::Video => "Video",
+            Self::Audio => "Audio",
+        }
+    }
+
+    pub(crate) fn raw(self) -> &'static str {
+        match self {
+            Self::All => "",
+            Self::Image => "image",
+            Self::Video => "video",
+            Self::Audio => "audio",
+        }
+    }
+
+    pub(crate) fn matches(self, raw_kind: &str) -> bool {
+        self == Self::All || self.raw() == raw_kind
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct MediaDraft {
+    pub(crate) upload_path: String,
+    pub(crate) upload_name: String,
+    pub(crate) filter: MediaKindFilter,
+    pub(crate) query: String,
+    pub(crate) search_type: MediaKindFilter,
+    pub(crate) search_query: String,
+    pub(crate) import_url: String,
+    pub(crate) import_name: String,
+    pub(crate) import_kind: MediaKindFilter,
+}
+
+impl Default for MediaDraft {
+    fn default() -> Self {
+        Self {
+            upload_path: String::new(),
+            upload_name: String::new(),
+            filter: MediaKindFilter::All,
+            query: String::new(),
+            search_type: MediaKindFilter::Image,
+            search_query: String::new(),
+            import_url: String::new(),
+            import_name: String::new(),
+            import_kind: MediaKindFilter::Audio,
+        }
+    }
+}
+
+pub(crate) struct SceneUiState {
+    pub(crate) rule_draft: RuleDraft,
+    pub(crate) rule_error: String,
+    pub(crate) sim_draft: SimDraft,
+    pub(crate) sim_error: String,
+    pub(crate) media_draft: MediaDraft,
+    pub(crate) media_error: String,
+    pub(crate) rename_id: String,
+    pub(crate) rename_name: String,
+    pub(crate) overlay_tab: String,
+    pub(crate) overlay_draft: OverlaySource,
+    pub(crate) overlay_dirty: bool,
+    pub(crate) preview_texture: Option<(String, eframe::egui::TextureHandle)>,
+    pub(crate) preview_texture_error: String,
+}
+
+impl Default for SceneUiState {
+    fn default() -> Self {
+        Self {
+            rule_draft: RuleDraft::default(),
+            rule_error: String::new(),
+            sim_draft: SimDraft::default(),
+            sim_error: String::new(),
+            media_draft: MediaDraft::default(),
+            media_error: String::new(),
+            rename_id: String::new(),
+            rename_name: String::new(),
+            overlay_tab: "chat".to_string(),
+            overlay_draft: OverlaySource {
+                name: "chat".to_string(),
+                ..OverlaySource::default()
+            },
+            overlay_dirty: false,
+            preview_texture: None,
+            preview_texture_error: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct ConnectDraft {
+    pub(crate) tiktok: String,
+    pub(crate) kick: String,
+    pub(crate) youtube: String,
+}
+
+impl ConnectDraft {
+    pub(crate) fn value_for(&self, platform: &str) -> String {
+        match platform {
+            "tiktok" => self.tiktok.trim().to_string(),
+            "kick" => self.kick.trim().to_string(),
+            "youtube" => self.youtube.trim().to_string(),
+            _ => String::new(),
+        }
+    }
 }

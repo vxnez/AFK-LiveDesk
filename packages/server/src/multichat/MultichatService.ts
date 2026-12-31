@@ -7,11 +7,13 @@
  */
 import {
   CreatePollRequest,
+  DEFAULT_DISCORD_MESSAGE_TEMPLATE,
   EVENT_CATALOG,
   MultichatSettings,
   normalizeUsername,
   SaveAlertSettingsRequest,
   SaveChatSettingsRequest,
+  SaveDiscordSettingsRequest,
   SaveKickSettingsRequest,
   SaveObsSettingsRequest,
   SaveSoundboardPadRequest,
@@ -28,6 +30,7 @@ import {
   UnifiedRule,
   Username,
   type DeviceAuthStart,
+  type DiscordTestResult,
   type ObsStep,
   type Platform,
   type PollState,
@@ -49,7 +52,8 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
-import { ObsClient, type ObsSocketFactory } from "../obs/ObsClient.ts";
+import { DiscordNotifier, type DiscordFetch, type DiscordStreamInfo } from "../discord/DiscordNotifier.ts";
+import { ObsClient, type ObsSocketFactory, type ObsStreamStateEvent } from "../obs/ObsClient.ts";
 import { SessionManager } from "../SessionManager.ts";
 import { TtsQueue } from "../tts/TtsQueue.ts";
 import { isMostlySpanish } from "../tts/languageFilter.ts";
@@ -62,6 +66,7 @@ import { PollManager } from "./poll.ts";
 import { SoundboardStore } from "./soundboard.ts";
 import { WheelManager, WheelStore } from "./wheel.ts";
 import {
+  DISCORD_WEBHOOK_KEY,
   MemorySecretStorage,
   OBS_PASSWORD_KEY,
   makeTwitchSecretStore,
@@ -88,6 +93,14 @@ export interface MultichatOptions {
   readonly counters?: CounterStore;
   /** Test seam: creates the OBS WebSocket. Defaults to the platform `WebSocket`. */
   readonly obsSocketFactory?: ObsSocketFactory;
+  /** Optional local/env Discord webhook URL fallback when none is saved in secret storage. */
+  readonly discordWebhookUrl?: string;
+  /** Test seams for the Discord notifier. */
+  readonly discordFetch?: DiscordFetch;
+  readonly discordSleep?: (ms: number) => Promise<void>;
+  readonly discordNow?: () => number;
+  /** How long a non-live session status must persist before clearing the live lock. Default 15 s. */
+  readonly streamEndGraceMs?: number;
 }
 
 export interface MultichatServiceShape {
@@ -100,6 +113,11 @@ export interface MultichatServiceShape {
   readonly saveObsSettings: (request: SaveObsSettingsRequest) => Effect.Effect<MultichatSettings, Error>;
   readonly saveTtsSettings: (request: SaveTtsSettingsRequest) => Effect.Effect<MultichatSettings, Error>;
   readonly saveAlertSettings: (request: SaveAlertSettingsRequest) => Effect.Effect<MultichatSettings, Error>;
+  readonly saveDiscordSettings: (
+    request: SaveDiscordSettingsRequest,
+  ) => Effect.Effect<MultichatSettings, Error>;
+  /** Sends an internal test notification without using the live lock or cooldown. */
+  readonly testDiscordNotification: Effect.Effect<DiscordTestResult, Error>;
   /** Persists the updater release channel (Configuración → Actualizaciones). */
   readonly saveUpdateChannel: (channel: UpdateChannel) => Effect.Effect<MultichatSettings, Error>;
   /** Applies a real-time queue control and returns the new state. */
@@ -390,8 +408,9 @@ const renderRule = (rule: UnifiedRule, event: UnifiedEvent, counters?: CounterDr
 
 /** Canonical gift id list for a rule: `giftIds` plus the legacy single `giftId`, deduplicated. */
 const ruleGiftIds = (rule: UnifiedRule): ReadonlyArray<string> => {
-  const ids = new Set<string>();
-  for (const id of rule.trigger.giftIds ?? []) ids.add(id);
+  const giftIds = rule.trigger.giftIds ?? [];
+  if (!rule.trigger.giftId && giftIds.length === 0) return [];
+  const ids = new Set<string>(giftIds);
   if (rule.trigger.giftId) ids.add(rule.trigger.giftId);
   return [...ids];
 };
@@ -449,6 +468,21 @@ export const make = (options: MultichatOptions = {}) =>
       settings = { ...settings, twitch: { ...settings.twitch, clientId: envClientId } };
     }
     const secrets = options.secrets ?? new MemorySecretStorage();
+    const fallbackDiscordWebhookUrl = (
+      options.discordWebhookUrl ??
+      process.env.AFKLIVEDESK_DISCORD_WEBHOOK_URL ??
+      process.env.DISCORD_WEBHOOK_URL ??
+      ""
+    ).trim();
+    let storedDiscordWebhookUrl = (
+      (yield* attempt(() => secrets.get(DISCORD_WEBHOOK_KEY))) ?? ""
+    ).trim();
+    const discordWebhookUrlNow = (): string => storedDiscordWebhookUrl || fallbackDiscordWebhookUrl;
+    const withDiscordPresence = (next: MultichatSettings): MultichatSettings => ({
+      ...next,
+      discord: { ...next.discord, hasWebhookUrl: discordWebhookUrlNow().length > 0 },
+    });
+    settings = withDiscordPresence(settings);
     const rulesStore = yield* attempt(() => UnifiedRulesStore.load(options.dataDir));
     const maxHistory = settings.chat.historyLimit;
     const hub = new MultichatHub({ maxHistory, ...(options.now ? { now: options.now } : {}) });
@@ -489,6 +523,115 @@ export const make = (options: MultichatOptions = {}) =>
     let tiktokBroadcasterId: string | undefined;
     let evalTick = 0;
     let warnSeq = 0;
+
+    const notifierNow = options.discordNow ?? options.now;
+    const discordNotifier = new DiscordNotifier({
+      getConfig: () => ({
+        enabled: settings.discord.enabled,
+        webhookUrl: discordWebhookUrlNow(),
+        messageTemplate: settings.discord.messageTemplate,
+        cooldownMs: settings.discord.cooldownMs,
+      }),
+      ...(notifierNow ? { now: notifierNow } : {}),
+      ...(options.discordFetch ? { fetch: options.discordFetch } : {}),
+      ...(options.discordSleep ? { sleep: options.discordSleep } : {}),
+    });
+
+    const streamEndGraceMs = Math.max(0, options.streamEndGraceMs ?? 15_000);
+    let sessionEndTimer: ReturnType<typeof setTimeout> | undefined;
+    let obsEndTimer: ReturnType<typeof setTimeout> | undefined;
+    let sessionLive = false;
+    let obsLive = false;
+    let obsConnected = false;
+    let obsGeneration = 0;
+
+    const cleanHandle = (value: string | undefined): string =>
+      (value ?? "").trim().replace(/^@+/, "");
+    const tiktokLiveUrl = (handle: string): string =>
+      handle ? `https://www.tiktok.com/@${handle}/live` : "";
+
+    const sessionStreamInfo = (
+      status?: import("@afklivedesk/contracts").SessionStatus,
+    ): DiscordStreamInfo => {
+      const handle = cleanHandle(status?.username || tiktokUsername || settings.tiktok.username);
+      const display = status?.owner?.nickname?.trim() || handle || "TikTok";
+      const title = status?.title?.trim() || (handle ? `En vivo en TikTok (@${handle})` : "En vivo en TikTok");
+      return { streamer: display, title, url: tiktokLiveUrl(handle) };
+    };
+
+    const obsStreamInfo = (): DiscordStreamInfo => {
+      const handle = cleanHandle(tiktokUsername || settings.tiktok.username);
+      return {
+        streamer: handle || "AFK Live Desk",
+        title: handle ? `Transmisión en vivo de @${handle}` : "Transmisión en vivo",
+        url: tiktokLiveUrl(handle),
+      };
+    };
+
+    const clearSessionEndTimer = (): void => {
+      if (sessionEndTimer !== undefined) clearTimeout(sessionEndTimer);
+      sessionEndTimer = undefined;
+    };
+
+    const clearObsEndTimer = (): void => {
+      if (obsEndTimer !== undefined) clearTimeout(obsEndTimer);
+      obsEndTimer = undefined;
+    };
+
+    const endSessionStream = (): void => {
+      clearSessionEndTimer();
+      if (!sessionLive) return;
+      sessionLive = false;
+      discordNotifier.onStreamEnded("session");
+    };
+
+    const endObsStream = (): void => {
+      clearObsEndTimer();
+      if (!obsLive) return;
+      obsLive = false;
+      discordNotifier.onStreamEnded("obs");
+    };
+
+    const observeSessionStatus = (
+      status: import("@afklivedesk/contracts").SessionStatus,
+    ): void => {
+      const handle = cleanHandle(status.username || tiktokUsername);
+      if (handle === "demo") return;
+      if (status.state === "live") {
+        clearSessionEndTimer();
+        if (!sessionLive) {
+          sessionLive = true;
+          void discordNotifier.onStreamStarted("session", sessionStreamInfo(status));
+        }
+        return;
+      }
+      if (!sessionLive || sessionEndTimer !== undefined) return;
+      // Transient reconnects keep the live lock; only a sustained disconnect clears it.
+      sessionEndTimer = setTimeout(() => {
+        sessionEndTimer = undefined;
+        if (!sessionLive) return;
+        sessionLive = false;
+        discordNotifier.onStreamEnded("session");
+      }, streamEndGraceMs);
+    };
+
+    const observeObsStreamState = (event: ObsStreamStateEvent): void => {
+      const started =
+        event.outputState === "OBS_WEBSOCKET_OUTPUT_STARTED" ||
+        (event.outputActive && event.outputState !== "OBS_WEBSOCKET_OUTPUT_STOPPING");
+      if (started) {
+        clearObsEndTimer();
+        if (!obsLive) {
+          obsLive = true;
+          void discordNotifier.onStreamStarted("obs", obsStreamInfo());
+        }
+        return;
+      }
+      const stopped =
+        event.outputState === "OBS_WEBSOCKET_OUTPUT_STOPPED" ||
+        (event.outputActive === false && event.outputState !== "OBS_WEBSOCKET_OUTPUT_STOPPING");
+      if (stopped) endObsStream();
+    };
 
     /** Non-blocking activity-log warning for a rule whose server-side action failed. */
     const ruleWarning = (rule: UnifiedRule, event: UnifiedEvent, message: string): void => {
@@ -615,13 +758,12 @@ export const make = (options: MultichatOptions = {}) =>
     });
 
     /** Chat hooks: poll votes on any platform. */
-    const handleInteractivity = (event: UnifiedEvent): Effect.Effect<void> => {
-      if (event.type !== "chat") return Effect.void;
+    const handleInteractivity = (event: UnifiedEvent): void => {
+      if (event.type !== "chat") return;
       const user = event.user;
       const userId = user.id ?? user.username.toLowerCase();
-      if (userId === "") return Effect.void;
+      if (userId === "") return;
       pollManager.handleEvent(event);
-      return Effect.void;
     };
 
     const evaluateRules = (
@@ -640,9 +782,10 @@ export const make = (options: MultichatOptions = {}) =>
       const simulate = evaluation.simulate === true;
       const matched: Array<MultichatAction> = [];
       const now = simulate ? Date.now() : (options.now?.() ?? Date.now());
+      const rules = rulesStore.value.rules;
       // Periodic housekeeping: cooldown maps only need entries for current, enabled rules.
       if (++evalTick % 512 === 0) {
-        const active = new Set(rulesStore.value.rules.filter((rule) => rule.enabled).map((rule) => rule.id));
+        const active = new Set(rules.filter((rule) => rule.enabled).map((rule) => rule.id));
         for (const [id, at] of ruleGlobal) {
           if (!active.has(id) || now - at >= 86_400_000) ruleGlobal.delete(id);
         }
@@ -650,8 +793,22 @@ export const make = (options: MultichatOptions = {}) =>
           if (!active.has(key.slice(0, key.indexOf(":"))) || now - at >= 86_400_000) ruleUsers.delete(key);
         }
       }
+      // Event-derived values are identical for every rule; compute them once per evaluation.
+      const text = keywordOf(event);
+      const lowerText = text.toLowerCase();
+      const trimmedText = text.trim();
+      const textWords = trimmedText ? trimmedText.split(/\s+/) : [];
+      const wordCount = textWords.length;
+      const firstWord = (textWords[0] ?? "").toLowerCase().replace(/^!/, "");
+      const amount = amountOf(event);
+      const count =
+        event.type === "gift"
+          ? event.gift.count
+          : event.type === "giftSubscribe"
+            ? event.count
+            : undefined;
       const candidates: Array<{ rule: UnifiedRule; order: number; specificity: number }> = [];
-      for (const [order, rule] of rulesStore.value.rules.entries()) {
+      for (const [order, rule] of rules.entries()) {
         if (evaluation.ruleId && rule.id !== evaluation.ruleId) continue;
         if (!rule.enabled) continue;
         if (rule.platforms.length > 0 && !rule.platforms.includes(event.platform)) continue;
@@ -686,47 +843,34 @@ export const make = (options: MultichatOptions = {}) =>
                   user?.id === tiktokBroadcasterId)));
           if (!passesRole) continue;
         }
-        const text = keywordOf(event);
         if (trigger.keyword && trigger.keyword.length > 0) {
           const keyword = trigger.keyword.toLowerCase();
-          if (!text.toLowerCase().includes(keyword)) continue;
+          if (!lowerText.includes(keyword)) continue;
         }
         if (trigger.command !== undefined && trigger.command.trim().length > 0) {
           // Command trigger: first word of the message, case-insensitive, `!` optional in the field.
           const wanted = trigger.command.trim().toLowerCase().replace(/^!/, "");
-          const first = (text.trim().split(/\s+/)[0] ?? "").toLowerCase().replace(/^!/, "");
-          if (first !== wanted) continue;
+          if (firstWord !== wanted) continue;
         }
         if (trigger.minLength !== undefined && text.length < trigger.minLength) continue;
         if (trigger.maxLength !== undefined && trigger.maxLength > 0 && text.length > trigger.maxLength)
           continue;
-        const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-        if (trigger.minWords !== undefined && words < trigger.minWords) continue;
-        if (trigger.maxWords !== undefined && trigger.maxWords > 0 && words > trigger.maxWords) continue;
-        if (trigger.minAmount !== undefined && amountOf(event) < trigger.minAmount) continue;
-        if (trigger.maxAmount !== undefined && trigger.maxAmount > 0 && amountOf(event) > trigger.maxAmount)
-          continue;
+        if (trigger.minWords !== undefined && wordCount < trigger.minWords) continue;
+        if (trigger.maxWords !== undefined && trigger.maxWords > 0 && wordCount > trigger.maxWords) continue;
+        if (trigger.minAmount !== undefined && amount < trigger.minAmount) continue;
+        if (trigger.maxAmount !== undefined && trigger.maxAmount > 0 && amount > trigger.maxAmount) continue;
         if (trigger.minCount !== undefined) {
-          const count =
-            event.type === "gift"
-              ? event.gift.count
-              : event.type === "giftSubscribe"
-                ? event.count
-                : undefined;
           if (count === undefined || count < trigger.minCount) continue;
         }
         if (trigger.maxCount !== undefined && trigger.maxCount > 0) {
-          const count =
-            event.type === "gift"
-              ? event.gift.count
-              : event.type === "giftSubscribe"
-                ? event.count
-                : undefined;
           if (count === undefined || count > trigger.maxCount) continue;
         }
-        const wantedGiftIds = ruleGiftIds(rule);
-        if (wantedGiftIds.length > 0) {
-          if (event.type !== "gift" || !wantedGiftIds.includes(event.gift.id)) continue;
+        let hasGiftIdFilter = false;
+        if (trigger.giftId || (trigger.giftIds?.length ?? 0) > 0) {
+          if (event.type !== "gift") continue;
+          const wantedGiftIds = ruleGiftIds(rule);
+          if (!wantedGiftIds.includes(event.gift.id)) continue;
+          hasGiftIdFilter = true;
         }
         if (trigger.giftName && trigger.giftName.length > 0) {
           if (
@@ -745,7 +889,7 @@ export const make = (options: MultichatOptions = {}) =>
           if (tier !== trigger.tier) continue;
         }
         const specificity =
-          event.type === "gift" && wantedGiftIds.includes(event.gift.id)
+          event.type === "gift" && hasGiftIdFilter
             ? 2
             : trigger.giftName && trigger.giftName.length > 0
               ? 1
@@ -844,7 +988,7 @@ export const make = (options: MultichatOptions = {}) =>
       if (hub.add(localized)) {
         hub.patchPlatform("twitch", { lastEventAt: localized.timestamp });
         evaluateRules(localized);
-        Effect.runFork(handleInteractivity(localized));
+        handleInteractivity(localized);
       }
     };
 
@@ -856,13 +1000,17 @@ export const make = (options: MultichatOptions = {}) =>
         if (hub.add(localized)) {
           hub.patchPlatform(platform, { lastEventAt: localized.timestamp });
           evaluateRules(localized);
-          Effect.runFork(handleInteractivity(localized));
+          handleInteractivity(localized);
         }
       };
 
     const rebuildObs = async (): Promise<void> => {
-      obs?.dispose();
+      endObsStream();
+      obsConnected = false;
+      const previous = obs;
       obs = undefined;
+      previous?.dispose();
+      const generation = ++obsGeneration;
       if (!settings.obs.enabled) {
         hub.patchObs({ state: "disconnected", scenes: [], currentScene: undefined });
         return;
@@ -870,7 +1018,21 @@ export const make = (options: MultichatOptions = {}) =>
       obs = new ObsClient({
         url: settings.obs.url,
         password: obsPassword,
-        onStatus: (status) => hub.patchObs(status),
+        onStatus: (status) => {
+          if (generation !== obsGeneration) return;
+          hub.patchObs(status);
+          if (status.state === "connected") {
+            obsConnected = true;
+            return;
+          }
+          obsConnected = false;
+          // A lost or still-opening transport cannot confirm the previous live state.
+          endObsStream();
+        },
+        onStreamState: (event) => {
+          if (generation !== obsGeneration || !obsConnected) return;
+          observeObsStreamState(event);
+        },
         ...(options.obsSocketFactory ? { socketFactory: options.obsSocketFactory } : {}),
       });
       if (settings.obs.autoConnect) obs.connect();
@@ -1028,6 +1190,7 @@ export const make = (options: MultichatOptions = {}) =>
       });
 
     const stopTikTok = Effect.gen(function* () {
+      endSessionStream();
       const fiber = tiktokFiber;
       tiktokFiber = undefined;
       tiktokRoomId = undefined;
@@ -1108,6 +1271,7 @@ export const make = (options: MultichatOptions = {}) =>
           const status = yield* session.status;
           observeTikTokRoom(status);
           if (status.owner) tiktokBroadcasterId = status.owner.userId;
+          observeSessionStatus(status);
           hub.patchPlatform("tiktok", stateFromSession(status));
           const messages = yield* session.subscribe;
           while (true) {
@@ -1115,12 +1279,13 @@ export const make = (options: MultichatOptions = {}) =>
             if (message._tag === "Status") {
               observeTikTokRoom(message.status);
               if (message.status.owner) tiktokBroadcasterId = message.status.owner.userId;
+              observeSessionStatus(message.status);
               hub.patchPlatform("tiktok", stateFromSession(message.status));
             } else if (message._tag === "Event") {
               const normalized = localizeEvent(normalizeTikTokEvent(message.event));
               if (hub.add(normalized)) {
                 evaluateRules(normalized);
-                yield* handleInteractivity(normalized);
+                handleInteractivity(normalized);
                 hub.patchPlatform("tiktok", { lastEventAt: normalized.timestamp });
               }
             }
@@ -1301,7 +1466,7 @@ export const make = (options: MultichatOptions = {}) =>
         };
       }
       if (hub.add(localized)) {
-        Effect.runFork(handleInteractivity(localized));
+        handleInteractivity(localized);
         if (Option.isSome(pointsOption) && settings.tiktok.username !== "") {
           Effect.runFork(pointsOption.value.recordUnified(settings.tiktok.username, localized));
         }
@@ -1417,6 +1582,50 @@ export const make = (options: MultichatOptions = {}) =>
           settings = yield* updateSettings({ ...settings, ...request });
           return settings;
         }),
+      saveDiscordSettings: (request) =>
+        Effect.gen(function* () {
+          if (request.webhookUrl !== undefined) {
+            const nextUrl = request.webhookUrl.trim();
+            storedDiscordWebhookUrl = nextUrl;
+            yield* attempt(() => secrets.set(DISCORD_WEBHOOK_KEY, nextUrl));
+          } else if (request.clearWebhookUrl === true) {
+            storedDiscordWebhookUrl = "";
+            yield* attempt(() => secrets.delete(DISCORD_WEBHOOK_KEY));
+          }
+          const nextTemplate =
+            request.messageTemplate === undefined
+              ? settings.discord.messageTemplate
+              : request.messageTemplate.trim() || DEFAULT_DISCORD_MESSAGE_TEMPLATE;
+          settings = yield* updateSettings({
+            ...settings,
+            discord: {
+              enabled: request.enabled ?? settings.discord.enabled,
+              hasWebhookUrl: discordWebhookUrlNow().length > 0,
+              messageTemplate: nextTemplate,
+              cooldownMs: request.cooldownMs ?? settings.discord.cooldownMs,
+            },
+          });
+          settings = withDiscordPresence(settings);
+          return settings;
+        }),
+      testDiscordNotification: Effect.gen(function* () {
+        if (!discordWebhookUrlNow()) {
+          return yield* Effect.fail(new Error("Configura un webhook de Discord primero."));
+        }
+        const handle = cleanHandle(tiktokUsername || settings.tiktok.username);
+        const info: DiscordStreamInfo = {
+          streamer: handle || "AFK Live Desk",
+          title: "Notificación de prueba",
+          url: tiktokLiveUrl(handle),
+        };
+        const result = yield* attempt(() => discordNotifier.testNotification(info));
+        return {
+          ok: result.delivered,
+          delivered: result.delivered,
+          attempts: result.attempts,
+          ...(result.error ? { error: result.error } : {}),
+        } satisfies DiscordTestResult;
+      }),
       saveUpdateChannel: (channel) =>
         Effect.gen(function* () {
           settings = yield* updateSettings({ ...settings, updateChannel: channel });
@@ -1551,7 +1760,10 @@ export const make = (options: MultichatOptions = {}) =>
         if (!obs) throw new Error("OBS está deshabilitado en Configuración");
         obs.connect();
       }),
-      disconnectObs: Effect.sync(() => obs?.disconnect()),
+      disconnectObs: Effect.sync(() => {
+        endObsStream();
+        obs?.disconnect();
+      }),
       refreshObsScenes: attempt(async () => {
         if (!obs) throw new Error("OBS está desconectado");
         return obs.getScenes();
@@ -1570,7 +1782,7 @@ export const make = (options: MultichatOptions = {}) =>
         }),
       simulateEvent: (request) => Effect.sync(() => simulateEvent(request)),
       reloadFromDisk: attempt(async () => {
-        settings = await settingsStore.reload();
+        settings = withDiscordPresence(await settingsStore.reload());
         hub.setMaxHistory(settings.chat.historyLimit);
         hub.patchObs({
           appearance: settings.obs.appearance,
@@ -1593,6 +1805,9 @@ export const make = (options: MultichatOptions = {}) =>
 
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
+        clearSessionEndTimer();
+        clearObsEndTimer();
+        discordNotifier.dispose();
         twitchIrc?.dispose();
         twitch?.dispose();
         kick?.dispose();

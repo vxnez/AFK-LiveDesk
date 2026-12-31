@@ -786,7 +786,7 @@ let channel = null;
 function playerView() {
   const now = Date.now();
   const offline =
-    currentName !== "" &&
+    (player?.username ?? "") !== "" &&
     (now - heardAt > PLAYER_OFFLINE_MS ||
       (disconnectedAt !== null && now - disconnectedAt > PLAYER_OFFLINE_MS));
   return {

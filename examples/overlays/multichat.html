@@ -3698,6 +3698,18 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-volume"></use></svg>Audio
                 </button>
                 <button
+                  data-config-tab="notificaciones"
+                  type="button"
+                  role="tab"
+                  id="config-tab-notificaciones"
+                  aria-selected="false"
+                  aria-controls="config-panel-notificaciones"
+                  tabindex="-1"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bell"></use></svg
+                  >Notificaciones
+                </button>
+                <button
                   data-config-tab="almacenamiento"
                   type="button"
                   role="tab"
@@ -4098,6 +4110,72 @@
                       ></p>
                     </div>
                   </div>
+                </article>
+
+                <article
+                  class="card config-panel"
+                  data-config-panel="notificaciones"
+                  role="tabpanel"
+                  id="config-panel-notificaciones"
+                  aria-labelledby="config-tab-notificaciones"
+                >
+                  <h2>
+                    <span class="module-badge tone-amber"
+                      ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-bell"></use></svg></span
+                    >Notificaciones
+                  </h2>
+                  <p class="card-note">
+                    Se envía una sola vez por transmisión en vivo, con la espera mínima configurada.
+                  </p>
+                  <form id="discord-settings-form" class="form">
+                    <label class="config-switch">
+                      <span>Enviar aviso al iniciar transmisión</span>
+                      <span class="switch-field"
+                        ><input id="discord-enabled" type="checkbox" /><span aria-hidden="true"></span
+                      ></span>
+                    </label>
+                    <label
+                      >URL del webhook de Discord<input
+                        id="discord-webhook-url"
+                        type="password"
+                        maxlength="512"
+                        placeholder="https://discord.com/api/webhooks/…"
+                        autocomplete="new-password"
+                    /></label>
+                    <label class="check"
+                      ><input id="discord-clear-webhook" type="checkbox" /> Borrar URL guardada</label
+                    >
+                    <label
+                      >Mensaje<input
+                        id="discord-message-template"
+                        type="text"
+                        maxlength="500"
+                        autocomplete="off"
+                    /></label>
+                    <p class="form-note">
+                      Variables disponibles: {streamer}, {title} y {url}. La URL del webhook se guarda aparte
+                      de los ajustes y no se vuelve a mostrar.
+                    </p>
+                    <label
+                      >Espera mínima entre avisos (minutos)<input
+                        id="discord-cooldown-minutes"
+                        type="number"
+                        min="1"
+                        max="720"
+                        step="1"
+                    /></label>
+                    <div class="card-actions wrap">
+                      <button class="btn btn-primary" type="submit">Guardar notificaciones</button>
+                      <button class="btn" id="discord-test-button" type="button">Enviar prueba</button>
+                    </div>
+                    <p
+                      class="save-state"
+                      id="discord-settings-status"
+                      role="status"
+                      aria-live="polite"
+                      hidden
+                    ></p>
+                  </form>
                 </article>
 
                 <article

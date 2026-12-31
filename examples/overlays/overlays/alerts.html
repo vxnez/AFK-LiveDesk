@@ -11,7 +11,7 @@
   Controls: the dashboard's "skip / clear" buttons reach this page over /ws/multichat
   (type "overlay.control") and, when embedded, over window.postMessage from the parent.
 -->
-<html>
+<html lang="es-MX">
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
@@ -1217,11 +1217,14 @@
           opacity: 1;
           transform: translateX(-50%);
         }
+        .alert.leaving .timer-ring {
+          transition: none;
+        }
       }
     </style>
   </head>
   <body>
-    <div id="stage" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div id="stage" role="status" aria-atomic="true"></div>
     <script type="module">
       import { safeHttpUrl, giftArt, finiteNumber, parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from "/overlays/overlays-fx.js";
 

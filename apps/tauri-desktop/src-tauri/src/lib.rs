@@ -14,6 +14,7 @@ pub mod updates;
 use crate::server::ServerBootState;
 use crate::tiktok_rtmp::TikTokLiveState;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Mutex;
 
@@ -496,11 +497,29 @@ fn spawn_boot(app: tauri::AppHandle, port: u16) -> bool {
     true
 }
 
-fn boot(app: tauri::AppHandle, port: u16) {
-    let data_dir = app
-        .path()
+/// Resolves the per-user data directory. `AFKLIVEDESK_DATA_DIR` is an explicit
+/// isolation override for tests and portable runs; production keeps Tauri's default.
+pub(crate) fn resolve_app_data_dir(app: &tauri::AppHandle) -> PathBuf {
+    if let Some(explicit) = std::env::var_os("AFKLIVEDESK_DATA_DIR") {
+        return PathBuf::from(explicit);
+    }
+    app.path()
         .app_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("afklivedesk-desktop"));
+        .unwrap_or_else(|_| std::env::temp_dir().join("afklivedesk-desktop"))
+}
+
+/// Resolves the per-user config directory, honoring `AFKLIVEDESK_CONFIG_DIR`.
+pub(crate) fn resolve_app_config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    if let Some(explicit) = std::env::var_os("AFKLIVEDESK_CONFIG_DIR") {
+        return Ok(PathBuf::from(explicit));
+    }
+    app.path()
+        .app_config_dir()
+        .map_err(|error| format!("Failed to get config dir: {error}"))
+}
+
+fn boot(app: tauri::AppHandle, port: u16) {
+    let data_dir = resolve_app_data_dir(&app);
     let _ = std::fs::create_dir_all(&data_dir);
 
     let state = app.state::<DesktopState>();

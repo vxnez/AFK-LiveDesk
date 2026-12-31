@@ -27,6 +27,7 @@ import {
   PROTOCOL_VERSION,
   SaveAlertSettingsRequest,
   SaveChatSettingsRequest,
+  SaveDiscordSettingsRequest,
   SaveKickSettingsRequest,
   SaveObsSettingsRequest,
   SaveRulesRequest,
@@ -917,6 +918,32 @@ export const routes = (options: HttpOptions = {}) => {
         if (body._tag === "Failure") return jsonError(400, "Invalid alert settings");
         const service = yield* MultichatService;
         return yield* serviceResult(service.saveAlertSettings(body.value));
+      }),
+    ),
+  );
+
+  const discordSettingsRoute = HttpRouter.add(
+    "PUT",
+    "/api/multichat/settings/discord",
+    guarded((request) =>
+      Effect.gen(function* () {
+        const parsed = yield* readJson(request, 8 * 1024);
+        if (!parsed.ok) return parsed.response;
+        const body = Schema.decodeUnknownExit(SaveDiscordSettingsRequest)(parsed.value);
+        if (body._tag === "Failure") return jsonError(400, "Invalid Discord settings");
+        const service = yield* MultichatService;
+        return yield* serviceResult(service.saveDiscordSettings(body.value), 500);
+      }),
+    ),
+  );
+
+  const discordTestRoute = HttpRouter.add(
+    "POST",
+    "/api/multichat/discord/test",
+    guarded(() =>
+      Effect.gen(function* () {
+        const service = yield* MultichatService;
+        return yield* serviceResult(service.testDiscordNotification, 400);
       }),
     ),
   );
@@ -2395,6 +2422,8 @@ export const routes = (options: HttpOptions = {}) => {
     ttsControlRoute,
     ttsSettingsRoute,
     alertSettingsRoute,
+    discordSettingsRoute,
+    discordTestRoute,
     soundboardRoute,
     soundboardItemRoute,
     soundboardPlayRoute,

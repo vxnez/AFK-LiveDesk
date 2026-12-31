@@ -293,6 +293,7 @@
     chatPauseLocked: false,
     ws: null,
     wsAttempts: 0,
+    wsReconnectTimer: null,
     serverOnline: false,
     installedVersion: "",
     installedChannel: "",
@@ -712,6 +713,19 @@
     } else stopHudSync();
     if (view === "interactividad") void loadInteractivity();
     if (view === "golive") refreshGoLive();
+    // View-specific renderers are paused while their panel is hidden; refresh the active
+    // panel when navigation makes it visible again.
+    if (view === "inicio") {
+      renderCounters();
+      renderHomeFeed();
+      renderActivity();
+    } else if (view === "chat") {
+      renderChat();
+    } else if (view === "alertas") {
+      renderAlertFeed();
+    } else if (view === "stats") {
+      renderStats();
+    }
     document.dispatchEvent(new CustomEvent("multichat:view", { detail: { view } }));
     if (view === "obs") {
       mountOverlayPreview();
@@ -909,7 +923,7 @@
   function renderStatus() {
     const status = state.status;
     if (!status) return;
-    renderStats();
+    if (state.view === "stats") renderStats();
     renderTtsPanel(status);
     renderAccountIdentity();
     renderChatHistoryStatus();
@@ -1291,6 +1305,57 @@
   const GIFT_TYPES = new Set(["gift", "giftSubscribe", "bits"]);
   const FOLLOW_TYPES = new Set(["follow"]);
   const SUB_TYPES = new Set(["subscribe", "resubscribe", "giftSubscribe"]);
+  const COUNTER_GROUPS = [
+    ["messages", new Set(["chat"])],
+    ["gifts", GIFT_TYPES],
+    ["follows", FOLLOW_TYPES],
+    ["subs", SUB_TYPES],
+  ];
+  const COUNTER_PLATFORMS = [
+    ["tiktok", "TikTok"],
+    ["twitch", "Twitch"],
+    ["kick", "Kick"],
+    ["youtube", "YouTube"],
+  ];
+
+  // Events are immutable once received, so their normalized search text can be cached
+  // weakly per event. The search needle is only recomputed when the input changes.
+  const eventSearchHaystacks = new WeakMap();
+  let cachedSearchRaw = null;
+  let cachedSearchNeedle = "";
+
+  function currentSearchNeedle() {
+    const raw = state.search;
+    if (raw !== cachedSearchRaw) {
+      cachedSearchRaw = raw;
+      cachedSearchNeedle = String(raw || "").toLowerCase();
+    }
+    return cachedSearchNeedle;
+  }
+
+  function eventSearchHaystack(event) {
+    let haystack = eventSearchHaystacks.get(event);
+    if (haystack === undefined) {
+      haystack = [
+        event.user?.displayName,
+        event.user?.username,
+        event.message?.text,
+        event.type === "gift" ? event.gift.name : "",
+        event.type === "bits" ? event.message : "",
+        event.type === "question" ? event.question : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      eventSearchHaystacks.set(event, haystack);
+    }
+    return haystack;
+  }
+
+  function setTextIfChanged(id, value) {
+    const node = $(id);
+    if (node && node.textContent !== value) node.textContent = value;
+  }
 
   function eventCategory(type) {
     if (MESSAGE_TYPES.has(type)) return "messages";
@@ -1407,27 +1472,16 @@
     }
   }
 
-  function passesFilter(event) {
+  function passesBaseFilter(event) {
     if (state.platform !== "all" && event.platform !== state.platform) return false;
-    if (!eventMatchesType(event, state.typeFilter)) return false;
     if (event.type === "join" && state.settings?.chat?.showJoins === false) return false;
     if (event.type === "viewers" && state.settings?.chat?.showViewerCounts !== true) return false;
-    if (state.search) {
-      const needle = state.search.toLowerCase();
-      const haystack = [
-        event.user?.displayName,
-        event.user?.username,
-        event.message?.text,
-        event.type === "gift" ? event.gift.name : "",
-        event.type === "bits" ? event.message : "",
-        event.type === "question" ? event.question : "",
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      if (!haystack.includes(needle)) return false;
-    }
+    if (state.search && !eventSearchHaystack(event).includes(currentSearchNeedle())) return false;
     return true;
+  }
+
+  function passesFilter(event) {
+    return eventMatchesType(event, state.typeFilter) && passesBaseFilter(event);
   }
 
   function showTimestamps() {
@@ -1534,8 +1588,9 @@
   }
 
   function eventNode(event) {
-    if (event.type === "chat") return chatRow(event);
-    return specialRow(event);
+    const row = event.type === "chat" ? chatRow(event) : specialRow(event);
+    row.dataset.eventId = String(event.id ?? "");
+    return row;
   }
 
   function renderChatFilterChips() {
@@ -1611,21 +1666,24 @@
   }
 
   function renderChatFilterCounts() {
-    const scoped = state.events.filter((event) => {
-      if (state.platform !== "all" && event.platform !== state.platform) return false;
-      if (event.type === "join" && state.settings?.chat?.showJoins === false) return false;
-      if (event.type === "viewers" && state.settings?.chat?.showViewerCounts !== true) return false;
-      if (!state.search) return true;
-      const previous = state.typeFilter;
-      state.typeFilter = "all";
-      const matches = passesFilter(event);
-      state.typeFilter = previous;
-      return matches;
-    });
-    document.querySelectorAll("#type-filter [data-count-for]").forEach((node) => {
+    const nodes = document.querySelectorAll("#type-filter [data-count-for]");
+    if (nodes.length === 0) return;
+    const filters = [];
+    for (const node of nodes) {
       const filter = node.dataset.countFor;
-      node.textContent = String(scoped.filter((event) => eventMatchesType(event, filter)).length);
-    });
+      if (filter && !filters.includes(filter)) filters.push(filter);
+    }
+    const counts = new Map(filters.map((filter) => [filter, 0]));
+    for (const event of state.events) {
+      if (!passesBaseFilter(event)) continue;
+      for (const filter of filters) {
+        if (eventMatchesType(event, filter)) counts.set(filter, counts.get(filter) + 1);
+      }
+    }
+    for (const node of nodes) {
+      const value = String(counts.get(node.dataset.countFor) || 0);
+      if (node.textContent !== value) node.textContent = value;
+    }
   }
 
   function setChatPaused(paused, options = {}) {
@@ -1704,10 +1762,10 @@
 
   function trimEvents() {
     const limit = Math.max(100, Math.min(5000, Number(state.settings?.chat?.historyLimit) || 1000));
-    if (state.events.length > limit) {
-      state.events.splice(0, state.events.length - limit);
-      state.seen = new Set(state.events.map((event) => event.id));
-    }
+    if (state.events.length <= limit) return [];
+    const removed = state.events.splice(0, state.events.length - limit);
+    state.seen = new Set(state.events.map((event) => event.id));
+    return removed;
   }
 
   // TikTok combo chunks (streaking gifts) are intermediate frames of one gift; only the closing frame
@@ -1718,131 +1776,166 @@
 
   function addEvents(events) {
     const fresh = [];
-    const lastBefore = state.events.length ? state.events[state.events.length - 1].timestamp : -Infinity;
+    let lastTimestamp = state.events.length ? state.events[state.events.length - 1].timestamp : -Infinity;
     let outOfOrder = false;
     for (const event of events) {
       if (!event || !event.id || isStreakChunk(event) || state.seen.has(event.id)) continue;
       state.seen.add(event.id);
       state.events.push(event);
       fresh.push(event);
-      if (event.timestamp < lastBefore) outOfOrder = true;
+      if (event.timestamp < lastTimestamp) outOfOrder = true;
+      lastTimestamp = event.timestamp;
     }
     if (fresh.length === 0) return;
-    state.events.sort((a, b) => a.timestamp - b.timestamp);
-    trimEvents();
-    const list = $("chat-list");
-    if (outOfOrder || list.querySelector(".empty")) renderChat();
-    else {
-      for (const event of fresh.filter(passesFilter)) list.appendChild(eventNode(event));
-      while (list.childElementCount > state.events.length) list.firstElementChild?.remove();
-      if (state.autoscroll && !state.paused) list.scrollTop = list.scrollHeight;
+    if (outOfOrder) state.events.sort((a, b) => a.timestamp - b.timestamp);
+    const removed = trimEvents();
+    const removedIds = new Set(removed.map((event) => event.id));
+    const activeView = state.view;
+    if (activeView === "chat") {
+      const list = $("chat-list");
+      if (outOfOrder || list.querySelector(".empty")) renderChat();
+      else {
+        if (removedIds.size > 0) {
+          for (const row of chatRows()) {
+            if (removedIds.has(row.dataset.eventId)) row.remove();
+          }
+        }
+        const fragment = document.createDocumentFragment();
+        for (const event of fresh) {
+          if (!state.seen.has(event.id)) continue;
+          if (passesFilter(event)) fragment.appendChild(eventNode(event));
+        }
+        list.appendChild(fragment);
+        if (!list.querySelector(".chat-line, .event-line")) renderChat();
+        else {
+          if (state.autoscroll && !state.paused) list.scrollTop = list.scrollHeight;
+          renderChatFilterCounts();
+        }
+      }
     }
     if (state.paused) {
       state.pausedNew = (state.pausedNew || 0) + fresh.length;
       setChatPaused(true, { keepCount: true, scroll: false });
     }
-    renderChatFilterCounts();
     renderSimulatorBanner();
-    renderCounters();
-    renderHomeFeed();
-    renderAlertFeed();
-    renderActivity();
-    renderStats();
+    if (activeView === "inicio") {
+      renderCounters();
+      renderHomeFeed();
+      renderActivity();
+    }
+    if (activeView === "alertas") renderAlertFeed();
   }
 
   function renderCounters() {
-    const real = state.events.filter((event) => !event.simulated);
-    const count = (types) => real.filter((event) => types.has(event.type)).length;
-    const byPlatform = (types, platform) =>
-      real.filter((event) => event.platform === platform && types.has(event.type)).length;
-    const messages = new Set(["chat"]);
-    const gifts = new Set(["gift", "giftSubscribe", "bits"]);
-    const follows = new Set(["follow"]);
-    const subs = new Set(["subscribe", "resubscribe", "giftSubscribe"]);
-    const split = (types) => {
-      const parts = [
-        ["tiktok", "TikTok"],
-        ["twitch", "Twitch"],
-        ["kick", "Kick"],
-        ["youtube", "YouTube"],
-      ].map(([platform, label]) => `${label} ${byPlatform(types, platform)}`);
-      return parts.join(" · ");
-    };
-    $("count-messages").textContent = String(count(messages));
-    $("count-messages-split").textContent = split(messages);
-    $("count-gifts").textContent = String(count(gifts));
-    $("count-gifts-split").textContent = split(gifts);
-    $("count-follows").textContent = String(count(follows));
-    $("count-follows-split").textContent = split(follows);
-    $("count-subs").textContent = String(count(subs));
-    $("count-subs-split").textContent = split(subs);
+    const counts = {};
+    for (const [key] of COUNTER_GROUPS) {
+      counts[key] = { total: 0, tiktok: 0, twitch: 0, kick: 0, youtube: 0 };
+    }
+    for (const event of state.events) {
+      if (event.simulated) continue;
+      for (const [key, types] of COUNTER_GROUPS) {
+        if (!types.has(event.type)) continue;
+        const bucket = counts[key];
+        bucket.total += 1;
+        if (Object.prototype.hasOwnProperty.call(bucket, event.platform) && event.platform !== "total") {
+          bucket[event.platform] += 1;
+        }
+      }
+    }
+    const split = (bucket) =>
+      COUNTER_PLATFORMS.map(([platform, label]) => `${label} ${bucket[platform]}`).join(" · ");
+    setTextIfChanged("count-messages", String(counts.messages.total));
+    setTextIfChanged("count-messages-split", split(counts.messages));
+    setTextIfChanged("count-gifts", String(counts.gifts.total));
+    setTextIfChanged("count-gifts-split", split(counts.gifts));
+    setTextIfChanged("count-follows", String(counts.follows.total));
+    setTextIfChanged("count-follows-split", split(counts.follows));
+    setTextIfChanged("count-subs", String(counts.subs.total));
+    setTextIfChanged("count-subs-split", split(counts.subs));
   }
 
   function renderHomeFeed() {
     const feed = $("home-feed");
-    feed.replaceChildren();
-    const messages = state.events.filter((event) => !event.simulated && event.type === "chat").slice(-8);
+    const messages = [];
+    for (let index = state.events.length - 1; index >= 0 && messages.length < 8; index -= 1) {
+      const event = state.events[index];
+      if (!event.simulated && event.type === "chat") messages.push(event);
+    }
+    messages.reverse();
+    const fragment = document.createDocumentFragment();
     if (messages.length === 0) {
-      feed.appendChild(el("p", "empty", "Aún no hay mensajes. Conecta una cuenta para empezar."));
-      return;
+      fragment.appendChild(el("p", "empty", "Aún no hay mensajes. Conecta una cuenta para empezar."));
+    } else {
+      for (const event of messages) {
+        const line = el("div", "mini-line");
+        line.appendChild(el("span", "who", event.user?.displayName || event.user?.username || "Anónimo"));
+        line.appendChild(el("span", "what", event.message?.text || ""));
+        line.appendChild(
+          el(
+            "span",
+            "chat-time",
+            new Date(event.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          ),
+        );
+        fragment.appendChild(line);
+      }
     }
-    for (const event of messages) {
-      const line = el("div", "mini-line");
-      line.appendChild(el("span", "who", event.user?.displayName || event.user?.username || "Anónimo"));
-      line.appendChild(el("span", "what", event.message?.text || ""));
-      line.appendChild(
-        el(
-          "span",
-          "chat-time",
-          new Date(event.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        ),
-      );
-      feed.appendChild(line);
-    }
+    feed.replaceChildren(fragment);
   }
 
   function renderAlertFeed() {
     const feed = $("alert-feed");
-    feed.replaceChildren();
-    const specials = state.events.filter((event) => eventCategory(event.type) !== "messages").slice(-10);
+    const specials = [];
+    for (let index = state.events.length - 1; index >= 0 && specials.length < 10; index -= 1) {
+      const event = state.events[index];
+      if (eventCategory(event.type) !== "messages") specials.push(event);
+    }
+    specials.reverse();
+    const fragment = document.createDocumentFragment();
     if (specials.length === 0) {
-      feed.appendChild(el("p", "empty", "Sin eventos especiales."));
-      return;
+      fragment.appendChild(el("p", "empty", "Sin eventos especiales."));
+    } else {
+      for (const event of specials) {
+        const info = eventText(event);
+        const line = el("div", event.simulated ? "mini-line is-simulated" : "mini-line");
+        line.appendChild(el("span", "who", spriteIcon(info.icon, 12)));
+        const what = el("span", "what", info.title);
+        if (event.simulated) what.appendChild(el("span", "test-badge", "PRUEBA"));
+        line.appendChild(what);
+        fragment.appendChild(line);
+      }
     }
-    for (const event of specials) {
-      const info = eventText(event);
-      const line = el("div", event.simulated ? "mini-line is-simulated" : "mini-line");
-      line.appendChild(el("span", "who", spriteIcon(info.icon, 12)));
-      const what = el("span", "what", info.title);
-      if (event.simulated) what.appendChild(el("span", "test-badge", "PRUEBA"));
-      line.appendChild(what);
-      feed.appendChild(line);
-    }
+    feed.replaceChildren(fragment);
   }
 
   function renderActivity() {
     const container = $("home-activity");
-    container.replaceChildren();
-    const real = state.events.filter((event) => !event.simulated);
     const counts = new Map();
-    for (const event of real) counts.set(event.type, (counts.get(event.type) || 0) + 1);
+    let total = 0;
+    for (const event of state.events) {
+      if (event.simulated) continue;
+      total += 1;
+      counts.set(event.type, (counts.get(event.type) || 0) + 1);
+    }
     const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
-    $("home-activity-total").textContent = `${formatNumber(real.length)} eventos`;
+    setTextIfChanged("home-activity-total", `${formatNumber(total)} eventos`);
+    const fragment = document.createDocumentFragment();
     if (top.length === 0) {
-      container.appendChild(el("p", "empty", "Sin actividad todavía."));
-      return;
+      fragment.appendChild(el("p", "empty", "Sin actividad todavía."));
+    } else {
+      const max = top[0][1] || 1;
+      for (const [type, value] of top) {
+        const row = el("div", "activity-row");
+        row.appendChild(el("span", "", type));
+        const bar = el("div", "bar");
+        const fill = el("span");
+        fill.style.width = `${Math.round((value / max) * 100)}%`;
+        bar.appendChild(fill);
+        row.append(bar, el("span", "", formatNumber(value)));
+        fragment.appendChild(row);
+      }
     }
-    const max = top[0][1] || 1;
-    for (const [type, value] of top) {
-      const row = el("div", "activity-row");
-      row.appendChild(el("span", "", type));
-      const bar = el("div", "bar");
-      const fill = el("span");
-      fill.style.width = `${Math.round((value / max) * 100)}%`;
-      bar.appendChild(fill);
-      row.append(bar, el("span", "", formatNumber(value)));
-      container.appendChild(row);
-    }
+    container.replaceChildren(fragment);
   }
 
   const STATS_PLATFORM_LABEL = { tiktok: "TikTok", twitch: "Twitch", kick: "Kick", youtube: "YouTube" };
@@ -1872,8 +1965,13 @@
     return Number(row[key]) || 0;
   }
 
+  let lastStatsSignature = null;
+
   function renderStats() {
     const live = liveSessionStats();
+    const signature = JSON.stringify(live);
+    if (signature === lastStatsSignature) return;
+    lastStatsSignature = signature;
     const empty = $("stats-empty");
     const platformsBox = $("stats-platforms");
     const detail = $("stats-detail");
@@ -2009,12 +2107,12 @@
   function renderAllChat() {
     state.seen = new Set(state.events.map((event) => event.id));
     renderChat();
+    renderChatHistoryStatus();
     renderSimulatorBanner();
     renderCounters();
     renderHomeFeed();
     renderAlertFeed();
     renderActivity();
-    renderStats();
   }
 
   $("chat-list").addEventListener("scroll", () => {
@@ -2597,9 +2695,13 @@
   }
 
   function scheduleReconnect() {
+    if (state.wsReconnectTimer !== null) return;
     state.wsAttempts += 1;
     const delay = Math.min(15000, 700 * 2 ** Math.min(state.wsAttempts, 5));
-    setTimeout(connectWs, delay);
+    state.wsReconnectTimer = setTimeout(() => {
+      state.wsReconnectTimer = null;
+      connectWs();
+    }, delay);
   }
 
   // ---------- Settings ----------
@@ -2658,6 +2760,7 @@
     initOverlayPresetsUI();
     renderOverlayLinks();
     renderComposeState();
+    fillDiscordSettings();
   }
 
   async function loadSettings() {
@@ -8177,6 +8280,97 @@
     };
   }
 
+  function fillDiscordSettings() {
+    const discord = state.settings?.discord;
+    if (!discord) return;
+    const enabled = $("discord-enabled");
+    if (enabled) enabled.checked = discord.enabled === true;
+    const template = $("discord-message-template");
+    if (template) {
+      template.value = discord.messageTemplate || "🔴 {streamer} está en vivo: {title}\n{url}";
+    }
+    const cooldown = $("discord-cooldown-minutes");
+    if (cooldown) {
+      const minutes = Math.max(1, Math.round((Number(discord.cooldownMs) || 1_200_000) / 60_000));
+      cooldown.value = String(minutes);
+    }
+    const url = $("discord-webhook-url");
+    if (url) {
+      url.value = "";
+      url.placeholder = discord.hasWebhookUrl
+        ? "Webhook guardado; deja vacío para conservarlo"
+        : "https://discord.com/api/webhooks/…";
+    }
+    const clear = $("discord-clear-webhook");
+    if (clear) clear.checked = false;
+  }
+
+  function setDiscordStatus(message) {
+    const node = $("discord-settings-status");
+    if (!node) return;
+    node.textContent = message;
+    node.hidden = message === "";
+  }
+
+  function wireDiscordForm() {
+    const form = $("discord-settings-form");
+    if (form) {
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const submit = form.querySelector('button[type="submit"]');
+        if (submit) submit.disabled = true;
+        setDiscordStatus("Guardando…");
+        try {
+          const minutesRaw = Number($("discord-cooldown-minutes")?.value || 20);
+          const minutes = Number.isFinite(minutesRaw) ? Math.min(720, Math.max(1, Math.round(minutesRaw))) : 20;
+          const body = {
+            enabled: $("discord-enabled")?.checked === true,
+            messageTemplate:
+              ($("discord-message-template")?.value || "").trim() ||
+              "🔴 {streamer} está en vivo: {title}\n{url}",
+            cooldownMs: minutes * 60_000,
+          };
+          const url = $("discord-webhook-url")?.value.trim() || "";
+          if (url) body.webhookUrl = url;
+          else if ($("discord-clear-webhook")?.checked === true) body.clearWebhookUrl = true;
+          state.settings = await api("/api/multichat/settings/discord", { method: "PUT", body });
+          fillDiscordSettings();
+          setDiscordStatus("Ajustes guardados.");
+          toast("Ajustes de notificaciones guardados.", "ok");
+        } catch (error) {
+          const message = `No se pudo guardar: ${errorMessage(error)}`;
+          setDiscordStatus(message);
+          toast(message, "error");
+        } finally {
+          if (submit) submit.disabled = false;
+        }
+      });
+    }
+    const testButton = $("discord-test-button");
+    if (!testButton) return;
+    testButton.addEventListener("click", async () => {
+      testButton.disabled = true;
+      setDiscordStatus("Enviando notificación de prueba…");
+      try {
+        const result = await api("/api/multichat/discord/test", { method: "POST", body: {} });
+        if (result && result.delivered === true) {
+          setDiscordStatus("Notificación de prueba enviada.");
+          toast("Notificación de prueba enviada a Discord.", "ok");
+        } else {
+          const message = result?.error || "No se pudo enviar la notificación de prueba.";
+          setDiscordStatus(message);
+          toast(message, "error");
+        }
+      } catch (error) {
+        const message = `No se pudo enviar la prueba: ${errorMessage(error)}`;
+        setDiscordStatus(message);
+        toast(message, "error");
+      } finally {
+        testButton.disabled = false;
+      }
+    });
+  }
+
   function wireTtsForm() {
     const form = $("tts-settings-form");
     if (!form) return;
@@ -12058,6 +12252,8 @@
     connectWs();
     fillTtsSettings();
     wireTtsForm();
+    fillDiscordSettings();
+    wireDiscordForm();
     wireSoundboard();
     void loadSoundboard();
     wireInteractivity();

@@ -8,7 +8,7 @@
            &multichat=1 (read the shared /ws/multichat feed instead of one TikTok session)
            &token=… if the server requires one
 -->
-<html>
+<html lang="es-MX">
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
@@ -48,7 +48,7 @@
         gap: 9px;
         flex: none;
         min-width: 0;
-        padding: calc(8px * var(--ov-density)) calc(12px * var(--ov-density)) calc(8px * var(--ov-density)) calc(11px * var(--ov-density));
+        padding: calc(8px * var(--ov-density)) calc(12px * var(--ov-density));
         border-radius: var(--ov-border-radius);
         border: 1px solid var(--studio-border);
         color: var(--studio-text);
@@ -65,18 +65,6 @@
         transition:
           opacity 0.4s var(--ease-soft),
           transform 0.4s var(--ease-soft);
-      }
-      .msg::before {
-        content: "";
-        position: absolute;
-        left: 0;
-        top: 8px;
-        bottom: 8px;
-        width: 3px;
-        border-radius: 0 2px 2px 0;
-        background: var(--user-color);
-        opacity: 0.82;
-        pointer-events: none;
       }
       .msg.fade {
         animation: tl-chat-out 0.38s var(--ease-soft) forwards;
@@ -117,15 +105,10 @@
       .msg.system {
         --event-color: var(--studio-muted);
         gap: 8px;
-        padding: calc(7px * var(--ov-density)) calc(11px * var(--ov-density)) calc(7px * var(--ov-density))
-          calc(10px * var(--ov-density));
+        padding: calc(7px * var(--ov-density)) calc(11px * var(--ov-density));
         color: var(--studio-muted);
         font-size: calc(16px * var(--ov-font-scale));
         line-height: 1.32;
-      }
-      .msg.system::before {
-        background: var(--event-color);
-        opacity: 0.78;
       }
       .msg.system .avatar {
         width: 30px;
@@ -159,24 +142,14 @@
         --event-color: var(--glass-gold);
         animation-name: tl-gift-in;
       }
-      .msg.gift::before {
-        background: var(--glass-gold);
-        opacity: 0.9;
-      }
       .msg.gift .name {
         color: var(--glass-gold);
         text-shadow: var(--glass-text-shadow);
       }
       .msg.question {
         --event-color: var(--glass-amber);
-        padding: calc(10px * var(--ov-density)) calc(13px * var(--ov-density)) calc(10px * var(--ov-density))
-          calc(12px * var(--ov-density));
+        padding: calc(10px * var(--ov-density)) calc(13px * var(--ov-density));
         animation-name: tl-question-in;
-      }
-      .msg.question::before {
-        background: var(--event-color);
-        opacity: 0.95;
-        width: 4px;
       }
       .msg.question .name {
         color: color-mix(in srgb, var(--event-color) 42%, var(--studio-text));
@@ -386,6 +359,7 @@
       @media (prefers-reduced-motion: reduce) {
         .msg {
           animation: none !important;
+          transition: none;
         }
         .msg.fade {
           animation: none !important;

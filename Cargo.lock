@@ -35,10 +35,15 @@ dependencies = [
  "afklivedesk-tauri-desktop",
  "base64 0.22.1",
  "eframe",
+ "global-hotkey",
  "image",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2",
+ "tauri-winres",
+ "tray-icon",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

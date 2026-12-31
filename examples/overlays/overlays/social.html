@@ -16,7 +16,7 @@
     &demo=1          sample networks when nothing is configured
     &token=…         if the server requires one
 -->
-<html>
+<html lang="es-MX">
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
@@ -400,6 +400,7 @@
       }
 
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const reducedMotion = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
       function paint(network) {
         card.style.setProperty("--social-color", COLORS[network.id] || "var(--ov-accent-tone)");
@@ -417,7 +418,7 @@
         await sleep(holdSec * 1000);
         card.classList.remove("is-in");
         card.classList.add("is-out");
-        await sleep(640);
+        await sleep(reducedMotion() ? 0 : 640);
         card.hidden = true;
         card.classList.remove("is-out");
       }

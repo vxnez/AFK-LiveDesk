@@ -2,19 +2,28 @@
 
 mod acquisition;
 mod backend;
+mod hotkeys;
+mod hud_store;
 mod inspector;
 mod live_control;
 mod menu;
 mod model;
+mod parity;
 mod relay_diag;
 mod scene_system;
 mod shell;
+mod system_shell;
 mod ui;
+mod updater;
 
 use eframe::egui;
 use shell::NativeDesktop;
+use system_shell::SingleInstanceGuard;
 
 fn main() -> eframe::Result {
+    let Some(_instance) = SingleInstanceGuard::acquire() else {
+        return Ok(());
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("AFK Live Desk · Native")

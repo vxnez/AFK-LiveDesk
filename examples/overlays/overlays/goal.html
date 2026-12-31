@@ -7,7 +7,7 @@
   &multichat=1 (accumulate from the shared /ws/multichat feed instead of one TikTok session)
   &token=… if the server requires one
 -->
-<html>
+<html lang="es-MX">
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
@@ -285,7 +285,7 @@
       @media (prefers-reduced-motion: reduce) {
         .goal,
         .goal * {
-          transition-duration: 0.01s !important;
+          transition: none !important;
         }
         .goal,
         .goal.leave,
@@ -352,11 +352,11 @@
       });
 
       const METRICS = {
-        likes: "Like goal",
-        diamonds: "Coin goal",
-        follows: "Follower goal",
-        shares: "Share goal",
-        viewers: "Viewer goal",
+        likes: "Meta de likes",
+        diamonds: "Meta de monedas",
+        follows: "Meta de seguidores",
+        shares: "Meta de compartidos",
+        viewers: "Meta de espectadores",
       };
       const METRIC_ICONS = {
         likes:
@@ -471,6 +471,14 @@
         goalEl.classList.remove("just-done", "follow-pulse", "viewers-pulse");
       });
 
+      let lastCountText = "";
+      let lastWidth = "";
+      let lastBarColor = "";
+      let lastPctText = "";
+      let lastAriaMax = "";
+      let lastAriaNow = "";
+      let lastAriaText = "";
+
       function render(value, platform = "") {
         const safe = Math.max(0, finiteNumber(value, 0));
         const rawPct = (safe / target) * 100;
@@ -480,17 +488,44 @@
         const color = done ? "var(--glass-green)" : "var(--glass-red)";
         const barColor = metric === "likes" ? likeBarColor(platform, done) : color;
 
-        countEl.textContent = `${safe.toLocaleString()} / ${target.toLocaleString()}`;
-        fillEl.style.width = `${pct}%`;
-        fillEl.style.backgroundColor = barColor;
-        goalEl.style.setProperty("--goal-color", barColor);
-        goalEl.style.setProperty("--goal-glow", `color-mix(in srgb, ${barColor} 40%, transparent)`);
-        goalEl.style.setProperty("--goal-soft", `color-mix(in srgb, ${barColor} 14%, transparent)`);
-        goalEl.style.setProperty("--goal-border", `color-mix(in srgb, ${barColor} 34%, transparent)`);
-        pctEl.textContent = `${displayPct}%`;
-        trackEl.setAttribute("aria-valuemax", String(target));
-        trackEl.setAttribute("aria-valuenow", String(Math.min(safe, target)));
-        trackEl.setAttribute("aria-valuetext", `${displayPct}% (${safe.toLocaleString()} / ${target.toLocaleString()})`);
+        const countText = `${safe.toLocaleString()} / ${target.toLocaleString()}`;
+        if (countText !== lastCountText) {
+          countEl.textContent = countText;
+          lastCountText = countText;
+        }
+        const width = `${pct}%`;
+        if (width !== lastWidth) {
+          fillEl.style.width = width;
+          lastWidth = width;
+        }
+        if (barColor !== lastBarColor) {
+          fillEl.style.backgroundColor = barColor;
+          goalEl.style.setProperty("--goal-color", barColor);
+          goalEl.style.setProperty("--goal-glow", `color-mix(in srgb, ${barColor} 40%, transparent)`);
+          goalEl.style.setProperty("--goal-soft", `color-mix(in srgb, ${barColor} 14%, transparent)`);
+          goalEl.style.setProperty("--goal-border", `color-mix(in srgb, ${barColor} 34%, transparent)`);
+          lastBarColor = barColor;
+        }
+        const pctText = `${displayPct}%`;
+        if (pctText !== lastPctText) {
+          pctEl.textContent = pctText;
+          lastPctText = pctText;
+        }
+        const ariaMax = String(target);
+        if (ariaMax !== lastAriaMax) {
+          trackEl.setAttribute("aria-valuemax", ariaMax);
+          lastAriaMax = ariaMax;
+        }
+        const ariaNow = String(Math.min(safe, target));
+        if (ariaNow !== lastAriaNow) {
+          trackEl.setAttribute("aria-valuenow", ariaNow);
+          lastAriaNow = ariaNow;
+        }
+        const ariaText = `${displayPct}% (${countText})`;
+        if (ariaText !== lastAriaText) {
+          trackEl.setAttribute("aria-valuetext", ariaText);
+          lastAriaText = ariaText;
+        }
 
         const wasDone = goalEl.classList.contains("done");
         goalEl.classList.toggle("done", done);

@@ -14,7 +14,7 @@
     &label=Ruleta  caption above the wheel (empty hides it)
     &token=…     if the server requires one
 -->
-<html>
+<html lang="es-MX">
   <head>
     <meta charset="utf-8" />
     <title>AFK Live Desk · wheel</title>
@@ -237,6 +237,9 @@
         .banner.leaving {
           animation: none;
         }
+        .banner {
+          transition: none;
+        }
       }
     </style>
   </head>
@@ -314,6 +317,9 @@
         if (segments.length === 0) return;
         const total = segments.reduce((sum, segment) => sum + (segment.weight || 1), 0);
         const radius = px / 2;
+        const segmentStroke =
+          getComputedStyle(document.documentElement).getPropertyValue("--segment-stroke").trim() ||
+          "rgba(15,23,42,0.22)";
         // Segment arcs start at the pointer (12 o'clock) and grow clockwise,
         // matching the server's angleDeg convention.
         let angle = -Math.PI / 2;
@@ -325,7 +331,7 @@
           ctx.closePath();
           ctx.fillStyle = segment.color || PALETTE[index % PALETTE.length];
           ctx.fill();
-          ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--segment-stroke").trim() || "rgba(15,23,42,0.22)";
+          ctx.strokeStyle = segmentStroke;
           ctx.lineWidth = Math.max(1.5, radius * 0.012);
           ctx.stroke();
           ctx.beginPath();
@@ -405,7 +411,7 @@
           animating = false;
           const winner =
             segments.find((segment) => segment.id === spinInfo.winnerId) ?? segments[spinInfo.winnerIndex];
-          showResult(winner ? winner.label : "Done");
+          showResult(winner ? winner.label : "Sin resultado");
         };
         requestAnimationFrame(frame);
       }
@@ -436,7 +442,7 @@
         setSegments([
           { id: "d1", label: "Micro 5 min", weight: 3, color: "#334155" },
           { id: "d2", label: "Canción a petición", weight: 2, color: "#475569" },
-          { id: "d3", label: "Silly hat", weight: 2, color: "#64748b" },
+          { id: "d3", label: "Sombrero divertido", weight: 2, color: "#64748b" },
           { id: "d4", label: "Revista del chat", weight: 1, color: "#1e293b" },
           { id: "d5", label: "10 sentadillas", weight: 2, color: "#64748b" },
           { id: "d6", label: "Duplo random", weight: 1, color: "#334155" },

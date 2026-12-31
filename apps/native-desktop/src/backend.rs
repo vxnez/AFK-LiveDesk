@@ -40,6 +40,7 @@ pub(crate) struct UpdateCheck {
     pub(crate) notes: String,
     pub(crate) asset_name: String,
     pub(crate) asset_size: u64,
+    pub(crate) expected_sha256: String,
     pub(crate) source: String,
     pub(crate) error: String,
 }
@@ -52,6 +53,7 @@ pub(crate) struct UpdateInstall {
     pub(crate) percent: f64,
     pub(crate) file_path: String,
     pub(crate) size: u64,
+    pub(crate) sha256: String,
     pub(crate) checksum_verified: bool,
     pub(crate) message: String,
 }
@@ -73,6 +75,15 @@ pub(crate) struct BackendSnapshot {
     pub(crate) update_channel: String,
     pub(crate) update_check: UpdateCheck,
     pub(crate) update_install: UpdateInstall,
+    pub(crate) obs: ObsSnapshot,
+    pub(crate) tts: TtsSnapshot,
+    pub(crate) media_search: Vec<MediaSearchResult>,
+    pub(crate) soundboard: Vec<SoundboardPad>,
+    pub(crate) overlay_source: OverlaySource,
+    pub(crate) media_preview: Option<MediaPreview>,
+    pub(crate) simulate_actions: Vec<String>,
+    pub(crate) ops_notice: String,
+    pub(crate) restart_requested: bool,
     pub(crate) notice: String,
 }
 
@@ -97,6 +108,15 @@ impl Default for BackendSnapshot {
                 status: "idle".to_string(),
                 ..UpdateInstall::default()
             },
+            obs: ObsSnapshot::default(),
+            tts: TtsSnapshot::default(),
+            media_search: Vec::new(),
+            soundboard: Vec::new(),
+            overlay_source: OverlaySource::default(),
+            media_preview: None,
+            simulate_actions: Vec::new(),
+            ops_notice: String::new(),
+            restart_requested: false,
             notice: String::new(),
         }
     }
@@ -131,11 +151,84 @@ impl Default for StreamUi {
 
 pub(crate) enum BackendCommand {
     Refresh,
-    ToggleRule { id: String, enabled: bool },
+    ToggleRule {
+        id: String,
+        enabled: bool,
+    },
+    SaveRule {
+        raw: Value,
+    },
+    DeleteRule {
+        id: String,
+    },
+    Simulate {
+        request: Value,
+    },
     ResetRanking,
+    Connect {
+        platform: String,
+        value: String,
+    },
+    Disconnect {
+        platform: String,
+    },
+    RefreshObsScenes,
+    SetObsScene {
+        scene: String,
+    },
+    UploadMedia {
+        name: String,
+        content_type: String,
+        bytes: Vec<u8>,
+    },
+    RenameMedia {
+        id: String,
+        name: String,
+    },
+    DeleteMedia {
+        id: String,
+    },
+    PreviewMedia {
+        id: String,
+        url: String,
+    },
+    SearchMedia {
+        query: String,
+        media_type: String,
+    },
+    ImportMedia {
+        url: String,
+        name: String,
+        kind: String,
+    },
+    RevealMedia {
+        id: String,
+    },
+    LoadOverlaySource {
+        name: String,
+    },
+    SaveOverlaySource {
+        name: String,
+        html: String,
+        css: String,
+        js: String,
+    },
+    ResetOverlaySource {
+        name: String,
+    },
+    AlertControl {
+        action: String,
+    },
+    TtsControl {
+        action: String,
+    },
+    PlaySoundboard {
+        id: String,
+    },
     CheckUpdates,
     SetUpdateChannel(String),
     DownloadUpdate,
+    InstallUpdate,
 }
 
 pub(crate) enum StreamAction {
@@ -709,6 +802,81 @@ fn sanitize_api_error(text: &str) -> String {
     redact_diagnostic_text(&short)
 }
 
+fn response_result(response: reqwest::blocking::Response) -> Result<Value, String> {
+    let status = response.status();
+    let text = response.text().unwrap_or_default();
+    if !status.is_success() {
+        return Err(format!(
+            "HTTP {}: {}",
+            status.as_u16(),
+            sanitize_api_error(&text)
+        ));
+    }
+    if text.trim().is_empty() {
+        Ok(json!({}))
+    } else {
+        serde_json::from_str(&text).map_err(|error| format!("Respuesta JSON inválida: {error}"))
+    }
+}
+
+fn api_upload_media(
+    client: &reqwest::blocking::Client,
+    base: &str,
+    name: &str,
+    content_type: &str,
+    bytes: Vec<u8>,
+) -> Result<Value, String> {
+    if !name.is_ascii() || name.trim().is_empty() {
+        return Err("El nombre del archivo debe ser ASCII y no estar vacío.".to_string());
+    }
+    let url = format!("{}/api/media", base.trim_end_matches('/'));
+    let response = client
+        .post(url)
+        .header("x-file-name", name.trim())
+        .header(reqwest::header::CONTENT_TYPE, content_type)
+        .body(bytes)
+        .send()
+        .map_err(|error| redact_diagnostic_text(&error.to_string()))?;
+    response_result(response)
+}
+
+fn api_get_bytes(
+    client: &reqwest::blocking::Client,
+    base: &str,
+    path: &str,
+) -> Result<Vec<u8>, String> {
+    let url = format!("{}{}", base.trim_end_matches('/'), path);
+    let response = client
+        .get(url)
+        .send()
+        .map_err(|error| redact_diagnostic_text(&error.to_string()))?;
+    let status = response.status();
+    if !status.is_success() {
+        let text = response.text().unwrap_or_default();
+        return Err(format!(
+            "HTTP {}: {}",
+            status.as_u16(),
+            sanitize_api_error(&text)
+        ));
+    }
+    response
+        .bytes()
+        .map(|bytes| bytes.to_vec())
+        .map_err(|error| format!("No se pudo leer la vista previa: {error}"))
+}
+
+fn percent_encode(raw: &str) -> String {
+    let mut out = String::new();
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 fn api_worker(base: String, shared: Arc<Mutex<BackendSnapshot>>, rx: Receiver<BackendCommand>) {
     let client = build_client();
     let mut tick: u64 = 0;
@@ -722,7 +890,7 @@ fn api_worker(base: String, shared: Arc<Mutex<BackendSnapshot>>, rx: Receiver<Ba
             }
         }
         tick += 1;
-        refresh_snapshot(&client, &base, &shared, tick > 1);
+        refresh_snapshot(&client, &base, &shared, tick > 1, tick);
         if Instant::now() >= update_deadline {
             let channel = shared
                 .lock()
@@ -741,6 +909,40 @@ fn set_notice(shared: &Arc<Mutex<BackendSnapshot>>, message: impl Into<String>) 
     }
 }
 
+fn set_ops_notice(shared: &Arc<Mutex<BackendSnapshot>>, message: impl Into<String>) {
+    if let Ok(mut guard) = shared.lock() {
+        guard.ops_notice = message.into();
+    }
+}
+
+fn current_channel(shared: &Arc<Mutex<BackendSnapshot>>) -> String {
+    shared
+        .lock()
+        .map(|guard| guard.update_channel.clone())
+        .unwrap_or_else(|_| "canary".to_string())
+}
+
+/// Envía una lista de reglas completa al servidor y aplica la revisión devuelta.
+fn put_rules(
+    client: &reqwest::blocking::Client,
+    base: &str,
+    shared: &Arc<Mutex<BackendSnapshot>>,
+    rules: Vec<Value>,
+    revision: u64,
+) -> Result<(), String> {
+    let updated = api_send_json(
+        client,
+        base,
+        reqwest::Method::PUT,
+        "/api/multichat/rules",
+        json!({"revision": revision, "rules": rules}),
+    )?;
+    if let Ok(mut guard) = shared.lock() {
+        apply_rules(&mut guard, &updated);
+    }
+    Ok(())
+}
+
 fn handle_command(
     client: &reqwest::blocking::Client,
     base: &str,
@@ -748,7 +950,10 @@ fn handle_command(
     command: BackendCommand,
 ) {
     match command {
-        BackendCommand::Refresh => {}
+        BackendCommand::Refresh => {
+            refresh_snapshot(client, base, shared, true, 0);
+            set_notice(shared, "Estado actualizado desde el servidor local.");
+        }
         BackendCommand::ToggleRule { id, enabled } => {
             let (mut raw, revision) = match shared.lock() {
                 Ok(guard) => (guard.rules_raw.clone(), guard.rules_revision),
@@ -763,21 +968,108 @@ fn handle_command(
                     rule["enabled"] = Value::Bool(enabled);
                 }
             }
-            let body = json!({"revision": revision, "rules": rules});
-            match api_send_json(
-                client,
-                base,
-                reqwest::Method::PUT,
-                "/api/multichat/rules",
-                body,
-            ) {
-                Ok(updated) => {
+            match put_rules(client, base, shared, rules.clone(), revision) {
+                Ok(()) => {
                     if let Ok(mut guard) = shared.lock() {
-                        apply_rules(&mut guard, &updated);
                         guard.notice = "Regla actualizada en el servidor local.".to_string();
                     }
                 }
-                Err(error) => set_notice(shared, format!("No se pudo guardar la regla: {error}")),
+                Err(error) => set_notice(
+                    shared,
+                    format!(
+                        "No se pudo guardar la regla: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::SaveRule { raw } => {
+            let Some(rule_id) = raw.get("id").and_then(Value::as_str).map(str::to_string) else {
+                set_notice(shared, "La regla necesita un identificador válido.");
+                return;
+            };
+            let (existing, revision) = match shared.lock() {
+                Ok(guard) => (
+                    guard
+                        .rules_raw
+                        .get("rules")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default(),
+                    guard.rules_revision,
+                ),
+                Err(_) => return,
+            };
+            let mut rules = existing;
+            if let Some(slot) = rules
+                .iter_mut()
+                .find(|item| item.get("id").and_then(Value::as_str) == Some(rule_id.as_str()))
+            {
+                *slot = raw;
+            } else {
+                rules.push(raw);
+            }
+            match put_rules(client, base, shared, rules, revision) {
+                Ok(()) => set_notice(shared, format!("Regla {rule_id} guardada.")),
+                Err(error) => set_notice(
+                    shared,
+                    format!(
+                        "No se pudo guardar la regla: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::DeleteRule { id } => {
+            let (existing, revision) = match shared.lock() {
+                Ok(guard) => (
+                    guard
+                        .rules_raw
+                        .get("rules")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default(),
+                    guard.rules_revision,
+                ),
+                Err(_) => return,
+            };
+            let rules: Vec<Value> = existing
+                .into_iter()
+                .filter(|item| item.get("id").and_then(Value::as_str) != Some(id.as_str()))
+                .collect();
+            match put_rules(client, base, shared, rules, revision) {
+                Ok(()) => set_notice(shared, format!("Regla {id} eliminada.")),
+                Err(error) => set_notice(
+                    shared,
+                    format!(
+                        "No se pudo eliminar la regla: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::Simulate { request } => {
+            match api_send_json(
+                client,
+                base,
+                reqwest::Method::POST,
+                "/api/multichat/simulate",
+                request,
+            ) {
+                Ok(result) => {
+                    let (actions, summary) = summarize_simulation(&result);
+                    if let Ok(mut guard) = shared.lock() {
+                        guard.simulate_actions = actions;
+                        guard.ops_notice = summary;
+                    }
+                }
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudo simular el evento: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
             }
         }
         BackendCommand::ResetRanking => {
@@ -802,11 +1094,533 @@ fn handle_command(
                 }
             }
         }
-        BackendCommand::CheckUpdates => {
-            let channel = shared
+        BackendCommand::Connect { platform, value } => {
+            let trimmed = value.trim();
+            let result = match platform.as_str() {
+                "tiktok" => {
+                    if trimmed.is_empty() {
+                        Err("Escribe el usuario de TikTok antes de conectar.".to_string())
+                    } else {
+                        api_send_json(
+                            client,
+                            base,
+                            reqwest::Method::POST,
+                            "/api/multichat/tiktok",
+                            json!({"username": trimmed}),
+                        )
+                    }
+                }
+                "twitch" => api_send_json(
+                    client,
+                    base,
+                    reqwest::Method::POST,
+                    "/api/multichat/twitch",
+                    json!({}),
+                ),
+                "kick" => api_send_json(
+                    client,
+                    base,
+                    reqwest::Method::POST,
+                    "/api/multichat/connectors/kick/connect",
+                    if trimmed.is_empty() {
+                        json!({})
+                    } else {
+                        json!({"channel": trimmed})
+                    },
+                ),
+                "youtube" => api_send_json(
+                    client,
+                    base,
+                    reqwest::Method::POST,
+                    "/api/multichat/connectors/youtube/connect",
+                    if trimmed.is_empty() {
+                        json!({})
+                    } else {
+                        json!({"source": trimmed})
+                    },
+                ),
+                "obs" => api_send_json(
+                    client,
+                    base,
+                    reqwest::Method::POST,
+                    "/api/multichat/obs",
+                    json!({}),
+                ),
+                _ => Err("Plataforma desconocida.".to_string()),
+            };
+            match result {
+                Ok(_) => {
+                    refresh_snapshot(client, base, shared, false, 0);
+                    set_notice(
+                        shared,
+                        format!(
+                            "Conexión de {} actualizada.",
+                            platform_display_name(&platform)
+                        ),
+                    );
+                }
+                Err(error) => set_notice(
+                    shared,
+                    format!(
+                        "No se pudo conectar {}: {}",
+                        platform_display_name(&platform),
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::Disconnect { platform } => {
+            let result = match platform.as_str() {
+                "tiktok" => api_send_json(
+                    client,
+                    base,
+                    reqwest::Method::DELETE,
+                    "/api/multichat/tiktok",
+                    json!({}),
+                ),
+                "twitch" => api_send_json(
+                    client,
+                    base,
+                    reqwest::Method::DELETE,
+                    "/api/multichat/twitch",
+                    json!({}),
+                ),
+                "kick" | "youtube" => api_send_json(
+                    client,
+                    base,
+                    reqwest::Method::POST,
+                    &format!("/api/multichat/connectors/{platform}/disconnect"),
+                    json!({}),
+                ),
+                "obs" => api_send_json(
+                    client,
+                    base,
+                    reqwest::Method::DELETE,
+                    "/api/multichat/obs",
+                    json!({}),
+                ),
+                _ => Err("Plataforma desconocida.".to_string()),
+            };
+            match result {
+                Ok(_) => {
+                    refresh_snapshot(client, base, shared, false, 0);
+                    set_notice(
+                        shared,
+                        format!("{} desconectado.", platform_display_name(&platform)),
+                    );
+                }
+                Err(error) => set_notice(
+                    shared,
+                    format!(
+                        "No se pudo desconectar {}: {}",
+                        platform_display_name(&platform),
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::RefreshObsScenes => {
+            match api_get(client, base, "/api/multichat/obs/scenes") {
+                Ok(value) => {
+                    let scenes = parse_scene_list(&value);
+                    if let Ok(mut guard) = shared.lock() {
+                        let count = scenes.len();
+                        guard.obs.scenes = scenes;
+                        guard.ops_notice = format!("Escenas de OBS actualizadas: {count}.");
+                    }
+                }
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudieron leer las escenas de OBS: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::SetObsScene { scene } => {
+            let result = api_send_json(
+                client,
+                base,
+                reqwest::Method::POST,
+                "/api/multichat/obs/scenes",
+                json!({"scene": scene}),
+            );
+            match result {
+                Ok(_) => {
+                    if let Ok(mut guard) = shared.lock() {
+                        guard.obs.current_scene = scene.clone();
+                        guard.ops_notice = format!("Escena de OBS activada: {scene}");
+                    }
+                }
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudo cambiar de escena: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::UploadMedia {
+            name,
+            content_type,
+            bytes,
+        } => match api_upload_media(client, base, &name, &content_type, bytes) {
+            Ok(_) => {
+                refresh_media(client, base, shared);
+                set_ops_notice(shared, format!("Media subida: {name}"));
+            }
+            Err(error) => set_ops_notice(
+                shared,
+                format!(
+                    "No se pudo subir la media: {}",
+                    redact_diagnostic_text(&error)
+                ),
+            ),
+        },
+        BackendCommand::RenameMedia { id, name } => {
+            match api_send_json(
+                client,
+                base,
+                reqwest::Method::PATCH,
+                &format!("/api/media/{id}"),
+                json!({"name": name.trim()}),
+            ) {
+                Ok(_) => {
+                    refresh_media(client, base, shared);
+                    set_ops_notice(shared, format!("Media renombrada: {}", name.trim()));
+                }
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudo renombrar la media: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::DeleteMedia { id } => {
+            match api_send_json(
+                client,
+                base,
+                reqwest::Method::DELETE,
+                &format!("/api/media/{id}"),
+                json!({}),
+            ) {
+                Ok(_) => {
+                    refresh_media(client, base, shared);
+                    if let Ok(mut guard) = shared.lock() {
+                        if guard
+                            .media_preview
+                            .as_ref()
+                            .map(|preview| preview.id == id)
+                            .unwrap_or(false)
+                        {
+                            guard.media_preview = None;
+                        }
+                    }
+                    set_ops_notice(shared, "Media eliminada de la biblioteca.");
+                }
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudo eliminar la media: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::PreviewMedia { id, url } => {
+            if url.starts_with("http://") || url.starts_with("https://") {
+                set_ops_notice(
+                    shared,
+                    "La vista previa solo acepta archivos servidos por el servidor local.",
+                );
+                return;
+            }
+            let path = if url.starts_with('/') {
+                url.clone()
+            } else {
+                format!("/media/{url}")
+            };
+            let (name, kind) = shared
                 .lock()
-                .map(|guard| guard.update_channel.clone())
-                .unwrap_or_else(|_| "canary".to_string());
+                .ok()
+                .and_then(|guard| {
+                    guard
+                        .media
+                        .iter()
+                        .find(|item| item.id == id)
+                        .map(|item| (item.name.clone(), item.raw_kind.clone()))
+                })
+                .unwrap_or_else(|| (id.clone(), String::new()));
+            match api_get_bytes(client, base, &path) {
+                Ok(bytes) => {
+                    if let Ok(mut guard) = shared.lock() {
+                        guard.media_preview = Some(MediaPreview {
+                            id,
+                            name,
+                            kind,
+                            bytes,
+                            error: String::new(),
+                        });
+                        guard.ops_notice = "Vista previa actualizada.".to_string();
+                    }
+                }
+                Err(error) => {
+                    if let Ok(mut guard) = shared.lock() {
+                        guard.media_preview = Some(MediaPreview {
+                            id,
+                            name,
+                            kind,
+                            bytes: Vec::new(),
+                            error: redact_diagnostic_text(&error),
+                        });
+                    }
+                }
+            }
+        }
+        BackendCommand::SearchMedia { query, media_type } => {
+            let trimmed = query.trim();
+            if trimmed.is_empty() {
+                set_ops_notice(shared, "Escribe un término para buscar media.");
+                return;
+            }
+            let encoded = percent_encode(trimmed);
+            let path = if media_type == "audio" {
+                format!("/api/sounds/search?q={encoded}&page=1")
+            } else {
+                format!("/api/media/search?type={media_type}&q={encoded}&page=1")
+            };
+            match api_get(client, base, &path) {
+                Ok(value) => {
+                    let results = parse_media_search(&value);
+                    let count = results.len();
+                    if let Ok(mut guard) = shared.lock() {
+                        guard.media_search = results;
+                        guard.ops_notice = format!("Búsqueda de media: {count} resultados.");
+                    }
+                }
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudo buscar media: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::ImportMedia { url, name, kind } => {
+            let trimmed_url = url.trim();
+            if !(trimmed_url.starts_with("https://")
+                || trimmed_url.starts_with("http://127.0.0.1")
+                || trimmed_url.starts_with("http://localhost"))
+            {
+                set_ops_notice(shared, "La URL de importación debe usar https.");
+                return;
+            }
+            let mut body = json!({"url": trimmed_url});
+            if !name.trim().is_empty() {
+                body["name"] = json!(name.trim());
+            }
+            if !kind.trim().is_empty() {
+                body["kind"] = json!(kind.trim());
+            }
+            match api_send_json(
+                client,
+                base,
+                reqwest::Method::POST,
+                "/api/media/import",
+                body,
+            ) {
+                Ok(_) => {
+                    refresh_media(client, base, shared);
+                    set_ops_notice(shared, "Media importada a la biblioteca.");
+                }
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudo importar la media: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::RevealMedia { id } => {
+            let path = if id.is_empty() {
+                "/api/media/reveal".to_string()
+            } else {
+                format!("/api/media/{id}/reveal")
+            };
+            match api_send_json(client, base, reqwest::Method::POST, &path, json!({})) {
+                Ok(_) => set_ops_notice(shared, "Carpeta de media abierta en el explorador."),
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudo abrir la carpeta de media: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::LoadOverlaySource { name } => {
+            match api_get(client, base, &format!("/api/overlays/{name}/source")) {
+                Ok(value) => {
+                    let source = parse_overlay_source(&name, &value);
+                    if let Ok(mut guard) = shared.lock() {
+                        guard.overlay_source = source;
+                        guard.ops_notice = format!("Fuente de overlay {name} cargada.");
+                    }
+                }
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudo leer la fuente del overlay: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::SaveOverlaySource {
+            name,
+            html,
+            css,
+            js,
+        } => {
+            if html.trim().is_empty() {
+                set_ops_notice(shared, "El HTML del overlay no puede estar vacío.");
+                return;
+            }
+            match api_send_json(
+                client,
+                base,
+                reqwest::Method::PUT,
+                &format!("/api/overlays/{name}/source"),
+                json!({"html": html, "css": css, "js": js}),
+            ) {
+                Ok(_) => {
+                    if let Ok(mut guard) = shared.lock() {
+                        guard.overlay_source = OverlaySource {
+                            name: name.clone(),
+                            html,
+                            css,
+                            js,
+                            customized: true,
+                            loaded: true,
+                        };
+                        guard.ops_notice = format!("Overlay {name} personalizado y guardado.");
+                    }
+                }
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudo guardar el overlay: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::ResetOverlaySource { name } => {
+            match api_send_json(
+                client,
+                base,
+                reqwest::Method::DELETE,
+                &format!("/api/overlays/{name}/source"),
+                json!({}),
+            ) {
+                Ok(_) => {
+                    if let Ok(guard) =
+                        api_get(client, base, &format!("/api/overlays/{name}/source"))
+                    {
+                        let source = parse_overlay_source(&name, &guard);
+                        if let Ok(mut state) = shared.lock() {
+                            state.overlay_source = source;
+                            state.ops_notice = format!("Overlay {name} restaurado al diseño base.");
+                        }
+                    }
+                }
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudo restaurar el overlay: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::AlertControl { action } => {
+            if action != "skip" && action != "clear" {
+                return;
+            }
+            match api_send_json(
+                client,
+                base,
+                reqwest::Method::POST,
+                "/api/overlays/alerts/control",
+                json!({"action": action}),
+            ) {
+                Ok(_) => set_ops_notice(
+                    shared,
+                    if action == "skip" {
+                        "Alerta actual omitida."
+                    } else {
+                        "Cola de alertas vaciada."
+                    },
+                ),
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudo controlar las alertas: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::TtsControl { action } => {
+            if !matches!(action.as_str(), "skip" | "clear" | "mute" | "unmute") {
+                return;
+            }
+            match api_send_json(
+                client,
+                base,
+                reqwest::Method::POST,
+                "/api/tts/control",
+                json!({"action": action}),
+            ) {
+                Ok(_) => {
+                    refresh_snapshot(client, base, shared, false, 0);
+                    set_ops_notice(shared, format!("Control TTS aplicado: {action}."));
+                }
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudo controlar TTS: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::PlaySoundboard { id } => {
+            match api_send_json(
+                client,
+                base,
+                reqwest::Method::POST,
+                &format!("/api/soundboard/{id}/play"),
+                json!({}),
+            ) {
+                Ok(_) => set_ops_notice(shared, format!("Soundboard reproducido: {id}.")),
+                Err(error) => set_ops_notice(
+                    shared,
+                    format!(
+                        "No se pudo reproducir el pad: {}",
+                        redact_diagnostic_text(&error)
+                    ),
+                ),
+            }
+        }
+        BackendCommand::CheckUpdates => {
+            let channel = current_channel(shared);
             if let Err(error) = refresh_update_check(client, base, shared, &channel) {
                 if let Ok(mut guard) = shared.lock() {
                     guard.update_check.error = error;
@@ -814,9 +1628,13 @@ fn handle_command(
             }
         }
         BackendCommand::SetUpdateChannel(channel) => {
-            if channel != "canary" && channel != "stable" {
-                return;
-            }
+            let channel = match crate::updater::normalize_channel(&channel) {
+                Ok(channel) => channel,
+                Err(error) => {
+                    set_notice(shared, error);
+                    return;
+                }
+            };
             let result = api_send_json(
                 client,
                 base,
@@ -824,12 +1642,12 @@ fn handle_command(
                 "/api/updates/channel",
                 json!({"channel": channel}),
             );
-            if let Ok(mut guard) = shared.lock() {
-                guard.update_channel = channel.clone();
-            }
             match result {
                 Ok(_) => {
-                    let _ = refresh_update_check(client, base, shared, &channel);
+                    if let Ok(mut guard) = shared.lock() {
+                        guard.update_channel = channel.to_string();
+                    }
+                    let _ = refresh_update_check(client, base, shared, channel);
                 }
                 Err(error) => set_notice(
                     shared,
@@ -838,10 +1656,7 @@ fn handle_command(
             }
         }
         BackendCommand::DownloadUpdate => {
-            let channel = shared
-                .lock()
-                .map(|guard| guard.update_channel.clone())
-                .unwrap_or_else(|_| "canary".to_string());
+            let channel = current_channel(shared);
             let path = format!("/api/updates/install?channel={channel}");
             match api_send_json(client, base, reqwest::Method::POST, &path, json!({})) {
                 Ok(_) => set_notice(shared, "Descarga del instalador iniciada.".to_string()),
@@ -856,6 +1671,129 @@ fn handle_command(
                 }
             }
         }
+        BackendCommand::InstallUpdate => match install_downloaded_update(shared) {
+            Ok(tag) => {
+                let notice = if tag.is_empty() {
+                    "Instalador verificado e iniciado en modo silencioso.".to_string()
+                } else {
+                    format!("Instalador {tag} verificado e iniciado; la shell se reiniciará.")
+                };
+                if let Ok(mut guard) = shared.lock() {
+                    guard.ops_notice = notice.clone();
+                    guard.update_install.status = "installing".to_string();
+                    guard.update_install.message = notice;
+                    guard.restart_requested = true;
+                }
+            }
+            Err(error) => {
+                if let Ok(mut guard) = shared.lock() {
+                    guard.ops_notice = error.clone();
+                    guard.update_install.status = "error".to_string();
+                    guard.update_install.message = error;
+                }
+            }
+        },
+    }
+}
+
+fn install_downloaded_update(shared: &Arc<Mutex<BackendSnapshot>>) -> Result<String, String> {
+    let (path, size, expected, tag) = shared
+        .lock()
+        .map(|guard| {
+            (
+                guard.update_install.file_path.clone(),
+                guard.update_install.size,
+                if !guard.update_check.expected_sha256.is_empty() {
+                    guard.update_check.expected_sha256.clone()
+                } else {
+                    guard.update_install.sha256.clone()
+                },
+                guard.update_install.tag.clone(),
+            )
+        })
+        .map_err(|_| "No se pudo leer el estado de actualización.".to_string())?;
+    if path.trim().is_empty() {
+        return Err("No hay un instalador descargado para ejecutar.".to_string());
+    }
+    if expected.trim().is_empty() {
+        return Err(
+            "El instalador no tiene SHA-256 de referencia; se cancela la instalación.".to_string(),
+        );
+    }
+    let digest =
+        crate::updater::verify_downloaded_package(std::path::Path::new(&path), &expected, size)?;
+    crate::updater::install_verified_package(std::path::Path::new(&path), &digest, size, true)?;
+    let data_dir = app_data_dir();
+    crate::updater::write_restart_notice(&data_dir, &tag)?;
+    Ok(tag)
+}
+
+fn summarize_simulation(result: &Value) -> (Vec<String>, String) {
+    let matched = result
+        .get("matched")
+        .and_then(Value::as_u64)
+        .or_else(|| {
+            result
+                .get("actions")
+                .and_then(Value::as_array)
+                .map(|a| a.len() as u64)
+        })
+        .unwrap_or(0);
+    let mut lines = Vec::new();
+    if let Some(actions) = result.get("actions").and_then(Value::as_array) {
+        for action in actions {
+            let rule = action
+                .get("ruleName")
+                .and_then(Value::as_str)
+                .unwrap_or("regla");
+            let steps = action
+                .get("steps")
+                .and_then(Value::as_array)
+                .map(|steps| {
+                    steps
+                        .iter()
+                        .filter_map(|step| step.get("kind").and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
+            lines.push(format!("{rule}: {steps}"));
+        }
+    }
+    if let Some(conflicts) = result.get("conflicts").and_then(Value::as_array) {
+        for conflict in conflicts {
+            let names = conflict
+                .get("ruleNames")
+                .and_then(Value::as_array)
+                .map(|names| {
+                    names
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
+            lines.push(format!("Conflicto entre reglas: {names}"));
+        }
+    }
+    let summary = if lines.is_empty() {
+        format!("Simulación completada: {matched} acciones.")
+    } else {
+        format!("Simulación: {matched} acciones. {}", lines.join(" · "))
+    };
+    (lines, summary)
+}
+
+fn refresh_media(
+    client: &reqwest::blocking::Client,
+    base: &str,
+    shared: &Arc<Mutex<BackendSnapshot>>,
+) {
+    if let Ok(media) = api_get(client, base, "/api/media") {
+        let items = parse_media(&media);
+        if let Ok(mut guard) = shared.lock() {
+            guard.media = items;
+        }
     }
 }
 
@@ -864,6 +1802,7 @@ fn refresh_snapshot(
     base: &str,
     shared: &Arc<Mutex<BackendSnapshot>>,
     include_rules: bool,
+    tick: u64,
 ) {
     let Ok(status) = api_get(client, base, "/api/multichat/status") else {
         if let Ok(mut guard) = shared.lock() {
@@ -883,11 +1822,15 @@ fn refresh_snapshot(
         .map(parse_history)
         .unwrap_or_else(|| (Vec::new(), Vec::new()));
     let platforms = parse_platforms(&status, &viewers);
+    let obs_status = parse_obs_status(&status);
+    let tts = parse_tts(&status);
     if let Ok(mut guard) = shared.lock() {
         guard.connected = true;
         guard.error.clear();
         guard.platforms = platforms;
         guard.feed = feed;
+        guard.obs = obs_status;
+        guard.tts = tts;
     }
     if include_rules {
         if let Ok(rules) = api_get(client, base, "/api/multichat/rules") {
@@ -896,10 +1839,13 @@ fn refresh_snapshot(
             }
         }
     }
-    if let Ok(media) = api_get(client, base, "/api/media") {
-        let items = parse_media(&media);
-        if let Ok(mut guard) = shared.lock() {
-            guard.media = items;
+    refresh_media(client, base, shared);
+    if tick == 0 || tick % 10 == 1 {
+        if let Ok(soundboard) = api_get(client, base, "/api/soundboard") {
+            let pads = parse_soundboard(&soundboard);
+            if let Ok(mut guard) = shared.lock() {
+                guard.soundboard = pads;
+            }
         }
     }
     refresh_ranking(client, base, shared);
@@ -922,10 +1868,26 @@ fn apply_rules(snapshot: &mut BackendSnapshot, rules: &Value) {
                 .to_string();
             let trigger = item
                 .get("trigger")
-                .and_then(|trigger| trigger.get("type"))
-                .and_then(Value::as_str)
-                .unwrap_or("evento")
-                .to_string();
+                .and_then(|trigger| {
+                    trigger
+                        .get("types")
+                        .and_then(Value::as_array)
+                        .map(|types| {
+                            types
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        })
+                        .filter(|text| !text.is_empty())
+                        .or_else(|| {
+                            trigger
+                                .get("type")
+                                .and_then(Value::as_str)
+                                .map(str::to_string)
+                        })
+                })
+                .unwrap_or_else(|| "evento".to_string());
             let steps = item
                 .get("steps")
                 .and_then(Value::as_array)
@@ -1172,7 +2134,12 @@ fn parse_media(media: &Value) -> Vec<MediaItem> {
             .and_then(Value::as_str)
             .unwrap_or("archivo")
             .to_string();
-        let kind = match entry.get("kind").and_then(Value::as_str).unwrap_or("file") {
+        let raw_kind = entry
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("file")
+            .to_string();
+        let kind = match raw_kind.as_str() {
             "image" => "Imagen",
             "video" => "Video",
             "audio" => "Audio",
@@ -1190,9 +2157,196 @@ fn parse_media(media: &Value) -> Vec<MediaItem> {
         } else {
             format!("{} · {} bytes", content_type, size)
         };
-        items.push(MediaItem { name, kind, meta });
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let url = entry
+            .get("url")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        items.push(MediaItem {
+            id,
+            name,
+            kind,
+            raw_kind,
+            meta,
+            url,
+            content_type,
+            size,
+        });
     }
     items
+}
+
+fn parse_obs_status(status: &Value) -> ObsSnapshot {
+    let Some(obs) = status.get("obs") else {
+        return ObsSnapshot {
+            state: "disconnected".to_string(),
+            ..ObsSnapshot::default()
+        };
+    };
+    let state = obs
+        .get("state")
+        .and_then(Value::as_str)
+        .unwrap_or("disconnected")
+        .to_string();
+    let current_scene = obs
+        .get("currentScene")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let scenes = obs
+        .get("scenes")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let error = obs
+        .get("error")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    ObsSnapshot {
+        state,
+        current_scene,
+        scenes,
+        error,
+    }
+}
+
+fn parse_tts(status: &Value) -> TtsSnapshot {
+    let Some(tts) = status.get("tts") else {
+        return TtsSnapshot::default();
+    };
+    TtsSnapshot {
+        pending: tts
+            .get("pendingCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            .min(u32::MAX as u64) as u32,
+        speaking: tts
+            .get("speakingText")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        muted: tts.get("muted").and_then(Value::as_bool).unwrap_or(false),
+    }
+}
+
+fn parse_soundboard(value: &Value) -> Vec<SoundboardPad> {
+    value
+        .get("pads")
+        .and_then(Value::as_array)
+        .map(|pads| {
+            pads.iter()
+                .map(|pad| SoundboardPad {
+                    id: pad
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    label: pad
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Pad")
+                        .to_string(),
+                    shortcut: pad
+                        .get("shortcut")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                })
+                .filter(|pad| !pad.id.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_scene_list(value: &Value) -> Vec<String> {
+    let array = value
+        .as_array()
+        .or_else(|| value.get("scenes").and_then(Value::as_array));
+    array
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_media_search(value: &Value) -> Vec<MediaSearchResult> {
+    value
+        .get("results")
+        .and_then(Value::as_array)
+        .map(|results| {
+            results
+                .iter()
+                .map(|item| MediaSearchResult {
+                    title: item
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Sin título")
+                        .to_string(),
+                    url: item
+                        .get("url")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    thumb: item
+                        .get("thumb")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    page_url: item
+                        .get("pageUrl")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_overlay_source(name: &str, value: &Value) -> OverlaySource {
+    OverlaySource {
+        name: value
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(name)
+            .to_string(),
+        html: value
+            .get("html")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        css: value
+            .get("css")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        js: value
+            .get("js")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        customized: value
+            .get("customized")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        loaded: true,
+    }
 }
 
 fn refresh_ranking(
@@ -1282,6 +2436,7 @@ fn refresh_update_check(
         notes: text("notes"),
         asset_name: text("assetName"),
         asset_size: value.get("assetSize").and_then(Value::as_u64).unwrap_or(0),
+        expected_sha256: text("expectedSha256"),
         source: text("source"),
         error: text("error"),
     };
@@ -1316,6 +2471,7 @@ fn refresh_update_status(
         percent: value.get("percent").and_then(Value::as_f64).unwrap_or(0.0),
         file_path: text("filePath"),
         size: value.get("size").and_then(Value::as_u64).unwrap_or(0),
+        sha256: text("sha256"),
         checksum_verified: value
             .get("checksumVerified")
             .and_then(Value::as_bool)
@@ -1389,5 +2545,583 @@ mod tests {
         assert_eq!(platforms[0].detail, "AFK");
         assert_eq!(platforms[1].viewers, 0);
         assert_eq!(platforms[1].detail, "token vencido");
+    }
+
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct MockServer {
+        base: String,
+        address: SocketAddr,
+        stop: Arc<AtomicBool>,
+        requests: Arc<Mutex<Vec<(String, String, String)>>>,
+        handle: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl MockServer {
+        fn start(
+            handler: impl Fn(&str, &str, &[u8]) -> (u16, String) + Send + Sync + 'static,
+        ) -> Self {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind mock server");
+            listener
+                .set_nonblocking(true)
+                .expect("nonblocking listener");
+            let address = listener.local_addr().expect("mock address");
+            let stop = Arc::new(AtomicBool::new(false));
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let stop_thread = Arc::clone(&stop);
+            let requests_thread = Arc::clone(&requests);
+            let handle = std::thread::spawn(move || {
+                let handler = std::sync::Arc::new(handler);
+                while !stop_thread.load(Ordering::SeqCst) {
+                    match listener.accept() {
+                        Ok((mut stream, _)) => {
+                            let _ = stream.set_nonblocking(false);
+                            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                            let mut raw = Vec::new();
+                            let mut buffer = [0_u8; 4096];
+                            let header_end = loop {
+                                match stream.read(&mut buffer) {
+                                    Ok(0) => break None,
+                                    Ok(read) => {
+                                        raw.extend_from_slice(&buffer[..read]);
+                                        if let Some(pos) =
+                                            raw.windows(4).position(|window| window == b"\r\n\r\n")
+                                        {
+                                            break Some(pos + 4);
+                                        }
+                                    }
+                                    Err(_) => break None,
+                                }
+                            };
+                            let Some(header_end) = header_end else {
+                                continue;
+                            };
+                            let headers = String::from_utf8_lossy(&raw[..header_end]).to_string();
+                            let mut lines = headers.lines();
+                            let request_line = lines.next().unwrap_or_default();
+                            let mut parts = request_line.split_whitespace();
+                            let method = parts.next().unwrap_or_default().to_string();
+                            let path = parts.next().unwrap_or_default().to_string();
+                            let mut content_length = 0_usize;
+                            for line in lines {
+                                if let Some((key, value)) = line.split_once(':') {
+                                    if key.eq_ignore_ascii_case("content-length") {
+                                        content_length = value.trim().parse().unwrap_or_default();
+                                    }
+                                }
+                            }
+                            while raw.len() < header_end + content_length {
+                                match stream.read(&mut buffer) {
+                                    Ok(0) => break,
+                                    Ok(read) => raw.extend_from_slice(&buffer[..read]),
+                                    Err(_) => break,
+                                }
+                            }
+                            let body = raw
+                                [header_end..(header_end + content_length).min(raw.len())]
+                                .to_vec();
+                            if let Ok(mut log) = requests_thread.lock() {
+                                log.push((
+                                    method.clone(),
+                                    path.clone(),
+                                    String::from_utf8_lossy(&body).to_string(),
+                                ));
+                            }
+                            let (status, response_body) = handler(&method, &path, body.as_slice());
+                            let reason = match status {
+                                200 => "OK",
+                                201 => "Created",
+                                204 => "No Content",
+                                400 => "Bad Request",
+                                404 => "Not Found",
+                                409 => "Conflict",
+                                _ => "Status",
+                            };
+                            let response = format!(
+                                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                response_body.len(),
+                                response_body
+                            );
+                            let _ = stream.write_all(response.as_bytes());
+                            let _ = stream.flush();
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(_) => break,
+                    }
+                }
+            });
+            Self {
+                base: format!("http://{address}"),
+                address,
+                stop,
+                requests,
+                handle: Some(handle),
+            }
+        }
+
+        fn saw(&self, method: &str, path_prefix: &str) -> bool {
+            self.requests
+                .lock()
+                .map(|log| {
+                    log.iter()
+                        .any(|(m, p, _)| m == method && p.starts_with(path_prefix))
+                })
+                .unwrap_or(false)
+        }
+
+        fn last_body(&self, method: &str, path_prefix: &str) -> Option<String> {
+            self.requests.lock().ok().and_then(|log| {
+                log.iter()
+                    .rev()
+                    .find(|(m, p, _)| m == method && p.starts_with(path_prefix))
+                    .map(|(_, _, body)| body.clone())
+            })
+        }
+    }
+
+    impl Drop for MockServer {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            let _ = TcpStream::connect(self.address);
+            if let Some(handle) = self.handle.take() {
+                let _ = handle.join();
+            }
+        }
+    }
+
+    fn status_fixture() -> String {
+        json!({
+            "tiktok": {"platform": "tiktok", "state": "connected", "account": {"displayName": "AFK"}},
+            "twitch": {"platform": "twitch", "state": "disconnected"},
+            "kick": {"platform": "kick", "state": "disconnected"},
+            "youtube": {"platform": "youtube", "state": "disconnected"},
+            "obs": {"state": "connected", "currentScene": "Inicio", "scenes": ["Inicio", "Charlando"]},
+            "tts": {"pendingCount": 2, "speakingText": "Hola", "muted": false}
+        })
+        .to_string()
+    }
+
+    fn base_routes(method: &str, path: &str, body: &[u8]) -> Option<(u16, String)> {
+        let path_only = path.split('?').next().unwrap_or(path);
+        match (method, path_only) {
+            ("GET", "/api/multichat/status") => Some((200, status_fixture())),
+            ("GET", "/api/multichat/history") => Some((200, json!({"events": []}).to_string())),
+            ("GET", "/api/sessions") => Some((200, json!({"sessions": []}).to_string())),
+            ("GET", "/api/media") => Some((
+                200,
+                json!({"media": [{
+                    "id": "m1", "name": "brillo.webm", "kind": "video",
+                    "contentType": "video/webm", "size": 2048, "url": "/media/brillo.webm"
+                }]})
+                .to_string(),
+            )),
+            ("GET", "/api/soundboard") => Some((
+                200,
+                json!({"pads": [{"id": "pad1", "label": "Aplausos", "shortcut": "Ctrl+Shift+1"}]})
+                    .to_string(),
+            )),
+            ("GET", "/api/multichat/obs/scenes") => {
+                Some((200, json!(["Inicio", "Charlando"]).to_string()))
+            }
+            ("POST", "/api/multichat/obs/scenes") => Some((200, json!({"ok": true}).to_string())),
+            ("GET", "/api/multichat/rules") => Some((
+                200,
+                json!({"revision": 7, "rules": [{
+                    "id": "r1", "name": "Regalo", "enabled": true,
+                    "trigger": {"types": ["gift", "bits"]},
+                    "steps": [{"kind": "alert"}, {"kind": "points"}]
+                }]})
+                .to_string(),
+            )),
+            ("POST", "/api/multichat/tiktok") => Some((200, json!({"ok": true}).to_string())),
+            ("DELETE", "/api/multichat/tiktok") => Some((200, json!({"ok": true}).to_string())),
+            ("POST", "/api/multichat/simulate") => Some((
+                200,
+                json!({
+                    "matched": 1,
+                    "actions": [{"ruleName": "Regalo", "steps": [{"kind": "alert"}]}],
+                    "conflicts": []
+                })
+                .to_string(),
+            )),
+            ("POST", "/api/media") => {
+                let upload = String::from_utf8_lossy(body);
+                let created = json!({
+                    "id": "m2", "name": "clip.png", "kind": "image",
+                    "contentType": "image/png", "size": upload.len(), "url": "/media/clip.png"
+                });
+                Some((201, created.to_string()))
+            }
+            ("PATCH", "/api/media/m1") => Some((
+                200,
+                json!({"id": "m1", "name": "nuevo.webm", "kind": "video",
+                    "contentType": "video/webm", "size": 2048, "url": "/media/nuevo.webm"})
+                .to_string(),
+            )),
+            ("DELETE", "/api/media/m1") => Some((200, json!({"ok": true}).to_string())),
+            ("GET", "/media/brillo.webm") => Some((200, "PNGDATA".to_string())),
+            ("GET", "/api/media/search") => Some((
+                200,
+                json!({"results": [{"title": "Brillo", "url": "https://example.com/a.mp4",
+                    "thumb": "https://example.com/t.jpg", "pageUrl": "https://example.com/a"}],
+                    "page": 1, "hasMore": false})
+                .to_string(),
+            )),
+            ("POST", "/api/media/import") => Some((
+                201,
+                json!({"id": "m3", "name": "importado.mp3", "kind": "audio",
+                    "contentType": "audio/mpeg", "size": 10, "url": "/media/importado.mp3"})
+                .to_string(),
+            )),
+            ("POST", "/api/media/reveal") => Some((200, json!({"ok": true}).to_string())),
+            ("POST", "/api/media/m1/reveal") => Some((200, json!({"ok": true}).to_string())),
+            ("GET", "/api/overlays/chat/source") => Some((
+                200,
+                json!({"name": "chat", "html": "<div>chat</div>", "css": "body{}", "js": "",
+                    "customized": false})
+                .to_string(),
+            )),
+            ("PUT", "/api/overlays/chat/source") => {
+                let _ = body;
+                Some((
+                    200,
+                    json!({"ok": true, "name": "chat", "customized": true}).to_string(),
+                ))
+            }
+            ("DELETE", "/api/overlays/chat/source") => Some((
+                200,
+                json!({"ok": true, "name": "chat", "customized": false}).to_string(),
+            )),
+            ("POST", "/api/overlays/alerts/control") => {
+                Some((200, json!({"ok": true, "action": "skip"}).to_string()))
+            }
+            ("POST", "/api/tts/control") => Some((
+                200,
+                json!({"ok": true, "state": {"pendingCount": 0}}).to_string(),
+            )),
+            ("POST", "/api/soundboard/pad1/play") => Some((
+                200,
+                json!({"ok": true, "url": "/media/pad1.mp3", "volume": 80}).to_string(),
+            )),
+            ("PUT", "/api/updates/channel") => Some((200, json!({"ok": true}).to_string())),
+            ("GET", "/api/updates/check") => Some((
+                200,
+                json!({
+                    "available": true, "channel": "stable", "currentVersion": "0.1.0",
+                    "latestTag": "stable-20261230-test-1200", "latestTitle": "Estable",
+                    "notes": "Mejoras", "assetName": "AFK.exe", "assetSize": 190738203,
+                    "expectedSha256": "a".repeat(64), "source": "github", "error": ""
+                })
+                .to_string(),
+            )),
+            ("GET", "/api/updates/status") => Some((
+                200,
+                json!({
+                    "status": "downloaded", "tag": "stable-20261230-test-1200",
+                    "assetName": "AFK.exe", "percent": 100.0,
+                    "filePath": "C:/tmp/afk-missing-setup.exe", "size": 190738203,
+                    "sha256": "b".repeat(64), "checksumVerified": true, "message": "Listo"
+                })
+                .to_string(),
+            )),
+            ("POST", "/api/updates/install") => Some((
+                200,
+                json!({"ok": true, "status": "downloading"}).to_string(),
+            )),
+            ("PUT", "/api/multichat/rules") => {
+                let request: Value = serde_json::from_slice(body).unwrap_or_default();
+                let revision = request.get("revision").and_then(Value::as_u64).unwrap_or(0) + 1;
+                let mut rules = request.get("rules").cloned().unwrap_or_else(|| json!([]));
+                if let Some(array) = rules.as_array_mut() {
+                    for rule in array {
+                        rule["enabled"] = rule.get("enabled").cloned().unwrap_or(json!(true));
+                    }
+                }
+                Some((
+                    200,
+                    json!({"revision": revision, "rules": rules}).to_string(),
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn parses_unified_rule_types_and_media_obs_tts_soundboard() {
+        let rules = json!({"revision": 3, "rules": [{
+            "id": "r1", "name": "Eventos", "enabled": true,
+            "trigger": {"types": ["gift", "bits"]},
+            "steps": [{"kind": "alert"}, {"kind": "speak"}]
+        }]});
+        let mut snapshot = BackendSnapshot::default();
+        apply_rules(&mut snapshot, &rules);
+        assert_eq!(snapshot.rules[0].trigger, "gift, bits");
+        assert_eq!(snapshot.rules[0].action, "alert, speak");
+
+        let media = json!({"media": [{
+            "id": "m1", "name": "voz.mp3", "kind": "audio",
+            "contentType": "audio/mpeg", "size": 99, "url": "/media/voz.mp3"
+        }]});
+        let items = parse_media(&media);
+        assert_eq!(items[0].id, "m1");
+        assert_eq!(items[0].raw_kind, "audio");
+        assert_eq!(items[0].url, "/media/voz.mp3");
+        assert_eq!(items[0].content_type, "audio/mpeg");
+        assert_eq!(items[0].size, 99);
+
+        let status = json!({
+            "obs": {"state": "connected", "currentScene": "Inicio",
+                "scenes": ["Inicio", "Juego"], "error": ""},
+            "tts": {"pendingCount": 3, "speakingText": "Hola", "muted": true}
+        });
+        let obs = parse_obs_status(&status);
+        assert_eq!(obs.state, "connected");
+        assert_eq!(obs.current_scene, "Inicio");
+        assert_eq!(obs.scenes, vec!["Inicio".to_string(), "Juego".to_string()]);
+        let tts = parse_tts(&status);
+        assert_eq!(tts.pending, 3);
+        assert_eq!(tts.speaking, "Hola");
+        assert!(tts.muted);
+
+        let pads = parse_soundboard(&json!({"pads": [
+            {"id": "p1", "label": "Aplausos", "shortcut": "Ctrl+Shift+1"}
+        ]}));
+        assert_eq!(pads.len(), 1);
+        assert_eq!(pads[0].shortcut, "Ctrl+Shift+1");
+        assert_eq!(
+            parse_scene_list(&json!(["A", "B"])),
+            vec!["A".to_string(), "B".to_string()]
+        );
+    }
+
+    #[test]
+    fn mock_commands_drive_connections_rules_and_simulation() {
+        let server = MockServer::start(|method, path, body| {
+            base_routes(method, path, body).unwrap_or((404, json!({"error": "no"}).to_string()))
+        });
+        let client = build_client();
+        let shared = Arc::new(Mutex::new(BackendSnapshot::default()));
+
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::Connect {
+                platform: "tiktok".to_string(),
+                value: "afk".to_string(),
+            },
+        );
+        let body = server
+            .last_body("POST", "/api/multichat/tiktok")
+            .expect("connect body");
+        assert!(body.contains("afk"));
+        assert!(shared.lock().unwrap().connected);
+        assert_eq!(shared.lock().unwrap().obs.current_scene, "Inicio");
+
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::Disconnect {
+                platform: "tiktok".to_string(),
+            },
+        );
+        assert!(server.saw("DELETE", "/api/multichat/tiktok"));
+
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::SaveRule {
+                raw: json!({
+                    "id": "r2", "name": "Nueva", "enabled": true,
+                    "trigger": {"types": ["chat"]},
+                    "steps": [{"kind": "speak"}]
+                }),
+            },
+        );
+        let put_body = server
+            .last_body("PUT", "/api/multichat/rules")
+            .expect("rules put");
+        assert!(put_body.contains("r2"));
+        assert_eq!(shared.lock().unwrap().rules.len(), 1);
+        assert_eq!(shared.lock().unwrap().rules_revision, 1);
+
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::Simulate {
+                request: json!({"platform": "tiktok", "type": "gift"}),
+            },
+        );
+        assert!(server.saw("POST", "/api/multichat/simulate"));
+        let snapshot = shared.lock().unwrap();
+        assert_eq!(snapshot.simulate_actions.len(), 1);
+        assert!(snapshot.ops_notice.contains("1 acciones"));
+    }
+
+    #[test]
+    fn mock_commands_cover_media_overlays_controls_and_updates() {
+        let server = MockServer::start(|method, path, body| {
+            base_routes(method, path, body).unwrap_or((404, json!({"error": "no"}).to_string()))
+        });
+        let client = build_client();
+        let shared = Arc::new(Mutex::new(BackendSnapshot::default()));
+
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::UploadMedia {
+                name: "clip.png".to_string(),
+                content_type: "image/png".to_string(),
+                bytes: b"hello".to_vec(),
+            },
+        );
+        assert!(server.saw("POST", "/api/media"));
+        assert_eq!(shared.lock().unwrap().media[0].name, "brillo.webm");
+
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::PreviewMedia {
+                id: "m1".to_string(),
+                url: "/media/brillo.webm".to_string(),
+            },
+        );
+        let snapshot = shared.lock().unwrap();
+        assert_eq!(
+            snapshot.media_preview.as_ref().map(|p| p.bytes.clone()),
+            Some(b"PNGDATA".to_vec())
+        );
+        drop(snapshot);
+
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::SearchMedia {
+                query: "brillo".to_string(),
+                media_type: "video".to_string(),
+            },
+        );
+        assert_eq!(shared.lock().unwrap().media_search.len(), 1);
+
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::RenameMedia {
+                id: "m1".to_string(),
+                name: "nuevo.webm".to_string(),
+            },
+        );
+        assert!(server.saw("PATCH", "/api/media/m1"));
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::DeleteMedia {
+                id: "m1".to_string(),
+            },
+        );
+        assert!(server.saw("DELETE", "/api/media/m1"));
+
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::LoadOverlaySource {
+                name: "chat".to_string(),
+            },
+        );
+        assert_eq!(
+            shared.lock().unwrap().overlay_source.html,
+            "<div>chat</div>"
+        );
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::SaveOverlaySource {
+                name: "chat".to_string(),
+                html: "<b>nuevo</b>".to_string(),
+                css: "b{}".to_string(),
+                js: String::new(),
+            },
+        );
+        assert!(shared.lock().unwrap().overlay_source.customized);
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::ResetOverlaySource {
+                name: "chat".to_string(),
+            },
+        );
+        assert!(server.saw("DELETE", "/api/overlays/chat/source"));
+
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::AlertControl {
+                action: "skip".to_string(),
+            },
+        );
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::TtsControl {
+                action: "clear".to_string(),
+            },
+        );
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::PlaySoundboard {
+                id: "pad1".to_string(),
+            },
+        );
+        assert!(server.saw("POST", "/api/overlays/alerts/control"));
+        assert!(server.saw("POST", "/api/tts/control"));
+        assert!(server.saw("POST", "/api/soundboard/pad1/play"));
+
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::SetUpdateChannel("estable".to_string()),
+        );
+        let channel_body = server
+            .last_body("PUT", "/api/updates/channel")
+            .expect("channel body");
+        assert!(channel_body.contains("\"stable\""));
+        assert_eq!(shared.lock().unwrap().update_channel, "stable");
+        assert_eq!(
+            shared.lock().unwrap().update_check.expected_sha256,
+            "a".repeat(64)
+        );
+        refresh_update_status(&client, &server.base, &shared).expect("update status");
+        assert_eq!(shared.lock().unwrap().update_install.sha256, "b".repeat(64));
+
+        handle_command(
+            &client,
+            &server.base,
+            &shared,
+            BackendCommand::InstallUpdate,
+        );
+        let snapshot = shared.lock().unwrap();
+        assert_eq!(snapshot.update_install.status, "error");
+        assert!(!snapshot.update_install.message.is_empty());
+        assert!(!snapshot.restart_requested);
     }
 }

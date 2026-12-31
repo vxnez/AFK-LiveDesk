@@ -10,7 +10,7 @@
   app=1 is the desktop app's hidden player (internal): no visible UI. It takes its username and sound
   settings from the app's dashboard (localStorage), and controls it on the "afklivedesk-player" channel.
 -->
-<html>
+<html lang="es-MX">
   <head>
     <meta charset="utf-8" />
     <title>AFK Live Desk · actions</title>
@@ -98,6 +98,10 @@
         color: #f8fafc;
         font-size: 20px;
         cursor: pointer;
+      }
+      #unlock:focus-visible {
+        outline: 2px solid #f8fafc;
+        outline-offset: 2px;
       }
       #debug {
         position: fixed;
@@ -323,8 +327,8 @@
 
       function updateDebug() {
         if (debugLine.hidden) return;
-        const state = current ? " · playing" : "";
-        debugLine.textContent = `${connection} · queued ${queue.length}${state} · last error: ${lastError || "none"}`;
+        const state = current ? " · reproduciendo" : "";
+        debugLine.textContent = `${connection} · en cola ${queue.length}${state} · último error: ${lastError || "ninguno"}`;
       }
 
       // Last known native queue state. Filled only in the desktop app, where audio
@@ -378,7 +382,7 @@
         unlockOffered = true;
         const button = document.createElement("button");
         button.id = "unlock";
-        button.textContent = "Click to enable sound";
+        button.textContent = "Haz clic para activar el sonido";
         button.addEventListener("click", () => button.remove());
         document.body.append(button);
       }
