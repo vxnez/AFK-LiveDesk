@@ -20,6 +20,7 @@ import {
   nextVersion,
   planPrune,
   readVersions,
+  releaseVersion,
   VERSION_FILES,
   writeVersion,
 } from "../../../../scripts/release-version.ts";
@@ -62,6 +63,13 @@ describe("release version", () => {
     expect(nextVersion("2.1.1", "patch", ["canary-20270102-2-1-9-abc-1200", "v9.0.0"])).toBe("2.1.10");
     expect(() => nextVersion("2.1.1", "2.1.1")).toThrow();
     expect(() => nextVersion("2.1.1", "nope")).toThrow();
+  });
+
+  it("keeps a prepared version only when asked for and never released", () => {
+    const released = ["canary-20270102-2-1-1-abc-1200"];
+    expect(releaseVersion("3.0.0", "3.0.0", released)).toBe("3.0.0");
+    expect(releaseVersion("3.0.0", "patch", released)).toBe("3.0.1");
+    expect(() => releaseVersion("2.1.1", "2.1.1", released)).toThrow();
   });
 
   it("writes the same version to every manifest and leaves dependencies alone", () => {

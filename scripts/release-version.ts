@@ -75,6 +75,18 @@ export const nextVersion = (current: string, bump = "patch", tags: ReadonlyArray
   return next;
 };
 
+/**
+ * Version a release run publishes. An explicit version equal to the current one is kept when it was
+ * prepared with `version:bump` and is newer than every release.
+ */
+export const releaseVersion = (current: string, bump = "patch", tags: ReadonlyArray<string> = []): string => {
+  if (bump === current) {
+    const previous = highest(releasedVersions(tags));
+    if (previous === undefined || compareVersions(current, previous) > 0) return current;
+  }
+  return nextVersion(current, bump, tags);
+};
+
 type Slot = { readonly file: string; readonly label: string; readonly pattern: RegExp };
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");

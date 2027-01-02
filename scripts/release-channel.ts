@@ -31,9 +31,9 @@ import {
   currentVersion,
   describePrune,
   findInstallers,
-  nextVersion,
   planPrune,
   readVersions,
+  releaseVersion,
   VERSION_FILES,
   writeVersion,
 } from "./release-version.ts";
@@ -129,13 +129,21 @@ async function pushToRemotes(branch: string, tags = false): Promise<void> {
     console.log(`Pushing ${branch} to ${remote}...`);
     const args = ["push", remote, branch];
     if (tags) args.push("--tags");
-    try {
-      await runGitVisible(...args);
-    } catch (e) {
-      console.warn(`Push to ${remote} failed: ${e instanceof Error ? e.message : e}`);
-      console.warn(`(If the remote doesn't exist yet, run: git push -u ${remote} ${branch})`);
-    }
+    // A failed push stops the run before anything is built or published.
+    await runGitVisible(...args);
   }
+}
+
+/** Stops before the bump when GitHub's `main` has commits the local one lacks, so its push would fail. */
+async function assertMainUpToDate(): Promise<void> {
+  const remote = (await runGit("ls-remote", REMOTE_GITHUB, `refs/heads/${BRANCH_MAIN}`)).split(/\s/)[0];
+  if (!remote) return;
+  await runGit("merge-base", "--is-ancestor", remote, BRANCH_MAIN).catch(() => {
+    throw new Error(
+      `${REMOTE_GITHUB}/${BRANCH_MAIN} (${remote.slice(0, 7)}) has commits missing from local ${BRANCH_MAIN}. ` +
+        "Integrate them before promoting.",
+    );
+  });
 }
 
 /** Lowercases and collapses text into the contract's update-slug alphabet. */
@@ -194,7 +202,7 @@ async function knownTags(): Promise<string[]> {
 async function plannedBump(bump: string): Promise<{ from: string; to: string }> {
   readVersions(REPO_ROOT);
   const from = currentVersion(REPO_ROOT);
-  return { from, to: nextVersion(from, bump, await knownTags()) };
+  return { from, to: releaseVersion(from, bump, await knownTags()) };
 }
 
 /** Bumps the version in every manifest and commits only those files on canary. */
@@ -202,6 +210,10 @@ async function commitBump(bump: string): Promise<string> {
   const { from, to } = await plannedBump(bump);
   const dirty = await runGit("status", "--porcelain", "--", ...VERSION_FILES);
   if (dirty) throw new Error(`Commit or stash the changes in these version files first:\n${dirty}`);
+  if (from === to) {
+    console.log(`Version ${to} is already set and unreleased; keeping it.`);
+    return to;
+  }
   console.log(`Bumping version ${from} -> ${to}...`);
   writeVersion(to, REPO_ROOT);
   try {
@@ -402,6 +414,7 @@ async function promoteStable(
   if (await hasUncommittedChanges()) {
     throw new Error("canary has uncommitted changes. Commit or stash them first.");
   }
+  await assertMainUpToDate();
 
   await runValidation();
 
