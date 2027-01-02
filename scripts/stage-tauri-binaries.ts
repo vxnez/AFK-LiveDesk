@@ -68,4 +68,7 @@ for (const { from, to } of artifacts) {
   console.log(`staged ${to} (${(size / 1024 / 1024).toFixed(1)} MiB)`);
 }
 
+// Replace the full ffmpeg from the vendor assets with the bundled copy-only build.
+if (platform.exe) await run([process.execPath, "scripts/stage-copy-ffmpeg.ts"]);
+
 console.log(`\nReady: bun run tauri:build`);

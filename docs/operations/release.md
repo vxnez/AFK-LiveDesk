@@ -101,6 +101,8 @@ la publicación queda en manos de GitHub Actions.
   coincidan y que la versión sea nueva.
 - La ejecución manual acepta `channel` y `publish_release`. Sube antes la versión con `bun run version:bump`.
 - Los archivos de Piper se restauran desde el release `vendor-assets`.
+- El ffmpeg ligero viene de Git LFS (`apps/tauri-desktop/src-tauri/resources/ffmpeg.exe`). `bun run tauri:sidecars`
+  lo copia sobre `packages/server/vendor/ffmpeg.exe`.
 
 `.github/workflows/ci.yml` revisa los pull requests y las subidas a `main`.
 

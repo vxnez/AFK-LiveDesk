@@ -94,7 +94,8 @@ Copia los valores exactos de **Relés RTMP locales**. Las claves reales de TikTo
   desde TikTok LIVE Studio.
 - Si TikTok no concede la señal vertical, el directo continúa solo en horizontal.
 
-**ffmpeg.** La aplicación busca primero el ejecutable incluido, luego `AFKLIVEDESK_FFMPEG_PATH`, el `PATH` y
+**ffmpeg.** El instalador incluye una versión ligera de ffmpeg que solo reenvía el video (FLV por RTMP y RTMPS)
+sin recodificarlo. La aplicación busca primero el ejecutable incluido, luego `AFKLIVEDESK_FFMPEG_PATH`, el `PATH` y
 ubicaciones habituales. Si no encuentra uno válido, asigna a esa variable la ruta completa de `ffmpeg.exe` y
 reinicia la aplicación.
 
