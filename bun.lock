@@ -14,7 +14,7 @@
     },
     "apps/tauri-desktop": {
       "name": "@afklivedesk/tauri-desktop",
-      "version": "2.1.1",
+      "version": "3.0.0",
       "devDependencies": {
         "@tauri-apps/cli": "^2.0.0",
       },
@@ -24,7 +24,7 @@
     },
     "packages/client": {
       "name": "@afklivedesk/client",
-      "version": "2.1.1",
+      "version": "3.0.0",
       "dependencies": {
         "@afklivedesk/contracts": "workspace:*",
       },
@@ -34,7 +34,7 @@
     },
     "packages/contracts": {
       "name": "@afklivedesk/contracts",
-      "version": "2.1.1",
+      "version": "3.0.0",
       "devDependencies": {
         "@effect/vitest": "catalog:",
         "effect": "catalog:",
@@ -45,7 +45,7 @@
     },
     "packages/core": {
       "name": "@afklivedesk/core",
-      "version": "2.1.1",
+      "version": "3.0.0",
       "dependencies": {
         "@afklivedesk/contracts": "workspace:*",
       },
@@ -60,7 +60,7 @@
     },
     "packages/server": {
       "name": "afklivedesk",
-      "version": "2.1.1",
+      "version": "3.0.0",
       "bin": {
         "afklivedesk": "./dist/bin.mjs",
       },
