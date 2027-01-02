@@ -1,6 +1,6 @@
 {
   "name": "@afklivedesk/contracts",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "description": "Event and wire-protocol schemas shared by afklivedesk packages",
   "license": "MIT",
