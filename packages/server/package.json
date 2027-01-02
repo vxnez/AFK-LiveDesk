@@ -84,10 +84,10 @@
     "@effect/platform-node": "^4.0.2"
   },
   "devDependencies": {
-    "@effect/vitest": "catalog:",
     "@afklivedesk/client": "workspace:*",
     "@afklivedesk/contracts": "workspace:*",
     "@afklivedesk/core": "workspace:*",
+    "@effect/vitest": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:"

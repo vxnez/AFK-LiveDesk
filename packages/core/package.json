@@ -1,6 +1,6 @@
 {
   "name": "@afklivedesk/core",
-  "version": "0.3.0",
+  "version": "2.1.1",
   "private": true,
   "description": "Connect to TikTok LIVE and receive typed events. No signing service required.",
   "license": "MIT",

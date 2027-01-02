@@ -24,7 +24,7 @@
     },
     "packages/client": {
       "name": "@afklivedesk/client",
-      "version": "0.3.0",
+      "version": "2.1.1",
       "dependencies": {
         "@afklivedesk/contracts": "workspace:*",
       },
@@ -34,7 +34,7 @@
     },
     "packages/contracts": {
       "name": "@afklivedesk/contracts",
-      "version": "0.3.0",
+      "version": "2.1.1",
       "devDependencies": {
         "@effect/vitest": "catalog:",
         "effect": "catalog:",
@@ -45,7 +45,7 @@
     },
     "packages/core": {
       "name": "@afklivedesk/core",
-      "version": "0.3.0",
+      "version": "2.1.1",
       "dependencies": {
         "@afklivedesk/contracts": "workspace:*",
       },

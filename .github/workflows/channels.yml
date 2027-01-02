@@ -136,6 +136,10 @@ jobs:
           }
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
+      # Cada publicación necesita una versión nueva y la misma en todos los manifiestos.
+      - name: Check release version
+        run: bun scripts/release-version.ts check "${{ steps.release_tag.outputs.tag }}"
+
       # El vendor de TTS (piper.exe + espeak-ng-data + voz es_MX-claude-high, ~97 MB) no
       # vive en Git; se restaura desde la pre-release de activos `vendor-assets` para que
       # el instalador salga con TTS completo, igual que en las builds locales.
@@ -223,6 +227,10 @@ jobs:
             $tag = "canary-$date-$slug-$time"
           }
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      # Cada publicación necesita una versión nueva y la misma en todos los manifiestos.
+      - name: Check release version
+        run: bun scripts/release-version.ts check "${{ steps.release_tag.outputs.tag }}"
 
       # El vendor de TTS (piper.exe + espeak-ng-data + voz es_MX-claude-high, ~97 MB) no
       # vive en Git; se restaura desde la pre-release de activos `vendor-assets` para que

@@ -1,6 +1,6 @@
 {
   "name": "@afklivedesk/client",
-  "version": "0.3.0",
+  "version": "2.1.1",
   "private": true,
   "description": "Typed browser/Node client for afklivedesk servers. Zero runtime dependencies.",
   "license": "MIT",

@@ -8,20 +8,35 @@
  *
  * Release tags follow `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` in local time.
  * The default update slug is `<package-version>-<short-commit>` (for example
- * `1-2-0-c315985`); pass `--slug <slug>` to override it with a lowercase slug.
+ * `1-2-0-c315985`); pass `--slug <slug>` to replace the commit part with a lowercase slug.
+ *
+ * Every run that publishes installers (`--release`, or `--tag`, which starts the CI release)
+ * bumps the project version in all manifests and commits it on canary first.
  *
  * Usage:
  *   bun scripts/release-channel.ts sync:canary
  *   bun scripts/release-channel.ts sync:canary --release
  *   bun scripts/release-channel.ts promote:stable [--tag] [--message "release notes"]
  *   bun scripts/release-channel.ts promote:stable --tag --release
+ *   bun scripts/release-channel.ts sync:canary --release --bump minor --dry-run
  */
 
 import { parseArgs } from "node:util";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import {
+  applyPrune,
+  currentVersion,
+  describePrune,
+  findInstallers,
+  nextVersion,
+  planPrune,
+  readVersions,
+  VERSION_FILES,
+  writeVersion,
+} from "./release-version.ts";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 const REMOTE_GITHUB = "origin";
@@ -30,11 +45,6 @@ const BRANCH_CANARY = "canary";
 const BRANCH_MAIN = "main";
 const BUN_PATH = process.execPath;
 
-/** Directories where `tauri build` may write the bundled Windows installers (workspace root shares `target/`). */
-const BUNDLE_DIRS = [
-  join(REPO_ROOT, "apps", "tauri-desktop", "src-tauri", "target", "release", "bundle"),
-  join(REPO_ROOT, "target", "release", "bundle"),
-];
 /** GitHub repo (owner/name) used for `gh release create --repo`. */
 const GITHUB_REPO = "vxnez/AFK-LiveDesk";
 const UPDATE_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -128,12 +138,6 @@ async function pushToRemotes(branch: string, tags = false): Promise<void> {
   }
 }
 
-function getPackageVersion(): string {
-  const pkgPath = join(REPO_ROOT, "package.json");
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf-8"));
-  return pkg.version ?? "0.0.0";
-}
-
 /** Lowercases and collapses text into the contract's update-slug alphabet. */
 export function slugifyUpdate(value: string): string {
   const slug = value
@@ -154,11 +158,7 @@ export function tagTimestamp(date = new Date()): { date: string; time: string } 
   };
 }
 
-export function contractTag(
-  channel: "canary" | "stable",
-  slug: string,
-  date = new Date(),
-): string {
+export function contractTag(channel: "canary" | "stable", slug: string, date = new Date()): string {
   const normalized = slugifyUpdate(slug);
   if (!UPDATE_SLUG_RE.test(normalized)) {
     throw new Error(`update slug must match ${UPDATE_SLUG_RE.source}: ${slug}`);
@@ -167,10 +167,50 @@ export function contractTag(
   return `${channel}-${stamp.date}-${normalized}-${stamp.time}`;
 }
 
+/** `<version>-<commit>`, or `<version>-<custom slug>` so every tag records its version. */
+export function updateSlug(version: string, commit: string, override?: string): string {
+  const prefix = slugifyUpdate(version);
+  if (override === undefined) return slugifyUpdate(`${prefix}-${commit}`);
+  const custom = slugifyUpdate(override);
+  return custom === prefix || custom.startsWith(`${prefix}-`) ? custom : `${prefix}-${custom}`;
+}
+
 async function resolveUpdateSlug(override?: string): Promise<string> {
-  if (override !== undefined) return slugifyUpdate(override);
   const commit = await runGit("rev-parse", "--short", "HEAD").catch(() => "unknown");
-  return slugifyUpdate(`${getPackageVersion()}-${commit}`);
+  return updateSlug(currentVersion(REPO_ROOT), commit, override);
+}
+
+/** Local tags plus those on GitHub, so a version released elsewhere is never reused. */
+async function knownTags(): Promise<string[]> {
+  const local = (await runGit("tag", "--list")).split(/\r?\n/);
+  const remote = await runGit("ls-remote", "--tags", "--refs", REMOTE_GITHUB).catch(() => {
+    console.warn(`Could not list tags on ${REMOTE_GITHUB}; using local tags only.`);
+    return "";
+  });
+  const names = remote.split(/\r?\n/).map((line) => line.split("refs/tags/")[1] ?? "");
+  return [...local, ...names].filter(Boolean);
+}
+
+async function plannedBump(bump: string): Promise<{ from: string; to: string }> {
+  readVersions(REPO_ROOT);
+  const from = currentVersion(REPO_ROOT);
+  return { from, to: nextVersion(from, bump, await knownTags()) };
+}
+
+/** Bumps the version in every manifest and commits only those files on canary. */
+async function commitBump(bump: string): Promise<string> {
+  const { from, to } = await plannedBump(bump);
+  const dirty = await runGit("status", "--porcelain", "--", ...VERSION_FILES);
+  if (dirty) throw new Error(`Commit or stash the changes in these version files first:\n${dirty}`);
+  console.log(`Bumping version ${from} -> ${to}...`);
+  writeVersion(to, REPO_ROOT);
+  try {
+    await runGit("commit", "-m", `chore(release): bump version to ${to}`, "--", ...VERSION_FILES);
+  } catch (error) {
+    await runGit("checkout", "HEAD", "--", ...VERSION_FILES);
+    throw error;
+  }
+  return to;
 }
 
 /**
@@ -201,26 +241,6 @@ function ghStatus(): GhStatus {
   return { ok: true, reason: null };
 }
 
-/** Locate the built NSIS setup exe and MSI installer under the Tauri bundle dirs. */
-function findInstallers(): string[] {
-  const found: string[] = [];
-  for (const bundleDir of BUNDLE_DIRS) {
-    const nsisDir = join(bundleDir, "nsis");
-    const msiDir = join(bundleDir, "msi");
-    if (existsSync(nsisDir)) {
-      for (const file of readdirSync(nsisDir)) {
-        if (file.endsWith("-setup.exe")) found.push(join(nsisDir, file));
-      }
-    }
-    if (existsSync(msiDir)) {
-      for (const file of readdirSync(msiDir)) {
-        if (file.endsWith(".msi")) found.push(join(msiDir, file));
-      }
-    }
-  }
-  return found;
-}
-
 /**
  * Generate a SHA-256 manifest in an isolated temporary directory so publishing never
  * leaves an untracked SHA256SUMS.txt in the repository root.
@@ -236,46 +256,49 @@ function generateChecksums(files: string[]): { readonly dir: string; readonly fi
   return { dir, file: checksumPath };
 }
 
+function warnNoGh(gh: GhStatus): void {
+  console.warn("GitHub CLI no disponible: no se publicarán instaladores en GitHub Releases.");
+  if (gh.reason === "missing") {
+    console.warn(
+      "  gh no está instalado. Descárgalo: https://cli.github.com/ (o `winget install GitHub.cli`)",
+    );
+  } else {
+    console.warn("  gh no está autenticado. Ejecuta: gh auth login");
+  }
+  console.warn("  La sincronización de ramas continúa. Vuelve a ejecutar el comando cuando gh esté listo.");
+}
+
 /**
- * Builds the sidecars + Windows installer and publishes them to GitHub Releases.
- * The code sync has already happened when this runs, so a missing/`gh`-unauthenticated
- * environment only warns (it never breaks the local branch). Build failures DO throw
- * because that is a genuine error in the explicit release path.
+ * Builds the sidecars + Windows installers, deletes the superseded ones and publishes the new pair
+ * to GitHub Releases. Build failures throw because that is a genuine error in the explicit release path.
  */
 async function buildAndPublish(opts: {
+  readonly version: string;
   readonly prerelease: boolean;
   readonly tag: string;
   readonly target: string;
   readonly title: string;
   readonly notes: string;
 }): Promise<void> {
-  const gh = ghStatus();
-  if (!gh.ok) {
-    console.warn("GitHub CLI no disponible: no se publicarán instaladores en GitHub Releases.");
-    if (gh.reason === "missing") {
-      console.warn(
-        "  gh no está instalado. Descárgalo: https://cli.github.com/ (o `winget install GitHub.cli`)",
-      );
-    } else {
-      console.warn("  gh no está autenticado. Ejecuta: gh auth login");
-    }
-    console.warn("  La sincronización de ramas NO se vio afectada. Puedes reintentar solo la publicación.");
-    return;
-  }
-
+  // A little slack for filesystems with coarse timestamps.
+  const builtAt = Date.now() - 2000;
   console.log("Building Tauri sidecars (bun run tauri:sidecars)...");
   await runBunScript("tauri:sidecars");
 
   console.log("Building Windows installer (bun run tauri:build)...");
   await runBunScript("tauri:build");
 
-  const installers = findInstallers();
-  if (installers.length === 0) {
+  const installers = findInstallers(opts.version, builtAt, REPO_ROOT);
+  if (installers.length !== 2) {
     throw new Error(
-      `No se encontraron instaladores en ${BUNDLE_DIRS.join(" ni ")} (esperaba nsis/*-setup.exe y msi/*.msi). ` +
+      `No se encontraron el .exe y el .msi de la versión ${opts.version} en target/release/bundle. ` +
         "Revisa la salida de 'bun run tauri:build'.",
     );
   }
+  console.log("Cleaning superseded installers and build outputs...");
+  const plan = planPrune(REPO_ROOT, { keep: installers, builtAt });
+  describePrune(plan, REPO_ROOT);
+  applyPrune(plan);
   console.log("Instaladores localizados:");
   for (const f of installers) console.log(`  ${f}`);
 
@@ -312,7 +335,7 @@ async function buildAndPublish(opts: {
   }
 }
 
-async function syncCanary(release = false, slugOverride?: string): Promise<void> {
+async function syncCanary(release = false, slugOverride?: string, bump = "patch"): Promise<void> {
   console.log("sync:canary - Validating and pushing to canary branch");
 
   await runValidation();
@@ -323,18 +346,26 @@ async function syncCanary(release = false, slugOverride?: string): Promise<void>
     await runGitVisible("checkout", BRANCH_CANARY);
   }
 
+  let version: string | undefined;
+  if (release) {
+    const gh = ghStatus();
+    if (gh.ok) version = await commitBump(bump);
+    else warnNoGh(gh);
+  }
+
   await pushToRemotes(BRANCH_CANARY);
 
-  if (release) {
+  if (version !== undefined) {
     const slug = await resolveUpdateSlug(slugOverride);
     const tag = contractTag("canary", slug);
     // Embebe el tag del release + commit en el binario standalone del servidor
     // para que la app instalada reporte el mismo identificador que el release de
     // GitHub (<channel>-<YYYYMMDD>-<update-slug>-<HHMM>). Así el verificador no
-    // dispara falsos positivos al comparar pkg.version (estático) vs el tag remoto.
+    // dispara falsos positivos al comparar pkg.version vs el tag remoto.
     const commit = await runGit("rev-parse", "--short", "HEAD").catch(() => "unknown");
     await runBunFile("scripts/write-build-info.ts", tag, commit);
     await buildAndPublish({
+      version,
       prerelease: true,
       tag,
       target: BRANCH_CANARY,
@@ -351,6 +382,7 @@ async function promoteStable(
   message?: string,
   release = false,
   slugOverride?: string,
+  bump = "patch",
 ): Promise<void> {
   console.log("promote:stable - Promoting canary to main (Stable)");
 
@@ -372,6 +404,18 @@ async function promoteStable(
   }
 
   await runValidation();
+
+  if (release) {
+    const gh = ghStatus();
+    if (!gh.ok) {
+      // The tag still starts the CI release, so the version is bumped anyway.
+      warnNoGh(gh);
+      release = false;
+    }
+  }
+  // Committed on canary so the next canary release continues from this version.
+  const version = tag ? await commitBump(bump) : undefined;
+  if (version !== undefined) await pushToRemotes(BRANCH_CANARY);
 
   // Switch to main and merge
   console.log(`Switching to ${BRANCH_MAIN}...`);
@@ -399,10 +443,11 @@ async function promoteStable(
   await pushToRemotes(BRANCH_MAIN, tag);
 
   // Publish stable installers while still checked out on main.
-  if (release) {
+  if (release && version !== undefined) {
     const commit = await runGit("rev-parse", "--short", "HEAD").catch(() => "unknown");
     await runBunFile("scripts/write-build-info.ts", tagName, commit);
     await buildAndPublish({
+      version,
       prerelease: false,
       tag: tagName,
       target: BRANCH_MAIN,
@@ -418,6 +463,46 @@ async function promoteStable(
   console.log("promote:stable complete - main (Stable) updated, back on canary");
 }
 
+/** Prints what a run would do. Changes nothing. */
+async function dryRun(
+  command: string,
+  opts: { tag: boolean; release: boolean; slug?: string; bump: string },
+) {
+  const stable = command === "promote:stable";
+  const publishes = opts.release || (stable && opts.tag);
+  console.log(`[dry run] ${command}: nothing will be changed, committed, pushed or published.`);
+  console.log("  1. typecheck + test + test:node");
+  if (!publishes) {
+    console.log(
+      `  2. push ${stable ? BRANCH_MAIN : BRANCH_CANARY}; version stays ${currentVersion(REPO_ROOT)}`,
+    );
+    return;
+  }
+  const { from, to } = await plannedBump(opts.bump);
+  const commit = await runGit("rev-parse", "--short", "HEAD").catch(() => "unknown");
+  const tag = contractTag(stable ? "stable" : "canary", updateSlug(to, commit, opts.slug));
+  console.log(`  2. bump version ${from} -> ${to} and commit it on ${BRANCH_CANARY}`);
+  for (const entry of readVersions(REPO_ROOT))
+    console.log(`       ${entry.label}: ${entry.version} -> ${to}`);
+  const dirty = await runGit("status", "--porcelain", ...(stable ? [] : ["--", ...VERSION_FILES]));
+  if (dirty)
+    console.log(`     ! the real run would stop: ${dirty.split(/\r?\n/).length} uncommitted change(s)`);
+  if (opts.release && !ghStatus().ok)
+    console.log("     ! gh is not ready: the real run would skip local publishing");
+  console.log(
+    `  3. push ${stable ? `${BRANCH_CANARY}, merge into ${BRANCH_MAIN}, tag and push` : BRANCH_CANARY}`,
+  );
+  console.log(`  4. release tag like ${tag} (the real one uses the new commit)`);
+  if (!opts.release) {
+    console.log("  5. GitHub Actions builds and publishes the installers for that tag");
+    return;
+  }
+  console.log(`  5. build sidecars and installers for ${to}`);
+  console.log(`  6. keep only the new ${to} .exe + .msi`);
+  describePrune(planPrune(REPO_ROOT, { keep: [] }), REPO_ROOT, true);
+  console.log(`  7. gh release create on ${GITHUB_REPO}`);
+}
+
 /** Accept both `sync:canary` and `sync-canary` spellings (and promote equivalents). */
 function normalizeCommand(command: string): string {
   return command.replace(/^sync[-:]canary$/, "sync:canary").replace(/^promote[-:]stable$/, "promote:stable");
@@ -431,6 +516,8 @@ async function main() {
       message: { type: "string" },
       release: { type: "boolean", default: false },
       slug: { type: "string" },
+      bump: { type: "string", default: "patch" },
+      "dry-run": { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
     strict: true,
@@ -458,7 +545,9 @@ Usage:
   bun run release:stable                           Promote + tag, then publish official NSIS/MSI release
 
 Options:
-  --slug <slug>   Override the update slug (default: <package-version>-<short-commit>)
+  --slug <slug>   Custom update slug, prefixed with the version (default: <version>-<short-commit>)
+  --bump <bump>   patch (default), minor, major or an explicit x.y.z for runs that publish installers
+  --dry-run       Show the plan without changing anything
 
 Release tags use <channel>-<YYYYMMDD>-<update-slug>-<HHMM> in local time.
 Commands:
@@ -467,18 +556,37 @@ Commands:
   promote:stable   - Verifies canary clean + green; merges --no-ff to main; tags if --tag; pushes main; returns to canary.
                      With --release: --tag is implied; builds installers and publishes an official GitHub Release (--latest).
 
+--release and --tag bump the project version in every manifest and commit it on canary.
+After a local build only the new .exe + .msi pair is kept.
+
 Releasing installers requires the GitHub CLI: install it and run 'gh auth login'.
 Without gh, the code sync still completes and publishing is skipped with a warning.`);
     process.exit(0);
   }
 
   try {
+    const bump = args.values.bump ?? "patch";
+    if (args.values["dry-run"] && (command === "sync:canary" || command === "promote:stable")) {
+      await dryRun(command, {
+        tag: args.values.tag === true,
+        release: args.values.release === true,
+        ...(args.values.slug !== undefined ? { slug: args.values.slug } : {}),
+        bump,
+      });
+      return;
+    }
     switch (command) {
       case "sync:canary":
-        await syncCanary(args.values.release, args.values.slug);
+        await syncCanary(args.values.release, args.values.slug, bump);
         break;
       case "promote:stable":
-        await promoteStable(args.values.tag, args.values.message, args.values.release, args.values.slug);
+        await promoteStable(
+          args.values.tag,
+          args.values.message,
+          args.values.release,
+          args.values.slug,
+          bump,
+        );
         break;
       default:
         console.error(`Unknown command: ${rawCommand}`);

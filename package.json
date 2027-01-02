@@ -22,7 +22,7 @@
   "type": "module",
   "scripts": {
     "tauri:dev": "bun run --filter @afklivedesk/tauri-desktop dev",
-    "tauri:build": "bun run --filter @afklivedesk/tauri-desktop build",
+    "tauri:build": "bun run --filter @afklivedesk/tauri-desktop build && bun scripts/release-version.ts prune",
     "tauri:sidecars": "bun scripts/stage-tauri-binaries.ts",
     "native:build": "cargo build --release -p afklivedesk-native",
     "native:test": "cargo test -p afklivedesk-native",
@@ -36,6 +36,8 @@
     "fmt": "vp fmt",
     "check": "vp check && bun run typecheck",
     "build:binaries": "bun scripts/build-binaries.ts",
+    "version:bump": "bun scripts/release-version.ts bump",
+    "installers:prune": "bun scripts/release-version.ts prune",
     "sync:canary": "bun scripts/release-channel.ts sync:canary",
     "promote:stable": "bun scripts/release-channel.ts promote:stable",
     "release:canary": "bun run scripts/release-channel.ts sync-canary --release",
