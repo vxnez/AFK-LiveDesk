@@ -211,8 +211,8 @@ Patterns used here:
      (default update slug: `<package-version>-<short-commit>`; `--slug <slug>` replaces the commit part)
 4. **Publish installers (optional, explicit)** — Add `--release` to build Windows NSIS/MSI and push them to
    GitHub Releases via `gh`. Default sync/promote never upload binaries (installers stay out of Git; Releases
-   host them). Requires `gh auth login` on Windows; if `gh` is missing/unauth the branch sync still completes
-   and publishing is skipped with a warning. The checksum manifest is written to a temporary directory, never
+   host them). A local build requires `gh auth login` on Windows; if `gh` is missing/unauth the tag is still
+   pushed and GitHub Actions builds and publishes. The checksum manifest is written to a temporary directory, never
    the repository root.
    - `bun run release:canary` — sync canary, then publish a **Pre-release** tagged
      `canary-<YYYYMMDD>-<update-slug>-<HHMM>`.

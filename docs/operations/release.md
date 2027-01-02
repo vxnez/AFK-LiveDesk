@@ -90,15 +90,15 @@ bun run tauri:build
 - GitHub CLI con sesión iniciada: `winget install GitHub.cli` y `gh auth login`.
 - Los remotos `origin` y `local-audit` configurados.
 
-Sin `gh`, `release:canary` solo sincroniza el código. `release:stable` sigue subiendo la versión y la etiqueta, y
-la publicación queda en manos de GitHub Actions.
+Sin `gh`, `release:canary` y `release:stable` siguen subiendo la versión y la etiqueta, y la publicación queda en
+manos de GitHub Actions.
 
 ## GitHub Actions
 
 `.github/workflows/channels.yml`:
 
 - Cada subida a `canary` o `main` ejecuta la validación y `cargo test --workspace`.
-- Una etiqueta `stable-*` o `canary-*` compila y publica los instaladores. Antes comprueba que los manifiestos
+- Una etiqueta `stable-*` o `canary-*` compila y publica los instaladores con su `SHA256SUMS.txt`. Antes comprueba que los manifiestos
   coincidan y que la versión sea nueva.
 - La ejecución manual acepta `channel` y `publish_release`. Sube antes la versión con `bun run version:bump`.
 - Los archivos de Piper se restauran desde el release `vendor-assets`.

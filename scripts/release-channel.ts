@@ -263,14 +263,15 @@ function generateChecksums(files: string[]): { readonly dir: string; readonly fi
   const checksumPath = join(dir, "SHA256SUMS.txt");
   const lines = files.map((file) => {
     const hash = createHash("sha256").update(readFileSync(file)).digest("hex");
-    return `${hash}  ${basename(file)}`;
+    // GitHub replaces spaces in asset names with dots.
+    return `${hash}  ${basename(file).replace(/ /g, ".")}`;
   });
   writeFileSync(checksumPath, `${lines.join("\n")}\n`, "utf8");
   return { dir, file: checksumPath };
 }
 
 function warnNoGh(gh: GhStatus): void {
-  console.warn("GitHub CLI no disponible: no se publicarán instaladores en GitHub Releases.");
+  console.warn("GitHub CLI no disponible: no se compilarán instaladores en local.");
   if (gh.reason === "missing") {
     console.warn(
       "  gh no está instalado. Descárgalo: https://cli.github.com/ (o `winget install GitHub.cli`)",
@@ -278,7 +279,7 @@ function warnNoGh(gh: GhStatus): void {
   } else {
     console.warn("  gh no está autenticado. Ejecuta: gh auth login");
   }
-  console.warn("  La sincronización de ramas continúa. Vuelve a ejecutar el comando cuando gh esté listo.");
+  console.warn("  Se subirá la etiqueta y GitHub Actions compilará y publicará los instaladores.");
 }
 
 /**
@@ -362,8 +363,16 @@ async function syncCanary(release = false, slugOverride?: string, bump = "patch"
   let version: string | undefined;
   if (release) {
     const gh = ghStatus();
-    if (gh.ok) version = await commitBump(bump);
-    else warnNoGh(gh);
+    version = await commitBump(bump);
+    if (!gh.ok) {
+      // The tag starts the CI release.
+      warnNoGh(gh);
+      const tag = contractTag("canary", await resolveUpdateSlug(slugOverride));
+      await runGit("tag", "-a", tag, "-m", `Canary ${tag}`);
+      await pushToRemotes(BRANCH_CANARY, tag);
+      console.log(`sync:canary complete - GitHub Actions will publish ${tag}`);
+      return;
+    }
   }
 
   await pushToRemotes(BRANCH_CANARY);
@@ -501,13 +510,13 @@ async function dryRun(
   const dirty = await runGit("status", "--porcelain", ...(stable ? [] : ["--", ...VERSION_FILES]));
   if (dirty)
     console.log(`     ! the real run would stop: ${dirty.split(/\r?\n/).length} uncommitted change(s)`);
-  if (opts.release && !ghStatus().ok)
-    console.log("     ! gh is not ready: the real run would skip local publishing");
+  const noGh = opts.release && !ghStatus().ok;
+  if (noGh) console.log("     ! gh is not ready: the real run would skip the local build");
   console.log(
     `  3. push ${stable ? `${BRANCH_CANARY}, merge into ${BRANCH_MAIN}, tag and push` : BRANCH_CANARY}`,
   );
   console.log(`  4. release tag like ${tag} (the real one uses the new commit)`);
-  if (!opts.release) {
+  if (!opts.release || noGh) {
     console.log("  5. GitHub Actions builds and publishes the installers for that tag");
     return;
   }
@@ -573,8 +582,8 @@ Commands:
 --release and --tag bump the project version in every manifest and commit it on canary.
 After a local build only the new .exe + .msi pair is kept.
 
-Releasing installers requires the GitHub CLI: install it and run 'gh auth login'.
-Without gh, the code sync still completes and publishing is skipped with a warning.`);
+Publishing a local build requires the GitHub CLI: install it and run 'gh auth login'.
+Without gh, the tag is still pushed and GitHub Actions builds and publishes the installers.`);
     process.exit(0);
   }
 
