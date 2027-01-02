@@ -43,7 +43,7 @@ name, u64 dataLen, data` — all integers little-endian.
 
 ## Server-side environment variables
 
-| Variable                  | Meaning                                               |
-| ------------------------- | ----------------------------------------------------- |
+| Variable                      | Meaning                                               |
+| ----------------------------- | ----------------------------------------------------- |
 | `AFKLIVEDESK_NATIVE_BIN`      | Explicit path to the binary                           |
 | `AFKLIVEDESK_NATIVE_DISABLED` | `1`/`true` forces the pure-TypeScript implementations |

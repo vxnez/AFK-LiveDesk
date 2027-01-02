@@ -15,16 +15,16 @@ Open http://127.0.0.1:8080/ and type `demo` as the username to get fake events. 
 
 ## Import map
 
-| Import               | What it is                                                  |
-| -------------------- | ----------------------------------------------------------- |
-| `afklivedesk`            | The server: `Server.layer`, `SessionManager`, `Session`     |
-| `afklivedesk/node`       | The server on Node's HTTP server                            |
-| `afklivedesk/bun`        | The server on Bun's HTTP server                             |
-| `afklivedesk/core`       | The TikTok connector: `LiveConnection`, `TikTokWeb`, errors |
-| `afklivedesk/client`     | The `AfkLiveDesk` client, with no runtime dependencies          |
-| `afklivedesk/contracts`  | Event and protocol schemas                                  |
-| `afklivedesk/testing`    | Fakes for tests                                             |
-| `afklivedesk/afklivedesk.js` | The browser client bundle, served at `/afklivedesk.js`          |
+| Import                       | What it is                                                  |
+| ---------------------------- | ----------------------------------------------------------- |
+| `afklivedesk`                | The server: `Server.layer`, `SessionManager`, `Session`     |
+| `afklivedesk/node`           | The server on Node's HTTP server                            |
+| `afklivedesk/bun`            | The server on Bun's HTTP server                             |
+| `afklivedesk/core`           | The TikTok connector: `LiveConnection`, `TikTokWeb`, errors |
+| `afklivedesk/client`         | The `AfkLiveDesk` client, with no runtime dependencies      |
+| `afklivedesk/contracts`      | Event and protocol schemas                                  |
+| `afklivedesk/testing`        | Fakes for tests                                             |
+| `afklivedesk/afklivedesk.js` | The browser client bundle, served at `/afklivedesk.js`      |
 
 ## Documentation
 

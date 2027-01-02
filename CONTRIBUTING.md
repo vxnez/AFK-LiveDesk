@@ -90,7 +90,7 @@ For example, a TikTok message that afklivedesk doesn't normalize yet:
 
 Development lands on `canary`. The maintainer validates and pushes it with `bun run sync:canary`, and promotes it
 to `main` with `bun run promote:stable`. Installers are published only through explicit release commands or GitHub
-Actions, using tags in the `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` contract. See
+Actions, using tags in the `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` contract. Each of those releases bumps the project version. See
 [docs/operations/release.md](docs/operations/release.md).
 
 ## Reporting problems

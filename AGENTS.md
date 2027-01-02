@@ -53,8 +53,8 @@ Bun 1.4.3 (pinned in `package.json` `packageManager`). Use `bun`, not `npm`, `pn
 | `bun run start`                | Same, without watching                                                                      |
 | `bun run tauri:dev`            | Launch the Tauri v2 shell (dev sidecar: the repo server through bun on :8090)               |
 | `bun run tauri:sidecars`       | Build the server + native sidecar binaries into `apps/tauri-desktop/src-tauri/binaries/`    |
-| `bun run tauri:build`          | Bundle the Tauri app (NSIS/MSI under `src-tauri/target/release/bundle/`)                    |
-| `bun run native:build`         | `cargo build --release -p afklivedesk-native` (optional TTS/ZIP accelerator)                    |
+| `bun run tauri:build`          | Bundle the Tauri app (NSIS/MSI under `target/release/bundle/`)                              |
+| `bun run native:build`         | `cargo build --release -p afklivedesk-native` (optional TTS/ZIP accelerator)                |
 | `bun run build`                | Build packages that have a `build` script (currently the client)                            |
 | `bun run test`                 | Tests on the Bun runtime (`bun --bun vp test run`)                                          |
 | `bun run test:node`            | Tests on Node (`vp test run`)                                                               |
@@ -208,7 +208,7 @@ Patterns used here:
    - Pushes `main` + tags to `origin` + `local-audit`
    - Returns to `canary` for continued development
    - Creates annotated tag in the `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` contract if `--tag`
-     (default update slug: `<package-version>-<short-commit>`; override with `--slug <slug>`)
+     (default update slug: `<package-version>-<short-commit>`; `--slug <slug>` replaces the commit part)
 4. **Publish installers (optional, explicit)** — Add `--release` to build Windows NSIS/MSI and push them to
    GitHub Releases via `gh`. Default sync/promote never upload binaries (installers stay out of Git; Releases
    host them). Requires `gh auth login` on Windows; if `gh` is missing/unauth the branch sync still completes
@@ -221,15 +221,19 @@ Patterns used here:
 
 ### Commands Added
 
-| Command                  | Script                                                      | Description                                                                            |
-| ------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `bun run sync:canary`    | `scripts/release-channel.ts sync:canary`                    | Validate + push current branch to `canary` (GitHub + local-audit)                      |
-| `bun run promote:stable` | `scripts/release-channel.ts promote:stable`                 | Promote `canary` → `main` with verification, tag option, return to `canary`            |
+| Command                  | Script                                                      | Description                                                                                   |
+| ------------------------ | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `bun run sync:canary`    | `scripts/release-channel.ts sync:canary`                    | Validate + push current branch to `canary` (GitHub + local-audit)                             |
+| `bun run promote:stable` | `scripts/release-channel.ts promote:stable`                 | Promote `canary` → `main` with verification, tag option, return to `canary`                   |
 | `bun run release:canary` | `scripts/release-channel.ts sync-canary --release`          | Sync canary + build NSIS/MSI + publish GitHub **Pre-release** (`canary-<date>-<slug>-<time>`) |
-| `bun run release:stable` | `scripts/release-channel.ts promote-stable --tag --release` | Promote + build NSIS/MSI + publish **official** GitHub Release (`--latest`)            |
+| `bun run release:stable` | `scripts/release-channel.ts promote-stable --tag --release` | Promote + build NSIS/MSI + publish **official** GitHub Release (`--latest`)                   |
 
-Release tags use `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` in local time; `--slug <slug>` overrides the default
-`<package-version>-<short-commit>` slug.
+Release tags use `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` in local time; `--slug <slug>` replaces the commit
+part of the default `<package-version>-<short-commit>` slug.
+
+Every run that publishes installers (`--release` or `--tag`) bumps the project version in all manifests through
+`scripts/release-version.ts` and commits it on `canary` (`--bump patch|minor|major|<x.y.z>`, `--dry-run` to
+preview). After a local build only the newest `.exe` + `.msi` remain. See `docs/operations/release.md`.
 
 ### GitHub Actions (`.github/workflows/channels.yml`)
 
@@ -244,9 +248,9 @@ Release tags use `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` in local time; `--s
 
 ### Remotes Configuration
 
-| Remote        | URL                                               | Purpose               |
-| ------------- | ------------------------------------------------- | --------------------- |
-| `origin`      | `https://github.com/vxnez/AFK-LiveDesk`  | Primary GitHub remote |
+| Remote        | URL                                                   | Purpose               |
+| ------------- | ----------------------------------------------------- | --------------------- |
+| `origin`      | `https://github.com/vxnez/AFK-LiveDesk`               | Primary GitHub remote |
 | `local-audit` | `C:\Users\vaan.afk\Documents\LIVE\_audit\afklivedesk` | Local disk backup     |
 
 Both remotes receive pushes from `sync:canary` and `promote:stable`.

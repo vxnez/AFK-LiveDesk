@@ -4,7 +4,7 @@
 
 - [Run the server](./user/server.md): command-line options, watching streamers, tokens, security, embedding
 - [Overlays](./user/overlays.md): OBS setup and the built-in overlays
-- [Actions](./user/actions.md): rules that play sounds, show media and speak when something happens
+- [Actions](./user/actions.md): rules that play sounds and speak when something happens
 - [Viewer points](./user/points.md): loyalty points for chat, gifts, likes and follows, shown on the leaderboard overlay
 - [Library](./user/library.md): connector, client, contracts, testing fakes, events
 - [Desktop app](./user/desktop.md): install, updates, first launch

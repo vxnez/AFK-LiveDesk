@@ -1,3 +1,5 @@
+<img src="apps/tauri-desktop/src-tauri/icons/128x128.png" width="72" height="72" alt="Icono de AFK Live Desk" />
+
 # AFK Live Desk
 
 Aplicación de escritorio y servidor de eventos en tiempo real para directos multistream. Centraliza la
@@ -10,16 +12,16 @@ sin inicio de sesión de TikTok y sin navegador headless.
 
 ## Panel
 
-El panel vive en `/multichat.html`. La barra lateral se puede anclar, abrir o cerrar. Cerrada, muestra Inicio y
-un botón por categoría; al elegir una categoría abre solo su primera sección y deja la barra cerrada. El pie
-muestra si el servidor está activo, la versión con su canal, y abre el repositorio oficial.
+El panel vive en `/multichat.html`. La barra lateral muestra todas las secciones en grupos fijos y se pliega
+a un riel de iconos. El pie muestra si el servidor está activo y enlaza al repositorio oficial. La barra
+superior abre el panel de conexiones de TikTok, Twitch, Kick, YouTube y OBS desde cualquier sección.
 
-- **Inicio** reúne el estado de TikTok, Twitch, Kick, YouTube y OBS, los contadores de la sesión y la actividad reciente.
+- **Inicio** reúne los contadores de la sesión y la actividad reciente.
 - **Alertas y eventos** concentra la cola de lectura, las reglas unificadas y el soundboard. El TTS normaliza nombres
   decorativos, lee un emoji normal como palabra, omite rachas y patrones repetidos, y no pronuncia palabras restringidas.
   El chat sigue mostrando el mensaje original.
 - **OBS Studio** deja la vista previa del overlay seleccionado junto a su URL y sus opciones.
-- **Configuración** agrupa cuentas, conexiones, apariencia, chat, audio y almacenamiento.
+- **Configuración** tiene cuatro secciones: Cuentas, Interfaz (tema y chat), Audio y Datos (almacenamiento y respaldos).
 
 ![Inicio](docs/images/inicio.png)
 
@@ -57,8 +59,7 @@ app. Los overlays de OBS son páginas HTML sin paso de compilación que se conec
 - El relay RTMP local de la app de escritorio escucha únicamente en loopback: `127.0.0.1:19350` para
   `landscape` y `127.0.0.1:19351` para `portrait`. OBS publica allí con H.264 + AAC y el relay reenvía el
   stream a TikTok; las claves de stream se mantienen solo en memoria y no se escriben en logs.
-- El motor de reglas ejecuta acciones (sonidos, medios, TTS Piper local en es-MX, webhooks y alertas), votos,
-  encuesta, ruleta, puntos y rankings. Los rankings se reinician por sala y los
+- El motor de reglas ejecuta acciones (sonidos, medios, TTS Piper local en es-MX, webhooks y alertas), puntos y rankings. Los rankings se reinician por sala y los
   rankings de Twitch no se mezclan con los de TikTok.
 
 ### Overlays y HUD
@@ -66,15 +67,14 @@ app. Los overlays de OBS son páginas HTML sin paso de compilación que se conec
 Las URLs canónicas son fijas y se sirven desde el servidor local. Aceptan `username=demo` (o `?demo=1`) para
 probar sin un directo real y un `&token=` opcional cuando el servidor exige token:
 
-- Panel: `/multichat.html?username=NAME` (vistas `#inicio`, `#chat`, `#alertas`, `#golive`, `#hud`, `#obs`, `#media`, `#interactividad`, `#stats`, `#config`, `#updates`). Las rutas legadas (`/index.html`, `/actions.html`, `/media.html`, `/viewers.html`, `/overlays.html`, `/settings.html`) redirigen a su vista conservando la query. `/viewers.html` abre Inicio.
+- Panel: `/multichat.html?username=NAME` (vistas `#inicio`, `#chat`, `#alertas`, `#golive`, `#hud`, `#obs`, `#media`, `#config`, `#updates`). `/` también abre el panel.
 - Overlays OBS: `/overlays/chat.html`, `/overlays/alerts.html`, `/overlays/goal.html?username=NAME&metric=likes&target=10000`,
-  `/overlays/leaderboard.html`, `/overlays/poll.html`, `/overlays/wheel.html`, `/overlays/social.html`, `/overlays/timer.html`,
-  `/overlays/actions.html` y `/overlays/hud.html`
+  `/overlays/leaderboard.html`, `/overlays/timer.html`
+  y `/overlays/hud.html`
 
 Los overlays conservan la estética neutra de vidrio (un solo `backdrop-filter` por nivel y animaciones de
 `transform`/`opacity`), las URLs fijas y la actualización de apariencia sin recargar. El HUD filtra la métrica
-`VIEWERS`, usa un estilo neutro de vidrio y recibe eventos de la ventana Tauri dedicada. Los overlays
-personalizados se guardan en `<dataDir>/custom-overlays/<nombre>/` sin modificar los archivos incluidos.
+`VIEWERS`, usa un estilo neutro de vidrio y recibe eventos de la ventana Tauri dedicada.
 
 ## Requisitos
 
@@ -101,21 +101,21 @@ Abre `http://127.0.0.1:8080/` y usa `demo` como usuario para recibir eventos fal
 ```sh
 bun run tauri:dev      # shell Tauri contra el servidor del repo (127.0.0.1:8090)
 bun run tauri:sidecars # compila los sidecars del servidor y del motor nativo
-bun run tauri:build    # instaladores NSIS y MSI en apps/tauri-desktop/src-tauri/target/release/bundle/
+bun run tauri:build    # instaladores NSIS y MSI en target/release/bundle/
 ```
 
 ## Comandos
 
-| Comando | Descripción |
-| --- | --- |
-| `bun run dev` / `bun run start` | Sirve el panel y los overlays de ejemplo; `dev` recarga al cambiar. |
-| `bun run build` | Compila los paquetes del workspace y el cliente. |
-| `bun run typecheck` | Ejecuta `tsc --noEmit` en todos los paquetes. |
-| `bun run test` / `bun run test:node` | Pruebas en runtime Bun y Node. |
-| `bun run lint` / `bun run fmt` | Revisión y formato con `vp` (ancho de impresión 110). |
-| `bun run check` | `vp check` más typecheck. |
-| `bun run native:test` | Pruebas del crate Rust opcional. |
-| `bun run tauri:dev` / `tauri:sidecars` / `tauri:build` | Desarrollo, sidecars y empaquetado de la app Tauri. |
+| Comando                                                | Descripción                                                         |
+| ------------------------------------------------------ | ------------------------------------------------------------------- |
+| `bun run dev` / `bun run start`                        | Sirve el panel y los overlays de ejemplo; `dev` recarga al cambiar. |
+| `bun run build`                                        | Compila los paquetes del workspace y el cliente.                    |
+| `bun run typecheck`                                    | Ejecuta `tsc --noEmit` en todos los paquetes.                       |
+| `bun run test` / `bun run test:node`                   | Pruebas en runtime Bun y Node.                                      |
+| `bun run lint` / `bun run fmt`                         | Revisión y formato con `vp` (ancho de impresión 110).               |
+| `bun run check`                                        | `vp check` más typecheck.                                           |
+| `bun run native:test`                                  | Pruebas del crate Rust opcional.                                    |
+| `bun run tauri:dev` / `tauri:sidecars` / `tauri:build` | Desarrollo, sidecars y empaquetado de la app Tauri.                 |
 
 Prueba individual:
 
@@ -135,20 +135,24 @@ tags de release siguen el contrato:
 - `<channel>`: `canary` o `stable`.
 - `<YYYYMMDD>` y `<HHMM>`: fecha y hora local de creación del tag.
 - `<update-slug>`: slug en minúsculas (`[a-z0-9]+(?:-[a-z0-9]+)*`); por defecto es
-  `<versión-package>-<commit-corto>` (por ejemplo `1-2-0-c315985`) y puede sobrescribirse con `--slug <slug>`.
+  `<versión-package>-<commit-corto>` (por ejemplo `1-2-0-c315985`) y `--slug <slug>` sustituye la parte del commit.
 - Ejemplos: `canary-20261223-1-2-0-c315985-1045` y `stable-20261223-1-2-0-c315985-1100`.
 
 Los comandos `sync:canary` y `promote:stable` solo validan y mueven código: nunca publican binarios por sí
 solos. Los instaladores se publican únicamente con `--release` de forma explícita o desde GitHub Actions con
 un tag `stable-*`/`canary-*` o un despacho manual con `publish_release`. Los binarios nunca entran a Git; se
 adjuntan a GitHub Releases junto con `SHA256SUMS.txt`, que se genera en un directorio temporal. El actualizador
-integrado (Configuración → Actualizaciones) reconoce los tags del contrato y mantiene compatibilidad con tags
+integrado (sección Actualizaciones) reconoce los tags del contrato y mantiene compatibilidad con tags
 antiguos `v*` y `canary-YYYYMMDD-HHmm`.
+
+Cada publicación de instaladores (`--release` o `--tag`) sube la versión del proyecto en todos los manifiestos y
+la confirma en `canary`. `--bump minor|major|<x.y.z>` cambia el incremento y `--dry-run` muestra el plan sin
+aplicarlo. Tras compilar en local solo se conservan el `.exe` y el `.msi` más recientes.
 
 ```sh
 bun run sync:canary          # valida y empuja canary a los remotos configurados
 bun run release:canary       # sync + instaladores + Pre-release de GitHub
-bun run promote:stable --tag # merge --no-ff a main, tag stable y push
+bun run promote:stable --tag # sube versión, merge --no-ff a main, tag stable y push
 bun run release:stable       # promote + tag + instaladores + Release oficial latest
 ```
 

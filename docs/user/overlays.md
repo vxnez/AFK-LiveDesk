@@ -22,7 +22,7 @@ To check an overlay without going live, use `username=demo`. It shows fake event
 
 ## Overlay appearance
 
-The **OBS Studio** page of the dashboard has an **Overlay appearance** panel. Pick Chat, Alerts, Goal, Ranking, Poll, Wheel or Redes sociales, and the controls edit only that overlay. The live preview stays visible while you edit.
+The **OBS Studio** page of the dashboard has an inspector beside the preview. Pick Chat, Alerts, Goal, Ranking, Timer, HUD or Escena completa, and its **Contenido** and **Estilo** tabs edit only that overlay. The live preview stays visible while you edit.
 Overlay URLs stay fixed and canonical: copying or displaying an OBS URL never appends or rewrites `ov_*` appearance
 parameters when you edit a control, so Browser Sources already added to OBS do not need a new URL. On load, every overlay
 hydrates the persisted `obs.appearance` from `GET /api/multichat/status` (the same appearance is included in
@@ -40,7 +40,7 @@ Every overlay still accepts the same 10 parameters in its URL if you intentional
 Browser Source; explicit `ov_*` parameters stay pinned for that page while the other fields keep following live server
 updates. Leave them out to use the saved appearance automatically. Overlays and the floating HUD use a fixed neutral
 semi-transparent glass surface that never switches with the desktop app's Light/Dark theme, so they stay legible over
-any stream background. The legacy `ov_theme` parameter is accepted for old URLs but ignored.
+any stream background.
 
 Glass is intentionally controlled: only level-1 surfaces use a single `backdrop-filter`, while nested controls avoid
 stacked filters so OBS and WebView2 stay fluid. Appearance edits continue to be pushed into the running document
@@ -48,38 +48,60 @@ without reloading the iframe or changing its URL, and the canonical OBS URL cont
 overlay assets (`.html`, `.css`, `.js` of 1 KiB or more) use `ETag`/`Last-Modified`, conditional `304` responses and
 `br`/`gzip` negotiation without changing their URLs.
 
-| Param              | Default   | Meaning                                                        |
-| ------------------ | --------- | -------------------------------------------------------------- |
-| `ov_opacity`       | `1`       | Global canvas opacity, `0` to `1`                               |
-| `ov_translucent`   | `0.86`    | Card/panel surface opacity (glass alpha), `0` to `1`            |
-| `ov_transparent`   | `1`       | `1` = transparent canvas for OBS Browser Sources                |
-| `ov_blur`          | `20`      | Glass backdrop blur in `px`, `0` to `100`                       |
-| `ov_radius`        | `16`      | Corner radius in `px`, `0` to `50`                              |
-| `ov_border_opacity`| `0.14`    | Visibility of the border on glass surfaces, `0` to `1`          |
-| `ov_shadow`        | `0.12`    | Shadow strength/depth, `0` to `1`                               |
-| `ov_density`       | `1`       | Layout density multiplier, `0.5` (compact) to `2` (spacious)    |
-| `ov_font_scale`    | `1`       | Global text size multiplier, `0.75` to `1.5`                    |
-| `ov_accent`        | `#334155` | Accent colour, six-digit hex `#rrggbb` (no gradients)           |
+| Param               | Default   | Meaning                                                      |
+| ------------------- | --------- | ------------------------------------------------------------ |
+| `ov_opacity`        | `1`       | Global canvas opacity, `0` to `1`                            |
+| `ov_translucent`    | `0.86`    | Card/panel surface opacity (glass alpha), `0` to `1`         |
+| `ov_transparent`    | `1`       | `1` = transparent canvas for OBS Browser Sources             |
+| `ov_blur`           | `20`      | Glass backdrop blur in `px`, `0` to `100`                    |
+| `ov_radius`         | `16`      | Corner radius in `px`, `0` to `50`                           |
+| `ov_border_opacity` | `0.14`    | Visibility of the border on glass surfaces, `0` to `1`       |
+| `ov_shadow`         | `0.12`    | Shadow strength/depth, `0` to `1`                            |
+| `ov_density`        | `1`       | Layout density multiplier, `0.5` (compact) to `2` (spacious) |
+| `ov_font_scale`     | `1`       | Global text size multiplier, `0.75` to `1.5`                 |
+| `ov_accent`         | `#334155` | Accent colour, six-digit hex `#rrggbb` (no gradients)        |
 
 Example: `/overlays/chat.html?username=yourname&max=8&ov_opacity=0.9&ov_accent=%2322c55e`
 
-**Controls:** each of the 10 properties is a compact card in a sectioned dashboard (opacity, surface
-translucency, background transparency, glass blur, radius, border opacity, shadow, density, font scale, accent)
-with a slider, an editable numeric stepper with its bounds printed, and a `↺` button that resets that single
-property to its default; **Reset all** in the panel header restores every default at once. The **Overlay preview**
-card above is the single live preview: its tabs (Chat, Alerts, Goal, Leaderboard, Poll, Wheel, Redes sociales) switch one iframe
-that receives every test event, the continuous test and all live appearance updates.
+**Controls:** the **Estilo** tab groups the settings in compact sections:
 
-**Presets:** the preset row saves the current 10 parameters under a name, applies a saved preset, deletes it, or
-exports/imports all presets as JSON. Presets are stored in `localStorage` and in the server settings
-(`obs.appearancePresets`), so they follow you across browsers/devices.
+- **Diseño:** four designs made for each overlay. **Volver al clásico** restores the original look.
+  A section below it holds the options of that overlay.
 
-**Current appearance export/import:** the **Export appearance** and **Import appearance** buttons download/load the
-current 10-parameter configuration as JSON (with `version`, `type: "appearance"` and `timestamp` metadata). Letting
-one streamer share a look with another is just that file.
+  | Overlay | Designs | Own options |
+  | ------- | ------- | ----------- |
+  | Chat | Sólido, Contorno, Burbuja, Franja | Stacking direction |
+  | Alertas | Cartel, Cinta, Píldora, Franja | Width, image side, time indicator, effects, uppercase |
+  | Objetivo | Bloques, Anillo, Línea, Limpio | Width, bar shape and placement, particles, uppercase |
+  | Ranking | Podio, Tarjetas, Tabla, Limpio | Width, avatar shape, leader highlight, uppercase |
+  | Temporizador | Digital, Cinta, Píldora, Limpio | Uppercase, blinking warning |
+  | HUD | Lista, Franja, Burbuja, Tarjetas | One-line messages, faded edge |
 
-**Per-overlay parameters:** the selected overlay's card keeps that overlay's own options (see the tables
-further down). Switching overlays changes both the preview and the options shown beside it.
+- **Texto:** typeface, weight, size and legibility (none, shadow or outline).
+- **Color y forma:** background, text, accent and border colors, background opacity and corners.
+- **Posición:** a 3x3 grid, the entrance animation and, for chat, the stacking direction.
+- **Avanzado:** global opacity, spacing, exact radius, border opacity, shadow, blur, maximum size,
+  secondary text and canvas transparency.
+
+A changed control shows a button that resets it, and **Restablecer estilo** restores every default. The
+preview is the single live preview: its tabs switch one iframe that receives every test event, the
+continuous test and all live updates.
+
+**Presets:** the bar above the **Estilo** tab shows the active preset. When you change something it is
+marked as modified, and you can save or discard the changes. Choosing a preset applies it to the selected
+overlay. The menu of each preset offers **Aplicar a todos los overlays**, rename, duplicate, export and
+delete (with undo). **Clásico**, **Sin fondo**, **Papel** and **Noche** are included, plus **Arcade** outside chat, each
+paired with a design of the selected overlay. A preset saved from one overlay stores an adapted version
+for the others. The timer and HUD keep their original look until you style them. Presets hold style
+only, so applying one keeps the content options. They are stored in the server settings
+(`obs.appearancePresets`), so they follow you across browsers/devices. **Importar…** accepts exported
+presets and the older appearance files (`type: "appearance"`).
+
+**Live content:** options in the **Contenido** tab are saved on the server and reach open overlays at
+once, without a new URL. Only the options you edit are saved; the rest keep coming from the URL. A saved
+option wins over the same parameter in the URL. Add `live=0` to a URL to ignore saved content for that
+source. `username`, `token`, `multichat`, `id`, `reset`, `demo` and `layout` always come from the URL.
+Changing `metric` reloads the overlay. **Restablecer contenido** clears the saved options.
 
 ## OBS Studio page
 
@@ -87,12 +109,12 @@ Open **OBS Studio** in the sidebar (`/multichat.html#obs`). The live preview sta
 selected overlay (the overlay at its real size, scaled down):
 
 - **Copy URL** copies the OBS URL for that overlay. **Open in browser** opens the same URL.
-- **Customize** on a URL card selects that overlay. Changing an option updates the preview and the URL. The URL includes only the
-  options you've changed from the defaults below, plus `username` and `token`.
+- **Customize** on a URL card selects that overlay. Options edited in **Contenido** apply live. The URL carries
+  `username`, `token`, the options that identify the source and any older options you have not edited since.
 - **Send test event** sends a fake chat message, gift, follow, share, subscribe or like to your
   username, so you can see the preview react without going live.
 
-Your options are saved in this browser, so they're still there after a reload. The previews are always silent.
+Content options are saved on the server. Options that stay in the URL are remembered in this browser. The previews are always silent.
 
 ## Chat: `/overlays/chat.html`
 
@@ -106,14 +128,20 @@ Your options are saved in this browser, so they're still there after a reload. T
 | `follows`  | off     | `1` shows follows                                  |
 | `shares`   | off     | `1` shows shares                                   |
 | `subs`     | off     | `1` shows subscriptions                            |
+| `platforms` | all    | Comma-separated list of `tiktok`, `twitch`, `kick`, `youtube` |
+| `avatar`   | on      | `0` hides avatars                                  |
+| `badges`   | on      | `0` hides badges                                   |
+| `platformIcon` | on  | `0` hides platform icons                           |
+| `time`     | off     | `1` shows the time of each message                 |
+| `hideCommands` | off | `1` hides messages that start with `!`             |
 
-The chat overlay marks each kind it can show: a normal message, a TikTok question (`type: "question"`), an emote, a join, a follow, a share, a subscription and a gift. Each row uses the same translucent glass surface as the goal, ranking and poll overlays, and the Colores, Cristal and Tamaño properties change that surface. Round avatars stay circular, without a square frame. Questions use an amber accent and a `?` mark. The overlay does not guess a question from punctuation in a normal chat line.
+The chat overlay marks each kind it can show: a normal message, a TikTok question (`type: "question"`), an emote, a join, a follow, a share, a subscription and a gift. Each row uses the same translucent glass surface as the goal and ranking overlays, and the **Estilo** tab changes that surface. Round avatars stay circular, without a square frame. Questions use an amber accent and a `?` mark. The overlay does not guess a question from punctuation in a normal chat line.
 
 Example: `/overlays/chat.html?username=yourname&max=8&fade=0`
 
 ## Alerts: `/overlays/alerts.html`
 
-Shows gift, follow, subscribe and share alerts one at a time, in a queue. Each trigger has its own motion and a short thank-you: a gift bursts in with sparks, a follow slides in with rising hearts, a share whooshes out with streaks, and a subscription drops in with stars. Bits crackle in and raids charge across with their own rings. The art keeps a small living motion while the alert stays on screen. Chat, goal, ranking, poll and wheel also enter and leave with their own motion. The alert sits on the same translucent glass card as the other overlays, and the Colores, Cristal and Tamaño properties change that card. The round avatar and the small status badge stay circular, without a square frame.
+Shows gift, follow, subscribe and share alerts one at a time, in a queue. Each trigger has its own motion and a short thank-you: a gift bursts in with sparks, a follow slides in with rising hearts, a share whooshes out with streaks, and a subscription drops in with stars. Bits crackle in and raids charge across with their own rings. The art keeps a small living motion while the alert stays on screen. Chat, goal and ranking also enter and leave with their own motion. The alert sits on the same translucent glass card as the other overlays, and the **Estilo** tab changes that card. The round avatar and the small status badge stay circular, without a square frame.
 
 | Param      | Default | Meaning                                |
 | ---------- | ------- | -------------------------------------- |
@@ -124,6 +152,11 @@ Shows gift, follow, subscribe and share alerts one at a time, in a queue. Each t
 | `follows`  | on      | `0` turns follow alerts off            |
 | `subs`     | on      | `0` turns subscribe alerts off         |
 | `shares`   | on      | `0` turns share alerts off             |
+| `giftImage` | on     | `0` hides the gift image               |
+| `gifts`    | on      | `0` turns gift alerts off |
+| `specials` | on      | `0` turns bits and raid alerts off |
+| `kicker`, `detail`, `thanks` | on | `0` hides the kind label, the detail or the thank-you |
+| `textGift`, `textFollow`, `textSub`, `textShare` | per kind | Custom text with `{usuario}` and `{regalo}` |
 
 Gift alerts fire once, when a streak ends, and use the final total.
 
@@ -137,27 +170,24 @@ The dashboard (Alertas y eventos, and the OBS Studio preview bar) has **Saltar a
 an `overlay.control` message over `/ws/multichat` to every open alerts page: `skip` finishes
 the alert on screen now, `clear` drops the whole queue. This works in OBS at the same time.
 
-**Overlays personalizados:** si guardaste una versión propia bajo `<dataDir>/custom-overlays/alerts/`,
-el servidor la sirve en lugar de `/overlays/alerts.html`. Comprueba que su `<script type="module">`
-sigue conectando a la sesión real: sin `username` (o con `?username=<tu canal>`) la página elige el
-canal que el servidor está viendo y solo reproduce eventos de prueba con `?demo=1` o
-`?username=demo`. Si un override antiguo hardcodeaba `username=demo` o usa un `<script>` distinto al
-que importa `/afklivedesk.js`, restaura el overlay original desde el dashboard (tarjeta Alertas →
-**Personalizar** → restaurar) o migra el script a `import { AfkLiveDesk } from "/afklivedesk.js"` leyendo
-`?username=` y `?token=` de la URL, para no disparar alertas `demo` falsas.
-
 Example: `/overlays/alerts.html?username=yourname&min=100&duration=4`
 
 ## Goal bar: `/overlays/goal.html`
 
 A progress bar driven by the streamer's running totals. The fill grows with a short bubble animation. For a likes goal, the bar and the falling likes and hearts use the platform colour of the latest like (`tiktok`, `youtube`, `twitch` or `kick`). A single TikTok session is treated as TikTok.
 
-| Param      | Default    | Meaning                                                       |
-| ---------- | ---------- | ------------------------------------------------------------- |
-| `username` | `demo`     | Streamer to follow                                            |
-| `metric`   | `likes`    | `likes`, `diamonds` (coins), `follows`, `shares` or `viewers` |
-| `target`   | `1000`     | Goal value                                                    |
+| Param      | Default    | Meaning                                                                                                                              |
+| ---------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `username` | `demo`     | Streamer to follow                                                                                                                   |
+| `metric`   | `likes`    | `likes`, `diamonds` (coins), `follows`, `shares` or `viewers`                                                                        |
+| `target`   | `1000`     | Goal value                                                                                                                           |
 | `label`    | per metric | Custom label text. Defaults: `Meta de likes`, `Meta de monedas`, `Meta de seguidores`, `Meta de compartidos`, `Meta de espectadores` |
+| `readout`  | `both`     | `both`, `count` or `percent` |
+| `barSize`  | `16`       | Bar thickness in px |
+| `doneText` | none       | Label shown once the goal is reached |
+| `countMode` | `both`    | `both` (40 / 100), `current` (40) or `left` (Faltan 60) |
+| `icon`     | on         | `0` hides the icon |
+| `hideDone` | off        | `1` hides the bar a few seconds after the goal is reached |
 
 Example: `/overlays/goal.html?username=yourname&metric=diamonds&target=5000&label=Meta%20de%20monedas`
 
@@ -181,6 +211,15 @@ The end time is saved in the browser, so an OBS reload keeps the remaining time.
 | `label`     | `Subathon` | Text above the clock                                                |
 | `id`        | `default`  | Name for the saved time. Use another name for a second timer        |
 | `reset`     | off        | `1` clears the saved time on load, so the countdown starts again    |
+| `multichat` | off        | `1` counts events from every platform in the unified feed |
+| `format`    | `full`     | `full` (hh:mm:ss), `auto` (no hours under one hour) or `minutes` |
+| `showLabel` | on         | `0` hides the label |
+| `toasts`, `toastName` | on | `0` hides the toasts, or only the name in them |
+| `warn`      | off        | Minutes left when the clock turns to the warning color |
+| `doneText`  | `¡Se acabó el tiempo!` | Text shown when time runs out |
+
+In OBS Studio, **Reiniciar temporizador** restarts every open copy. Changing the starting time there
+also restarts the countdown.
 
 Gifts count once per combo, when it ends, using the combo's total. Replayed events never add time. Keep `reset=1`
 only while you set up the overlay: with it on, every reload starts the countdown again.
@@ -203,105 +242,24 @@ Gifts and likes sent while the page is closed aren't counted, because the overla
 | `username` | `demo`     | Streamer to follow                                                          |
 | `metric`   | `gifts`    | `gifts` (coins), `likes`, `both` (two columns), or `points` (viewer points) |
 | `limit`    | `5`        | Rows per column, 1 to 10                                                    |
-| `title`    | per metric | Heading. Defaults to Más monedas, Más likes, Más apoyo or Más puntos |
+| `title`    | per metric | Heading. Defaults to Más monedas, Más likes, Más apoyo or Más puntos        |
 | `id`       | `default`  | Name for the saved totals                                                   |
 | `reset`    | off        | `1` clears the saved totals on load                                         |
+| `avatar`   | on         | `0` hides avatars |
+| `medals`   | off        | `1` shows medals for the top three |
+| `score`    | on         | `0` hides scores |
+| `header`, `share`, `unit`, `meter` | on | `0` hides the heading, share, unit or bar |
+| `minScore` | `0`        | Lowest score that appears |
+| `emptyText` | per metric | Text shown while the board is empty |
+| `hideEmpty` | off       | `1` hides the board while it is empty |
 
 Example: `/overlays/leaderboard.html?username=yourname&metric=both&limit=3`
 
-## Poll: `/overlays/poll.html`
-
-Shows the active chat poll. The canvas stays transparent; only the poll card is painted.
-
-| Param       | Default  | Meaning                                                         |
-| ----------- | -------- | --------------------------------------------------------------- |
-| `width`     | `420`    | Card width in px, `280` to `960`                                |
-| `scale`     | `100`    | Card size in percent, `60` to `180`                             |
-| `place`     | `bottom` | `bottom` keeps the card at the lower edge; `center` centers it  |
-| `accent`    | appearance | Bar color as `#rrggbb`. Leave it empty to use the overlay accent |
-| `hideAfter` | `15`     | Seconds the result stays after closing. `0` keeps it on screen  |
-
-Example: `/overlays/poll.html?width=560&scale=120&place=center`
-
-## Spin the wheel: `/overlays/wheel.html`
-
-The canvas stays transparent and the wheel sits in the center of the 1920×1080 frame. It spins when the
-server reports a `wheel.spin`, then shows the winner. Segment lists, gifts and chat commands are configured
-in the dashboard, not in the overlay URL.
-
-| Param   | Default  | Meaning                                              |
-| ------- | -------- | ---------------------------------------------------- |
-| `size`  | `360`    | Wheel diameter in px, `200` to `560`                 |
-| `turns` | `4`      | Full rotations before landing, `1` to `9`            |
-| `hold`  | `5`      | Seconds the winner banner stays. `0` keeps it        |
-| `label` | `Ruleta` | Caption above the wheel. Empty hides the caption     |
-
-Example: `/overlays/wheel.html?size=420&turns=5&hold=6&label=Premio`
-
-## Redes sociales: `/overlays/social.html`
-
-Shows one configured social network, then hides it until the next interval. The entrance scales and settles onto the glass card. The exit flashes, expands and fades. TikTok, Instagram, Kick, YouTube, Twitch and Discord can each set a handle and a title in the overlay options. An empty TikTok, Twitch, Kick or YouTube handle falls back to the account saved in the app. Empty networks are skipped. `demo=1` shows a sample cycle when nothing is configured. Colores, Cristal and Tamaño change this card the same way they change the other overlays.
-
-| Param | Default | Meaning |
-| ----------- | ------- | ----------------------------------------------------------------------- |
-| `interval` | `30` | Seconds between appearances, `3` to `600` |
-| `hold` | `6` | Seconds each network stays on screen, `2` to `30` |
-| `tiktok`, `instagram`, `kick`, `youtube`, `twitch`, `discord` | empty | Handle shown for that network |
-| `tiktokTitle`, `instagramTitle`, `kickTitle`, `youtubeTitle`, `twitchTitle`, `discordTitle` | network name | Title above the handle |
-| `position` | `bottom-left` | One of the nine screen quadrants: `top-left`, `top-center`, `top-right`, `middle-left`, `center`, `middle-right`, `bottom-left`, `bottom-center`, `bottom-right`. The Tamaño panel shows this 3×3 picker for Redes sociales |
-| `demo` | off | `1` shows sample networks when none are configured |
-
-The interval is saved with the other overlay options in this browser and written into the overlay URL when it differs from the default. A save that stored the interval in minutes is converted back to seconds.
-
-Example: `/overlays/social.html?interval=45&hold=8&position=top-right&instagram=afklivedesk&instagramTitle=Sígueme&discord=afk-livedesk`
-
-## Actions player: `/overlays/actions.html`
-
-Plays the actions you set up on the Alertas y eventos page (`/multichat.html#alertas`): sounds, images, GIFs and
-videos, text-to-speech, and OBS scene
-switches. Each action runs its steps together. Actions play one at a time, in the order they fired. See
-[actions.md](./actions.md) for setting up actions.
-
-The player depends on how you run afklivedesk:
-
-- **Desktop app:** the app plays sounds and speech itself, through the computer's audio. The link on the Actions
-  page leaves them out (`sounds=0&speech=0`), so the player in OBS shows pictures, GIFs, videos and scene switches
-  only. Sounds and speech don't need anything set up in OBS.
-- **Command-line server (`npx afklivedesk`):** there's no app to play them, so the player in OBS plays everything.
-  Tick **Control audio via OBS** for its sounds and speech.
-
-| Param      | Default | Meaning                                                 |
-| ---------- | ------- | ------------------------------------------------------- |
-| `username` | none    | Streamer whose actions to play (required)               |
-| `sounds`   | on      | `0` turns sound steps off                               |
-| `visuals`  | on      | `0` turns image, GIF and video steps off                |
-| `speech`   | on      | `0` turns text-to-speech off                            |
-| `obs`      | on      | `0` turns scene switches off                            |
-| `volume`   | `1`     | Master volume, 0 to 1                                   |
-| `queue`    | `20`    | Most actions waiting to play. Extra ones are dropped.   |
-| `gap`      | `300`   | Milliseconds between actions                            |
-| `debug`    | off     | `1` shows a status line (connection, queue, last error) |
-
-Example: `/overlays/actions.html?username=yourname&speech=0&volume=0.8`
-
-In the desktop app, the Actions player's URL on the OBS Studio page is the same URL with `&sounds=0&speech=0`
-added. Tick **OBS plays sounds and speech too** there if you want OBS to play them instead, and turn off app sound in
-the app's sidebar so they don't play twice.
-
-OBS setup tips:
-
-- Set the Browser Source size to 1920×1080. Media appears in the middle of the frame.
-- Command-line server only: tick **Control audio via OBS** so sounds and speech go through OBS's mixer, where you
-  can adjust their levels. Skip this with the desktop app, which plays them itself.
-- For scene switches, set **Page permissions** to **Advanced access to OBS**. Without it, the player skips scene
-  steps and logs a warning.
-- Command-line server only: if speech is silent in OBS, open the player in a normal browser tab with
-  `&visuals=0&obs=0` and capture that audio instead.
-
-In a normal browser tab, the browser may block sound until you click the page. A **Click to enable sound** button
-appears when that happens. OBS doesn't need it.
-
 ## Floating HUD: `/overlays/hud.html`
+
+**Diseño del HUD** on the HUD page opens its inspector in OBS Studio. There you can hide sections
+(`viewers`, `session`, `strip`), hide parts of each message (`avatar`, `platform`, `badge`, `time`) and
+set a `title`.
 
 A small, transparent, always-on-top window that shows the viewer count per platform and the live feed while you
 multitask. It only runs in the desktop app: the app opens it as the `hud-overlay` window, and the tray menu can
@@ -318,7 +276,7 @@ server pushes on the same websocket, with one HTTP request as fallback on connec
 disconnected platforms never show, and the total is the sum of the connected ones only. When nothing is
 connected, the header shows a neutral idle state instead of a list of platforms at zero.
 
-You configure it from the dashboard, in the sidebar section **HUD Flotante** (categoría **Escena**, después de **OBS Studio**). The panel keeps the everyday controls on one screen: activation, corner placement, size, opacity and visible content. Advanced HTML, CSS and JavaScript stay folded until you open them.
+You configure it from the dashboard, in the sidebar section **HUD Flotante** (grupo **En directo**, después de **Multichat**). The panel keeps the everyday controls on one screen: activation, corner placement, size, opacity and visible content. Advanced HTML, CSS and JavaScript stay folded until you open them.
 
 - **Switches:** activate the floating HUD, show it automatically when the main window is minimized, keep it always
   on top, and turn on click-through mode (the window stops catching the mouse, so you can click the apps behind it).
@@ -347,23 +305,30 @@ The action buttons at the top of the section keep the window healthy:
 - **Reiniciar HUD** closes the window and opens a fresh one, which recovers a suspended or clipped overlay.
 - **Restaurar predeterminados** resets every option to its default.
 
+## Escena completa: `/overlays/scene.html`
+
+Combines chat, alerts, goal and leaderboard in one Browser Source. Each part is the real overlay page,
+so it keeps the content and style you set for it, and later edits apply live. Use a 1920×1080 or
+1080×1920 source.
+
+| Param | Default | Meaning |
+| ----- | ------- | ------- |
+| `username`, `token`, `multichat`, `layout`, `live` | | Passed on to every part |
+| `showChat`, `showAlerts`, `showGoal`, `showBoard` | on | `0` leaves that part out |
+| `chatQuery`, `alertsQuery`, `goalQuery`, `boardQuery` | none | Extra URL-encoded query for one part |
+
+**Estilo** offers four arrangements (Esquinas, Espejo, Columna, Inferior), a scale and an outer margin.
+A part with a fixed position in its own style stays there. The scene has its own presets.
+
+Example: `/overlays/scene.html?multichat=1`
+
 ## Dashboard: `/`
 
-The first time you open the dashboard, it asks for your TikTok username. afklivedesk saves it in this browser, so
-later visits go straight to the dashboard. You don't need to be live for this: afklivedesk waits and connects when
-you go live. To switch to another username, use **Configuración** in the sidebar.
+`/` opens the dashboard. Connect your accounts in **Configuración**. afklivedesk waits and connects when you go
+live. See [desktop.md](./desktop.md#dashboard) for the details. The overlay URLs and their options are on the
+[OBS Studio page](#obs-studio-page), where you can also send test events.
 
-The dashboard is a live view of your room: your status and totals at the top, your chat with filters (followers,
-friends, minimum follower count, hidden words), highlighted gifts and subscriptions, a gifts column with your top
-gifters, and an optional video preview. Likes, joins and other events stay out of it. See
-[desktop.md](./desktop.md#dashboard) for the details. The overlay URLs and their options are on the
-[OBS Studio page](#obs-studio-page).
-
-**Send test event** sends a fake event to every overlay connected to your username. It's enabled once connected.
-
-Two cases don't save anything. `?username=` in the URL connects for that visit only. `demo` (typed in the form,
-or from "Try the demo") shows fake events and is never saved. If the server runs with `--token`, open the
-dashboard with `?token=`. The sidebar carries it to the OBS Studio page, and the overlay URLs include it.
+If the server runs with `--token`, open the dashboard with `?token=`. The overlay URLs include it.
 
 ## Write your own overlay
 

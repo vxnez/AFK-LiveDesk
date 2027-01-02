@@ -45,7 +45,7 @@ bun run tauri:sidecars      # cargo --release + bun build --compile, staged into
                             # src-tauri/binaries/ with the target-triple suffix Tauri
                             # requires (afklivedesk-server-x86_64-pc-windows-msvc.exe,
                             # afklivedesk-native-x86_64-pc-windows-msvc.exe)
-bun run tauri:build         # NSIS + MSI bundles land in src-tauri/target/release/bundle/
+bun run tauri:build         # NSIS + MSI bundles land in target/release/bundle/
 ```
 
 `tauri:sidecars` runs `cargo build --release -p afklivedesk-native`, builds the client, embeds the dashboard
@@ -73,7 +73,7 @@ those locations. The data directory is passed explicitly by the shell (`--data-d
 `app.afklivedesk.desktop`).
 
 The shell opens two webviews: the dashboard (`main`) and a hidden `player` that loads
-`/overlays/actions.html?app=1&visuals=0&obs=0`. The player is what turns rule TTS and sounds into audio;
+`/app/audio-player.html`. The player is what turns rule TTS and sounds into audio;
 keep it alive. WebView2 autoplay is enabled for every webview by adding
 `--autoplay-policy=no-user-gesture-required` to `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, and background
 timer/renderer throttling is disabled so the hidden player keeps playing.
@@ -103,8 +103,8 @@ is an OS reputation prompt (More info → Run anyway), not a crash. Code-signing
 
 ## Environment variables
 
-| Variable               | Default | Meaning                                         |
-| ---------------------- | ------- | ----------------------------------------------- |
+| Variable                   | Default | Meaning                                         |
+| -------------------------- | ------- | ----------------------------------------------- |
 | `AFKLIVEDESK_DESKTOP_PORT` | `8090`  | Loopback port for the sidecar and window URL    |
 | `AFKLIVEDESK_SIDECAR`      | —       | Path to a prebuilt server binary                |
 | `AFKLIVEDESK_BUN`          | `bun`   | Bun executable used by the development fallback |

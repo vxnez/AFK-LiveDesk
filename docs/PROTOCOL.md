@@ -4,7 +4,7 @@ This is the JSON protocol between a afklivedesk server and its clients (overlays
 apps). The schemas live in [`packages/contracts`](../packages/contracts/src); this page
 describes them. If the two disagree, the schemas win and this page needs a fix.
 
-Current protocol version: **1** (`PROTOCOL_VERSION` in `packages/contracts/src/protocol.ts`).
+Current protocol version: **2** (`PROTOCOL_VERSION` in `packages/contracts/src/protocol.ts`).
 
 ## Connection
 
@@ -140,34 +140,34 @@ Responses are JSON. Errors look like `{"error": "message"}`.
 `/api/tts/speak` does need the token. The overlay appends it as `?token=...` because an `<audio>`
 element can't send an `Authorization` header.
 
-| Method and path                                | Success                                | Notes                                                                                                                                                                                                                             |
-| ---------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/health`                              | `200 {ok: true, protocolVersion}`      | No auth, no Host or Origin check                                                                                                                                                                                                  |
-| `GET /api/sessions`                            | `200 {sessions: SessionInfo[]}`        | Only sessions that are running                                                                                                                                                                                                    |
-| `GET /api/sessions/:username`                  | `200 SessionStatus`                    | `404` if no session is running for that streamer                                                                                                                                                                                  |
-| `PUT` or `POST /api/sessions/:username`        | `200 SessionStatus & {watching: true}` | Keeps the session running until `DELETE`. Same as `--watch`                                                                                                                                                                       |
-| `DELETE /api/sessions/:username`               | `200 {ok: true}`                       | Stops watching. The session still closes after its subscribers leave and the idle timeout passes                                                                                                                                  |
-| `POST /api/sessions/:username/simulate`        | `200 {ok: true, event}`                | Injects an event as if TikTok sent it. Needs a running session                                                                                                                                                                    |
-| `GET /api/gifts`                               | `200 {gifts: GiftInfo[]}`              | TikTok's gift catalog, sorted by price. Cached for an hour. `502` if TikTok's lookup fails                                                                                                                                        |
-| `GET /api/rules`                               | `200 RuleSet`                          | The action rules and their `revision`                                                                                                                                                                                             |
-| `PUT /api/rules`                               | `200 RuleSet`                          | Body is a `RuleSet` whose `revision` is the one you last read. `409` if the rules changed since. Up to 1 MB                                                                                                                       |
-| `POST /api/rules/:id/test`                     | `200 {ok: true, action}`               | Body `{username}`. Fires rule `:id` once, with a sample event, for a streamer with a running session. The action has `test: true`. `404` if either is missing                                                                     |
-| `GET /api/media` | `200 {media: MediaItem[], directory?: string}` | Uploaded files, newest first. Includes `directory` (the local `<dataDir>/media` folder) when the server runs with `--data-dir`. |
-| `POST /api/media`                              | `201 MediaItem`                        | Raw file bytes. `Content-Type` is the file's type, and `X-File-Name` its percent-encoded name. Up to 25 MB. Needs `--data-dir`                                                                                                    |
-| `PATCH /api/media/:id`                         | `200 MediaItem`                        | Body `{name}` (1 to 200 characters). Renames the item and its file on disk. `url` changes with the file name, and rules, unified rules and soundboard pads that used the old URL are updated. `404` if no such item |
-| `POST /api/media/reveal`                       | `200 {ok: true, directory}`            | Opens the media folder in the system file manager. `503` without `--data-dir` |
-| `POST /api/media/:id/reveal`                   | `200 {ok: true, directory, path}`      | Opens the media folder and selects that file. `404` if no such item |
-| `DELETE /api/media/:id`                        | `200 {ok: true}`                       | `404` if no such item                                                                                                                                                                                                             |
-| `GET /api/sounds/search?q=&page=`              | `200 SoundSearchResponse`              | Searches myinstants.com. `q` is 1 to 100 characters, `page` 1 to 50. Cached for 10 minutes. `400` for a bad `q`, `502` if MyInstants fails                                                                                        |
-| `GET /api/tts/voices`                          | `200 PiperStatus`                      | Piper availability and the local voices found in the voice folders. `voices` lists each voice's id, name, language, sample rate and quality                                                                                       |
-| `GET /api/tts/speak?voice=&text=&rate=`        | `200 audio/wav`                        | Synthesizes with a local Piper voice. `voice` must be a listed id, `text` is 1 to 600 characters, `rate` is clamped to `0.5..2`. `503` without the runtime, `404` unknown voice, `413` long text, `504` timeout                   |
-| `POST /api/media/import`                       | `201 MediaItem`                        | Body `{url, name?}`. Copies a MyInstants sound (`https://www.myinstants.com/media/sounds/<file>.mp3`) into the library. `400` for any other URL, `502` if the download fails, `503` without `--data-dir`                          |
-| `GET /api/sessions/:username/points`           | `200 PointsLeaderboard`                | Viewer points, best first. Query: `limit` 1 to 200 (default 50), `offset` (default 0), `q` (name or @handle, up to 100 characters), `platform` (optional: `tiktok`, `twitch`, `kick`, `youtube`). Works without a running session |
-| `DELETE /api/sessions/:username/points`        | `200 {ok: true}`                       | Sets every viewer's points to 0. The settings stay. Optional `platform` query param to reset only one platform (e.g., `?platform=twitch`).                                                                                        |
-| `PUT /api/sessions/:username/points/settings`  | `200 PointsSettings`                   | Body is the whole `PointsSettings` (see below). `400` if a value is missing, not a whole number, or out of range                                                                                                                  |
-| `GET /api/sessions/:username/points/:userId`   | `200 ViewerPoints`                     | `404` if the viewer has no points. Optional `platform` query param (default `tiktok`) to get viewer from a specific platform.                                                                                                     |
-| `PATCH /api/sessions/:username/points/:userId` | `200 ViewerPoints`                     | Body `{delta}` or `{set}`, a whole number, not both. The total never goes below 0. `404` if the viewer has no points. Written to disk before the reply. Optional `platform` query param (default `tiktok`).                       |
-| `GET /media/:file`                             | `200` the file                         | Not guarded (see above). Cached for a year. `Range` requests (for seeking in video) work on Bun. On Node the whole file is sent                                                                                                   |
+| Method and path                                | Success                                        | Notes                                                                                                                                                                                                                             |
+| ---------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/health`                              | `200 {ok: true, protocolVersion}`              | No auth, no Host or Origin check                                                                                                                                                                                                  |
+| `GET /api/sessions`                            | `200 {sessions: SessionInfo[]}`                | Only sessions that are running                                                                                                                                                                                                    |
+| `GET /api/sessions/:username`                  | `200 SessionStatus`                            | `404` if no session is running for that streamer                                                                                                                                                                                  |
+| `PUT` or `POST /api/sessions/:username`        | `200 SessionStatus & {watching: true}`         | Keeps the session running until `DELETE`. Same as `--watch`                                                                                                                                                                       |
+| `DELETE /api/sessions/:username`               | `200 {ok: true}`                               | Stops watching. The session still closes after its subscribers leave and the idle timeout passes                                                                                                                                  |
+| `POST /api/sessions/:username/simulate`        | `200 {ok: true, event}`                        | Injects an event as if TikTok sent it. Needs a running session                                                                                                                                                                    |
+| `GET /api/gifts`                               | `200 {gifts: GiftInfo[]}`                      | TikTok's gift catalog, sorted by price. Cached for an hour. `502` if TikTok's lookup fails                                                                                                                                        |
+| `GET /api/rules`                               | `200 RuleSet`                                  | The action rules and their `revision`                                                                                                                                                                                             |
+| `PUT /api/rules`                               | `200 RuleSet`                                  | Body is a `RuleSet` whose `revision` is the one you last read. `409` if the rules changed since. Up to 1 MB                                                                                                                       |
+| `POST /api/rules/:id/test`                     | `200 {ok: true, action}`                       | Body `{username}`. Fires rule `:id` once, with a sample event, for a streamer with a running session. The action has `test: true`. `404` if either is missing                                                                     |
+| `GET /api/media`                               | `200 {media: MediaItem[], directory?: string}` | Uploaded files, newest first. Includes `directory` (the local `<dataDir>/media` folder) when the server runs with `--data-dir`.                                                                                                   |
+| `POST /api/media`                              | `201 MediaItem`                                | Raw file bytes. `Content-Type` is the file's type, and `X-File-Name` its percent-encoded name. Up to 25 MB. Needs `--data-dir`                                                                                                    |
+| `PATCH /api/media/:id`                         | `200 MediaItem`                                | Body `{name}` (1 to 200 characters). Renames the item and its file on disk. `url` changes with the file name, and rules, unified rules and soundboard pads that used the old URL are updated. `404` if no such item               |
+| `POST /api/media/reveal`                       | `200 {ok: true, directory}`                    | Opens the media folder in the system file manager. `503` without `--data-dir`                                                                                                                                                     |
+| `POST /api/media/:id/reveal`                   | `200 {ok: true, directory, path}`              | Opens the media folder and selects that file. `404` if no such item                                                                                                                                                               |
+| `DELETE /api/media/:id`                        | `200 {ok: true}`                               | `404` if no such item                                                                                                                                                                                                             |
+| `GET /api/sounds/search?q=&page=`              | `200 SoundSearchResponse`                      | Searches myinstants.com. `q` is 1 to 100 characters, `page` 1 to 50. Cached for 10 minutes. `400` for a bad `q`, `502` if MyInstants fails                                                                                        |
+| `GET /api/tts/voices`                          | `200 PiperStatus`                              | Piper availability and the local voices found in the voice folders. `voices` lists each voice's id, name, language, sample rate and quality                                                                                       |
+| `GET /api/tts/speak?voice=&text=&rate=`        | `200 audio/wav`                                | Synthesizes with a local Piper voice. `voice` must be a listed id, `text` is 1 to 600 characters, `rate` is clamped to `0.5..2`. `503` without the runtime, `404` unknown voice, `413` long text, `504` timeout                   |
+| `POST /api/media/import`                       | `201 MediaItem`                                | Body `{url, name?}`. Copies a MyInstants sound (`https://www.myinstants.com/media/sounds/<file>.mp3`) into the library. `400` for any other URL, `502` if the download fails, `503` without `--data-dir`                          |
+| `GET /api/sessions/:username/points`           | `200 PointsLeaderboard`                        | Viewer points, best first. Query: `limit` 1 to 200 (default 50), `offset` (default 0), `q` (name or @handle, up to 100 characters), `platform` (optional: `tiktok`, `twitch`, `kick`, `youtube`). Works without a running session |
+| `DELETE /api/sessions/:username/points`        | `200 {ok: true}`                               | Sets every viewer's points to 0. The settings stay. Optional `platform` query param to reset only one platform (e.g., `?platform=twitch`).                                                                                        |
+| `PUT /api/sessions/:username/points/settings`  | `200 PointsSettings`                           | Body is the whole `PointsSettings` (see below). `400` if a value is missing, not a whole number, or out of range                                                                                                                  |
+| `GET /api/sessions/:username/points/:userId`   | `200 ViewerPoints`                             | `404` if the viewer has no points. Optional `platform` query param (default `tiktok`) to get viewer from a specific platform.                                                                                                     |
+| `PATCH /api/sessions/:username/points/:userId` | `200 ViewerPoints`                             | Body `{delta}` or `{set}`, a whole number, not both. The total never goes below 0. `404` if the viewer has no points. Written to disk before the reply. Optional `platform` query param (default `tiktok`).                       |
+| `GET /media/:file`                             | `200` the file                                 | Not guarded (see above). Cached for a year. `Range` requests (for seeking in video) work on Bun. On Node the whole file is sent                                                                                                   |
 
 Status codes used across these routes:
 
@@ -199,6 +199,31 @@ The body is an event without `timestamp` or `msgId`. The server fills those in.
 Validation uses the same `LiveEvent` schema as real events, so every required field for that
 type must be present.
 
+### Overlay profiles and presets
+
+`PUT /api/multichat/settings/obs` accepts `overlayProfiles` (`chat`, `alerts`, `goal`, `leaderboard`,
+`timer`, `hud`, `scene`) and merges each profile field by field. Every field is optional, and saved profiles reach overlays in
+`obs.overlayProfiles` of `GET /api/multichat/status` and in `settings.update` messages. `timer`, `hud` and `scene` appear only once saved and start from the defaults,
+without inheriting the shared `obs.appearance`:
+
+- `design`: `classic` (default), `solid`, `outline`, `bubble`, `stripe`, `minimal`, `poster`, `banner`,
+  `compact`, `segments`, `ring`, `podium`, `cards`, `digital`, `spread`, `mirror` or
+  `column`. Each overlay renders its own subset.
+- `fontFamily`: `rubik` (default), `inter`, `alata`, `instrument-sans` or `spline-mono`.
+- `fontWeight`: `auto` (default), `regular`, `medium` or `bold`.
+- `textEffect`: `none`, `shadow` (default) or `outline`.
+- `highlightColor`: `#rrggbb`, or `null` to keep the original colors.
+- `anchor`: `auto` (default) or `<top|middle|bottom>-<left|center|right>`.
+- `direction`: `up` (default) or `down`.
+- `animation`: `auto` (default), `none`, `fade`, `slide` or `pop`.
+- `content`: map of booleans, numbers and strings (up to 200 characters). Each key overrides the
+  overlay query parameter of the same name. Sending `content` replaces the whole map.
+- `options`: same shape as `content`, for style options specific to one overlay (for example `width`
+  or `caps`). Presets keep them. Sending `options` replaces the whole map.
+
+`appearancePresets` is merged into the saved presets. With `replaceAppearancePresets: true` it
+replaces the set, so omitted presets are deleted. The body is limited to 256 KB.
+
 ### Multichat alert settings
 
 The multichat dashboard stores two alert-language options:
@@ -224,24 +249,22 @@ prueba** buttons and its **continuous test mode**, which rotates simulated event
 platforms and localizes gift names with `alertLanguage`. Simulated events are marked
 `simulated: true` and are never sent to the real platforms.
 
-Ranking state is reset when a TikTok live room changes or an explicit ranking reset is requested.
+Ranking state is reset when a TikTok live room changes.
 The `/ws/multichat` server broadcasts `{ "type": "room.reset", "platform": "tiktok", "roomId":
-"<room>", "reason": "room-opened" | "room-reconnected" | "manual" }`. The ranking overlay clears
+"<room>", "reason": "room-opened" | "room-reconnected" }`. The ranking overlay clears
 its in-memory/live totals and room-scoped saved values, and ignores `simulated: true` gift/like
 events. Historical points and named counters remain separate and are not reset automatically.
 
 By default (`live: true`) a simulated event runs through the **real pipeline**, exactly like a
 connector event: it enters the hub history and is broadcast over `/ws/multichat` to every overlay
-(chat, alerts, goal, leaderboard, poll, wheel), it triggers unified rules with their real side
+(chat, alerts, goal, leaderboard), it triggers unified rules with their real side
 effects (soundboard, Piper TTS respecting `ttsOnlySpanish` and `sanitizeTtsNickname`, OBS actions,
-webhooks, persisted rule counters and cooldowns), it casts votes on the active poll, and it earns
+webhooks, persisted rule counters and cooldowns), and it earns
 viewer points via `PointsStore.recordUnified` for the configured TikTok username. Pass
 `live: false` — or any `ruleId` (the per-rule Test button) — for an isolated preview: the event is
 returned with the actions the rules _would_ take, but nothing is persisted, broadcast or executed.
 This is an additive change to the multichat surface; `MULTICHAT_PROTOCOL_VERSION` stays at 1.
 
-Interactividad uses `GET`/`POST`/`DELETE /api/poll`, `POST /api/poll/close`, `GET`/`PUT /api/wheel`
-and `POST /api/wheel/spin`.
 
 `GET /api/multichat/status` and the multichat `status` / `snapshot` messages include optional
 `stats.platforms`. Each entry is the real session counter for one platform: `live` is true only
@@ -374,7 +397,6 @@ interface SessionStatus {
   liveSince?: number; // unix ms when the current connection started
   streamStartedAt?: number; // unix ms when TikTok says the stream started. Doesn't reset on reconnect
   coverUrl?: string; // stream cover image URL
-  hlsUrl?: string; // HLS playlist for watching the stream. Signed by TikTok, valid for the current stream only
   error?: string; // set in the "error" state
   stats: SessionStats;
 }
@@ -410,9 +432,9 @@ their totals across reconnects to the same room.
 ## Actions
 
 An action rule says what to play when an event happens, for example "when someone sends `!dance`,
-play a sound and show a GIF". The server checks every event against the rules. Each match becomes a
+play a sound and say thanks". The server checks every event against the rules. Each match becomes a
 `FiredAction`, sent as an `action` message to subscriptions with `actions: true`. The player
-(`/overlays/actions.html`) runs the steps. The server never plays anything itself.
+(`/app/audio-player.html`) plays the sound and speech steps. The server never plays anything itself.
 
 The schemas are in [`packages/contracts/src/rules.ts`](../packages/contracts/src/rules.ts):
 
@@ -424,7 +446,7 @@ The schemas are in [`packages/contracts/src/rules.ts`](../packages/contracts/src
   `friends` (mutual follows only), `subscribers` or `moderators`. `minFollowers` on `chat` and `join`
   sets the least follower count a viewer may have; followers and friends of the streamer always pass it,
   and so does a viewer whose count is unknown.
-- **Steps**: `sound`, `media`, `speak` (text to speech), `obsScene` and `webhook`. Text can use placeholders
+- **Steps**: `sound`, `speak` (text to speech), `obsScene` and `webhook`. Text can use placeholders
   such as `{nickname}`, `{comment}`, `{followers}` (the viewer's follower count) and `{points}` (the viewer's
   points, including this event's).
 - **`speak` step**: `{kind: "speak", text, rate?, pitch?, volume?, voice?}`. `voice` is optional. An empty or
@@ -455,7 +477,7 @@ The schemas are in [`packages/contracts/src/rules.ts`](../packages/contracts/src
 - **`MediaItem`**: `id`, `name`, `kind` (`image`, `video` or `audio`), `contentType`, `size`, `url`
   and `createdAt`.
 
-A media step's `url` is either `/media/<file>` (a file uploaded to this server) or an `http(s)` URL.
+A sound step's `url` is either `/media/<file>` (a file uploaded to this server) or an `http(s)` URL.
 Other schemes, such as `javascript:` and `data:`, are rejected. Uploads can be PNG, JPEG, GIF, WebP,
 MP4, WebM, MP3, WAV, OGG or M4A, up to 25 MB. SVG isn't allowed.
 
@@ -504,12 +526,14 @@ with `PUT /api/rules`, sending the `revision` you last read. A save based on an 
 - **Additive** changes don't bump it. Examples: a new optional field, or a new event type.
   Clients must ignore unknown fields and event types. The browser client already does.
 - Actions (the `action` message, the `actions` subscribe option, `actions=1`, and the `/api/rules`,
-  `/api/media`, `/api/media/import`, `/api/sounds/search` and `/media/:file` routes) was an additive change, so `PROTOCOL_VERSION` stays at 1.
-  So were `PATCH /api/media/:id`, the follow fields on `LiveUser`, `SessionStatus.hlsUrl`, the `goal` event and
+  `/api/media`, `/api/media/import`, `/api/sounds/search` and `/media/:file` routes) was an additive change, so `PROTOCOL_VERSION` stayed at 1.
+  So were `PATCH /api/media/:id`, the follow fields on `LiveUser`, the `goal` event and
   `LiveUser.gifterLevel`, and the
   rule additions: the `join` trigger, the `friends` audience, `minFollowers` and `oncePerStream`, and the `{followers}` placeholder.
-  The `webhook` step is another additive rule change, so `PROTOCOL_VERSION` stays at 1. Older players skip the
+  The `webhook` step is another additive rule change, so `PROTOCOL_VERSION` stayed at 1. Older players skip the
   step kind they don't know.
+- Version 2 removes `SessionStatus.hlsUrl` and the `media` step. Saved rules that still carry a `media` step
+  load without it.
 - The browser client (`packages/client`) checks `hello.protocolVersion` against its own
   constant and logs one warning on a mismatch. It doesn't refuse to connect.
 - When the version changes, update `PROTOCOL_VERSION`, this document, and the client together.

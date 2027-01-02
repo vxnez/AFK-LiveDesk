@@ -6,12 +6,12 @@ afklivedesk has four parts you can use from your own code. Install the package a
 npm install afklivedesk effect
 ```
 
-| Import              | Use it for                                                     |
-| ------------------- | -------------------------------------------------------------- |
-| `afklivedesk/core`      | Streaming a TikTok LIVE room from an Effect program, no server |
-| `afklivedesk/client`    | Following a running afklivedesk server from a page, Bun or Node    |
-| `afklivedesk/contracts` | Event and protocol schemas, for validation and types           |
-| `afklivedesk/testing`   | Fakes for tests, so tests never reach tiktok.com               |
+| Import                  | Use it for                                                      |
+| ----------------------- | --------------------------------------------------------------- |
+| `afklivedesk/core`      | Streaming a TikTok LIVE room from an Effect program, no server  |
+| `afklivedesk/client`    | Following a running afklivedesk server from a page, Bun or Node |
+| `afklivedesk/contracts` | Event and protocol schemas, for validation and types            |
+| `afklivedesk/testing`   | Fakes for tests, so tests never reach tiktok.com                |
 
 `afklivedesk/afklivedesk.js` is the browser client bundle, the same code as `afklivedesk/client`, served at `/afklivedesk.js`.
 The server and the CLI are described in [server.md](./server.md).

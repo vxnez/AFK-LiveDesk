@@ -14,6 +14,80 @@ necesita Bun ni una terminal para funcionar.
 - Servidor local: `http://127.0.0.1:8090/`
 - Documento de arquitectura: [../ARCHITECTURE.md](../ARCHITECTURE.md)
 
+## Recorrido por el panel
+
+### Barra superior
+
+La cabecera muestra el título de la sección y la misma franja de conexiones en todas
+las vistas. OBS indica su estado con texto y cada plataforma aparece como icono: a
+color y con un punto lleno si está conectada, con un anillo mientras conecta o
+reconecta, con un rombo si hay un error y atenuada si está desconectada. Pasa el
+cursor por un icono para ver el canal.
+
+Pulsa cualquier icono para abrir el panel **Conexiones** sin salir de la sección.
+Desde ahí conectas o desconectas, abres los ajustes de cada cuenta y usas
+**Reconectar desconectadas**. En Inicio, la franja va acompañada de los avisos y de
+**Gestionar**. En ventanas estrechas solo se ven los iconos.
+
+### Barra lateral
+
+Todas las secciones están siempre a la vista:
+
+- **Inicio**, sin grupo.
+- **En directo**: Multichat y HUD Flotante.
+- **Transmisión**: RTMP TikTok y OBS Studio.
+- **Automatización**: Alertas y eventos y Biblioteca.
+- Al pie: Configuración y Actualizaciones. Un punto avisa cuando hay una versión
+  nueva en el canal que sigues.
+
+El botón de arriba pliega o despliega la barra. Por debajo de 1100 px de ancho queda
+como un riel de iconos que muestra el nombre al pasar el cursor o enfocar con el
+teclado; si la despliegas, flota sobre el contenido. El pie indica si el servidor
+está activo y enlaza al repositorio en GitHub. La versión instalada está en
+**Actualizaciones**.
+
+### Secciones
+
+- **Inicio**: contadores de la sesión, mensajes recientes y actividad. Mientras no
+  hay mensajes, propone los primeros pasos.
+- **OBS Studio**: elige el overlay arriba y edítalo en las pestañas **Contenido** y
+  **Estilo**. La vista previa admite 16:9, 9:16, acercamiento y fondos de muestra.
+  **Todas las URLs** y **Conexión OBS** abren paneles laterales.
+- **HUD Flotante**: arrastra la ventana sobre el monitor simulado o tira de su esquina.
+  Las coordenadas exactas están en **Opciones avanzadas**.
+- **RTMP TikTok**: asistente en cuatro pasos (Cuenta, Requisitos, Directo y Emitir).
+- **Multichat**: en ventanas anchas y sin filtro de tipo, los eventos van en una columna
+  aparte. Filtros, voz y pruebas están en menús de la barra.
+- **Alertas y eventos**: pestañas Reglas, Voz, Soundboard e Historial. El editor de
+  reglas se abre en un panel lateral.
+- **Biblioteca**: galería con inspector. **Explorar** busca en fuentes externas.
+- **Configuración**: cuatro secciones con buscador, descritas abajo.
+- **Actualizaciones**: compara los canales Estable y Canary.
+
+**Configuración** tiene cuatro secciones:
+
+- **Cuentas**: una fila por plataforma con el canal guardado y sus opciones. Al
+  abrirla puedes cambiar el canal, activar la integración y elegir si conecta al
+  iniciar; en Twitch también autorizas o cierras sesión. El estado en vivo y los
+  botones para conectar o desconectar están en la barra superior, y **Ir a
+  conexiones** abre ese panel. Desde el panel, **Ajustes de la cuenta** vuelve aquí.
+  **Copiar identidades** copia el resumen de las cuatro plataformas.
+- **Interfaz**: los grupos **Tema** (12 temas con vista previa), **Chat** e
+  **Historial**. Los ajustes de chat e historial, incluidos el modo compacto y la
+  hora, se guardan solos.
+- **Audio**: la salida de la app de escritorio, la reproducción en esta ventana y
+  las fuentes para OBS.
+- **Datos**: **Almacenamiento** muestra el espacio de la biblioteca y abre su
+  carpeta. **Respaldo y restauración** exporta e importa el respaldo `.zip` y
+  descarga solo los ajustes en `.json`.
+
+El buscador encuentra ajustes de cualquier sección y también reconoce los nombres
+anteriores (Conexiones, Apariencia, Chat y Almacenamiento). En ventanas estrechas
+las secciones pasan a una fila sobre el contenido.
+
+Los iconos del panel (Lucide, licencia ISC) se transforman al seleccionar, abrir, cerrar
+o alternar un control. Si el sistema pide reducir el movimiento, cambian sin animación.
+
 ## 1. Requisitos
 
 - Windows 10 u 11, 64 bits.
@@ -48,7 +122,7 @@ medios subidos, reglas, credenciales de Twitch y ajustes del HUD.
 
 ### Actualizar la app desde la app
 
-**Configuración → Actualizaciones** gestiona el ciclo completo sin abrir el navegador:
+**Actualizaciones**, al pie de la barra lateral, gestiona el ciclo completo sin abrir el navegador:
 
 1. El panel muestra la versión instalada, el canal de esa versión cuando el tag lo
    indica (`canary-*` o `stable-*`) y la cuenta de GitHub que publica, `vxnez`.
@@ -77,8 +151,8 @@ hasta la próxima sesión. Si no hay novedad o la comprobación falla, no se mue
 
 ## 3. TikTok LIVE
 
-En **Inicio**, escribe el usuario o la URL del LIVE en la tarjeta de TikTok y pulsa
-**Conectar**. El mismo dato sigue disponible en **Configuración → Cuentas**. **Configuración → Conexiones** muestra el estado y permite conectar o desconectar cada plataforma. La conexión es de solo lectura: se
+Pulsa el icono de TikTok en la barra superior, escribe el usuario o la URL del LIVE y pulsa
+**Conectar**. El mismo dato sigue disponible en **Configuración → Cuentas → TikTok**, donde **Guardar y conectar** lo guarda al abrir la conexión. El panel **Conexiones** muestra el estado y permite conectar o desconectar cada plataforma. La conexión es de solo lectura: se
 reciben chat, regalos, likes, follows, shares, entradas, suscripciones,
 preguntas, espectadores y fin de stream.
 
@@ -86,7 +160,7 @@ TikTok no ofrece en este proyecto un transporte autorizado para escribir chat,
 así que **no se envían mensajes a TikTok**. El compositor del Multichat muestra
 TikTok deshabilitado y solo permite enviar cuando el destino es Twitch.
 
-La sección **Alertas y eventos** de Multichat usa solo **Reglas unificadas**: listar, crear, activar, editar, probar y eliminar sobre `/api/multichat/rules`; el botón **Probar** simula un evento local con `/api/multichat/simulate`, muestra el resultado en la propia tarjeta y reproduce la demo de esa regla: el TTS con el texto ya renderizado, el sonido de entrada o de la acción, y la alerta visual si la regla muestra una imagen, GIF o video. La API legacy `/api/rules` se conserva por compatibilidad para integraciones existentes.
+La sección **Alertas y eventos** de Multichat usa solo **Reglas unificadas**: listar, crear, activar, editar, probar y eliminar sobre `/api/multichat/rules`; el botón **Probar** simula un evento local con `/api/multichat/simulate`, muestra el resultado en la propia tarjeta y reproduce la demo de esa regla: el TTS con el texto ya renderizado y el sonido de entrada o de la acción. La API legacy `/api/rules` se conserva por compatibilidad para integraciones existentes.
 
 ## 4. Twitch
 
@@ -101,8 +175,8 @@ La sección **Alertas y eventos** de Multichat usa solo **Reglas unificadas**: l
    exige un secreto que esta app no solicita.
 5. Copia el **Client ID** en **Configuración → Cuentas → Twitch**.
 6. El canal es opcional. Si se deja vacío se usa el canal de la cuenta que
-   autoriza la app. En **Inicio**, la tarjeta de Twitch permite escribir ese canal
-   y conectar sin abrir Ajustes.
+   autoriza la app. La tarjeta de Twitch del panel **Conexiones** permite escribir ese canal
+   y conectar sin abrir Configuración.
 7. Pulsa **Guardar**, después **Autorizar cuenta**.
 
 La autorización usa el flujo **Device Code** de OAuth 2.0: la app muestra un
@@ -146,6 +220,8 @@ La sección **Multichat** mezcla los eventos de TikTok y Twitch en una sola lín
 temporal:
 
 - Etiqueta de plataforma, badges, color de usuario, avatar y emotes.
+- Los mensajes de TikTok hechos solo de emotes aparecen como mensajes normales en
+  Multichat, en Inicio y en el HUD flotante. No tienen texto, así que el TTS no los lee.
 - Filtros por plataforma (Todo/TikTok/Twitch/Kick/YouTube) y por tipo (Todo, Mensajes,
   Regalos, Follows, Subs, Especiales), con el conteo de cada tipo.
 - Búsqueda por usuario o texto, pausa de la vista, salto al siguiente evento,
@@ -174,6 +250,10 @@ rachas largas y los patrones repetidos. Los nombres con letras decorativas se
 normalizan a alfabeto legible. Las palabras restringidas no se leen, aunque el
 mensaje siga visible en el chat.
 
+Con **Leer solo comentarios en español**, el TTS omite los comentarios claramente en
+inglés. Palabras que el chat en español usa a diario («he llegado», «has ganado»,
+«denle like», «chat ayuda») no bastan por sí solas para omitir un comentario.
+
 La sección **Alertas y eventos** permite crear reglas unificadas con:
 
 - Plataforma: Twitch, TikTok o ambas. El motor unificado evalúa eventos de las
@@ -181,7 +261,7 @@ La sección **Alertas y eventos** permite crear reglas unificadas con:
 - Tipo: mensaje, regalo, subs regaladas, bits, follow, suscripción, resub, raid,
   like, share, entrada o pregunta.
 - Palabra clave, cantidad mínima, enfriamiento global y por usuario.
-- Acción: sonido, TTS, imagen/GIF, cambio de escena OBS o webhook. Si la acción
+- Acción: sonido, TTS, cambio de escena OBS, control de OBS, contador o webhook. Si la acción
   es sonido, el valor se elige con **Seleccionar archivo**, que abre la
   Biblioteca, y se omite la sección de audio previo.
 - En las demás acciones, sonido de entrada opcional por regla, reproducido
@@ -197,7 +277,7 @@ Piper y los sonidos del soundboard por WASAPI desde el propio proceso
 (y no `msedgewebview2.exe`) y OBS puede capturarlo de forma aislada. El
 reproductor oculto también se conecta a `/ws/multichat` para recibir las
 acciones de TikTok, Twitch, Kick y YouTube, además del `/ws` original que sigue
-entregando las acciones TikTok. Los overlays de OBS pueden usar el mismo
+entregando las acciones TikTok. OBS puede cargar el mismo
 reproductor o el overlay de alertas. En `bun run dev` el propio panel reproduce
 el TTS: usa Piper si la regla tiene una voz `piper:...`, o la voz del sistema si
 no la tiene.
@@ -223,20 +303,6 @@ La opción **Solo comentarios en español** evita que el TTS lea comentarios
 mayormente en inglés, pero permite mensajes en español con palabras o expresiones
 en inglés. Ambos ajustes se guardan con `PUT /api/multichat/settings/alerts`.
 
-### Notificaciones de Discord
-
-En **Configuración → Notificaciones** puedes activar un aviso por webhook cuando
-empiece una transmisión en vivo. Se dispara con una sesión confirmada como en vivo
-o cuando OBS informa `OBS_WEBSOCKET_OUTPUT_STARTED`; los mensajes del chat o los
-reconexiones breves no lo disparan. La espera mínima es configurable (20 minutos por
-defecto) y la plantilla admite `{streamer}`, `{title}` y `{url}`. **Enviar prueba**
-manda un mensaje inmediato sin afectar la deduplicación de transmisiones.
-
-La URL del webhook se guarda en `SecretStorage` o, como alternativa, en
-`AFKLIVEDESK_DISCORD_WEBHOOK_URL` o `DISCORD_WEBHOOK_URL`. Nunca se devuelve por la
-API ni se escribe en los logs. Endpoints: `PUT /api/multichat/settings/discord` y
-`POST /api/multichat/discord/test`.
-
 ## 7. OBS Studio
 
 Hay **dos rutas oficiales** para meter el audio de las alertas y el TTS en OBS. Las
@@ -246,13 +312,13 @@ dos funcionan sin software extra: elige la que te convenga.
 
 #### Ruta A — Browser Source (cero software adicional)
 
-El reproductor de acciones (`/overlays/actions.html?app=1`) es una página normal
+El reproductor de audio (`/app/audio-player.html`) es una página normal
 que reproduce los sonidos y el TTS de las reglas.
 
 1. En OBS, pulsa **+** en **Fuentes** y elige **Navegador**.
-2. En **URL**, pega la URL del **Reproductor de acciones** que aparece en
-   **Configuración → Audio** del panel (por ejemplo
-   `http://127.0.0.1:8080/overlays/actions.html?app=1&visuals=0&obs=0`).
+2. En **URL**, pega la URL del **Reproductor de audio** que aparece en
+   **Configuración → Audio → Fuentes para OBS** del panel (por ejemplo
+   `http://127.0.0.1:8080/app/audio-player.html`).
 3. En **Controlar audio mediante OBS**, activa la casilla.
 4. Acepta. El audio lo reproduce el propio navegador de OBS y entra en OBS como
    una fuente normal, sin capturar nada de Windows.
@@ -268,7 +334,7 @@ dispositivo de salida se elige desde la propia app.
 
 1. Instala [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) (una sola vez) y
    ten sus altavoces o auriculares como salida normal de Windows.
-2. En **Configuración → Audio → Dispositivo de salida de audio (App nativa)**,
+2. En **Configuración → Audio → Salida de la app de escritorio**,
    elige **CABLE Input** (o cualquier otra salida: auriculares, otro cable, etc.).
 3. En OBS, pulsa **+** en **Fuentes** y elige **Captura de audio de aplicación**
    o, mejor, un **Entrada de audio** apuntando a **CABLE Output** (la salida del
@@ -284,7 +350,7 @@ tener la ventana del panel visible.
 
 ### 7.2 Elegir el dispositivo de salida de la app nativa
 
-En **Configuración → Audio → Dispositivo de salida de audio (App nativa)** puedes:
+En **Configuración → Audio → Salida de la app de escritorio** puedes:
 
 - **Ver la lista de salidas.** La primera entrada es siempre **Predeterminado del
   sistema**; las demás son las salidas de audio que expone Windows (auriculares,
@@ -299,7 +365,8 @@ El dispositivo se guarda en la configuración de la app, así que
 (lo desconectas o Windows lo renombra), la app **vuelve al predeterminado del
 sistema** en lugar de quedarse muda, y te lo indica en el panel.
 
-Esta sección solo aparece en la app de escritorio. En un navegador el audio lo
+Estos controles solo aparecen en la app de escritorio. Ahí mismo, **Reproducir el
+audio en esta pestaña** cambia la salida nativa por la reproducción de la ventana. En un navegador el audio lo
 reproduce el propio navegador, así que no hay dispositivo que elegir: ahí usa la
 **Ruta A**.
 
@@ -308,10 +375,9 @@ reproduce el propio navegador, así que no hay dispositivo que elegir: ahí usa 
 Además de las rutas de audio, hay dos integraciones independientes:
 
 1. **Overlays por navegador**: las URLs clásicas de chat, alertas, objetivo,
-   ranking y acciones siguen funcionando como Browser Source. Están disponibles
+   ranking, temporizador y HUD siguen funcionando como Browser Source. Están disponibles
    en **OBS Studio**, eligiendo cada overlay, y en la documentación de overlays.
-   La columna derecha usa las pestañas **Opciones**, **Colores**, **Cristal**,
-   **Tamaño**, **Presets**, **URLs** y **OBS**; solo se muestra una a la vez. El
+   El inspector lateral usa las pestañas **Contenido** y **Estilo**. El
    overlay de alertas conecta solo al streamer real que el servidor está
    observando (los eventos falsos del demo solo llegan con `?demo=1` o
    `?username=demo`). Los botones **Saltar alerta** y **Saltar todas**, en la
@@ -325,8 +391,7 @@ Además de las rutas de audio, hay dos integraciones independientes:
    que la URL —vista previa y Browser Source— use el feed unificado
    `/ws/multichat` (`?multichat=1`) en lugar de la sesión de TikTok: reciben en
    vivo los eventos multichat reales y las pruebas, sin necesidad de sesión
-   abierta. **Encuesta** y **Ruleta** ya funcionaban siempre sobre
-   `/ws/multichat`.
+   abierta.
 
    La tarjeta **Vista previa del overlay** también ofrece **Iniciar prueba
    continua**: envía eventos simulados de TikTok, Twitch, Kick y YouTube con
@@ -338,20 +403,12 @@ Además de las rutas de audio, hay dos integraciones independientes:
    y la **prueba continua** recorren ahora el
    **pipeline real** de multichat aunque no haya ninguna sesión ni conexión
    activa: disparan las Reglas Unificadas (sonidos del soundboard, TTS Piper,
-   acciones de OBS), suman puntos de ranking, avanzan contadores, votan la
-   **encuesta activa** (la rotación envía votos numéricos cada dos pasos de
-   chat cuando hay encuesta abierta) y giran la **ruleta real** cada 12
-   eventos. Se reflejan en tiempo real en las 6 vistas previas y en cualquier
+   acciones de OBS), suman puntos de ranking, avanzan contadores. Se reflejan en tiempo real en la vista previa y en cualquier
    Browser Source, porque viajan por `/ws/multichat`. Para un preview aislado
    (sin efectos ni historial) la API acepta `live: false`, y el botón Probar de
    cada regla siempre simula en privado.
 
-   Las pestañas **Encuesta** y **Ruleta** de la vista previa cargan datos de
-   demostración con `?demo=1` cuando todavía no existe una encuesta o ruleta
-   real, para que puedas ajustar el diseño al instante. En la ruleta demo, el
-   botón **Girar de prueba** lanza una animación local sin modificar la
-   configuración guardada. Los botones **Copiar URL** y **Abrir en navegador**
-   siguen entregando la URL limpia, sin `?demo=1`.
+   Los botones **Copiar URL** y **Abrir en navegador** entregan la URL limpia.
 
 2. **Control por WebSocket v5**: en **OBS Studio → Acciones de reglas con OBS**, activa el control,
    usa `ws://127.0.0.1:4455` (o la URL configurada en OBS) y la contraseña de
@@ -361,14 +418,10 @@ Además de las rutas de audio, hay dos integraciones independientes:
 La contraseña de OBS se guarda cifrada y no se muestra de vuelta. Sin conexión
 WebSocket, los overlays siguen funcionando en el navegador de OBS.
 
-En **OBS Studio**, elige Chat, Alertas, Objetivo, Ranking, Encuesta o Ruleta.
+En **OBS Studio**, elige Chat, Alertas, Objetivo, Ranking, Temporizador, HUD o Escena completa.
 La vista previa queda visible mientras editas. Cada overlay tiene sus propias
 opciones de URL y su propia apariencia. Desde ahí puedes copiar la URL, abrirla
 en el navegador o personalizar ese overlay.
-
-La encuesta y la ruleta usan un lienzo transparente: solo se pinta la tarjeta o
-la rueda. La ruleta queda centrada. En la encuesta puedes cambiar el ancho y el
-tamaño, y elegir si se presenta abajo o centrada.
 
 ### 7.4 Capturar solo el audio de la app (sin audio de escritorio)
 
@@ -394,32 +447,19 @@ voz Piper), vuelve a abrir **Propiedades** y refresca la lista. La sesión de
 WASAPI se crea en el primer sonido y se mantiene mientras la app esté abierta.
 OBS captura el proceso, así que la ventana del panel puede estar minimizada.
 
-## 8. Puntos y estadísticas
+## 8. Puntos y ranking
 
 - El servidor acumula puntos por mensaje, likes, monedas, follow, share,
   suscripción y entrada, con cooldowns. El overlay de ranking puede mostrarlos.
   Los datos se guardan en `points/<usuario>.json` dentro de
   la carpeta de datos. El detalle está en [points.md](./points.md).
-- **Interactividad** configura solo la encuesta y la ruleta.
 - Twitch todavía **no acumula puntos** en esta versión; no se inventan métricas
   ni se mezclan identidades por nombre.
-- **Estadísticas** muestra solo las plataformas que estuvieron en vivo en la
-  sesión actual. Una plataforma conectada al chat, pero sin directo, no entra.
-  Cada plataforma aporta únicamente las métricas que entrega: TikTok cuenta
-  mensajes, regalos, diamantes, likes, follows, shares, entradas, suscripciones,
-  preguntas y pico de espectadores; Twitch cuenta mensajes, bits, follows,
-  suscripciones, subs regaladas, raids y el conteo de espectadores de Helix
-  cuando Twitch lo devuelve; Kick cuenta mensajes, regalos, Kicks, suscripciones
-  y espectadores si el canal los informa; YouTube cuenta mensajes, Super Chats
-  o Super Stickers y membresías. Los eventos de prueba no suman. Un guion
-  significa que esa plataforma no entregó el dato.
-- La interfaz de escritorio abre con el tema **Oscuro** (Nocturno). En
-  Configuración también están Claro, Papel, Medianoche, Bosque, Brasa y
-  Contraste, más el acento Pizarra, Cobre, Índigo, Musgo o Rosa. Tema, acento,
-  modo compacto y hora de los mensajes se guardan en este equipo y se
-  recuperan al abrir la app. Esa preferencia no cambia la apariencia neutra de
-  vidrio de los overlays ni del HUD. Se aplica antes del primer pintado, con
-  respaldo oscuro si el almacenamiento no se puede leer, para evitar el
+- La interfaz abre con el tema Graphite · Oscura. **Configuración → Interfaz → Tema**
+  ofrece 12 temas, seis familias en versión clara y oscura, cada uno con una muestra. El tema se guarda en
+  este equipo y no cambia la apariencia neutra de vidrio de los overlays ni del
+  HUD. Se aplica antes del primer pintado, con respaldo oscuro si el
+  almacenamiento no se puede leer, para evitar el
   destello de tema inicial.
 - El vidrio usa un solo `backdrop-filter` por nivel en superficies de nivel 1,
   sin filtros apilados; las animaciones de shimmer y pulso usan solo
@@ -435,8 +475,7 @@ OBS captura el proceso, así que la ventana del panel puede estar minimizada.
   `immutable` y no se recomprimen.
 - Las URLs de OBS siguen siendo canónicas y fijas: los cambios de apariencia se
   aplican en el documento sin recargar el iframe ni añadir parámetros `ov_*`.
-  Los overlays y el HUD usan la superficie neutra de vidrio; `ov_theme` legacy
-  se acepta pero se ignora.
+  Los overlays y el HUD usan la superficie neutra de vidrio.
 - En Tauri v2, `app.security.csp` se mantiene en `null` para no romper el script
   y los estilos inline de la pantalla de carga local ni el `bridge_script`
   inyectado. Las ventanas `main`, `player` y `hud-overlay` conservan el acceso
@@ -458,11 +497,9 @@ Carpeta de datos: `%APPDATA%\app.afklivedesk.desktop`.
 - Reglas unificadas: `multichat/rules.json`.
 - Contadores, soundboard, rueda y medios: `multichat/`, `media/`, `points/`,
   `rules.json`.
-- Tokens de Twitch, contraseña de OBS y URL del webhook de Discord: el servidor
+- Tokens de Twitch y contraseña de OBS: el servidor
   los guarda en su `SecretStorage`; sin almacén cifrado configurado (el caso actual
-  del sidecar) viven solo en memoria y hay que re-autorizar (o redefinir el webhook)
-  tras cada arranque. La URL del webhook también puede fijarse con
-  `AFKLIVEDESK_DISCORD_WEBHOOK_URL` o `DISCORD_WEBHOOK_URL`.
+  del sidecar) viven solo en memoria y hay que re-autorizar tras cada arranque.
 
 El sidecar Rust lanza `afklivedesk-server.exe` con `--data-dir` apuntando a esa
 carpeta. La UI corre en el WebView2 del shell, sin acceso directo al sistema de
@@ -514,11 +551,11 @@ requiere firma para probarla. `tauri:sidecars` compila el servidor con
 
 | Problema                                 | Comprobación                                                                                                                                                                                                                                        |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| La app no abre o muestra error de puerto | Cierra otro proceso en `127.0.0.1:8090` o ajusta `AFKLIVEDESK_DESKTOP_PORT`.                                                                                                                                                                            |
+| La app no abre o muestra error de puerto | Cierra otro proceso en `127.0.0.1:8090` o ajusta `AFKLIVEDESK_DESKTOP_PORT`.                                                                                                                                                                        |
 | Twitch no conecta                        | Comprueba el Client ID, que la app sea Public, que el canal exista y que hayas completado la autorización.                                                                                                                                          |
 | Twitch no envía mensajes                 | La cuenta debe tener los scopes `user:write:chat` y `user:bot`/`channel:bot`; el destino debe ser Twitch.                                                                                                                                           |
 | OBS no conecta                           | Activa WebSocket v5 en OBS, usa el puerto 4455 y la contraseña correcta.                                                                                                                                                                            |
-| No se oyen alertas                       | Revisa el volumen del reproductor y que la regla esté activa; la ventana de la app debe estar abierta (o un overlay de OBS reproduciendo). En la app de escritorio usa una voz `piper:...`: las voces del sistema no se reproducen de forma nativa. |
-| OBS no captura el audio de la app        | Agrega **Captura de audio de aplicación (BETA)**, elige **AFK Live Desk** y reproduce un sonido para que Windows registre la sesión. No uses **Captura de audio del escritorio** ni `msedgewebview2.exe`.                                       |
-| No aparecen los puntos antiguos          | Comprueba que la app usa `%APPDATA%\app.afklivedesk.desktop`; copia `points/` desde `%APPDATA%\afklivedesk` si vienes de una versión anterior.                                                                                                              |
-| Desinstalar                              | Usa **Configuración de Windows → Aplicaciones** o el desinstalador del menú Inicio. Los datos de `%APPDATA%\app.afklivedesk.desktop` se conservan; bórralos manualmente si quieres empezar de cero.                                                       |
+| No se oyen alertas                       | Revisa el volumen del reproductor y que la regla esté activa; la ventana de la app debe estar abierta (o el reproductor de audio en OBS) . En la app de escritorio usa una voz `piper:...`: las voces del sistema no se reproducen de forma nativa. |
+| OBS no captura el audio de la app        | Agrega **Captura de audio de aplicación (BETA)**, elige **AFK Live Desk** y reproduce un sonido para que Windows registre la sesión. No uses **Captura de audio del escritorio** ni `msedgewebview2.exe`.                                           |
+| No aparecen los puntos antiguos          | Comprueba que la app usa `%APPDATA%\app.afklivedesk.desktop`; copia `points/` desde `%APPDATA%\afklivedesk` si vienes de una versión anterior.                                                                                                      |
+| Desinstalar                              | Usa **Configuración de Windows → Aplicaciones** o el desinstalador del menú Inicio. Los datos de `%APPDATA%\app.afklivedesk.desktop` se conservan; bórralos manualmente si quieres empezar de cero.                                                 |

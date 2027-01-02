@@ -30,13 +30,13 @@ packages: `contracts`, `core` and `client`. They're exposed as subpaths (`afkliv
      overlays, dashboards   OBS, apps
 ```
 
-| Workspace package    | Published as        | Depends on                                         | Role                                                                                                                |
-| -------------------- | ------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Workspace package    | Published as            | Depends on                                         | Role                                                                                                                |
+| -------------------- | ----------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `packages/contracts` | `afklivedesk/contracts` | `effect` (Schema only)                             | Event and protocol schemas. Types come from here.                                                                   |
 | `packages/core`      | `afklivedesk/core`      | contracts, `effect`                                | Talks to TikTok. Exposes the `LiveConnection` stream, the `TikTokWeb` service, errors, decoders, and a demo stream. |
-| `packages/server`    | `afklivedesk`           | core, contracts, client (for the bundle), `effect` | Shares sessions over HTTP and WebSocket. Ships the `afklivedesk` CLI.                                                   |
+| `packages/server`    | `afklivedesk`           | core, contracts, client (for the bundle), `effect` | Shares sessions over HTTP and WebSocket. Ships the `afklivedesk` CLI.                                               |
 | `packages/client`    | `afklivedesk/client`    | contracts (types only)                             | Browser and Node client. Built into one file with no runtime dependencies.                                          |
-| `examples/overlays`  | (not published)     | none at runtime                                    | Static HTML dashboard and OBS overlays. Served by the server with `--static`.                                       |
+| `examples/overlays`  | (not published)         | none at runtime                                    | Static HTML dashboard and OBS overlays. Served by the server with `--static`.                                       |
 
 The client's only import from contracts is types, so `dist/afklivedesk.js` contains no Effect code.
 
@@ -203,8 +203,8 @@ TikTok connection layer. By default that's `LiveConnection.layer()`, which uses 
 
 ## Actions (`server/rules`)
 
-Actions are rules like "when someone sends a Rose, play a sound and show a GIF". The server evaluates them,
-and players (`/overlays/actions.html`) only play what they're sent.
+Actions are rules like "when someone sends a Rose, play a sound and say thanks". The server evaluates them,
+and the audio player (`/app/audio-player.html`) only plays what it's sent.
 
 - `RulesStore` holds the rules: `<dataDir>/rules.json`, or memory when there's no data directory. Every
   save replaces the whole list and bumps a revision number. A save based on an older revision fails, so two
@@ -280,23 +280,3 @@ These are things the code does that the design doesn't intend, or things that ar
 - **`encodeEnterRoom` takes an optional `cursor`**, but nothing sends one. TikTok's socket has no resume
   cursor in afklivedesk's flow (see Reconnects above).
 - **`packages/core/scripts/record.ts`** is a fixture-recording script that is not part of the package API.
-
-## Native desktop migration
-
-The desktop UI is being migrated incrementally to Rust with **eframe/egui**. The first native
-workspace crate lives in `apps/native-desktop`; it establishes the visual system, navigation
-pattern, and a loopback health monitor without changing the existing Tauri app. Run it with
-`cargo run -p afklivedesk-native-desktop`; check it with `cargo test -p afklivedesk-native-desktop`.
-
-The migration is deliberately additive until feature parity is verified. The current desktop
-remains the production path while views and workflows are ported. The local server, its HTTP/WS
-protocol, and the HTML/CSS/JS OBS overlays remain unchanged. In the target architecture, WebView2
-is reserved for ephemeral TikTok login and browser-only SDK capture; it must not become a hidden
-persistent dashboard. Until cutover, the existing Tauri app still hosts its current dashboard and
-actions player.
-
-Before switching the production entry point, the native app must cover the existing desktop
-workflows (Go Live and login, multichat, rules/actions, soundboard, media, overlays/HUD,
-statistics, settings, diagnostics, updates, global shortcuts, tray behavior, and audio) and pass
-Windows packaging and regression checks. The old UI should only be removed after those checks
-demonstrate parity.

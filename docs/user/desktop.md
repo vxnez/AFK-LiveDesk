@@ -15,7 +15,7 @@ working while the app is open.
 Download the Windows NSIS installer or MSI from [GitHub Releases](https://github.com/vxnez/AFK-LiveDesk/releases)
 or build it locally (see [Build it yourself](#build-it-yourself)): `bun run tauri:sidecars` then
 `bun run tauri:build` produce an NSIS installer and an MSI under
-`apps/tauri-desktop/src-tauri/target/release/bundle/`. The builds are not code-signed yet, so Windows SmartScreen
+`target/release/bundle/`. The builds are not code-signed yet, so Windows SmartScreen
 warns when you run them. Click **More info**, then **Run anyway**.
 
 Your data lives in `%APPDATA%\app.afklivedesk.desktop` (server state, media, settings), separate from the
@@ -35,7 +35,7 @@ error; free the port or change the variable.
 
 ## Stable or canary
 
-The app has an in-app updater under **Configuración → Actualizaciones**. The panel shows the installed version,
+The app has an in-app updater under **Actualizaciones** in the sidebar. The panel shows the installed version,
 the install channel when the version tag names one, and the GitHub account `vxnez` that publishes the app. **Buscar
 en ambos canales** checks official stable releases and Canary pre-releases. Switching the followed channel is
 allowed only when that channel already has a published release. The app shows the release notes and verifies the
@@ -46,30 +46,17 @@ You can also download installers from [GitHub Releases](https://github.com/vxnez
 
 ## Dashboard
 
-The dashboard is the view to keep open while you're live. It shows who's live and the room's numbers at the top,
-your chat in the middle, and gifts on the right. Likes, joins and other noise stay out of it.
+The dashboard is the view to keep open while you're live. **Inicio** shows your connections and **Multichat**
+combines the chat of every platform.
 
-The desktop interface opens with the **Oscuro** theme by default. Settings also offers Claro, Papel, Medianoche, Bosque, Brasa and Contraste, plus an accent color. The chosen theme, accent, compact chat mode and message timestamps are stored on this computer and restored on launch.
+The desktop interface opens with the **Graphite · Oscura** theme by default. **Configuración → Interfaz** offers 12 themes (six families, each light and dark). The chosen theme, compact chat mode and message timestamps are stored on this computer and restored on launch.
 The saved preference is applied before first paint on the loading screen and dashboard, with a dark fallback if
 storage is unreadable, so there is no initial theme flash. Glass effects are kept to one `backdrop-filter` layer per
 level, and shimmer/pulse animations run as compositor-only transforms and opacity on pseudo-elements.
 
-- **Filters** (above the chat): show everyone, only followers, or only friends (people you follow back). The
-  Filters button opens the rest: hide strangers with fewer than a set number of followers, hide messages with
-  certain words, show gifts and follows in the chat, and the Silenced list. Moderators and your own messages always show. Gifts and new subscribers stand out in the chat, and
-  follows can be turned on.
-- **Gifts** (right column): the latest gifts, newest first, your top gifters, and the coins so far. Big gifts are
-  highlighted.
-- **Goal** (top of the right column): the streamer's latest LIVE goal, with progress bars and the top three
-  contributors. It appears once a goal arrives during the session, and stays hidden until then.
-- **Gifter levels**: chat rows show a viewer's gifter level as a small "Lv 36" badge, when TikTok sends it. Level 30
-  and up stands out.
-- **Resize the right column** by dragging its left edge. Double-click the edge to reset it. With the keyboard, tab to
-  the edge and use the arrow keys. The width is remembered.
-- **Silence** (the eye button on a message): hides that person in afklivedesk only. They can still chat on TikTok, and
-  everyone else still sees their messages. Undo it from the Silenced list under Filters.
-- **Preview** (the video button, top right): plays your stream the way viewers see it, a few seconds behind. It's
-  muted until you turn the sound on.
+- **Filters:** show one platform or all of them, and filter by event type.
+- **Search and pause:** find a viewer or text, pause the view, or jump to the next event.
+- **Joins and viewer counts:** choose whether they appear in the chat settings.
 
 afklivedesk doesn't log in to TikTok, so it can't delete comments or block people. Do that in TikTok LIVE Studio or the
 TikTok app, or ask a moderator.
@@ -147,14 +134,9 @@ capture the computer's audio: with TikTok LIVE Studio or OBS's desktop-audio cap
 with the sound from the room. Soundboard pads can also be fired from anywhere with their global keyboard
 shortcuts, registered by the Tauri shell and refreshed periodically.
 
-- **Sidebar controls:** the bottom of the sidebar has them on every page, and **Settings → Sounds** has the same
-  controls. The switch turns sounds and speech on or off, and the slider sets the volume. While an action is playing or waiting, a chip shows its name and how
-  many are queued. **Skip** stops the action that's playing and moves to the next one. **Clear** drops everything
-  waiting and stops what's playing, for when chat spams speech.
-- **OBS:** use the Actions player link from **Overlays**. The app plays sounds and speech, so the link leaves them
-  out (`sounds=0&speech=0`) and OBS shows only pictures, GIFs, videos and scene switches. To have OBS play sounds and
-  speech too, turn on **OBS plays sounds and speech too** in the Actions player's settings on **Overlays**, and turn off app
-  sound in the sidebar.
+- **Queue controls:** the TTS controls on the dashboard skip what's playing or clear everything waiting.
+- **OBS:** the app plays sounds and speech itself. Capture its audio in OBS, or use the **Reproductor de audio**
+  link in **Configuración → Audio → Fuentes para OBS**.
 - **Links:** web links open in your default browser.
 
 ## Static assets and desktop security
@@ -176,7 +158,7 @@ From a checkout:
 bun install
 bun run tauri:sidecars   # builds the server + native sidecars into src-tauri/binaries/
 bun run tauri:dev        # runs the app against the repo server
-bun run tauri:build      # NSIS + MSI under src-tauri/target/release/bundle/
+bun run tauri:build      # NSIS + MSI under target/release/bundle/
 ```
 
 Details, environment variables and the installed layout are in

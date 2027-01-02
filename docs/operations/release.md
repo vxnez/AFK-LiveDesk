@@ -23,12 +23,37 @@ Every release tag follows:
 - `<channel>` is `canary` or `stable`.
 - `<YYYYMMDD>` and `<HHMM>` are the local date and time when the tag is created.
 - `<update-slug>` is a lowercase slug (`[a-z0-9]+(?:-[a-z0-9]+)*`). By default it is
-  `<package-version>-<short-commit>`, for example `1-2-0-c315985`. Pass `--slug <slug>` to override it.
+  `<package-version>-<short-commit>`, for example `1-2-0-c315985`. `--slug <slug>` replaces the commit part; the version prefix always stays.
 - Example: `canary-20261223-1-2-0-c315985-1045` or `stable-20261223-1-2-0-c315985-1100`.
 
 The updater accepts these tags and keeps recognizing legacy `v*` stable and timestamp/run-number canary
 releases. For stable contract tags whose slug starts with `major-minor-patch`, the updater compares that semver
 first and then the timestamp; canary compares timestamps and always counts as newer than a stable build.
+
+## Version bump
+
+Every run that publishes installers raises the project version first: `release:canary`, `release:stable`,
+`--release` and `promote:stable --tag` (a `stable-*` tag starts the CI release). Plain `sync:canary`,
+`promote:stable` and `tauri:build` keep the current version.
+
+- The patch number goes up by default (`2.1.1` → `2.1.2`). Use `--bump minor`, `--bump major` or `--bump 3.1.0`.
+  The bump starts from the highest of the current version and the versions in existing release tags.
+- `scripts/release-version.ts` writes it to the root, app and package `package.json` files,
+  `apps/tauri-desktop/src-tauri/tauri.conf.json`, `bun.lock`, `Cargo.toml` and `Cargo.lock`.
+- The script commits only those files on `canary` as `chore(release): bump version to <x.y.z>` and pushes that
+  commit before building. For stable, the commit is made on `canary` and then merged into `main`.
+- Add `--dry-run` to any release command to see the plan without changing anything.
+- GitHub Actions refuses to publish when the manifests disagree, when the tag slug doesn't start with the
+  version, or when another release tag already has that version or a newer one. Before a manual tag or
+  dispatch, run `bun run version:bump`, commit and push.
+
+## Local installer retention
+
+After a successful `bun run tauri:build` or local release build, only the newest `.exe` and `.msi` remain.
+The same step deletes obsolete `tiklive*` and `native-desktop` outputs, `target/installer-stage`, Tauri's
+`nsis`/`wix` intermediates and any stale `target/release/SHA256SUMS.txt`. A release also deletes standalone
+binaries in `dist/bin` that it didn't rebuild. The Cargo cache and the current binaries stay.
+Run `bun run installers:prune` by hand, or add `--dry-run` to preview it.
 
 ## Channels
 
@@ -63,14 +88,14 @@ bun run sync:canary
 ### 2. Promote to stable
 
 ```bash
-# Verify canary is clean, merge to main, tag, push, and return to canary. No binaries.
+# Verify canary is clean, bump the version, merge to main, tag, push, and return to canary.
 bun run promote:stable --tag --message "Release notes here"
 ```
 
 This:
 
 1. Verifies `canary` has no uncommitted changes.
-2. Runs the validation suite on `canary`.
+2. Runs the validation suite on `canary`. With `--tag`, commits a version bump and pushes `canary`.
 3. Switches to `main` and merges `canary` into `main` with `--no-ff`.
 4. Creates the annotated tag `stable-<YYYYMMDD>-<update-slug>-<HHMM>` with the optional message.
 5. Pushes `main` and tags to the configured remotes.
@@ -78,7 +103,8 @@ This:
 
 ## Publishing installers locally (`--release`)
 
-By default `sync:canary` and `promote:stable` only move code. Add `--release` to build the Windows installers
+By default `sync:canary` and `promote:stable` only move code. `promote:stable --tag` pushes a `stable-*` tag,
+which makes GitHub Actions publish installers. Add `--release` to build the Windows installers
 with Tauri and publish them through the GitHub CLI.
 
 ```bash
@@ -101,8 +127,9 @@ winget install GitHub.cli   # once
 gh auth login               # sign in with your GitHub account
 ```
 
-If `gh` is missing or unauthenticated, the script warns and skips publishing without breaking the branch sync.
-Re-run only the release step once `gh` is ready.
+If `gh` is missing or unauthenticated, the script warns and skips local publishing without breaking the branch
+sync. `release:canary` then leaves the version alone; `release:stable` still bumps it because its tag starts the
+CI release. Re-run the command once `gh` is ready.
 
 ## GitHub Actions (`.github/workflows/channels.yml`)
 
@@ -117,14 +144,18 @@ Re-run only the release step once `gh` is ready.
 
 ## Commands reference
 
-| Command | Description |
-| --- | --- |
-| `bun run sync:canary` | Validate and push `canary` to configured remotes. No binaries. |
-| `bun run release:canary` | `sync:canary` plus build installers and publish a canary Pre-release. |
-| `bun run promote:stable` | Validate, merge `canary` into `main` with `--no-ff`, push, and return to `canary`. |
-| `bun run promote:stable --tag` | Same plus create a `stable-*` tag. |
-| `bun run release:stable` | Promote and tag plus build installers and publish the official latest release. |
-| `--slug <slug>` | Override the default update slug on release commands. |
+| Command                        | Description                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------------- |
+| `bun run sync:canary`          | Validate and push `canary` to configured remotes. No binaries.                     |
+| `bun run release:canary`       | `sync:canary` plus build installers and publish a canary Pre-release.              |
+| `bun run promote:stable`       | Validate, merge `canary` into `main` with `--no-ff`, push, and return to `canary`. |
+| `bun run promote:stable --tag` | Same plus a version bump and a `stable-*` tag.                                     |
+| `bun run release:stable`       | Promote and tag plus build installers and publish the official latest release.     |
+| `--slug <slug>`                | Custom update slug after the version prefix.                                       |
+| `--bump <bump>`                | `patch` (default), `minor`, `major` or an explicit version.                        |
+| `--dry-run`                    | Show what a release command would do.                                              |
+| `bun run version:bump`         | Write the next version to every manifest without committing.                       |
+| `bun run installers:prune`     | Delete superseded local installers and stale build outputs.                        |
 
 ## Branch protection (configure on GitHub)
 
@@ -147,23 +178,23 @@ The helper pushes to `origin` and, when present, `local-audit`. Configure both b
 
 ```sh
 bun run tauri:sidecars   # compiles server and native sidecars into src-tauri/binaries/
-bun run tauri:build      # NSIS + MSI under src-tauri/target/release/bundle/
+bun run tauri:build      # NSIS + MSI under target/release/bundle/
 ```
 
 ## Secrets in GitHub repository settings
 
-| Secret | Purpose |
-| --- | --- |
-| `TAURI_SIGNING_PRIVATE_KEY` | Optional Tauri signing key |
+| Secret                       | Purpose                      |
+| ---------------------------- | ---------------------------- |
+| `TAURI_SIGNING_PRIVATE_KEY`  | Optional Tauri signing key   |
 | `TAURI_SIGNING_KEY_PASSWORD` | Password for the signing key |
 
 ## Troubleshooting
 
-| Issue | Resolution |
-| --- | --- |
-| `sync:canary` fails validation | Fix tests or type errors, commit, and retry. |
-| `promote:stable` reports canary not clean | Commit or stash changes on `canary`, then retry. |
-| `--release` reports `gh` missing or unauthenticated | Install `gh` and run `gh auth login`; branch sync already completed. |
-| `--release` finds no installers | Ensure `tauri:sidecars` and `tauri:build` succeeded and check bundle output. |
-| Release tag already exists | Delete the existing release/tag on GitHub or pass a new `--slug`. |
-| GitHub Actions build fails | Check logs for sidecar or Rust build errors. |
+| Issue                                               | Resolution                                                                   |
+| --------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `sync:canary` fails validation                      | Fix tests or type errors, commit, and retry.                                 |
+| `promote:stable` reports canary not clean           | Commit or stash changes on `canary`, then retry.                             |
+| `--release` reports `gh` missing or unauthenticated | Install `gh` and run `gh auth login`; branch sync already completed.         |
+| `--release` finds no installers                     | Ensure `tauri:sidecars` and `tauri:build` succeeded and check bundle output. |
+| Release tag already exists                          | Delete the existing release/tag on GitHub or pass a new `--slug`.            |
+| GitHub Actions build fails                          | Check logs for sidecar or Rust build errors.                                 |
