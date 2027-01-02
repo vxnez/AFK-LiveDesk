@@ -1,108 +1,113 @@
-# Actions
+# Reglas, voz y biblioteca
 
-Actions are rules for your stream. "When someone sends a Rose, play a sound and say thanks."
-You make them on the **Alertas y eventos** page (`/multichat.html#alertas`), and the **audio player** plays
-their sounds and speech.
+Una regla reacciona a lo que ocurre en tu directo: «cuando alguien me siga, reproduce un sonido y dale las
+gracias». Se administran en **Alertas y eventos**, que tiene cuatro pestañas: **Reglas**, **Voz**, **Soundboard** e
+**Historial**.
 
-The page is linked from the sidebar. Open it with `?token=` if the server runs with `--token`, the same as the
-dashboard.
+![Lista de reglas](../images/alertas.png)
 
-## 1. Set up the audio player
+## Crear una regla
 
-The desktop app plays sounds and speech itself. With the command-line server, copy the **Reproductor de audio** URL
-from the **Configuración** page, in the **Audio** tab under **Fuentes para OBS** (`/multichat.html#config`). Add it to
-OBS as a **Browser Source** and tick **Control audio via OBS**. The player shows nothing and plays actions one at a time, in the order they fired.
+1. Pulsa **Nueva regla**.
+2. Elige una plantilla para guardarla al instante, o completa el formulario.
+3. Escribe un nombre y elige la plataforma y el tipo de evento.
+4. Añade condiciones si las necesitas.
+5. Elige la acción y pulsa **Guardar regla**.
 
-The TTS controls on the dashboard skip what's playing or clear the queue.
+Hay plantillas para leer el chat y para agradecer seguidores, regalos, entradas a TikTok, compartidos, likes,
+suscripciones y bits.
 
-## 2. Create an action
+![Editor de una regla](../images/regla.png)
 
-Click **Nueva regla**. Give the rule a name, choose the platform and the event that triggers it, pick what it
-does, and click **Guardar regla**.
+### Disparador y condiciones
 
-### Start from a template
+Los eventos disponibles dependen de la plataforma. Con **Todas las plataformas** solo aparecen los que comparten
+las cuatro.
 
-The **Plantillas** buttons install a ready-made speech rule: read chat aloud, thank a follow, announce a gift,
-greet a TikTok join, and thank shares, likes, subscriptions or bits.
+**Condiciones y enfriamientos** muestra los filtros que aplican al evento, por ejemplo palabra clave, comando,
+usuario, longitud del mensaje, cantidad mínima o regalos concretos. También puedes definir:
 
-### Triggers and conditions
+- **Roles permitidos**: quién puede activar la regla.
+- **Enfriamiento global** y **Enfriamiento por usuario**: segundos de espera antes de repetirla.
+- **Prioridad**: de 0 a 1000; el valor más alto tiene preferencia cuando coinciden varias reglas.
 
-The events on offer depend on the platform, for example chat messages, gifts, bits, follows, subscriptions,
-raids, likes, shares and joins. Depending on the event you can require a keyword, a minimum amount or specific
-gifts. **Roles permitidos** limits who may trigger the rule.
+### Acciones
 
-### Steps
+| Acción | Qué hace |
+| --- | --- |
+| Sonido | Reproduce un archivo elegido con **Seleccionar archivo** |
+| Voz (TTS) | Lee un texto con la voz, velocidad y volumen que elijas |
+| Cambiar escena OBS | Cambia a la escena indicada |
+| Control de OBS | Cambia de escena o muestra, oculta y alterna una fuente |
+| Contador | Suma, resta, fija o reinicia un contador, que se lee con `{count:clave}` |
+| Webhook | Envía una petición HTTP `POST` a la dirección indicada |
 
-- **Sonido.** Plays a sound. **Seleccionar archivo** opens the library, where you can pick a saved sound or
-  search [MyInstants](https://www.myinstants.com). Imported sounds are copied to your library.
-- **Voz (TTS).** Reads text aloud. Insert variables with the buttons, choose a voice, speed and volume, and try
-  it with **Escuchar prueba**.
-- **Cambiar escena OBS** and **Control de OBS.** Switch scenes or show and hide sources through the OBS
-  WebSocket connection.
-- **Contador.** Adds to, subtracts from, sets or resets a counter kept by the server. Read it with `{count:key}`.
-- **Webhook.** Sends an HTTP `POST` to the address you enter, with the rule name and event ID. The request comes
-  from the computer running afklivedesk, so LAN addresses work. It times out after 5 seconds and isn't retried.
+Las acciones de OBS requieren la [conexión con OBS](./multichat.md#controlar-obs-desde-las-reglas). Las acciones
+distintas de **Sonido** admiten un sonido previo en **Audio previo y opciones avanzadas**.
 
-Other actions can play an intro sound first. Image and video steps saved by older versions are dropped when the
-rules load; the rest of each rule is kept.
+El texto acepta variables como `{nickname}`, `{message}`, `{giftName}` y `{count}`. El editor ofrece las que
+corresponden al evento.
 
-### Placeholders
+El webhook sale de tu equipo, así que también alcanza direcciones de tu red local. Espera hasta 5 segundos y no se
+reintenta.
 
-Placeholders such as `{nickname}`, `{message}`, `{giftName}` and `{count}` are filled in when the rule fires. The
-editor offers the ones that fit the chosen event.
+### Probar y administrar
 
-### Cooldowns
+Cada fila tiene un interruptor y los botones **Probar**, **Editar** y **Eliminar**. **Probar** simula la regla en
+privado y reproduce su sonido o su voz en el panel.
 
-A global cooldown stops the rule firing again for anyone for that many seconds. A per-viewer cooldown stops the
-same viewer triggering it again. Both are optional.
+**Saltar alerta** y **Saltar todas** controlan la cola del [overlay de alertas](./overlays.md#alertas).
+**Historial** muestra los eventos especiales y las reglas ejecutadas.
 
-### Turning an action off
+## Voz
 
-Use the switch on the rule's row. Each row also has **Probar**, **Editar** and **Eliminar**.
+La aplicación incluye una voz local en español de México (`claude — es_MX`), que funciona sin conexión. En la
+aplicación de escritorio elige esa voz: la salida nativa no reproduce las voces del sistema.
 
-## 3. Test it
+La pestaña **Voz** reúne estos ajustes:
 
-**Probar** simulates the rule privately and plays its sound or speech in the dashboard. The result appears above
-the list.
+- **Usar cola con filtros anti-spam** y sus límites de caracteres, mensajes repetidos y espera por usuario.
+- **Idioma de alertas**: español (México) o inglés. Los nombres de regalos se traducen antes de evaluar las reglas.
+- **Leer solo comentarios en español**: omite los comentarios claramente en inglés.
+- **Voz y velocidad por plataforma**.
 
-If nothing plays, check that the app is open or that the audio player source is visible in OBS.
+Guarda con **Guardar ajustes TTS**. La barra **Cola de lectura** permite **Saltar**, **Vaciar cola** y
+**Silenciar**.
 
-## Text-to-speech
+La voz lee un emoji aislado y omite rachas de emojis, patrones repetidos y palabras restringidas. Los nombres con
+letras decorativas se normalizan. El chat siempre muestra el mensaje original.
 
-Speech depends on the voices and speech engine of the computer that plays it: the desktop app's computer, or the
-one running OBS with the command-line server. With the command line, if speech is silent in OBS, open the player in
-a normal browser tab, for example
-`http://127.0.0.1:8080/app/audio-player.html`. If speech plays in that tab, the
-problem is OBS's audio or browser source, not afklivedesk.
+Para usar otras voces Piper, apunta la variable `AFKLIVEDESK_VOICES_DIR` a una carpeta con sus archivos `.onnx` y
+`.onnx.json`, reinicia y pulsa **Actualizar voces** en el editor.
 
-## Where rules and uploads are stored
+## Soundboard
 
-- **Desktop app.** Rules are kept in the app's data folder, and uploaded sounds and media in its `media` folder:
-  `~/Library/Application Support/afklivedesk/media` on macOS, and `%APPDATA%\afklivedesk\media` on Windows.
-- **Command line.** They're kept in `~/.afklivedesk`, or in the folder you give with `--data-dir <dir>` (or the
-  `AFKLIVEDESK_DATA_DIR` environment variable). Uploads and sounds go in its `media` folder. See
-  [Run the server](./server.md).
+Pulsa **Añadir pad** y define nombre, categoría, color, audio, volumen y atajo. El atajo puede ser F1–F12 o una
+combinación con Ctrl, Alt o Shift. En la aplicación de escritorio funciona aunque estés en otro programa.
 
-Uploads need a data folder. Without one, the server turns uploads off and the library says so.
+## Biblioteca
 
-The **Biblioteca** page in the sidebar (`/multichat.html#media`) shows the
-whole library. Filter by sounds, images or videos, preview, rename and delete files, upload by dropping them on the
-page, and see which rules use each one. Renaming also renames the file in the media folder. **Carpeta** opens that
-folder. **Explorar** searches MyInstants for sounds, Openverse for images and Wikimedia Commons for videos, and
-copies a result into the library. **Usar en una regla** starts a rule with the selected sound.
+![Biblioteca de sonidos](../images/biblioteca.png)
 
-### Record a sound
+- **Mis archivos** filtra sonidos, imágenes y videos. Sube archivos con el botón o arrastrándolos.
+- Al seleccionar un archivo puedes escucharlo o verlo, renombrarlo, abrir su carpeta, eliminarlo y consultar qué
+  reglas lo usan. **Usar en una regla** crea una regla con ese sonido.
+- **Explorar** busca sonidos en MyInstants, imágenes en Openverse y videos en Wikimedia Commons, y guarda una copia.
+  Revisa la licencia de cada archivo antes de usarlo en un directo.
+- **Grabar sonido** graba hasta 30 segundos con tu micrófono, permite recortar y guarda un WAV. Si negaste el
+  acceso, actívalo en **Configuración de Windows → Privacidad → Micrófono**.
 
-On the Biblioteca page, click **Grabar sonido**, then record up to 30 seconds from your microphone. Drag the Start and End
-sliders to trim it, play it back, name it and save. It's saved as a WAV file and shows up with your other sounds in
-Actions. The first time, the desktop app asks for microphone access. If you said no, turn it on in System Settings
-→ Privacy & Security → Microphone (macOS), or Settings → Privacy → Microphone (Windows).
+Las reglas solo reproducen sonidos. Las imágenes y los videos se pueden guardar y consultar en la biblioteca.
 
-## Limits
+## Dónde se guarda
 
-- Uploads are up to 25 MB each.
-- Images: PNG, JPG, GIF, WebP. Video: MP4, WebM. Sound: MP3, WAV, OGG, M4A. SVG and other types aren't allowed.
-- A rule can have up to 10 steps, and the server keeps up to 200 rules.
-- A webhook's address is up to 2,048 characters and its body up to 4,000. Each request times out after 5 seconds.
-- A step can also use a link to a file on the web (http or https) instead of an upload. The file has to stay
-  online for the action to keep working.
+La aplicación usa `%APPDATA%\app.afklivedesk.desktop`: las reglas están en `multichat/rules.json` y los archivos en
+`media`. El servidor de línea de comandos usa `~/.afklivedesk` o la carpeta de `--data-dir`.
+
+## Límites
+
+- Hasta 200 reglas y 10 pasos por regla.
+- Archivos de hasta 25 MB: MP3, WAV, OGG y M4A; PNG, JPG, GIF y WebP; MP4 y WebM.
+- La salida nativa de la aplicación reproduce WAV, MP3 y OGG.
+- Webhooks con direcciones de hasta 2048 caracteres y cuerpos de hasta 4000.
+- Los pasos de imagen o video creados en versiones anteriores se descartan al cargar las reglas.

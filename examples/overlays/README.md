@@ -1,20 +1,26 @@
-# Example overlays
+# Panel y overlays
 
-The AFK Live Desk dashboard and OBS overlays built on the `/afklivedesk.js` client. They are plain HTML
-files with no build step, so you can copy one and start editing.
+Páginas HTML, CSS y JavaScript sin compilación. `bun run dev` o `bun run start` las sirven en
+http://127.0.0.1:8080/.
 
-Run the server from the repo root with `bun run dev` (reloads while you work) or `bun run start`. Both serve
-this folder at http://127.0.0.1:8080/. Build the client first with `bun run build` if `/afklivedesk.js` is missing.
+## Panel
 
-- `multichat.html`: the dashboard. the server also serves it at `/`
-- `app/audio-player.html`: the internal player for rule sounds, speech and the soundboard
-- `overlays/chat.html`, `overlays/alerts.html`, `overlays/goal.html`, `overlays/leaderboard.html`: the OBS overlays
-- `overlays/overlays-theme.css` and `overlays/overlays-fx.js`: shared glass theme, deterministic slate user colours, goal progress tones, genuine TikTok gift artwork (official CDN images with official fallbacks) and capped particle effects used by the four overlays above and the leaderboard
-- `overlays/scene.html`: chat, alerts, goal and leaderboard in one source, each with its own settings
-- `overlays/overlays-designs.css`: inspector designs for the timer and HUD
-- `overlays/timer.html`: a subathon countdown that gifts, follows, subs and shares add time to, saved across reloads
-- `overlays/leaderboard.html`: top gifters and likers for the current stream, saved across reloads. `metric=points` shows viewer points from the server
+- `multichat.html`: el panel, servido también en `/`.
+- `app/multichat.js`, `app/shell.js`, `app/redesign.js`: lógica y estructura del panel.
+- `app/inspector.js`, `app/inspector.css`: editor de overlays.
+- `app/library.js`, `app/media.js`, `app/record.js`: biblioteca y grabación.
+- `app/icons.js`, `app/update-notice.js`: iconos y aviso de actualización.
+- `app/app.css`, `app/multichat.css`, `app/redesign.css`: temas y estilos.
+- `app/audio-player.html`: reproductor de sonidos, voz y soundboard.
 
-The URL parameters, the OBS setup, and how to write your own overlay are in
-[docs/user/overlays.md](../../docs/user/overlays.md). The client API is in
-[docs/user/library.md](../../docs/user/library.md).
+## Overlays
+
+- `overlays/chat.html`, `alerts.html`, `goal.html`, `leaderboard.html`, `timer.html` y `hud.html`.
+- `overlays/scene.html`: chat, alertas, objetivo y ranking en una sola fuente.
+- `overlays/overlays-fx.js`: sincronización de estilo y contenido, y efectos.
+- `overlays/overlays-theme.css`, `overlays-designs.css`, `overlays-fonts.css`: tema, diseños y tipografías.
+
+`vendor/` contiene las tipografías (OFL) y la licencia de los iconos Lucide (ISC).
+
+Consulta la [guía de overlays](../../docs/user/overlays.md) y la
+[API del cliente](../../docs/user/library.md).

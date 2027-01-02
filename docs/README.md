@@ -1,21 +1,22 @@
-# afklivedesk docs
+# Documentación de AFK Live Desk
 
-## Using afklivedesk
+## Uso
 
-- [Run the server](./user/server.md): command-line options, watching streamers, tokens, security, embedding
-- [Overlays](./user/overlays.md): OBS setup and the built-in overlays
-- [Actions](./user/actions.md): rules that play sounds and speak when something happens
-- [Viewer points](./user/points.md): loyalty points for chat, gifts, likes and follows, shown on the leaderboard overlay
-- [Library](./user/library.md): connector, client, contracts, testing fakes, events
-- [Desktop app](./user/desktop.md): install, updates, first launch
-- [Multichat](./user/multichat.md): unified dashboard, Twitch/Kick/YouTube, RTMP relay, OBS
-- [Wire protocol](./PROTOCOL.md): WebSocket messages, REST endpoints, event types
+- [Aplicación de escritorio](./user/desktop.md): instalación, actualizaciones, HUD flotante y transmisión RTMP a TikTok.
+- [Panel y multichat](./user/multichat.md): conexión de plataformas, chat, audio en OBS, ajustes y solución de problemas.
+- [Overlays](./user/overlays.md): configuración en OBS, contenido, estilo y parámetros de cada overlay.
+- [Reglas, voz y biblioteca](./user/actions.md): automatizaciones, lectura en voz alta, soundboard y archivos.
+- [Puntos de espectadores](./user/points.md): cómo se ganan, cómo mostrarlos y cómo administrarlos.
 
----
+## Integración
 
-## Working on afklivedesk
+- [Servidor](./user/server.md): opciones de línea de comandos, acceso remoto y uso desde otro programa.
+- [Biblioteca de código](./user/library.md): conector, cliente, contratos, pruebas y eventos.
+- [Protocolo](./PROTOCOL.md): mensajes WebSocket, API REST y tipos de evento.
 
-- [Contributing](../CONTRIBUTING.md): setup, checks, tests, protocol and event changes
-- [Architecture](./ARCHITECTURE.md): packages, data flow, design notes, known gaps
-- [Release runbook](./operations/release.md): canary/stable channels, release naming contract, signing, publishing
-- [AGENTS.md](../AGENTS.md): repo map and conventions for coding agents
+## Desarrollo
+
+- [Guía de contribución](../CONTRIBUTING.md): preparación, comprobaciones y cambios de protocolo.
+- [Arquitectura](./ARCHITECTURE.md): paquetes, flujo de datos y decisiones de diseño.
+- [Guía de publicación](./operations/release.md): canales, versiones e instaladores.
+- [AGENTS.md](../AGENTS.md): convenciones para asistentes de código (en inglés).

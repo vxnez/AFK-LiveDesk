@@ -1,37 +1,36 @@
 # afklivedesk
 
-Open-source TikTok LIVE connector and event server. It turns TikTok's LIVE WebSocket into typed JSON events
-for stream overlays: chats, gifts, likes, follows, shares, joins, subs and viewer counts. No signing service,
-no login, no headless browser.
+Servidor de eventos y conector de TikTok LIVE de AFK Live Desk. Convierte el WebSocket de TikTok LIVE en eventos
+JSON tipados y reúne el chat de Twitch, Kick y YouTube, reglas, puntos y voz. El conector no usa servicios de
+firma, inicio de sesión ni navegador sin interfaz.
 
-## Install
+## Uso
 
 ```sh
-npx afklivedesk                      # run the server; dashboard at http://127.0.0.1:8080/
-npm install afklivedesk effect       # as a library (effect is a peer dependency)
+bun install
+bun run start   # panel en http://127.0.0.1:8080/
 ```
 
-Open http://127.0.0.1:8080/ and type `demo` as the username to get fake events. Options: `npx afklivedesk --help`.
+Usa el usuario `demo` para recibir eventos ficticios.
 
-## Import map
+## Importaciones
 
-| Import                       | What it is                                                  |
-| ---------------------------- | ----------------------------------------------------------- |
-| `afklivedesk`                | The server: `Server.layer`, `SessionManager`, `Session`     |
-| `afklivedesk/node`           | The server on Node's HTTP server                            |
-| `afklivedesk/bun`            | The server on Bun's HTTP server                             |
-| `afklivedesk/core`           | The TikTok connector: `LiveConnection`, `TikTokWeb`, errors |
-| `afklivedesk/client`         | The `AfkLiveDesk` client, with no runtime dependencies      |
-| `afklivedesk/contracts`      | Event and protocol schemas                                  |
-| `afklivedesk/testing`        | Fakes for tests                                             |
-| `afklivedesk/afklivedesk.js` | The browser client bundle, served at `/afklivedesk.js`      |
+| Importación | Contenido |
+| --- | --- |
+| `afklivedesk` | `Server.layer`, `SessionManager`, `Session` |
+| `afklivedesk/node`, `afklivedesk/bun` | Servidor sobre cada entorno |
+| `afklivedesk/core` | Conector de TikTok |
+| `afklivedesk/client` | Cliente `AfkLiveDesk` |
+| `afklivedesk/contracts` | Esquemas |
+| `afklivedesk/testing` | Dobles de prueba |
+| `afklivedesk/afklivedesk.js` | Cliente para navegador |
 
-## Documentation
+## Documentación
 
-- [README on GitHub](https://github.com/vxnez/AFK-LiveDesk#readme): overview, quick start, notes
-- [Run the server](https://github.com/vxnez/AFK-LiveDesk/blob/main/docs/user/server.md): CLI options, tokens, security, embedding
-- [Library](https://github.com/vxnez/AFK-LiveDesk/blob/main/docs/user/library.md): connector, client, contracts, testing, events
-- [Overlays](https://github.com/vxnez/AFK-LiveDesk/blob/main/docs/user/overlays.md) and [desktop app](https://github.com/vxnez/AFK-LiveDesk/blob/main/docs/user/desktop.md)
-- [Wire protocol](https://github.com/vxnez/AFK-LiveDesk/blob/main/docs/PROTOCOL.md)
+- [README](https://github.com/vxnez/AFK-LiveDesk#readme)
+- [Servidor](https://github.com/vxnez/AFK-LiveDesk/blob/main/docs/user/server.md)
+- [Biblioteca de código](https://github.com/vxnez/AFK-LiveDesk/blob/main/docs/user/library.md)
+- [Overlays](https://github.com/vxnez/AFK-LiveDesk/blob/main/docs/user/overlays.md)
+- [Protocolo](https://github.com/vxnez/AFK-LiveDesk/blob/main/docs/PROTOCOL.md)
 
-Licensed under MIT.
+Licencia MIT.

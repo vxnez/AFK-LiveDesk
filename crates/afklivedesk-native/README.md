@@ -1,29 +1,26 @@
 # afklivedesk-native
 
-Optional Rust accelerator for the afklivedesk server. It does two jobs well — the ones that hurt in TypeScript:
+Motor opcional en Rust para el servidor de AFK Live Desk.
 
-- **`tts`**: drives `piper.exe` as a child process with clean cancellation (Windows job objects, Unix process
-  groups), so skipping or clearing the queue never leaves an orphan synthesizer running.
-- **`zip-export` / `zip-import`**: standard ZIP packaging for backup files, with strict zip-slip validation and
-  entry limits that mirror `packages/server/src/multichat/backup.ts`.
+- **`tts`**: ejecuta `piper.exe` con cancelación limpia, sin dejar procesos huérfanos.
+- **`zip-export` / `zip-import`**: empaqueta respaldos ZIP con validación de rutas y los mismos límites que
+  `packages/server/src/multichat/backup.ts`.
 
-Everything else stays in TypeScript. The server works **without this binary**: `nativeEngine.ts` probes for it
-once, and every call falls back to the pure-TS implementation when it is absent or fails to launch.
+Si el binario falta o no arranca, `nativeEngine.ts` usa la implementación en TypeScript.
 
-## Build and test
+## Compilar y probar
 
 ```sh
-bun run native:build    # cargo build --release -p afklivedesk-native → target/release/
-bun run native:test     # cargo test -p afklivedesk-native (unit + CLI integration)
+bun run native:build    # target/release/
+bun run native:test
 ```
 
-The server picks up `target/release/afklivedesk-native[.exe]`, `target/debug/…` or
-`packages/server/bin/…` automatically.
+El servidor lo encuentra en `target/release/`, `target/debug/` o `packages/server/bin/`.
 
-## CLI contract (JSON on stdout)
+## Interfaz de línea de comandos
 
-Exit codes: `0` success, `1` infrastructure error (the caller may silently fall back to TS),
-`2` data error (must be surfaced to the user).
+Códigos de salida: `0` éxito, `1` error de infraestructura (se puede recurrir a TypeScript), `2` error de datos
+(debe mostrarse al usuario).
 
 ```sh
 afklivedesk-native tts --piper piper.exe --model voice.onnx --config voice.onnx.json \
@@ -32,18 +29,17 @@ afklivedesk-native zip-export --bundle backup.tlnb --output backup.zip
 afklivedesk-native zip-import --input backup.zip --bundle out.tlnb [--max-entries N] [--max-bytes N]
 ```
 
-Success prints `{"ok":true,...}`; failures print `{"ok":false,"error":"..."}` with the same Spanish
-validation messages the TS codec produces. `--text-file` is accepted by `tts` as an alternative to stdin.
+Imprime `{"ok":true,...}` o `{"ok":false,"error":"..."}`. `tts` acepta `--text-file` en lugar de la entrada
+estándar.
 
-## TLNB bundle format
+## Formato TLNB
 
-The `--bundle` files are a tiny container the two sides exchange (implemented identically in
-`bundle.rs` and `nativeEngine.ts`): `"TLNB" | u32 version(1) | u32 count | per entry: u32 nameLen, UTF-8
-name, u64 dataLen, data` — all integers little-endian.
+Contenedor de intercambio implementado en `bundle.rs` y `nativeEngine.ts`, con enteros little-endian:
+`"TLNB" | u32 version(1) | u32 count | por entrada: u32 nameLen, nombre UTF-8, u64 dataLen, datos`.
 
-## Server-side environment variables
+## Variables de entorno
 
-| Variable                      | Meaning                                               |
-| ----------------------------- | ----------------------------------------------------- |
-| `AFKLIVEDESK_NATIVE_BIN`      | Explicit path to the binary                           |
-| `AFKLIVEDESK_NATIVE_DISABLED` | `1`/`true` forces the pure-TypeScript implementations |
+| Variable | Uso |
+| --- | --- |
+| `AFKLIVEDESK_NATIVE_BIN` | Ruta explícita al binario |
+| `AFKLIVEDESK_NATIVE_DISABLED` | `1` o `true` fuerza la implementación en TypeScript |

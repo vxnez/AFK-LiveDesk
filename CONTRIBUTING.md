@@ -1,109 +1,92 @@
-# Contributing
+# Guía de contribución
 
-Thanks for helping. afklivedesk is small, so the most useful contributions are focused fixes, decoders for
-new TikTok message types, and clear docs. For larger changes, open an issue first so we can agree on the approach.
+Gracias por ayudar. Las contribuciones más útiles son correcciones concretas, decodificadores de nuevos mensajes de
+TikTok y documentación clara. Para cambios grandes, abre antes una incidencia.
 
-Also read [AGENTS.md](AGENTS.md). It covers the repo layout, TypeScript and Effect conventions, and the rules
-the code relies on (no signing services, dependency-free client, protocol changes).
+Lee también [AGENTS.md](AGENTS.md), con la estructura del repositorio y las convenciones de TypeScript y Effect.
 
-## Setup
+## Preparación
 
-You need [Bun](https://bun.sh) 1.4.3 or newer. The version is pinned in `package.json`.
+Necesitas [Bun](https://bun.sh) 1.4.3. Para la aplicación de escritorio, también Rust. Las pruebas en Node
+requieren Node 22 o posterior; CI usa Node 24.
 
 ```sh
-git clone https://github.com/vxnez/AFK-LiveDesk
+git clone -b canary https://github.com/vxnez/AFK-LiveDesk
 cd AFK-LiveDesk
 bun install
-bun run dev               # http://localhost:8080 with the example overlays
+bun run dev   # http://127.0.0.1:8080
 ```
 
-Node 22+ can run the library and tests. CI runs the Node tests on Node 24.
+## Flujo de trabajo
 
-## Workflow
-
-1. Branch from `main`.
-2. Make the change, with tests for the behavior you changed.
-3. Run the checks:
+1. Crea una rama desde `canary`.
+2. Haz el cambio y añade pruebas del comportamiento.
+3. Ejecuta las comprobaciones:
 
    ```sh
-   bun run check          # lint, format check and typecheck
-   bun run test           # Bun runtime
-   bun run test:node      # Node runtime
+   bun run typecheck
+   bun x vp check --no-fmt <archivos-modificados>
+   bun run test
+   bun run test:node
+   cargo test --workspace   # si tocaste Rust
    ```
 
-   Run `bun run fmt` to fix formatting. Print width is 110.
+   Da formato a tus archivos con `bun x vp fmt <archivos>`. El ancho es de 110 columnas.
 
-4. Update docs in the same PR when behavior changes: the [docs](docs/README.md), mainly
-   [docs/user](docs/user/) for users, [docs/PROTOCOL.md](docs/PROTOCOL.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-5. Open a pull request against `main`. CI runs typecheck, lint, both test suites, and the build.
+4. Actualiza la [documentación](docs/README.md) en el mismo cambio.
+5. Abre un pull request contra `canary`.
 
-### Tests
+### Pruebas
 
-- Tests live next to the code as `*.test.ts` under `packages/*/src`.
-- Don't hit TikTok in tests. Use the fakes in `packages/core/src/testing.ts`.
-- Tests that depend on time use `TestClock`, not real sleeps.
-- Changes to `core`, `server`, or `contracts` should pass on both runtimes. `bun run test` and `bun run test:node`.
+- Viven junto al código como `*.test.ts` en `packages/*/src`.
+- No contactes con TikTok: usa los dobles de `packages/core/src/testing.ts`.
+- Usa `TestClock` en lugar de esperas reales.
 
-### Commit messages
+### Commits
 
-Short, plain, imperative subject lines, under about 72 characters, with a body when the why isn't obvious. Match the
-existing history, e.g. `Add gift streak dedupe` or `Fix reconnect backoff reset`.
+Títulos breves en imperativo, de unos 72 caracteres, como `feat: add gift streak dedupe`. Separa los cambios no
+relacionados.
 
-Keep unrelated changes in separate commits, and separate PRs when they're independent.
+## Cambiar el protocolo
 
-## Changing the wire protocol
+- Modifica primero los esquemas en `packages/contracts/src`.
+- Actualiza [docs/PROTOCOL.md](docs/PROTOCOL.md) y, si aplica, `packages/client/src/index.ts`.
+- Un cambio incompatible incrementa `PROTOCOL_VERSION`. Un campo opcional o un tipo de evento nuevo no lo requiere.
 
-The protocol is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md). It has its own versioning rules.
+## Añadir un tipo de evento
 
-- Schemas live in `packages/contracts/src`. Change them there.
-- Update `docs/PROTOCOL.md` and the browser client (`packages/client/src/index.ts`) in the same PR.
-- A breaking change bumps `PROTOCOL_VERSION` in `packages/contracts/src/protocol.ts`. Adding an optional field or a new event type
-  doesn't. Clients must ignore unknown fields and types.
+1. **Esquema.** En `packages/contracts/src/events.ts`, crea un `Schema.Struct` con `type: Schema.tag("nombre")`,
+   `timestamp` y `msgId`, añádelo a `LiveEvent` y exporta su tipo. Usa `Schema.optionalKey` para campos que puedan
+   faltar.
+2. **Decodificador.** Añade una entrada a `decoders` en `packages/core/src/proto/messages.ts`. No copies código de
+   los repositorios de referencia.
+3. **Pruebas.** En `proto/proto.test.ts`, cubre el caso normal y los campos ausentes con `ProtoWriter`.
+4. **Estadísticas.** Si cuenta en `SessionStats`, actualiza `packages/server/src/Session.ts`.
+5. **Multichat.** Si debe llegar al chat unificado, adáptalo en
+   `packages/server/src/multichat/normalizeTikTok.ts`.
+6. **Documentación.** Añádelo a `docs/PROTOCOL.md` y a [la tabla de eventos](docs/user/library.md#eventos).
 
-## Adding a new event type
+## Dependencias y límites
 
-For example, a TikTok message that afklivedesk doesn't normalize yet:
+- Añade o actualiza paquetes en `workspaces.catalog` del `package.json` raíz.
+- `bunfig.toml` rechaza versiones publicadas hace menos de 3 días.
+- El cliente de navegador no admite dependencias.
+- El conector no usa servicios de firma de terceros, navegadores sin interfaz ni inicio de sesión en TikTok.
 
-1. **Schema.** Add a `Schema.Struct` in `packages/contracts/src/events.ts` with `type: Schema.tag("name")`, the common
-   `timestamp` and `msgId` fields, and the event's own fields. Add it to the `LiveEvent` union, then export its type.
-   Keep fields flat and JSON-serializable, and use `Schema.optionalKey` for anything TikTok may omit.
-2. **Decoder.** In `packages/core/src/proto/messages.ts`, add an entry to the `decoders` map, keyed by the webcast method name
-   (e.g. `WebcastSomethingMessage`). Read only the fields you need, with the field numbers from TikTok's protobuf
-   schemas. Use the existing `common`, `base`, and `decodeUser` helpers. The `.repos/tiktok-live-proto` reference is
-   useful for field numbers. Don't copy code from it (see AGENTS.md).
-3. **Tests.** Add a case to `packages/core/src/proto/proto.test.ts` with a frame built by the test helpers
-   (`ProtoWriter` in `proto/wire.ts`). Cover the happy path and a message with missing fields.
-4. **Session stats.** If the event should count toward `SessionStats`, update `handleEvent` in
-   `packages/server/src/Session.ts` and document the stat in PROTOCOL.md.
-5. **Docs.** Add the type to the event table in `docs/PROTOCOL.md` and in [docs/user/library.md](docs/user/library.md#events).
-6. **Client.** The client types come from `packages/contracts`, so `AfkLiveDesk.on("name", ...)` gets the new type automatically.
-   The dashboard's test buttons and the overlays only change if you want them to use the event.
+## Publicación
 
-## Dependencies
+Quien mantiene el proyecto publica siguiendo la [guía de publicación](docs/operations/release.md).
 
-- Add or upgrade packages through the `workspaces.catalog` in the root `package.json`, so every package uses the same version.
-- `bunfig.toml` refuses package versions published less than 3 days ago. If a new version won't install, wait or pin the older one.
-- Keep the browser client dependency-free. Don't add a runtime dependency to `packages/client`.
-- Don't add a third-party signing service, a headless browser, or a TikTok login. These are out of scope.
+## Informar de problemas
 
-## Releasing
+Abre una incidencia con la versión (visible en **Actualizaciones**), los pasos para reproducirlo y los mensajes de
+error. No incluyas cookies, tokens ni tráfico capturado.
 
-Development lands on `canary`. The maintainer validates and pushes it with `bun run sync:canary`, and promotes it
-to `main` with `bun run promote:stable`. Installers are published only through explicit release commands or GitHub
-Actions, using tags in the `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` contract. Each of those releases bumps the project version. See
-[docs/operations/release.md](docs/operations/release.md).
+## Seguridad
 
-## Reporting problems
+No abras una incidencia pública. Contacta en privado con la persona propietaria del repositorio a través de su
+perfil de GitHub.
 
-Open a GitHub issue. Include the afklivedesk version (`afklivedesk --version`), the runtime (Bun or Node and its version),
-the username you followed (or whether it was offline), and the relevant log lines from the server. Don't include
-cookies, tokens, or captured TikTok traffic.
+## Licencia
 
-## Security
-
-For a security problem, don't open a public issue. Contact the maintainer privately, through the GitHub profile of
-the repository owner.
-
-## License
-
-By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).
+Al contribuir aceptas que tu aporte se publique bajo la [licencia MIT](LICENSE).

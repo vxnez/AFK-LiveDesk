@@ -12,11 +12,11 @@ Streamers que transmiten en TikTok LIVE y operadores que reúnen chat y activida
 
 ## Product Purpose
 
-AFK Live Desk es una app de escritorio para Windows (shell Tauri v2 + WebView2) y un servidor local de eventos en tiempo real: inicia el servidor como sidecar en `127.0.0.1:8090`, muestra el panel Multichat, administra puntos, rankings, reglas, alertas, TTS local en es-MX y sonido, y alimenta overlays de OBS con URLs locales fijas. El éxito es mantener el directo funcionando con una sola ventana, bandeja del sistema, atajos globales y overlays estables.
+AFK Live Desk es una app de escritorio para Windows (shell Tauri v2 + WebView2) y un servidor local de eventos en tiempo real: inicia el servidor como sidecar en `127.0.0.1:8090`, muestra el panel Multichat, administra reglas, alertas, TTS local en es-MX, sonido y transmisión RTMP a TikTok, y alimenta overlays de OBS con URLs locales fijas. El éxito es mantener el directo funcionando con una sola ventana, bandeja del sistema, atajos globales y overlays estables.
 
 ## Positioning
 
-Conector propio de TikTok LIVE de solo lectura, sin servicios de firma de terceros, sin login de TikTok y sin navegador headless; app y servidor viven juntos como instalador Windows autónomo y comparten el mismo panel neutro y los mismos overlays de vidrio para OBS.
+Conector propio de TikTok LIVE de solo lectura, sin servicios de firma de terceros, sin login de TikTok y sin navegador headless; app y servidor viven juntos como instalador Windows autónomo y comparten el mismo panel y los mismos overlays personalizables para OBS.
 
 ## Operating Context
 
@@ -29,34 +29,33 @@ Conector propio de TikTok LIVE de solo lectura, sin servicios de firma de tercer
 
 ## Capabilities and Constraints
 
-- Panel Multichat con vistas `#inicio`, `#chat`, `#alertas`, `#golive`, `#hud`, `#obs`, `#media`, `#stats`, `#config` y `#updates`.
-- Inicio reúne el estado de TikTok, Twitch, Kick, YouTube y OBS, contadores de sesión y actividad reciente.
+- Panel Multichat con vistas `#inicio`, `#chat`, `#alertas`, `#golive`, `#hud`, `#obs`, `#media`, `#config` y `#updates`.
+- La barra superior abre el panel de conexiones desde cualquier vista. Inicio reúne contadores de sesión y actividad reciente.
 - Alertas y eventos concentra la cola de lectura, reglas unificadas y soundboard; Probar simula un evento local y reproduce la demo de la regla.
 - El compositor solo permite enviar mensajes a Twitch; TikTok es de solo lectura.
-- OBS Studio muestra la vista previa del overlay seleccionado, su URL y opciones; también hay control de escenas por WebSocket v5.
+- OBS Studio muestra la vista previa del overlay seleccionado junto a un inspector de contenido y estilo; también hay control de escenas por WebSocket v5.
 - Configuración tiene cuatro secciones: Cuentas, Interfaz (tema y chat), Audio y Datos (almacenamiento y respaldos). Actualizaciones tiene su propia entrada.
-- Actualizador integrado con canales `canary` y `stable`, verificación SHA-256 cuando GitHub la publica e instalación silenciosa desde la app.
+- Actualizador integrado con canales `canary` y `stable`, verificación SHA-256 cuando GitHub la publica e lanzamiento del instalador desde la app.
 - HUD flotante transparente con eventos enviados directamente a la ventana `hud-overlay`.
 - Atajos globales de soundboard registrados por el shell sin requerir foco de ventana.
 - Reglas de UI obligatorias del repositorio (`.opencode/skills/unslop-ui/SKILL.md`): copy plano en es-MX, sin barras laterales de color decorativas, badges solo para excepciones, cero layout shift, un solo patrón de carga skeleton, modales no anidados y `prefers-reduced-motion`.
 - Implementación: Tauri v2 (Rust + WebView2); el frontend del panel y los overlays son HTML/CSS/JS estáticos sin paso de compilación, servidos desde `examples/overlays` y empaquetados dentro del sidecar.
 - `apps/tauri-desktop` es el target principal de Impeccable; `examples/overlays` queda como referencia secundaria para alinear el panel y los overlays de OBS.
-- No se modifican rutas, WebSocket ni lógica de backend durante este init.
 - Directorios protegidos que no deben alterarse: `packages/server/vendor`, `apps/tauri-desktop/src-tauri/resources`, `.git/lfs/objects` y `graphify-out`.
 
 ## Brand Commitments
 
 - Nombre: **AFK Live Desk**; interfaz y copy en español es-MX claro y directo, sin lenguaje de marketing.
-- Paleta heredada: pizarra monocroma con un solo acento cian pizarra; el tema por defecto es Oscuro (Nocturno) y la variante clara deriva de la misma jerarquía. Verde, ámbar y rojo son estados semánticos, no decoración.
+- Doce temas: seis familias sobrias en versión clara y oscura. Graphite oscuro es el predeterminado. Verde, ámbar y rojo son estados semánticos.
 - Tipografía: Rubik variable (OFL 1.1, incluida localmente) en el panel, los overlays, el HUD y el arranque. En el panel: texto base de 13 px, mínimo de 12 px, pesos 400–600 y cifras tabulares; en overlays predominan 500–700. Monoespaciada del sistema solo para código, rutas y URL.
-- Overlays de OBS: estética neutra de vidrio de bajo brillo, pensada para leerse sobre cualquier fondo de stream, con tokens paramétricos `--ov-*` y zonas seguras 16:9 / 9:16.
-- El panel usa tarjetas de vidrio sobre un lienzo oscuro con un acento cian; los acentos por plataforma se muestran como etiquetas neutras, no como colores de marca.
+- Overlays de OBS: cuatro diseños por overlay, presets y tokens `--ov-*`, independientes del tema del panel.
+- El panel usa superficies planas con bordes finos e iconos Lucide.
 
 ## Evidence on Hand
 
-- Capturas reales del panel en `docs/images/` (`inicio.png`, `sidebar-closed.png`, `alertas.png`, `obs.png`, `configuracion.png`).
+- Capturas del panel en `docs/images/`.
 - Documentación de usuario: `README.md`, `docs/user/desktop.md`, `docs/user/multichat.md`, `docs/user/overlays.md`.
-- Tokens y primitivas reales: `examples/overlays/app/app.css` y `examples/overlays/app/multichat.css`.
+- Tokens y primitivas reales: `examples/overlays/app/app.css`, `multichat.css`, `redesign.css` e `inspector.css`.
 - Sistema visual de overlays: `examples/overlays/overlays/overlays-theme.css` y páginas `examples/overlays/overlays/*.html`.
 - Pantalla de arranque/carga del shell: `apps/tauri-desktop/web/index.html` con fuentes locales en `apps/tauri-desktop/web/fonts/`.
 - Grafo del repositorio en `graphify-out/graph.json` y `graphify-out/GRAPH_REPORT.md`.
@@ -68,7 +67,7 @@ Conector propio de TikTok LIVE de solo lectura, sin servicios de firma de tercer
 2. **Lectura, no escritura sobre TikTok.** El conector observa y nunca envía mensajes; solo Twitch autorizado permite escritura de chat.
 3. **Una sola fuente de verdad visual.** Los tokens viven en `app.css` y `overlays-theme.css`; el panel y los overlays comparten lenguaje sin duplicar temas.
 4. **Claridad operativa sobre decoración.** Cada elemento ayuda a decidir o actuar; el ruido, los badges normales y las notas repetidas se eliminan.
-5. **Local y portable.** Sin cuentas de terceros, sin firma externa y sin dependencias de nube para operar el panel o los overlays.
+5. **Local y portable.** Sin servicios de firma de terceros y sin dependencias de nube para operar el panel o los overlays.
 
 ## Accessibility & Inclusion
 

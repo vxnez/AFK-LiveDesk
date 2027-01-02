@@ -260,15 +260,15 @@ describe("OverlayAppearance end-to-end wiring", () => {
     for (const design of designs) expect(fx).toContain(`"${design}"`);
   });
 
-  it("user docs document all 10 appearance params, presets and the fixed neutral surface", async () => {
+  it("user docs document all 10 appearance params, presets and the theme-independent surface", async () => {
     const docs = await readRepoFile("docs/user/overlays.md");
     for (const param of PARAMS) expect(docs).toContain(`\`${param}\``);
-    expect(docs).toContain("Overlay appearance");
+    expect(docs).toContain("## Apariencia");
     expect(docs).toContain("settings.update");
     expect(docs).toContain("appearancePresets");
     expect(docs).toContain("/api/multichat/status");
     expect(docs).toContain("BroadcastChannel");
-    expect(docs).toContain("fixed neutral");
+    expect(docs).toContain("independiente del tema");
   });
 
   it("deduplicates server-save error toasts and sanitizes legacy appearance payloads", async () => {

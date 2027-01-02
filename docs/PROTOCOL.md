@@ -1,61 +1,46 @@
-# Wire protocol
+# Protocolo
 
-This is the JSON protocol between a afklivedesk server and its clients (overlays, dashboards,
-apps). The schemas live in [`packages/contracts`](../packages/contracts/src); this page
-describes them. If the two disagree, the schemas win and this page needs a fix.
+Protocolo JSON entre el servidor de AFK Live Desk y sus clientes. Los esquemas están en
+[`packages/contracts`](../packages/contracts/src) y prevalecen si hay diferencias.
 
-Current protocol version: **2** (`PROTOCOL_VERSION` in `packages/contracts/src/protocol.ts`).
+Versión actual: **2** (`PROTOCOL_VERSION` en `packages/contracts/src/protocol.ts`).
 
-## Connection
+## Conexión
 
+```text
+ws://HOST:PORT/ws          wss:// detrás de un proxy TLS
 ```
-ws://HOST:PORT/ws          wss:// when the server is behind a TLS proxy
-```
 
-Default is `ws://127.0.0.1:8080/ws`. Every text frame is one JSON message. The server
-sends `hello` first, before any client message.
+Por defecto `ws://127.0.0.1:8080/ws` (8090 en la aplicación de escritorio). Cada trama de texto es un mensaje JSON
+y el servidor envía `hello` primero.
 
-### Authentication
+### Autenticación
 
-Only needed when the server runs with `--token` (or a custom `authorize` hook).
+Solo con `--token` o un `authorize` propio. Usa `Authorization: Bearer <token>` o `?token=<token>`; la cabecera
+tiene prioridad. Un token ausente o incorrecto devuelve `401` (`{"error":"Unauthorized"}`).
 
-- `Authorization: Bearer <token>` header, or
-- `?token=<token>` query parameter (what browser overlays use, since they can't set headers).
+### Host y Origin
 
-If both are present, the header wins. A missing or wrong token gets HTTP `401` before the
-upgrade (`{"error":"Unauthorized"}`).
+- **Host** debe estar permitido (por defecto `localhost`, `127.0.0.1`, `[::1]`). Si no, `403`.
+- **Origin**, si se envía, debe coincidir con el del servidor o estar en `allowedOrigins`. Si no, `403`.
+- Las peticiones sin `Origin` se aceptan.
 
-### Origin and Host checks
+## Mensajes
 
-Applied before the upgrade and before any API call:
-
-- **Host** must be on the allowlist (default `localhost`, `127.0.0.1`, `[::1]`). Otherwise `403`.
-- **Origin**, if sent by a browser, must match the server's own origin or be in
-  `allowedOrigins` / `--allow-origin`. Otherwise `403`.
-
-Requests without an `Origin` header (OBS, curl, Node, Bun) are allowed.
-
-## Messages
-
-### Client to server
+### Del cliente al servidor
 
 ```ts
-// Follow a streamer. Replaces any earlier subscription to the same username.
 { action: "subscribe", username: string, events?: LiveEventType[], replay?: boolean, actions?: boolean }
-
-// Stop following a streamer.
 { action: "unsubscribe", username: string }
 ```
 
-- `username` is normalized server-side: `@Name`, `name`, and `tiktok.com/@name` all work.
-  Invalid names get an `invalid_username` error.
-- `events` omitted: all event types. `[]`: status updates only, no events.
-- `replay: true`: send recent events first (see [Replay](#replay)).
-- `actions: true`: also send `action` messages for this streamer (see [Actions](#actions)). Default off.
-- One socket can follow several streamers. The limit is `maxSubscriptionsPerSocket`
-  (default **20**). Re-subscribing to a streamer you already follow doesn't count again.
+- `subscribe` sustituye cualquier suscripción previa al mismo usuario.
+- `username` se normaliza: `@Name`, `name` y `tiktok.com/@name` son válidos.
+- Sin `events` llegan todos los tipos; con `[]`, solo el estado.
+- `replay: true` envía antes los eventos recientes. `actions: true` incluye mensajes `action`.
+- Un socket sigue hasta `maxSubscriptionsPerSocket` canales (20 por defecto).
 
-### Server to client
+### Del servidor al cliente
 
 ```ts
 { type: "hello", protocolVersion: number, serverVersion: string }
@@ -65,129 +50,61 @@ Requests without an `Origin` header (OBS, curl, Node, Bun) are allowed.
 { type: "error", code: ErrorCode, message: string }
 ```
 
-- **`hello`** is sent once per connection, before anything else. Check `protocolVersion`
-  against what your client expects.
-- **`event`** carries one [event](#event-types). `replay` is present (and `true`) only for
-  events replayed from history. Live events omit the key.
-- **`status`** is sent right after each subscribe, on every state change, and at most once
-  per second while the stats change. Subscribers get no status after unsubscribing.
-- **`action`** is sent when one of the streamer's [action rules](#actions) fires. Only
-  subscriptions with `actions: true` get it. It is never replayed, and `events` doesn't filter it.
-- **`error`** is about the last client message. The connection stays open.
+- `hello` llega una vez por conexión.
+- `event` incluye `replay: true` solo en eventos del historial.
+- `status` llega al suscribirse, en cada cambio de estado y como máximo una vez por segundo si cambian las cifras.
+- `action` solo llega con `actions: true`, nunca se repite y `events` no lo filtra.
+- `error` se refiere al último mensaje. La conexión sigue abierta.
 
-### Order on subscribe
+Orden al suscribirse: `status`, eventos repetidos del más antiguo al más nuevo y después mensajes en vivo.
 
-1. `status` for the streamer (current state and stats)
-2. `event` messages with `replay: true`, oldest first, if `replay` was requested
-3. live `event`, `action` and `status` messages
+### Historial
 
-`events` filters both replayed and live events. It never filters `status` or `action`.
+Con `replay: true` se envían los últimos **50** eventos, sin likes ni espectadores. Cada publicación se entrega una
+vez, salvo pérdidas por lentitud del suscriptor. Los eventos en cola que salieron del historial, los likes y los
+espectadores pueden llegar después de eventos repetidos más recientes.
 
-### Replay
+El cliente `AfkLiveDesk` vuelve a pedir el historial al reconectar y omite los eventos repetidos con un `msgId` ya
+entregado. Los identificadores ausentes, vacíos o `"0"` nunca se omiten.
 
-With `replay: true`, the server sends its last **50** events for that streamer (default
-history size). Likes and viewer-count updates are never kept in history, because they're too
-frequent to be useful when replayed.
+### Suscripción por URL
 
-On one subscription, each publication matching the `events` filter is delivered once, either in the replay
-or live, subject to the sliding-buffer limit for slow subscribers. The server subscribes before taking the
-history snapshot, then skips queued publications already included in that snapshot. Publications evicted
-from history during setup still go out live, as do likes and viewer-count updates. Reusing an event object
-or `msgId` in separate publications does not merge them. With `replay: false`, all queued events go out live.
-
-Replay is sent oldest first, before the live queue is drained. Queued events evicted from history and likes
-or viewer-count updates can therefore arrive after newer replayed events.
-
-The browser client (`AfkLiveDesk`) re-sends `replay: true` on every reconnect, so events missed during
-the gap can arrive if they are still in history. It skips a **replayed** event (`replay: true`) whose `msgId`
-it has already delivered, so a reconnect doesn't show old events twice. Live events are never filtered.
-Missing, empty, and `"0"` ids are never skipped.
-
-### Shortcut URL
-
-Overlays can subscribe without sending a message:
-
-```
-ws://localhost:8080/ws?username=someone&events=chat,gift&replay=1&actions=1
+```text
+ws://localhost:8080/ws?username=canal&events=chat,gift&replay=1&actions=1
 ```
 
-- `username`: subscribes right after `hello`.
-- `events`: comma-separated. Unknown names are dropped silently. If none are valid, you get
-  status updates only.
-- `replay=1`: same as `replay: true`. Any other value means off.
-- `actions=1`: same as `actions: true`. Any other value means off.
+Los nombres desconocidos en `events` se ignoran. `replay` y `actions` solo se activan con `1`.
 
-Query `token` works here too.
+## Códigos de error
 
-## Error codes
+| `code` | Cuándo |
+| --- | --- |
+| `invalid_message` | JSON inválido, mensaje no reconocido o más de 16 KB |
+| `invalid_username` | Usuario de TikTok no válido |
+| `too_many_subscriptions` | Se alcanzó el límite de suscripciones |
+| `internal` | Reservado; no se envía |
 
-| `code`                   | When                                                                       |
-| ------------------------ | -------------------------------------------------------------------------- |
-| `invalid_message`        | Not JSON, doesn't match a client message, or the text is over 16 KB        |
-| `invalid_username`       | The username doesn't normalize to a valid TikTok handle                    |
-| `too_many_subscriptions` | The socket already follows `maxSubscriptionsPerSocket` streamers           |
-| `internal`               | Reserved. Declared in the schema, but the server doesn't currently send it |
+## API REST
 
-Errors don't close the connection.
+Todas las rutas salvo `/api/health`, `/media/:file` y los estáticos pasan por las comprobaciones anteriores. Los
+errores tienen la forma `{"error": "mensaje"}`.
 
-## REST API
+### Sesiones y reglas clásicas
 
-All routes except `/api/health` go through the Host, Origin and token checks above. The exceptions
-are `/media/:file` and the static files: they aren't guarded, because OBS loads them as plain
-`<img>`, `<audio>` and `<video>` sources and can't send headers.
-Responses are JSON. Errors look like `{"error": "message"}`.
+| Método y ruta | Respuesta | Notas |
+| --- | --- | --- |
+| `GET /api/health` | `200 {ok: true, protocolVersion}` | Sin comprobaciones |
+| `GET /api/sessions` | `200 {sessions: SessionInfo[]}` | Sesiones activas |
+| `GET /api/sessions/:username` | `200 SessionStatus` | `404` si no hay sesión |
+| `PUT` o `POST /api/sessions/:username` | `200 SessionStatus & {watching: true}` | Mantiene la sesión, como `--watch` |
+| `DELETE /api/sessions/:username` | `200 {ok: true}` | Deja de mantenerla |
+| `POST /api/sessions/:username/simulate` | `200 {ok: true, event}` | Inyecta un evento en una sesión activa |
+| `GET /api/gifts` | `200 {gifts: GiftInfo[]}` | Catálogo ordenado por precio, en caché una hora |
+| `GET /api/rules` | `200 RuleSet` | Reglas y `revision` |
+| `PUT /api/rules` | `200 RuleSet` | Envía la última `revision` leída. `409` si cambió. Hasta 1 MB |
+| `POST /api/rules/:id/test` | `200 {ok: true, action}` | Cuerpo `{username}`. La acción lleva `test: true` |
 
-`/api/tts/speak` does need the token. The overlay appends it as `?token=...` because an `<audio>`
-element can't send an `Authorization` header.
-
-| Method and path                                | Success                                        | Notes                                                                                                                                                                                                                             |
-| ---------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/health`                              | `200 {ok: true, protocolVersion}`              | No auth, no Host or Origin check                                                                                                                                                                                                  |
-| `GET /api/sessions`                            | `200 {sessions: SessionInfo[]}`                | Only sessions that are running                                                                                                                                                                                                    |
-| `GET /api/sessions/:username`                  | `200 SessionStatus`                            | `404` if no session is running for that streamer                                                                                                                                                                                  |
-| `PUT` or `POST /api/sessions/:username`        | `200 SessionStatus & {watching: true}`         | Keeps the session running until `DELETE`. Same as `--watch`                                                                                                                                                                       |
-| `DELETE /api/sessions/:username`               | `200 {ok: true}`                               | Stops watching. The session still closes after its subscribers leave and the idle timeout passes                                                                                                                                  |
-| `POST /api/sessions/:username/simulate`        | `200 {ok: true, event}`                        | Injects an event as if TikTok sent it. Needs a running session                                                                                                                                                                    |
-| `GET /api/gifts`                               | `200 {gifts: GiftInfo[]}`                      | TikTok's gift catalog, sorted by price. Cached for an hour. `502` if TikTok's lookup fails                                                                                                                                        |
-| `GET /api/rules`                               | `200 RuleSet`                                  | The action rules and their `revision`                                                                                                                                                                                             |
-| `PUT /api/rules`                               | `200 RuleSet`                                  | Body is a `RuleSet` whose `revision` is the one you last read. `409` if the rules changed since. Up to 1 MB                                                                                                                       |
-| `POST /api/rules/:id/test`                     | `200 {ok: true, action}`                       | Body `{username}`. Fires rule `:id` once, with a sample event, for a streamer with a running session. The action has `test: true`. `404` if either is missing                                                                     |
-| `GET /api/media`                               | `200 {media: MediaItem[], directory?: string}` | Uploaded files, newest first. Includes `directory` (the local `<dataDir>/media` folder) when the server runs with `--data-dir`.                                                                                                   |
-| `POST /api/media`                              | `201 MediaItem`                                | Raw file bytes. `Content-Type` is the file's type, and `X-File-Name` its percent-encoded name. Up to 25 MB. Needs `--data-dir`                                                                                                    |
-| `PATCH /api/media/:id`                         | `200 MediaItem`                                | Body `{name}` (1 to 200 characters). Renames the item and its file on disk. `url` changes with the file name, and rules, unified rules and soundboard pads that used the old URL are updated. `404` if no such item               |
-| `POST /api/media/reveal`                       | `200 {ok: true, directory}`                    | Opens the media folder in the system file manager. `503` without `--data-dir`                                                                                                                                                     |
-| `POST /api/media/:id/reveal`                   | `200 {ok: true, directory, path}`              | Opens the media folder and selects that file. `404` if no such item                                                                                                                                                               |
-| `DELETE /api/media/:id`                        | `200 {ok: true}`                               | `404` if no such item                                                                                                                                                                                                             |
-| `GET /api/sounds/search?q=&page=`              | `200 SoundSearchResponse`                      | Searches myinstants.com. `q` is 1 to 100 characters, `page` 1 to 50. Cached for 10 minutes. `400` for a bad `q`, `502` if MyInstants fails                                                                                        |
-| `GET /api/tts/voices`                          | `200 PiperStatus`                              | Piper availability and the local voices found in the voice folders. `voices` lists each voice's id, name, language, sample rate and quality                                                                                       |
-| `GET /api/tts/speak?voice=&text=&rate=`        | `200 audio/wav`                                | Synthesizes with a local Piper voice. `voice` must be a listed id, `text` is 1 to 600 characters, `rate` is clamped to `0.5..2`. `503` without the runtime, `404` unknown voice, `413` long text, `504` timeout                   |
-| `POST /api/media/import`                       | `201 MediaItem`                                | Body `{url, name?}`. Copies a MyInstants sound (`https://www.myinstants.com/media/sounds/<file>.mp3`) into the library. `400` for any other URL, `502` if the download fails, `503` without `--data-dir`                          |
-| `GET /api/sessions/:username/points`           | `200 PointsLeaderboard`                        | Viewer points, best first. Query: `limit` 1 to 200 (default 50), `offset` (default 0), `q` (name or @handle, up to 100 characters), `platform` (optional: `tiktok`, `twitch`, `kick`, `youtube`). Works without a running session |
-| `DELETE /api/sessions/:username/points`        | `200 {ok: true}`                               | Sets every viewer's points to 0. The settings stay. Optional `platform` query param to reset only one platform (e.g., `?platform=twitch`).                                                                                        |
-| `PUT /api/sessions/:username/points/settings`  | `200 PointsSettings`                           | Body is the whole `PointsSettings` (see below). `400` if a value is missing, not a whole number, or out of range                                                                                                                  |
-| `GET /api/sessions/:username/points/:userId`   | `200 ViewerPoints`                             | `404` if the viewer has no points. Optional `platform` query param (default `tiktok`) to get viewer from a specific platform.                                                                                                     |
-| `PATCH /api/sessions/:username/points/:userId` | `200 ViewerPoints`                             | Body `{delta}` or `{set}`, a whole number, not both. The total never goes below 0. `404` if the viewer has no points. Written to disk before the reply. Optional `platform` query param (default `tiktok`).                       |
-| `GET /media/:file`                             | `200` the file                                 | Not guarded (see above). Cached for a year. `Range` requests (for seeking in video) work on Bun. On Node the whole file is sent                                                                                                   |
-
-Status codes used across these routes:
-
-| Status | Meaning                                                                                                                                             |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `400`  | Invalid username, invalid JSON, a body that fails validation (rules, events, points), a duplicate rule id, or a bad points `limit`, `offset` or `q` |
-| `401`  | Missing or wrong token                                                                                                                              |
-| `403`  | Host or Origin not allowed                                                                                                                          |
-| `404`  | No such session, rule, media item or viewer (or unknown path under `/api`)                                                                          |
-| `405`  | Method not supported on that route                                                                                                                  |
-| `409`  | Rules were saved since you read them. The body has `revision`, the current one                                                                      |
-| `413`  | Simulate body over 64 KB, rules over 1 MB, test or import body over 16 KB, points body over 4 KB, or upload over 25 MB                              |
-| `415`  | Body isn't JSON where JSON is required (simulate, rules, the test and import endpoints, points), or an upload of a type that isn't allowed          |
-| `500`  | Rules, the media index or the points couldn't be saved                                                                                              |
-| `502`  | MyInstants couldn't be reached, or returned an error or a file that isn't an audio file (sound search, import), or TikTok's lookup failed (gifts)   |
-| `503`  | Uploads and imports are turned off because the server has no `--data-dir`                                                                           |
-
-### Simulate body
-
-The body is an event without `timestamp` or `msgId`. The server fills those in.
+El cuerpo de `simulate` es un evento sin `timestamp` ni `msgId`:
 
 ```json
 {
@@ -196,196 +113,177 @@ The body is an event without `timestamp` or `msgId`. The server fills those in.
 }
 ```
 
-Validation uses the same `LiveEvent` schema as real events, so every required field for that
-type must be present.
+### Medios y voz
 
-### Overlay profiles and presets
+| Método y ruta | Respuesta | Notas |
+| --- | --- | --- |
+| `GET /api/media` | `200 {media: MediaItem[], directory?}` | Del más nuevo al más antiguo |
+| `POST /api/media` | `201 MediaItem` | Bytes del archivo, `Content-Type` y `X-File-Name` codificado. Hasta 25 MB |
+| `PATCH /api/media/:id` | `200 MediaItem` | `{name}`. Renombra el archivo y actualiza las referencias |
+| `DELETE /api/media/:id` | `200 {ok: true}` | |
+| `POST /api/media/reveal` | `200 {ok: true, directory}` | Abre la carpeta |
+| `POST /api/media/:id/reveal` | `200 {ok: true, directory, path}` | Muestra el archivo |
+| `GET /api/sounds/search?q=&page=` | `200 SoundSearchResponse` | MyInstants. `q` de 1 a 100 caracteres, `page` de 1 a 50 |
+| `GET /api/media/search?type=&q=` | `200` | `type` es `image` (Openverse) o `video` (Wikimedia Commons) |
+| `POST /api/media/import` | `201 MediaItem` | `{url, name?}`. Copia un resultado permitido a la biblioteca |
+| `GET /media/:file` | `200` | Sin protección. Caché de un año. `Range` solo en Bun |
+| `GET /api/tts/voices` | `200 PiperStatus` | Disponibilidad de Piper y voces locales |
+| `GET /api/tts/speak?voice=&text=&rate=` | `200 audio/wav` | `text` de 1 a 600 caracteres, `rate` de 0.5 a 2. Admite `?token=` |
+| `POST /api/tts/control` | `200` | Controla la cola de voz |
 
-`PUT /api/multichat/settings/obs` accepts `overlayProfiles` (`chat`, `alerts`, `goal`, `leaderboard`,
-`timer`, `hud`, `scene`) and merges each profile field by field. Every field is optional, and saved profiles reach overlays in
-`obs.overlayProfiles` of `GET /api/multichat/status` and in `settings.update` messages. `timer`, `hud` and `scene` appear only once saved and start from the defaults,
-without inheriting the shared `obs.appearance`:
+### Puntos
 
-- `design`: `classic` (default), `solid`, `outline`, `bubble`, `stripe`, `minimal`, `poster`, `banner`,
-  `compact`, `segments`, `ring`, `podium`, `cards`, `digital`, `spread`, `mirror` or
-  `column`. Each overlay renders its own subset.
-- `fontFamily`: `rubik` (default), `inter`, `alata`, `instrument-sans` or `spline-mono`.
-- `fontWeight`: `auto` (default), `regular`, `medium` or `bold`.
-- `textEffect`: `none`, `shadow` (default) or `outline`.
-- `highlightColor`: `#rrggbb`, or `null` to keep the original colors.
-- `anchor`: `auto` (default) or `<top|middle|bottom>-<left|center|right>`.
-- `direction`: `up` (default) or `down`.
-- `animation`: `auto` (default), `none`, `fade`, `slide` or `pop`.
-- `content`: map of booleans, numbers and strings (up to 200 characters). Each key overrides the
-  overlay query parameter of the same name. Sending `content` replaces the whole map.
-- `options`: same shape as `content`, for style options specific to one overlay (for example `width`
-  or `caps`). Presets keep them. Sending `options` replaces the whole map.
+Funcionan sin sesión activa. `platform` es opcional (`tiktok`, `twitch`, `kick`, `youtube`).
 
-`appearancePresets` is merged into the saved presets. With `replaceAppearancePresets: true` it
-replaces the set, so omitted presets are deleted. The body is limited to 256 KB.
+| Método y ruta | Respuesta | Notas |
+| --- | --- | --- |
+| `GET /api/sessions/:username/points` | `200 PointsLeaderboard` | `limit` 1–200 (50), `offset`, `q`, `platform` |
+| `DELETE /api/sessions/:username/points` | `200 {ok: true}` | Pone los puntos en 0 y conserva los ajustes |
+| `PUT /api/sessions/:username/points/settings` | `200 PointsSettings` | Objeto completo |
+| `GET /api/sessions/:username/points/:userId` | `200 ViewerPoints` | `platform` por defecto `tiktok` |
+| `PATCH /api/sessions/:username/points/:userId` | `200 ViewerPoints` | `{delta}` o `{set}`. Nunca baja de 0 |
 
-### Multichat alert settings
+### Códigos de estado
 
-The multichat dashboard stores two alert-language options:
+| Código | Significado |
+| --- | --- |
+| `400` | Entrada no válida |
+| `401` | Token ausente o incorrecto |
+| `403` | Host u Origin no permitido |
+| `404` | Recurso inexistente |
+| `405` | Método no admitido |
+| `409` | Revisión obsoleta; el cuerpo incluye la actual |
+| `413` | Cuerpo demasiado grande |
+| `415` | Tipo de contenido no admitido |
+| `500` | No se pudo guardar |
+| `502` | Falló un servicio externo |
+| `503` | Función no disponible, por ejemplo sin carpeta de datos o sin Piper |
+| `504` | Tiempo de síntesis agotado |
 
-- `alertLanguage`: `"es-MX"` (default) or `"en"`. Gift names are localized for the selected
-  language before rules and alerts run.
-- `ttsOnlySpanish`: boolean, default `true`. When enabled, the TTS step skips comments that are
-  mostly English while still allowing Spanish messages that contain English words or slang.
+## Multichat
 
-`PUT /api/multichat/settings/alerts` accepts both fields and returns the updated
-`MultichatSettings`:
+Los esquemas están en [`multichat.ts`](../packages/contracts/src/multichat.ts). `MULTICHAT_PROTOCOL_VERSION` es 1.
 
-```json
-{ "alertLanguage": "es-MX", "ttsOnlySpanish": true }
-```
+`/ws/multichat` envía mensajes `hello`, `snapshot`, `events`, `status`, `room.reset`, `action`,
+`overlay.control`, `soundboard.play`, `settings.update` y `error`.
 
-The body is limited to 4 KB. Invalid values return `400`, and a missing token returns `401`.
+| Ruta | Uso |
+| --- | --- |
+| `GET /api/multichat/status` | Estado de plataformas, OBS y estadísticas |
+| `GET /api/multichat/history` | Eventos recientes |
+| `GET /api/multichat/event-catalog` | Tipos de evento por plataforma |
+| `GET /api/multichat/settings` | Ajustes |
+| `PUT /api/multichat/settings/{twitch,kick,youtube,chat,obs,alerts,tts}` | Guarda una sección |
+| `/api/multichat/tiktok`, `/api/multichat/twitch` | Conecta o desconecta |
+| `POST /api/multichat/connectors/:platform/{connect,disconnect}` | Conecta o desconecta Kick y YouTube |
+| `/api/multichat/twitch/auth` | Autorización de Twitch |
+| `POST /api/multichat/twitch/messages` | Envía un mensaje a Twitch |
+| `/api/multichat/obs`, `/api/multichat/obs/scenes` | Conexión y escenas de OBS |
+| `/api/multichat/rules` | Lee y guarda reglas unificadas |
+| `POST /api/multichat/simulate` | Genera un evento de prueba |
+| `POST /api/overlays/alerts/control` | `skip`, `clear`, `mute` o `unmute` |
+| `/api/soundboard`, `/api/soundboard/:id`, `POST /api/soundboard/:id/play` | Pads del soundboard |
+| `GET /api/backup/export`, `POST /api/backup/import` | Respaldo en `.zip` |
 
-`POST /api/multichat/simulate` accepts a platform-aware body (`platform` is `tiktok`, `twitch`,
-`kick` or `youtube`) and supports chat, gifts, follows, shares, subscriptions, likes and the other
-unified event types. The OBS Studio tab uses this endpoint for its individual **Enviar evento de
-prueba** buttons and its **continuous test mode**, which rotates simulated events across the four
-platforms and localizes gift names with `alertLanguage`. Simulated events are marked
-`simulated: true` and are never sent to the real platforms.
+### Perfiles y presets de overlays
 
-Ranking state is reset when a TikTok live room changes.
-The `/ws/multichat` server broadcasts `{ "type": "room.reset", "platform": "tiktok", "roomId":
-"<room>", "reason": "room-opened" | "room-reconnected" }`. The ranking overlay clears
-its in-memory/live totals and room-scoped saved values, and ignores `simulated: true` gift/like
-events. Historical points and named counters remain separate and are not reset automatically.
+`PUT /api/multichat/settings/obs` acepta `overlayProfiles` (`chat`, `alerts`, `goal`, `leaderboard`, `timer`,
+`hud`, `scene`) y combina cada perfil campo a campo. `timer`, `hud` y `scene` parten de los valores por defecto y
+no heredan `obs.appearance`.
 
-By default (`live: true`) a simulated event runs through the **real pipeline**, exactly like a
-connector event: it enters the hub history and is broadcast over `/ws/multichat` to every overlay
-(chat, alerts, goal, leaderboard), it triggers unified rules with their real side
-effects (soundboard, Piper TTS respecting `ttsOnlySpanish` and `sanitizeTtsNickname`, OBS actions,
-webhooks, persisted rule counters and cooldowns), and it earns
-viewer points via `PointsStore.recordUnified` for the configured TikTok username. Pass
-`live: false` — or any `ruleId` (the per-rule Test button) — for an isolated preview: the event is
-returned with the actions the rules _would_ take, but nothing is persisted, broadcast or executed.
-This is an additive change to the multichat surface; `MULTICHAT_PROTOCOL_VERSION` stays at 1.
+- `design`: `classic` (por defecto), `solid`, `outline`, `bubble`, `stripe`, `minimal`, `poster`, `banner`,
+  `compact`, `segments`, `ring`, `podium`, `cards`, `digital`, `spread`, `mirror` o `column`.
+- `fontFamily`: `rubik` (por defecto), `inter`, `alata`, `instrument-sans` o `spline-mono`.
+- `fontWeight`: `auto` (por defecto), `regular`, `medium` o `bold`.
+- `textEffect`: `none`, `shadow` (por defecto) u `outline`.
+- `highlightColor`: `#rrggbb` o `null`.
+- `anchor`: `auto` (por defecto) o `<top|middle|bottom>-<left|center|right>`.
+- `direction`: `up` (por defecto) o `down`.
+- `animation`: `auto` (por defecto), `none`, `fade`, `slide` o `pop`.
+- `content`: mapa de booleanos, números y textos (hasta 200 caracteres) que sustituye parámetros de la URL.
+- `options`: mismo formato, para opciones de estilo propias. Los presets las conservan.
 
+Enviar `content` u `options` reemplaza el mapa entero. `appearancePresets` se combina con los guardados, o los
+reemplaza con `replaceAppearancePresets: true`. El cuerpo admite 256 KB.
 
-`GET /api/multichat/status` and the multichat `status` / `snapshot` messages include optional
-`stats.platforms`. Each entry is the real session counter for one platform: `live` is true only
-after that platform was live, simulated events are excluded, and `peakViewers` is `null` until the
-platform reports a viewer count. `PlatformStatus.live` is true only when the platform reported that
-the channel is live; a chat connection alone does not set it.
+### Ajustes de alertas
 
-### In-app updates
+`PUT /api/multichat/settings/alerts` acepta `alertLanguage` (`"es-MX"` por defecto, o `"en"`) y `ttsOnlySpanish`
+(`true` por defecto), con un límite de 4 KB.
 
-The desktop app's **Configuración → Actualizaciones** panel talks to four token-guarded routes.
-They query the GitHub Releases of `vxnez/AFK-LiveDesk` (`https://api.github.com/repos/vxnez/AFK-LiveDesk/releases`),
-falling back to the local `gh` CLI when the repository is private or the API is rate-limited.
+### Simulación y estadísticas
 
-- `GET /api/updates/check?channel=stable|canary` — compares the newest release of the channel
-  with the running version and answers `200` with:
+`POST /api/multichat/simulate` recibe `platform`, `type` y los campos del evento. Los eventos simulados llevan
+`simulated: true` y nunca se envían a las plataformas.
 
-  ```json
-  {
-    "available": true,
-    "channel": "stable",
-    "currentVersion": "0.6.0",
-    "latestTag": "v0.7.0",
-    "latestTitle": "0.7.0",
-    "publishedAt": "2026-12-01T10:00:00Z",
-    "notes": "Release notes (markdown body)",
-    "assetName": "afklivedesk_0.7.0_x64-setup.exe",
-    "assetSize": 12345678,
-    "downloadUrl": "https://github.com/.../download/v0.7.0/afklivedesk_0.7.0_x64-setup.exe",
-    "source": "github"
-  }
-  ```
+- Con `live: true` (por defecto) recorren el flujo real: historial, difusión, reglas con sus efectos y puntos para
+  el canal de TikTok configurado.
+- Con `live: false` o un `ruleId` solo devuelven las acciones que se ejecutarían.
 
-  `error` (Spanish, present when the check could not complete or the release has no Windows
-  installer) and `source: "gh"` are optional. The `channel` parameter overrides the persisted
-  `updateChannel` setting; an invalid value returns `400`. Stable follows non-prerelease stable tags
-  (`stable-<YYYYMMDD>-<update-slug>-<HHMM>`, comparing the slug's leading semver when present, plus legacy
-  `v*` semver tags); canary follows canary pre-releases (`canary-<YYYYMMDD>-<update-slug>-<HHMM>`, plus legacy
-  timestamp/run-number canary tags).
+Al cambiar de sala de TikTok se difunde
+`{ "type": "room.reset", "platform": "tiktok", "roomId": "<sala>", "reason": "room-opened" | "room-reconnected" }`.
+Los puntos y contadores no se reinician.
 
-- `PUT /api/updates/channel` — body `{ "channel": "stable" | "canary" }` (4 KB limit), persists
-  the choice in `MultichatSettings.updateChannel` and returns `{ "ok": true, "updateChannel": ... }`.
-- `POST /api/updates/install` — starts a background download of the channel's installer
-  (preferring `*-setup.exe`, then `*.msi`) into the system temp directory and returns
-  `{ "ok": true, "started": true, "channel": ... }`. Answers `409` when a download is already
-  running. The server only downloads; it never executes anything.
-- `GET /api/updates/status` — current install state, one of:
-  `{ "status": "idle" }`,
-  `{ "status": "checking", "channel": "stable" | "canary" }` (an install is validating the
-  newest release before downloading; a check run just before is cached for 10 minutes, so a
-  fresh download usually skips it),
-  `{ "status": "downloading", "tag", "assetName", "receivedBytes", "totalBytes", "percent" }`,
-  `{ "status": "downloaded", "tag", "assetName", "filePath", "size" }`, or
-  `{ "status": "error", "phase": "check" | "download", "message" }`.
+`stats.platforms` contiene contadores reales por plataforma, sin eventos simulados. `peakViewers` es `null` hasta
+recibir un dato. `PlatformStatus.live` solo es verdadero si la plataforma informó que el canal está en directo.
 
-When the state is `downloaded`, the Tauri shell runs the command `install_update_package` with
-`{ path: filePath }`. The Rust side validates that the file lives in the temp directory and its
-name contains `afklivedesk`, launches the installer detached and interactive (so Windows can show
-its UAC prompt and progress; silent flags made failures invisible) and exits the app so the
-installer can replace the binaries. The dashboard can also call `open_installer_folder` with
-`{ path: filePath }` — it passes the same guards and only reveals the file in the OS file
-manager; it never executes it.
+## Actualizaciones
 
-## Event types
+Consultan los releases de `vxnez/AFK-LiveDesk`, con `gh` como respaldo.
 
-Every event has `type`, `timestamp` (unix ms, when TikTok created the message, or when
-afklivedesk received it if TikTok didn't say), and usually `msgId` (TikTok's message ID, used for
-de-duplication). `user` is a `LiveUser`:
+- `GET /api/updates/check?channel=stable|canary` devuelve `available`, `channel`, `currentVersion`, `latestTag`,
+  `latestTitle`, `publishedAt`, `notes`, `assetName`, `assetSize`, `downloadUrl`, `source` y, si falla, `error`.
+- `PUT /api/updates/channel` con `{ "channel": "stable" | "canary" }` guarda el canal.
+- `POST /api/updates/install` inicia la descarga en la carpeta temporal. `409` si ya hay una. El servidor nunca
+  ejecuta el instalador.
+- `GET /api/updates/status` devuelve `idle`, `checking`, `downloading`, `downloaded` o `error`.
+
+La aplicación ejecuta `install_update_package` con la ruta descargada, valida que esté en la carpeta temporal y
+abre el instalador. `open_installer_folder` solo muestra el archivo.
+
+## Tipos de evento
+
+Todo evento tiene `type`, `timestamp` (ms Unix) y normalmente `msgId`.
 
 ```ts
 {
   userId: string;
-  uniqueId: string;          // the @handle, without the @
+  uniqueId: string;          // usuario sin @
   nickname: string;
   profilePictureUrl: string;
-  isModerator?: boolean;     // present when TikTok sends viewer relationship data
+  isModerator?: boolean;
   isSubscriber?: boolean;
   isFollower?: boolean;
   isGifter?: boolean;
-  gifterLevel?: number;      // the viewer's gifter level ("Lv 36" badge), when TikTok includes it. Absent for non-gifters
-  followerCount?: number;    // the viewer's own counts, when TikTok includes them
+  gifterLevel?: number;
+  followerCount?: number;
   followingCount?: number;
-  followStatus?: "none" | "follower" | "friend"; // the viewer's relationship to the streamer. friend = mutual follow
+  followStatus?: "none" | "follower" | "friend";
 }
 ```
 
-| `type`       | Fields (besides `type`, `timestamp`, `msgId?`)                                                                                                                                                                                          |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `chat`       | `user`, `comment: string`, `emotes: Emote[]`                                                                                                                                                                                            |
-| `chatDelete` | `msgIds: string[]` (msgIds of earlier `chat` events that were deleted), `userIds: string[]` (authors of deleted messages, when TikTok sends them; often empty)                                                                          |
-| `gift`       | `user`, `giftId`, `giftName`, `giftImageUrl`, `diamondCount` (coins per gift), `repeatCount` (count within the combo), `streaking: boolean`, `totalDiamonds` (`diamondCount × repeatCount`), `groupId`, `receiver?: {userId, nickname}` |
-| `like`       | `user`, `likeCount`, `totalLikeCount`                                                                                                                                                                                                   |
-| `follow`     | `user`                                                                                                                                                                                                                                  |
-| `share`      | `user`                                                                                                                                                                                                                                  |
-| `join`       | `user`                                                                                                                                                                                                                                  |
-| `subscribe`  | `user`, `subMonth`                                                                                                                                                                                                                      |
-| `question`   | `user`, `question: string`                                                                                                                                                                                                              |
-| `emote`      | `user`, `emotes: Emote[]`                                                                                                                                                                                                               |
-| `viewers`    | `viewerCount`, `topViewers: TopViewer[]` (`{user, coinCount, rank}`)                                                                                                                                                                    |
-| `streamEnd`  | `reason: "ended" \| "suspended"`                                                                                                                                                                                                        |
-| `goal`       | `goalId: string`, `description` (e.g. "GIFT GAL"), `goals: GoalItem[]`, `contributors: GoalContributor[]`, `endsAt?` (unix ms)                                                                                                          |
+| `type` | Campos |
+| --- | --- |
+| `chat` | `user`, `comment`, `emotes: Emote[]` |
+| `chatDelete` | `msgIds` de mensajes borrados, `userIds` de sus autores (a menudo vacío) |
+| `gift` | `user`, `giftId`, `giftName`, `giftImageUrl`, `diamondCount`, `repeatCount`, `streaking`, `totalDiamonds`, `groupId`, `receiver?: {userId, nickname}` |
+| `like` | `user`, `likeCount`, `totalLikeCount` |
+| `follow`, `share`, `join` | `user` |
+| `subscribe` | `user`, `subMonth` |
+| `question` | `user`, `question` |
+| `emote` | `user`, `emotes: Emote[]` |
+| `viewers` | `viewerCount`, `topViewers: {user, coinCount, rank}[]` |
+| `streamEnd` | `reason: "ended" \| "suspended"` |
+| `goal` | `goalId`, `description`, `goals: GoalItem[]`, `contributors: GoalContributor[]`, `endsAt?` |
 
-`GoalItem` is `{ kind: "gift" | "other", giftId?, giftName?, giftImageUrl?, progress, target }`. `kind` is `gift`
-when the target counts one kind of gift (then the gift fields are set). `GoalContributor` is
-`{ user: { userId, nickname, profilePictureUrl }, count }`. Contributors come in TikTok's order, and the list may not
-include everyone, so `count`s don't always add up to `progress`.
+- `Emote` es `{ emoteId, imageUrl }`.
+- `GoalItem` es `{ kind: "gift" | "other", giftId?, giftName?, giftImageUrl?, progress, target }`.
+  `GoalContributor` es `{ user: { userId, nickname, profilePictureUrl }, count }`. Cada evento `goal` reemplaza el
+  estado anterior de ese `goalId`.
+- En un combo, cada repetición llega con `streaking: true`. Usa el evento final (`streaking: false`) para alertas
+  y totales.
 
-**Goals.** Each `goal` event is the full state of goal `goalId`, sent when the goal appears and each time its
-progress changes. Replace the previous state of that goal with the newest one. A new `goalId` means a new goal.
-
-`Emote` is `{ emoteId, imageUrl }`.
-
-**Chat deletes.** `chatDelete` is sent when a moderator or the host deletes chat. Remove any chat
-message whose `msgId` is in `msgIds`. `userIds` carries user IDs when TikTok includes them, and is
-usually empty.
-
-**Gift streaks.** Streakable gifts (Rose, and so on) send one event per repeat while the viewer
-holds the combo. Each has `streaking: true` and a rising `repeatCount`. The last one has
-`streaking: false`. Use that one for alerts and totals. `SessionStats.diamonds` already counts
-only finished streaks.
-
-## Session status
+## Estado de sesión
 
 ```ts
 interface SessionStatus {
@@ -394,146 +292,82 @@ interface SessionStatus {
   roomId?: string;
   title?: string;
   owner?: { userId; uniqueId; nickname; profilePictureUrl; followerCount };
-  liveSince?: number; // unix ms when the current connection started
-  streamStartedAt?: number; // unix ms when TikTok says the stream started. Doesn't reset on reconnect
-  coverUrl?: string; // stream cover image URL
-  error?: string; // set in the "error" state
+  liveSince?: number;       // inicio de la conexión actual
+  streamStartedAt?: number; // inicio del directo según TikTok
+  coverUrl?: string;
+  error?: string;
   stats: SessionStats;
 }
-```
 
-| `state`      | Meaning                                                                                                                      |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `idle`       | Not connected and not trying to                                                                                              |
-| `waiting`    | The streamer is offline. The session checks again every 30 seconds (`pollInterval`)                                          |
-| `connecting` | Looking up the room or opening the socket, or reconnecting after a drop                                                      |
-| `live`       | Connected and receiving events                                                                                               |
-| `error`      | Something failed. `error` has the message. A `UserNotFound` error stops the session. Other errors retry after `pollInterval` |
-
-`SessionInfo` (from `GET /api/sessions`) is `SessionStatus` plus `watching: boolean` and
-`subscribers: number`.
-
-```ts
 interface SessionStats {
   likes: number;
-  diamonds: number; // coins from finished gift streaks
+  diamonds: number; // monedas de combos terminados
   follows: number;
   shares: number;
   joins: number;
   chats: number;
-  viewers: number; // latest viewer count
+  viewers: number;
   peakViewers: number;
 }
 ```
 
-Stats are running totals for the current stream. They reset when a new stream (room) starts, and keep
-their totals across reconnects to the same room.
+| `state` | Significado |
+| --- | --- |
+| `idle` | Sin conexión ni intentos |
+| `waiting` | Canal desconectado; se reintenta cada 30 s |
+| `connecting` | Conectando o reconectando |
+| `live` | Recibiendo eventos |
+| `error` | Fallo. `UserNotFound` detiene la sesión; otros se reintentan |
 
-## Actions
+`SessionInfo` añade `watching` y `subscribers`. Las cifras se reinician con cada sala nueva.
 
-An action rule says what to play when an event happens, for example "when someone sends `!dance`,
-play a sound and say thanks". The server checks every event against the rules. Each match becomes a
-`FiredAction`, sent as an `action` message to subscriptions with `actions: true`. The player
-(`/app/audio-player.html`) plays the sound and speech steps. The server never plays anything itself.
+## Acciones
 
-The schemas are in [`packages/contracts/src/rules.ts`](../packages/contracts/src/rules.ts):
+### Reglas unificadas
 
-- **`Rule`**: `id`, `name`, `enabled`, `trigger`, `steps` (at most 10), and optional `cooldown` and
-  `userCooldown` in seconds.
-- **Triggers**: `gift`, `follow`, `share`, `subscribe`, `chat` (`command`, `contains` or `any`), `join`
-  (a viewer joins; `oncePerStream` defaults to true), and `likes` (every N likes).
-- **Audiences**: `from` on `chat` and `join` is `everyone` (the default), `followers` (includes friends),
-  `friends` (mutual follows only), `subscribers` or `moderators`. `minFollowers` on `chat` and `join`
-  sets the least follower count a viewer may have; followers and friends of the streamer always pass it,
-  and so does a viewer whose count is unknown.
-- **Steps**: `sound`, `speak` (text to speech), `obsScene` and `webhook`. Text can use placeholders
-  such as `{nickname}`, `{comment}`, `{followers}` (the viewer's follower count) and `{points}` (the viewer's
-  points, including this event's).
-- **`speak` step**: `{kind: "speak", text, rate?, pitch?, volume?, voice?}`. `voice` is optional. An empty or
-  missing value uses the system default. A value starting with `piper:` selects a local Piper voice listed by
-  `GET /api/tts/voices`; any other value is matched against the browser's `speechSynthesis` voices. Piper
-  supports `rate` (converted to its length scale) and `volume`, but ignores `pitch`. Spoken text is
-  normalized before synthesis: stylised Unicode fonts are folded to plain Latin (NFKD), a normal
-  emoji is spoken as a short word, emoji spam and repeated patterns are skipped, decorative symbols
-  are dropped, restricted words are omitted from speech, `@mentions` inside the text get the same
-  treatment as `{nickname}`, and a name left with nothing readable falls back to `Alguien`. The
-  server limits Piper text to 600 characters. Chat display keeps the original message.
-- **`webhook` step**: `{kind: "webhook", url, method?, body?}`. `url` is an `http://` or `https://` URL that
-  parses, at most 2048 characters. Placeholders are allowed in its path and query, and the values are
-  percent-encoded. `method` is `POST` (the default), `PUT` or `GET`. `body` is at most 4000 characters and is
-  ignored for `GET`. For `POST` and `PUT`, a body is sent as `application/json` if it's a JSON object or array
-  with placeholders inside quotes or in place of whole values, or if it has no placeholders and
-  parses as JSON. Partial values such as `[1{comment}]` are text. Placeholder values in a JSON body are
-  escaped, so a viewer can't change its fields, and placeholders in key names aren't filled. Any other body is
-  sent as `text/plain`, exactly as typed, with values inserted as-is. The choice is made from the template,
-  never from the filled text. Without a `body`, `POST`
-  and `PUT` send a JSON description of the action:
-  `{rule: {id, name}, event, user: {userId, uniqueId, nickname} | null, vars, timestamp}`, where `event` is
-  the event type (`like` for likes milestones) and `vars` holds every template variable. The server sends
-  these requests, not the browser player, and the player skips the step.
-- **`RuleSet`**: `{revision, rules}`, at most 200 rules. `revision` goes up on every save.
-- **`FiredAction`**: `id`, `ruleId`, `ruleName`, `timestamp`, `user` (when there is one), `test`, and
-  `steps` with the placeholders already filled in.
-- **`MediaItem`**: `id`, `name`, `kind` (`image`, `video` or `audio`), `contentType`, `size`, `url`
-  and `createdAt`.
+`UnifiedRule` tiene `id`, `name`, `enabled`, `platforms`, `trigger` y `steps` (hasta 10), y opcionalmente
+`allowedRoles`, `introSound`, `cooldown`, `userCooldown` y `priority` (0–1000). Se guardan hasta 200 en
+`{revision, rules}`.
 
-A sound step's `url` is either `/media/<file>` (a file uploaded to this server) or an `http(s)` URL.
-Other schemes, such as `javascript:` and `data:`, are rejected. Uploads can be PNG, JPEG, GIF, WebP,
-MP4, WebM, MP3, WAV, OGG or M4A, up to 25 MB. SVG isn't allowed.
+### Reglas clásicas
 
-Sound search reads myinstants.com on the user's behalf; nothing is sent there unless someone searches or imports.
-`POST /api/media/import` copies a found sound into the media library, so rules keep working without the site.
+Definidas en [`rules.ts`](../packages/contracts/src/rules.ts).
 
-Viewer points are per streamer. `PointsLeaderboard` is `{settings, viewers, total}`, where `total` counts the
-viewers that match `q`. A `ViewerPoints` is `{userId, uniqueId, nickname, profilePictureUrl, points, coins,
-messages, firstSeen, lastSeen, platform?}`. The optional `platform` field (`tiktok`, `twitch`, `kick`, `youtube`)
-identifies the platform the viewer belongs to; missing values default to `tiktok` for backward compatibility.
-`PointsSettings` has eight whole-number fields, all required: `perMessage`,
-`messageCooldownSeconds`, `likesPerPoint` (at least 1), `perCoin`, `perFollow`, `perShare`, `perSubscribe` and
-`perJoin`. The schemas are in `packages/contracts/src/points.ts`. The points are stored in
-`<dataDir>/points/<username>.json`, or in memory without a data directory. Internally, viewers are keyed by
-composite `${platform}:${userId}` to avoid collisions between users with the same ID on different platforms.
-See [viewer points](./user/points.md) for what earns them.
+- `Rule`: `id`, `name`, `enabled`, `trigger`, `steps`, `cooldown?`, `userCooldown?`.
+- Disparadores: `gift`, `follow`, `share`, `subscribe`, `chat`, `join` y `likes`.
+- `from` en `chat` y `join`: `everyone`, `followers`, `friends`, `subscribers` o `moderators`. `minFollowers` fija
+  un mínimo de seguidores.
+- Variables como `{nickname}`, `{comment}`, `{followers}` y `{points}`.
+- `FiredAction`: `id`, `ruleId`, `ruleName`, `timestamp`, `user`, `test` y `steps` ya resueltos.
 
-Rules are stored in `rules.json` in the data directory (in memory when there isn't one). Save them
-with `PUT /api/rules`, sending the `revision` you last read. A save based on an older revision gets
-`409`.
+### Pasos
 
-```json
-{
-  "type": "action",
-  "username": "someone",
-  "action": {
-    "id": "lq3x9-0",
-    "ruleId": "dance",
-    "ruleName": "Dance",
-    "timestamp": 1791770120000,
-    "user": { "userId": "1", "uniqueId": "tester", "nickname": "Tester", "profilePictureUrl": "" },
-    "steps": [{ "kind": "speak", "text": "Tester dances" }]
-  }
-}
-```
+Ambos tipos de regla comparten estos pasos:
 
-- `action` messages go only to subscriptions with `actions: true` (or `actions=1` in the URL).
-- They are never replayed, and the `events` filter doesn't apply to them.
+- `sound`: `url` `/media/<archivo>` o `http(s)`.
+- `speak`: `{text, rate?, pitch?, volume?, voice?}`. Una voz `piper:` usa Piper, que ignora `pitch`. El texto se
+  normaliza y filtra antes de leerse; un nombre ilegible se sustituye por `Alguien`.
+- `obsScene`: `{scene, revertAfter?}`.
+- `obs`: `{action: "set_scene" | "toggle_source" | "set_source_visible", sceneName?, sourceName?, visible?}`.
+- `counter`: `{op: "increment" | "decrement" | "set" | "reset", key, value?}`. Se lee con `{count:<key>}`.
+- `webhook`: `{url, method?, body?}`. `method` es `POST`, `PUT` o `GET`. Las variables se codifican en la URL y se
+  escapan en cuerpos JSON. Sin `body` se envía `{rule, event, user, vars, timestamp}`.
 
-## Versioning
+El reproductor `/app/audio-player.html` ejecuta `sound` y `speak`; el servidor ejecuta el resto.
 
-- `PROTOCOL_VERSION` is in `packages/contracts/src/protocol.ts`. It's sent in `hello`, and
-  `/api/health` reports it too.
-- A **breaking** change bumps the version. Breaking means removing or renaming a field or
-  type, making an optional field required, or changing what a field means.
-- **Additive** changes don't bump it. Examples: a new optional field, or a new event type.
-  Clients must ignore unknown fields and event types. The browser client already does.
-- Actions (the `action` message, the `actions` subscribe option, `actions=1`, and the `/api/rules`,
-  `/api/media`, `/api/media/import`, `/api/sounds/search` and `/media/:file` routes) was an additive change, so `PROTOCOL_VERSION` stayed at 1.
-  So were `PATCH /api/media/:id`, the follow fields on `LiveUser`, the `goal` event and
-  `LiveUser.gifterLevel`, and the
-  rule additions: the `join` trigger, the `friends` audience, `minFollowers` and `oncePerStream`, and the `{followers}` placeholder.
-  The `webhook` step is another additive rule change, so `PROTOCOL_VERSION` stayed at 1. Older players skip the
-  step kind they don't know.
-- Version 2 removes `SessionStatus.hlsUrl` and the `media` step. Saved rules that still carry a `media` step
-  load without it.
-- The browser client (`packages/client`) checks `hello.protocolVersion` against its own
-  constant and logs one warning on a mismatch. It doesn't refuse to connect.
-- When the version changes, update `PROTOCOL_VERSION`, this document, and the client together.
+### Medios y puntos
+
+- `MediaItem`: `id`, `name`, `kind`, `contentType`, `size`, `url`, `createdAt`.
+- `PointsLeaderboard`: `{settings, viewers, total}`.
+- `ViewerPoints`: `userId`, `uniqueId`, `nickname`, `profilePictureUrl`, `points`, `coins`, `messages`,
+  `firstSeen`, `lastSeen`, `platform?`.
+- `PointsSettings`: `perMessage`, `messageCooldownSeconds`, `likesPerPoint`, `perCoin`, `perFollow`, `perShare`,
+  `perSubscribe`, `perJoin`.
+
+## Versiones
+
+- Un cambio incompatible (quitar o renombrar campos o tipos, exigir un campo opcional o cambiar su significado)
+  incrementa `PROTOCOL_VERSION`.
+- Los cambios aditivos no lo incrementan. Los clientes deben ignorar campos y tipos desconocidos.
+- La versión 2 elimina `SessionStatus.hlsUrl` y el paso `media`.
+- El cliente avisa en consola si la versión no coincide, pero sigue conectado.

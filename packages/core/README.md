@@ -1,6 +1,5 @@
 # @afklivedesk/core
 
-Internal workspace package. It holds the TikTok LIVE connector, and it is bundled into the published `afklivedesk`
-package as `afklivedesk/core` (and `afklivedesk/testing` for the fakes). Don't install it on its own.
+Paquete interno y privado que contiene el conector de TikTok LIVE. Se incluye en `afklivedesk` como `afklivedesk/core` y `afklivedesk/testing`.
 
-It is private, so it isn't published. For the public API, see [docs/user/library.md](../../docs/user/library.md).
+Consulta la [API pública](../../docs/user/library.md).
