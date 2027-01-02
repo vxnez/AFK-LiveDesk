@@ -17,7 +17,7 @@ fn remote_pattern_with_wildcard_port_matches_dashboard_url() {
 #[test]
 fn remote_pattern_with_wildcard_port_matches_player_url() {
     let p = pattern("http://127.0.0.1:*/**").unwrap();
-    let url = Url::parse("http://127.0.0.1:8120/overlays/actions.html").unwrap();
+    let url = Url::parse("http://127.0.0.1:8120/app/audio-player.html").unwrap();
     assert!(p.test(&url));
 }
 

@@ -30,35 +30,51 @@ colors:
   overlay-accent: "#334155"
 typography:
   display:
-    fontFamily: "Instrument Sans, system-ui, -apple-system, \"Segoe UI\", Roboto, Arial, sans-serif"
+    fontFamily: 'Rubik, system-ui, "Segoe UI", Roboto, Arial, sans-serif'
     fontSize: "24px"
     fontWeight: 600
-    lineHeight: "30px"
-    letterSpacing: "-0.02em"
+    lineHeight: "1.25"
+    letterSpacing: "-0.01em"
   title:
-    fontFamily: "Instrument Sans, system-ui, -apple-system, \"Segoe UI\", Roboto, Arial, sans-serif"
+    fontFamily: 'Rubik, system-ui, "Segoe UI", Roboto, Arial, sans-serif'
+    fontSize: "20px"
+    fontWeight: 600
+    lineHeight: "1.25"
+    letterSpacing: "-0.01em"
+  card:
+    fontFamily: 'Rubik, system-ui, "Segoe UI", Roboto, Arial, sans-serif'
     fontSize: "16px"
     fontWeight: 600
-    lineHeight: "22px"
+    lineHeight: "1.25"
     letterSpacing: "-0.01em"
-  body:
-    fontFamily: "Instrument Sans, system-ui, -apple-system, \"Segoe UI\", Roboto, Arial, sans-serif"
+  chat:
+    fontFamily: 'Rubik, system-ui, "Segoe UI", Roboto, Arial, sans-serif'
     fontSize: "14px"
     fontWeight: 400
-    lineHeight: "1.45"
+    lineHeight: "1.5"
+  body:
+    fontFamily: 'Rubik, system-ui, "Segoe UI", Roboto, Arial, sans-serif'
+    fontSize: "13px"
+    fontWeight: 400
+    lineHeight: "1.5"
   label:
-    fontFamily: "Instrument Sans, system-ui, -apple-system, \"Segoe UI\", Roboto, Arial, sans-serif"
+    fontFamily: 'Rubik, system-ui, "Segoe UI", Roboto, Arial, sans-serif'
     fontSize: "13px"
     fontWeight: 500
-    lineHeight: "1.4"
+    lineHeight: "1.375"
+  caption:
+    fontFamily: 'Rubik, system-ui, "Segoe UI", Roboto, Arial, sans-serif'
+    fontSize: "12px"
+    fontWeight: 500
+    lineHeight: "1.375"
   mono:
-    fontFamily: "\"Spline Sans Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+    fontFamily: 'ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace'
     fontSize: "0.92em"
     fontWeight: 400
-    lineHeight: "1.45"
+    lineHeight: "1.5"
   kpi:
-    fontFamily: "\"Spline Sans Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-    fontSize: "26px"
+    fontFamily: 'Rubik, system-ui, "Segoe UI", Roboto, Arial, sans-serif'
+    fontSize: "30px"
     fontWeight: 600
     lineHeight: "1"
 rounded:
@@ -120,15 +136,16 @@ components:
 
 **Creative North Star: "La Consola Nocturna"**
 
-La consola se comporta como una mesa de control de estudio: superficies de vidrio discretas sobre un lienzo pizarra oscuro, un único acento cian pizarra que marca acción y foco, y tipografía Instrument Sans con cifras y etiquetas técnicas en Spline Sans Mono. El visitante está operando un directo, no leyendo una landing: la jerarquía se apoya en superficies, espaciado y foco, nunca en decoración.
+La consola se comporta como una mesa de control de estudio: superficies de vidrio discretas sobre un lienzo pizarra oscuro, un único acento cian pizarra que marca acción y foco, y tipografía Rubik con cifras tabulares y monoespaciada del sistema para código y rutas. El visitante está operando un directo, no leyendo una landing: la jerarquía se apoya en superficies, espaciado y foco, nunca en decoración.
 
 El panel Multichat vive en un WebView2 dentro de Tauri v2 y comparte tokens con los overlays de OBS (`examples/overlays/app/app.css` como fuente de verdad del panel y `examples/overlays/overlays/overlays-theme.css` como referencia secundaria). El tema Oscuro (Nocturno) es el predeterminado; Claro, Papel, Medianoche, Bosque, Brasa y Contraste derivan de la misma estructura semántica. Los overlays mantienen deliberadamente su propio vidrio neutro fijo para leerse sobre cualquier fondo de transmisión, con zonas seguras 16:9 y 9:16.
 
 El tono visual rechaza el dashboard de tarjetas de colores y el marketing: sin barras laterales de color, sin badges para estados normales, sin modas decorativas. La identidad de plataforma se comunica con etiqueta neutra, y el color semántico (verde, ámbar, rojo) se reserva para estado real.
 
 **Key Characteristics:**
+
 - Lienzo pizarra oscuro con superficies de vidrio y un solo acento cian pizarra.
-- Instrument Sans para UI y display; Spline Sans Mono para etiquetas técnicas, código y KPI.
+- Rubik para UI, display y cifras KPI; monoespaciada del sistema para código, rutas y URL.
 - Radios contenidos (8–16 px) y píldoras solo para chips y estados excepcionales.
 - Movimiento corto y funcional (120–240 ms) con soporte de `prefers-reduced-motion`.
 - Overlays OBS con vidrio neutro paramétrico (`--ov-*`), no adaptados al tema claro/oscuro del panel.
@@ -138,12 +155,14 @@ El tono visual rechaza el dashboard de tarjetas de colores y el marketing: sin b
 Paleta pizarra monocroma de baja saturación; el color es señal, no ambiente.
 
 ### Primary
+
 - **Cian Pizarra** (#85ced1): acción primaria, acento, foco y enlace activo en tema oscuro. En tema claro se oscurece a #165c63 para mantener contraste.
 - **Cian Pizarra Claro** (#a5dde0): hover del acento en oscuro.
 - **Cian Pizarra Suave** (rgba(133, 206, 209, 0.14)): fondo de selección, chips y estado activo.
 - **Sobre Acento** (#082629): texto e iconos sobre rellenos cian en oscuro; #ffffff en claro.
 
 ### Neutral
+
 - **Lienzo** (#0f1216): fondo del panel en oscuro; en claro #f5f7fa.
 - **Espacio de Trabajo** (#14191f): marco de la aplicación y barra lateral; en claro #eef2f6.
 - **Superficie** (#1a2028): tarjetas y filas; en claro #ffffff.
@@ -156,11 +175,13 @@ Paleta pizarra monocroma de baja saturación; el color es señal, no ambiente.
 - **Texto Tenue** (#8f9caf): metadatos y placeholders; en claro #5c6878.
 
 ### Semantic
+
 - **Éxito** (#7bd3a0): estados conectados y confirmaciones; en claro #166534.
 - **Advertencia** (#e6c06a): desconexión, espera o riesgo; en claro #8a4b0f.
 - **Peligro** (#ff9a9a): errores y acciones destructivas; en claro #b42318.
 
 ### Overlay Studio
+
 - **Superficie de Overlay** (#121216): base neutra de overlays OBS, independiente del tema del panel.
 - **Texto de Overlay** (#f2f4f7) y **Atenuado de Overlay** (#abb2bd): legibilidad sobre fondos de transmisión.
 - **Acento de Overlay** (#334155): tono sobrio parametrizable con `--ov-accent-tone`.
@@ -173,20 +194,35 @@ Paleta pizarra monocroma de baja saturación; el color es señal, no ambiente.
 
 ## Typography
 
-**Display / Body / Label-Mono Fonts:** Instrument Sans para todo el texto de interfaz y títulos; Spline Sans Mono para etiquetas kicker, código, detalles técnicos y valores KPI.
+**Display / Body / Label-Mono Fonts:** Rubik variable (300–900, SIL OFL 1.1) es la única familia de interfaz, títulos y cifras en el panel, los overlays, el HUD y la pantalla de arranque. Se sirve localmente desde `examples/overlays/vendor/fonts/rubik-latin.woff2` (copia en `apps/tauri-desktop/web/fonts/`), siempre junto a `rubik-OFL.txt`. El archivo cubre caracteres latinos; otros alfabetos usan la fuente del sistema. La monoespaciada del sistema queda solo para código, rutas, IDs y URL.
 
 ### Hierarchy
-- **Display** (Instrument Sans, 600, 24 px, 30 px line-height, -0.02em): títulos de vista y encabezados principales.
-- **Title** (Instrument Sans, 600, 16 px, 22 px, -0.01em): títulos de sección y tarjetas.
-- **Subtitle** (Instrument Sans, 600, 14 px, 20 px): nombres de filas y subtítulos compactos.
-- **Body** (Instrument Sans, 400, 14 px, 1.45): texto base, descripciones y chat.
-- **Label** (Instrument Sans, 500, 13 px): botones, etiquetas de sección y ayudas.
-- **Mono** (Spline Sans Mono, 0.92em): rutas, IDs, URLs de overlay y valores técnicos.
-- **KPI** (Spline Sans Mono, 26 px, 600, 1, tabular-nums): contadores grandes de sesión.
+
+- **Display** (Rubik, 600, 24 px, 1.25, -0.01em, `--text-4xl`): títulos de vista (h1).
+- **Title** (Rubik, 600, 20 px, 1.25, -0.01em, `--text-3xl`): títulos de sección (h2).
+- **Card** (Rubik, 600, 18 y 16 px, 1.25, -0.01em, `--text-2xl` y `--text-xl`): títulos de tarjeta (h3, h4).
+- **Chat** (Rubik, 400, 14 px, 1.5, `--text-lg`): mensajes del chat y texto destacado.
+- **Body** (Rubik, 400, 13 px, 1.5, `--text-base`): texto base y descripciones.
+- **Label** (Rubik, 500, 13 px, 1.375, `--text-base`): botones, menús y etiquetas.
+- **Caption** (Rubik, 500, 12 px, 1.375, `--text-sm`): ayudas, chips y metadatos.
+- **Mono** (monoespaciada del sistema, 0.92em): código, rutas, IDs y URLs de overlay.
+- **KPI** (Rubik, 600, 30 px, 1, tabular-nums, `--text-5xl`): contadores grandes; 22 px en las filas compactas de Inicio.
+
+En el panel el mínimo es 12 px (11 px solo si 12 rompe un componente), el peso habitual es 500, el énfasis usa 600 y el texto pequeño no lleva espaciado extra. El 700 se reserva para casos excepcionales como la marca.
+
+### Overlays y HUD
+
+`examples/overlays/overlays/overlays-fonts.css` declara la fuente para todos los overlays y el HUD, fuera del `<style>` editable.
+
+- **Títulos, nombres y cifras** (700): alertas, nombres del chat, metas y ranking; cifras con `tabular-nums`.
+- **Mensaje del chat** (500, 18 px).
+- **Etiquetas secundarias** (600, 13 px mínimo).
+- **Cifras muy grandes** (800): reloj del temporizador.
+- **HUD** (500–600, 12–14 px).
 
 ## Layout
 
-- Rejilla de aplicación de dos columnas: barra lateral de 256 px (riel de 64 px cuando está cerrada o abierta como panel) y área principal flexible a `100dvh`.
+- Rejilla de aplicación de dos columnas: barra lateral de 220 px (riel de 60 px cuando está plegada o abierta como panel) y área principal flexible a `100dvh`.
 - El panel usa contenedores de sección con `container-type: inline-size`; las filas se apilan bajo 560 px de contenedor.
 - Rejilla bento de 12 columnas con `gap: 16px`; tiles de 4 columnas y tiles anchos de 8; bajo 860 px todo ocupa 12 columnas.
 - Ritmo de espaciado en múltiplos de 4/8 px: 4, 8, 12, 16, 20, 24 y 32 px.
@@ -198,6 +234,7 @@ Paleta pizarra monocroma de baja saturación; el color es señal, no ambiente.
 La profundidad combina vidrio translúcido con un `backdrop-filter` por nivel (`blur(12px) saturate(140%)`), bordes de 1 px y sombras amplias y suaves; no se apilan sombras duras ni degradados decorativos.
 
 **Shadow Vocabulary**
+
 - `--glass-shadow` (oscuro: `0 8px 26px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.04)`): tarjetas, grupos y tiles de vidrio.
 - `--color-shadow` (oscuro: `0 2px 6px rgba(0, 0, 0, 0.22), 0 16px 38px rgba(0, 0, 0, 0.38)`): toasts y contenedores flotantes.
 - Sombra de botón primario: `0 8px 22px rgba(0, 0, 0, 0.22)`.
@@ -225,17 +262,18 @@ La profundidad combina vidrio translúcido con un `backdrop-filter` por nivel (`
 
 **Chips and Badges.** Chips de filtro en píldora con fondo de acento suave; estado activo relleno de acento. Badges y pills reservados para excepciones, alertas y contadores de problema; un estado normal se muestra como texto atenuado.
 
-**Navigation.** Barra lateral de vidrio con ítems de mínimo 40 px, icono y etiqueta; el ítem activo usa fondo de presión y sombra interior cian. La barra puede anclarse, abrirse como panel superpuesto o colapsarse a riel de 64 px con solo iconos.
+**Navigation.** Barra lateral con lista directa bajo títulos fijos de grupo e ítems de 36 px con icono y etiqueta; el ítem activo usa fondo de acento suave y una marca lateral. Un solo botón la pliega a un riel de 60 px con un icono por sección; por debajo de 1100 px se despliega como panel superpuesto. La cabecera mide 60 px y reúne el título y la franja de conexiones.
 
 **Dialogs and Toasts.** `<dialog>` nativo con `showModal()`, cierre por Escape y retorno de foco; nunca se abre un diálogo sobre otro. Los toasts aparecen centrados abajo con vidrio fuerte, radio 12 px y animación de 150 ms.
 
 **Async States.** Un único patrón de carga: líneas skeleton de 11 px con shimmer de 1.4 s sobre elementos `.skeleton-line` o `.empty.is-loading`; los estados vacíos y de error usan borde discontinuo y texto centrado. Todo respeta `prefers-reduced-motion`.
 
-**Overlays (Secondary Scope — examples/overlays).** Los overlays de OBS usan superficies de vidrio neutro con radio 16 px por defecto, blur de 20 px, borde al 14 % de opacidad y sombra paramétrica; su tipografía es Segoe UI Variable/Inter y sus métricas se escalan con `--ov-density` y `--ov-font-scale`. Las URLs y tokens `--ov-*` se controlan desde la apariencia del panel sin recargar la página.
+**Overlays (Secondary Scope — examples/overlays).** Los overlays de OBS usan superficies de vidrio neutro con radio 16 px por defecto, blur de 20 px, borde al 14 % de opacidad y sombra paramétrica; su tipografía es Rubik y sus métricas se escalan con `--ov-density` y `--ov-font-scale`. Las URLs y tokens `--ov-*` se controlan desde la apariencia del panel sin recargar la página.
 
 ## Do's and Don'ts
 
 ### Do:
+
 - **Do** usar los tokens de `examples/overlays/app/app.css` como fuente única del tema del panel y `overlays-theme.css` para los overlays de OBS.
 - **Do** mantener el tema Oscuro (Nocturno) como predeterminado y derivar las variantes claras de la misma jerarquía semántica.
 - **Do** reservar el acento cian pizarra para acción, foco y selección; verde, ámbar y rojo solo para estado semántico.
@@ -245,6 +283,7 @@ La profundidad combina vidrio translúcido con un `backdrop-filter` por nivel (`
 - **Do** respetar `prefers-reduced-motion` y `prefers-reduced-transparency` y mantener foco visible por teclado.
 
 ### Don't:
+
 - **Don't** usar `border-left` o `border-inline-start` decorativos, ni barras laterales en pseudo-elementos.
 - **Don't** pintar plataformas con colores de marca ni añadir acentos decorativos fuera del cian pizarra.
 - **Don't** usar badges o pills para estados normales (`Conectado`, `Activo`, `0 segmentos`) ni anidar modales `<dialog>`.

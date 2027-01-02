@@ -29,12 +29,12 @@ Conector propio de TikTok LIVE de solo lectura, sin servicios de firma de tercer
 
 ## Capabilities and Constraints
 
-- Panel Multichat con vistas `#inicio`, `#chat`, `#alertas`, `#golive`, `#hud`, `#obs`, `#media`, `#interactividad`, `#stats`, `#config` y `#updates`.
+- Panel Multichat con vistas `#inicio`, `#chat`, `#alertas`, `#golive`, `#hud`, `#obs`, `#media`, `#stats`, `#config` y `#updates`.
 - Inicio reúne el estado de TikTok, Twitch, Kick, YouTube y OBS, contadores de sesión y actividad reciente.
 - Alertas y eventos concentra la cola de lectura, reglas unificadas y soundboard; Probar simula un evento local y reproduce la demo de la regla.
 - El compositor solo permite enviar mensajes a Twitch; TikTok es de solo lectura.
 - OBS Studio muestra la vista previa del overlay seleccionado, su URL y opciones; también hay control de escenas por WebSocket v5.
-- Configuración agrupa cuentas, conexiones, apariencia, chat, audio, almacenamiento y actualizaciones.
+- Configuración tiene cuatro secciones: Cuentas, Interfaz (tema y chat), Audio y Datos (almacenamiento y respaldos). Actualizaciones tiene su propia entrada.
 - Actualizador integrado con canales `canary` y `stable`, verificación SHA-256 cuando GitHub la publica e instalación silenciosa desde la app.
 - HUD flotante transparente con eventos enviados directamente a la ventana `hud-overlay`.
 - Atajos globales de soundboard registrados por el shell sin requerir foco de ventana.
@@ -48,7 +48,7 @@ Conector propio de TikTok LIVE de solo lectura, sin servicios de firma de tercer
 
 - Nombre: **AFK Live Desk**; interfaz y copy en español es-MX claro y directo, sin lenguaje de marketing.
 - Paleta heredada: pizarra monocroma con un solo acento cian pizarra; el tema por defecto es Oscuro (Nocturno) y la variante clara deriva de la misma jerarquía. Verde, ámbar y rojo son estados semánticos, no decoración.
-- Tipografía: Instrument Sans para UI y display; Spline Sans Mono para etiquetas técnicas, código y cifras KPI.
+- Tipografía: Rubik variable (OFL 1.1, incluida localmente) en el panel, los overlays, el HUD y el arranque. En el panel: texto base de 13 px, mínimo de 12 px, pesos 400–600 y cifras tabulares; en overlays predominan 500–700. Monoespaciada del sistema solo para código, rutas y URL.
 - Overlays de OBS: estética neutra de vidrio de bajo brillo, pensada para leerse sobre cualquier fondo de stream, con tokens paramétricos `--ov-*` y zonas seguras 16:9 / 9:16.
 - El panel usa tarjetas de vidrio sobre un lienzo oscuro con un acento cian; los acentos por plataforma se muestran como etiquetas neutras, no como colores de marca.
 

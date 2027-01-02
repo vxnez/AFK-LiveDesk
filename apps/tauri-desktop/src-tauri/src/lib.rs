@@ -581,7 +581,7 @@ fn boot(app: tauri::AppHandle, port: u16) {
     // webview that actually turns rule speech and sounds into audio, so it must exist
     // for chat TTS to be heard in the installed app.
     let player_url = format!(
-        "http://127.0.0.1:{actual_port}/overlays/actions.html?app=1&visuals=0&obs=0&sounds=1&speech=1"
+        "http://127.0.0.1:{actual_port}/app/audio-player.html"
     );
     if let Err(error) = open_player(&app, &player_url) {
         eprintln!("afklivedesk: could not open the audio player window: {error}");
@@ -678,7 +678,7 @@ fn show_dashboard(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
         .map_err(|e| format!("could not open the dashboard window: {e}"))
 }
 
-/// Hidden webview that runs the actions player (rule speech, sounds and soundboard pads).
+/// Hidden webview that runs the audio player (rule speech, sounds and soundboard pads).
 /// It is never focused or shown, but it must stay alive: closing it silences the app.
 /// The injected bridge points its playback at the Rust WASAPI worker, so the audio
 /// session belongs to `AFK Live Desk.exe` instead of `msedgewebview2.exe`.

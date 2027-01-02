@@ -254,11 +254,12 @@
   }
 
   async function init(options = {}) {
-    if (started || isDismissed()) return;
+    if (started) return;
     const updates = window.afklivedeskDesktop?.updates;
     if (!updates || typeof updates.check !== "function") return;
     started = true;
     try {
+      // La consulta se hace aunque el aviso se haya descartado: alimenta el punto de la barra lateral.
       const state = await updates.check();
       if (isDismissed() || !state || state.status !== "available" || !state.availableVersion) return;
       const notice = createNotice(state, updates, options.onDetails);
