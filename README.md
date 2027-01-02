@@ -1,221 +1,181 @@
-# AFK LiveDesk
+<p align="center">
+  <img src="apps/tauri-desktop/src-tauri/icons/128x128.png" width="80" height="80" alt="Icono de AFK Live Desk" />
+</p>
 
-Aplicación de escritorio y servidor de eventos en tiempo real para directos multistream. Centraliza la
-actividad de TikTok LIVE, Twitch, Kick y YouTube en un solo panel, ejecuta reglas y alertas sobre eventos,
-administra puntos y rankings por sala y alimenta overlays de OBS mediante URLs locales fijas.
+<h1 align="center">AFK Live Desk</h1>
 
-AFK LiveDesk es un proyecto independiente bajo licencia MIT. El núcleo de conexión con TikTok LIVE es de solo
-lectura: usa HTTPS directo a `tiktok.com` con una cookie anónima `ttwid`, sin servicios de firma de terceros,
-sin inicio de sesión de TikTok y sin navegador headless.
+<p align="center">
+  Chat unificado, overlays para OBS, alertas con voz y transmisión a TikTok LIVE en una sola aplicación para Windows.
+</p>
 
-## Panel
+<p align="center">
+  <a href="https://github.com/vxnez/AFK-LiveDesk/releases/latest"><strong>Descargar para Windows</strong></a> ·
+  <a href="docs/README.md">Documentación</a> ·
+  <a href="https://github.com/vxnez/AFK-LiveDesk/releases">Versiones</a> ·
+  <a href="LICENSE">Licencia MIT</a>
+</p>
 
-El panel vive en `/multichat.html`. La barra lateral se puede anclar, abrir o cerrar. Cerrada, muestra Inicio y
-un botón por categoría; al elegir una categoría abre solo su primera sección y deja la barra cerrada. El pie
-muestra si el servidor está activo, la versión con su canal, y abre el repositorio oficial.
+![Pantalla de inicio de AFK Live Desk con contadores y mensajes recientes](docs/images/inicio.png)
 
-- **Inicio** reúne el estado de TikTok, Twitch, Kick, YouTube y OBS, los contadores de la sesión y la actividad reciente.
-- **Alertas y eventos** concentra la cola de lectura, las reglas unificadas y el soundboard. El TTS normaliza nombres
-  decorativos, lee un emoji normal como palabra, omite rachas y patrones repetidos, y no pronuncia palabras restringidas.
-  El chat sigue mostrando el mensaje original.
-- **OBS Studio** deja la vista previa del overlay seleccionado junto a su URL y sus opciones.
-- **Configuración** agrupa cuentas, conexiones, apariencia, chat, audio y almacenamiento.
+## Qué es
 
-![Inicio](docs/images/inicio.png)
+AFK Live Desk es una aplicación de escritorio para quienes transmiten en una o varias plataformas. Reúne el chat y
+los eventos de **TikTok LIVE, Twitch, Kick y YouTube**, reacciona a ellos con sonidos, voz y acciones en OBS, y
+genera overlays que se añaden a OBS con una URL.
 
-![Barra lateral cerrada](docs/images/sidebar-closed.png)
+Todo funciona en tu equipo. La aplicación incluye un servidor local que atiende el panel, las reglas y los overlays,
+y guarda tus ajustes y archivos en tu carpeta de usuario.
 
-![Alertas y eventos](docs/images/alertas.png)
+## Funciones
 
-![OBS Studio](docs/images/obs.png)
+- **Multichat.** Mensajes y eventos de las cuatro plataformas en una vista, con filtros, búsqueda, pausa y envío de
+  mensajes a Twitch.
+- **Overlays para OBS.** Chat, alertas, objetivo, ranking, temporizador, HUD y una escena completa. Los cambios de
+  contenido y estilo llegan a OBS al instante, sin copiar otra URL.
+- **Reglas y voz.** Automatiza sonidos, lectura en voz alta, cambios de escena, contadores y webhooks. Incluye una
+  voz local en español de México y filtros contra spam.
+- **Soundboard y biblioteca.** Lanza efectos con atajos globales, graba sonidos y busca archivos en fuentes externas.
+- **HUD flotante.** Una ventana sobre tus otras aplicaciones con espectadores, chat y eventos.
+- **RTMP TikTok.** Un asistente para transmitir a TikTok LIVE desde OBS, en horizontal o en doble formato.
+- **Puntos.** Los espectadores de TikTok acumulan puntos que se conservan entre directos.
+- **Personalización.** Doce temas para la aplicación, diseños y presets para cada overlay, y respaldos en `.zip`.
 
-![Configuración](docs/images/configuracion.png)
+## Instalación
 
-## Arquitectura
+Necesitas Windows 10 u 11 de 64 bits. El instalador incluye todo lo necesario.
 
-```text
-packages/contracts   Esquemas Effect Schema de eventos y protocolo (PROTOCOL_VERSION)
-packages/core        Conector TikTok LIVE: LiveConnection, TikTokWeb, decodificadores protobuf, demo y fakes
-packages/server      SessionManager, sesión, HTTP/WS, multichat, reglas, puntos, TTS, actualizador y CLI
-packages/client      Cliente AfkLiveDesk para navegador y Node, sin dependencias de runtime
-apps/tauri-desktop   Shell Tauri v2 (Rust + WebView2): sidecar local, bandeja, atajos globales, HUD y RTMP
-crates/afklivedesk-native  Acelerador Rust opcional para Piper TTS y empaquetado ZIP
-examples/overlays    Panel Multichat, páginas de configuración/medios y overlays HTML para OBS
-```
+1. Descarga el instalador `*-setup.exe` (o el `.msi`) de la
+   [última versión estable](https://github.com/vxnez/AFK-LiveDesk/releases/latest).
+2. Ejecútalo. Si Windows SmartScreen muestra un aviso, pulsa **Más información** y luego
+   **Ejecutar de todas formas**. Los instaladores todavía no tienen firma de código.
+3. Abre **AFK Live Desk**.
 
-Dirección de dependencias: `contracts` ← `core` ← `server` ← `tauri-desktop`; `contracts` ← `client` (solo
-tipos). El shell de escritorio inicia el servidor como sidecar en `127.0.0.1:8090` y muestra el panel en una
-ventana WebView2. El servidor de línea de comandos usa `127.0.0.1:8080` por defecto para poder convivir con la
-app. Los overlays de OBS son páginas HTML sin paso de compilación que se conectan al mismo servidor local.
+Las siguientes versiones se instalan desde **Actualizaciones**, dentro de la aplicación.
 
-### Multistream y RTMP
+## Primeros pasos
 
-- TikTok LIVE entra por el conector propio (chat, regalos, likes, follows, shares, entradas, suscripciones,
-  preguntas, espectadores, metas y fin de stream). TikTok no recibe mensajes salientes.
-- Twitch, Kick y YouTube se integran como fuentes de chat y eventos en el panel unificado; el envío de mensajes
-  solo se permite al destino de Twitch autorizado.
-- El relay RTMP local de la app de escritorio escucha únicamente en loopback: `127.0.0.1:19350` para
-  `landscape` y `127.0.0.1:19351` para `portrait`. OBS publica allí con H.264 + AAC y el relay reenvía el
-  stream a TikTok; las claves de stream se mantienen solo en memoria y no se escriben en logs.
-- El motor de reglas ejecuta acciones (sonidos, medios, TTS Piper local en es-MX, webhooks y alertas), votos,
-  encuesta, ruleta, puntos y rankings. Los rankings se reinician por sala y los
-  rankings de Twitch no se mezclan con los de TikTok.
+1. Pulsa **Gestionar** en **Inicio**, escribe tu usuario de TikTok y pulsa **Conectar**. Usa `demo` para probar con
+   eventos ficticios.
+2. Abre **OBS Studio**, elige un overlay, pulsa **Copiar URL** y pégala en una fuente **Navegador** de OBS.
+3. En **Alertas y eventos**, pulsa **Nueva regla** y elige una plantilla, por ejemplo **Leer chat con TTS**.
+4. En **Multichat**, abre **Más → Probar evento** para comprobar que todo responde.
 
-### Overlays y HUD
+![Panel de conexiones](docs/images/conexiones.png)
 
-Las URLs canónicas son fijas y se sirven desde el servidor local. Aceptan `username=demo` (o `?demo=1`) para
-probar sin un directo real y un `&token=` opcional cuando el servidor exige token:
+## Recorrido
 
-- Panel: `/multichat.html?username=NAME` (vistas `#inicio`, `#chat`, `#alertas`, `#golive`, `#hud`, `#obs`, `#media`, `#interactividad`, `#stats`, `#config`, `#updates`). Las rutas legadas (`/index.html`, `/actions.html`, `/media.html`, `/viewers.html`, `/overlays.html`, `/settings.html`) redirigen a su vista conservando la query. `/viewers.html` abre Inicio.
-- Overlays OBS: `/overlays/chat.html`, `/overlays/alerts.html`, `/overlays/goal.html?username=NAME&metric=likes&target=10000`,
-  `/overlays/leaderboard.html`, `/overlays/poll.html`, `/overlays/wheel.html`, `/overlays/social.html`, `/overlays/timer.html`,
-  `/overlays/actions.html` y `/overlays/hud.html`
+### Multichat
 
-Los overlays conservan la estética neutra de vidrio (un solo `backdrop-filter` por nivel y animaciones de
-`transform`/`opacity`), las URLs fijas y la actualización de apariencia sin recargar. El HUD filtra la métrica
-`VIEWERS`, usa un estilo neutro de vidrio y recibe eventos de la ventana Tauri dedicada. Los overlays
-personalizados se guardan en `<dataDir>/custom-overlays/<nombre>/` sin modificar los archivos incluidos.
+En pantallas anchas, los regalos, seguidores y suscripciones aparecen en una columna aparte. Desde la barra puedes
+filtrar, pausar la vista y controlar la lectura en voz alta.
 
-## Requisitos
+![Multichat con mensajes y eventos de prueba](docs/images/multichat.png)
 
-- Windows 10/11 de 64 bits para la app de escritorio; WebView2 está incluido en Windows actualizado.
-- [Bun](https://bun.sh) 1.4.3 (fijado en `package.json`). `bun install` respeta la ventana mínima de 3 días de
-  `bunfig.toml` y el parche de `@effect/vitest`.
-- Rust/Cargo para compilar el shell Tauri y el crate nativo opcional.
-- Node 22+ solo si vas a ejecutar las pruebas en Node (`bun run test:node`).
+### OBS Studio
 
-El motor de voz Piper y la voz `es_MX-claude-high.onnx` no viven en Git. Para TTS local completo coloca los
-archivos en `packages/server/vendor/` según la estructura de `packages/server/vendor/voices/`; sin ellos el
-servidor usa el respaldo en TypeScript y TTS queda limitado. Los instaladores oficiales se empaquetan con el
-payload de voz.
+La vista previa acompaña al editor. **Contenido** define qué se muestra y **Estilo** cómo se ve. Puedes revisar el
+resultado en 16:9 y 9:16, y enviar eventos de prueba.
 
-## Inicio rápido
+![Escena completa en OBS Studio](docs/images/obs.png)
 
-```sh
-bun install
-bun run dev          # compila el cliente y sirve el panel en http://127.0.0.1:8080
-```
+![Editor de estilo del overlay de chat](docs/images/obs-estilo.png)
 
-Abre `http://127.0.0.1:8080/` y usa `demo` como usuario para recibir eventos falsos. Para la app de escritorio:
+### Alertas y eventos
 
-```sh
-bun run tauri:dev      # shell Tauri contra el servidor del repo (127.0.0.1:8090)
-bun run tauri:sidecars # compila los sidecars del servidor y del motor nativo
-bun run tauri:build    # instaladores NSIS y MSI en apps/tauri-desktop/src-tauri/target/release/bundle/
-```
+Crea reglas a partir de plantillas o desde cero, con condiciones y tiempos de espera. Las demás pestañas reúnen la
+voz, el soundboard y el historial.
 
-## Comandos
+![Lista de reglas](docs/images/alertas.png)
 
-| Comando | Descripción |
-| --- | --- |
-| `bun run dev` / `bun run start` | Sirve el panel y los overlays de ejemplo; `dev` recarga al cambiar. |
-| `bun run build` | Compila los paquetes del workspace y el cliente. |
-| `bun run typecheck` | Ejecuta `tsc --noEmit` en todos los paquetes. |
-| `bun run test` / `bun run test:node` | Pruebas en runtime Bun y Node. |
-| `bun run lint` / `bun run fmt` | Revisión y formato con `vp` (ancho de impresión 110). |
-| `bun run check` | `vp check` más typecheck. |
-| `bun run native:test` | Pruebas del crate Rust opcional. |
-| `bun run tauri:dev` / `tauri:sidecars` / `tauri:build` | Desarrollo, sidecars y empaquetado de la app Tauri. |
+![Editor de una regla](docs/images/regla.png)
 
-Prueba individual:
+### HUD flotante
 
-```sh
-bun --bun vp test run packages/core/src/LiveConnection.test.ts
-```
+Arrastra la ventana a su lugar, elige qué muestra y decide si aparece al minimizar la aplicación.
 
-## Canales y contrato de nombres de release
+![Configuración del HUD flotante](docs/images/hud.png)
 
-El desarrollo ocurre en la rama `canary`; `main` recibe promociones verificadas mediante `promote:stable`. Los
-tags de release siguen el contrato:
+### Biblioteca y configuración
 
-```text
-<channel>-<YYYYMMDD>-<update-slug>-<HHMM>
-```
+![Biblioteca de sonidos](docs/images/biblioteca.png)
 
-- `<channel>`: `canary` o `stable`.
-- `<YYYYMMDD>` y `<HHMM>`: fecha y hora local de creación del tag.
-- `<update-slug>`: slug en minúsculas (`[a-z0-9]+(?:-[a-z0-9]+)*`); por defecto es
-  `<versión-package>-<commit-corto>` (por ejemplo `1-2-0-c315985`) y puede sobrescribirse con `--slug <slug>`.
-- Ejemplos: `canary-20261223-1-2-0-c315985-1045` y `stable-20261223-1-2-0-c315985-1100`.
-
-Los comandos `sync:canary` y `promote:stable` solo validan y mueven código: nunca publican binarios por sí
-solos. Los instaladores se publican únicamente con `--release` de forma explícita o desde GitHub Actions con
-un tag `stable-*`/`canary-*` o un despacho manual con `publish_release`. Los binarios nunca entran a Git; se
-adjuntan a GitHub Releases junto con `SHA256SUMS.txt`, que se genera en un directorio temporal. El actualizador
-integrado (Configuración → Actualizaciones) reconoce los tags del contrato y mantiene compatibilidad con tags
-antiguos `v*` y `canary-YYYYMMDD-HHmm`.
-
-```sh
-bun run sync:canary          # valida y empuja canary a los remotos configurados
-bun run release:canary       # sync + instaladores + Pre-release de GitHub
-bun run promote:stable --tag # merge --no-ff a main, tag stable y push
-bun run release:stable       # promote + tag + instaladores + Release oficial latest
-```
-
-El flujo completo de mantenimiento, secretos y solución de problemas está en
-[docs/operations/release.md](docs/operations/release.md).
-
-## Verificación
-
-Antes de publicar o promover un cambio:
-
-```sh
-cargo test --manifest-path apps/tauri-desktop/src-tauri/Cargo.toml
-bun run typecheck
-bun x vp check --no-fmt <archivos-ts-modificados>
-bun run test
-bun run test:node
-git diff --check
-```
-
-En Windows, `bun run test` y `bun run test:node` deben pasar ambos; los cambios de protocolo o eventos deben
-actualizar `docs/PROTOCOL.md`, `packages/contracts`, el cliente y las pruebas en el mismo cambio.
-
-## Seguridad y privacidad
-
-- El servidor escucha en `127.0.0.1` por defecto. Si se expone fuera de loopback exige `--token` o
-  `AFKLIVEDESK_TOKEN`; `--allow-no-token` solo existe como escape explícito y no recomendado.
-- Las rutas `/api` y `/ws` validan `Host` y `Origin`. No coloques secretos en el directorio estático: los
-  archivos estáticos y `/afklivedesk.js` se sirven sin esas comprobaciones por diseño.
-- La conexión a TikTok no usa login, navegador headless ni servicios de firma de terceros. Solo observa
-  eventos; nunca envía mensajes ni acciones a TikTok.
-- Las claves de stream RTMP viven solo en memoria y el relay escucha exclusivamente en `127.0.0.1:19350` y
-  `127.0.0.1:19351`. La app no escribe claves ni rutas sensibles en logs.
-- Los diagnósticos de ffmpeg y errores del relay redactan secretos y rutas antes de mostrarse. Los tokens,
-  cookies y credenciales de Twitch se guardan en el directorio de datos del usuario, no en Git ni en logs.
-- El actualizador descarga instaladores de GitHub Releases y verifica el digest SHA-256 publicado cuando está
-  disponible; el servidor nunca ejecuta el instalador por sí solo, solo lo hace el shell Tauri tras validar
-  que sea un archivo `afklivedesk*` dentro de la carpeta temporal.
-- Los datos de la app de escritorio viven en `%APPDATA%\app.afklivedesk.desktop`; el servidor CLI usa
-  `~/.afklivedesk` por defecto y permite `--data-dir`. Los puntos y rankings se reinician por sala.
-
-## Librería pública
-
-El paquete `afklivedesk` expone `.`, `./core`, `./contracts`, `./client`, `./testing`, `./bun`, `./node` y
-`./afklivedesk.js`. El cliente de navegador no tiene dependencias de runtime y los overlays lo consumen desde
-`/afklivedesk.js`. Consulta [docs/user/library.md](docs/user/library.md) para el conector, contratos, fakes y
-tipos de eventos.
+![Temas y ajustes de la interfaz](docs/images/configuracion.png)
 
 ## Documentación
 
-- [Índice de documentación](docs/README.md)
-- [App de escritorio](docs/user/desktop.md) y [Multichat](docs/user/multichat.md)
-- [Overlays](docs/user/overlays.md), [acciones](docs/user/actions.md), [puntos](docs/user/points.md) y
-  [servidor](docs/user/server.md)
-- [Protocolo de comunicación](docs/PROTOCOL.md) y [arquitectura](docs/ARCHITECTURE.md)
-- [Guía de contribución](CONTRIBUTING.md) y [runbook de releases](docs/operations/release.md)
+| Guía | Contenido |
+| --- | --- |
+| [Aplicación de escritorio](docs/user/desktop.md) | Instalación, actualizaciones, HUD y transmisión RTMP |
+| [Panel y multichat](docs/user/multichat.md) | Conexiones, chat, audio en OBS y ajustes |
+| [Overlays](docs/user/overlays.md) | Configuración en OBS, estilo y parámetros |
+| [Reglas, voz y biblioteca](docs/user/actions.md) | Automatizaciones, TTS, soundboard y archivos |
+| [Puntos](docs/user/points.md) | Cómo se ganan y cómo administrarlos |
+| [Servidor](docs/user/server.md) y [biblioteca de código](docs/user/library.md) | Uso desde la terminal y desde tu propio código |
+| [Protocolo](docs/PROTOCOL.md) y [arquitectura](docs/ARCHITECTURE.md) | Referencia técnica |
 
-## Limitaciones conocidas
+## Novedades de la versión 3.0
 
-- El protocolo web privado de TikTok LIVE puede cambiar sin aviso; revisa los términos de uso de TikTok antes
-  de usarlo en producción.
-- No hay cursor de reanudación (`im/fetch` firmado): una reconexión puede perder eventos. Los duplicados se
-  deduplican por `msgId` en un conjunto acotado de los últimos 5000.
-- Las IP de VPN o centros de datos pueden ser rechazadas por TikTok.
-- Las estadísticas se reinician por stream cuando `Connected` trae un room ID nuevo; las reconexiones a la
-  misma sala conservan los totales.
+- Interfaz rediseñada, con doce temas y un panel de conexiones disponible en todas las secciones.
+- Editor de overlays con diseños, presets y cambios en vivo, y el nuevo overlay **Escena completa**.
+- Se retiraron los overlays de acciones, encuestas, ruleta y redes sociales, los avisos de Discord y el editor de
+  código de overlays. El HUD conserva su editor de código.
+- El sonido de las reglas se reproduce en la aplicación o con el reproductor de audio para OBS. Los pasos de imagen
+  y video de reglas antiguas se descartan y el resto de la regla se conserva.
+- El protocolo WebSocket pasa a la versión 2. Revisa el [protocolo](docs/PROTOCOL.md) si mantienes una integración.
+
+## Desarrollo
+
+Necesitas [Bun](https://bun.sh) 1.4.3, Rust para la aplicación de escritorio y Node 22 o posterior para las pruebas
+en Node.
+
+```sh
+bun install
+bun run dev              # servidor y panel en http://127.0.0.1:8080
+bun run tauri:dev        # aplicación de escritorio en modo desarrollo
+bun run tauri:sidecars   # compila los procesos auxiliares
+bun run tauri:build      # genera los instaladores en target/release/bundle/
+```
+
+| Comando | Uso |
+| --- | --- |
+| `bun run typecheck` | Comprueba los tipos |
+| `bun run test` / `bun run test:node` | Ejecuta las pruebas en Bun y en Node |
+| `bun run lint` / `bun run fmt` | Revisa y da formato al código |
+| `bun run native:test` | Ejecuta las pruebas del motor nativo |
+
+El motor de voz Piper y su modelo no están en Git. Para tener voz local en desarrollo, colócalos en
+`packages/server/vendor/`.
+
+```text
+apps/tauri-desktop          Aplicación de escritorio (Tauri v2)
+packages/contracts          Esquemas de eventos y del protocolo
+packages/core               Conector de TikTok LIVE
+packages/server             Servidor local, multichat, reglas, puntos y voz
+packages/client             Cliente para navegador y Node
+crates/afklivedesk-native   Motor opcional en Rust para voz y ZIP
+examples/overlays           Panel y overlays
+```
+
+El desarrollo ocurre en la rama `canary` y las versiones estables salen de `main`. Consulta la
+[guía de contribución](CONTRIBUTING.md) y la [guía de publicación](docs/operations/release.md).
+
+## Privacidad y seguridad
+
+- El servidor escucha solo en `127.0.0.1`. Exponerlo a la red exige un token.
+- El conector que lee TikTok LIVE es de solo lectura y no usa inicio de sesión ni servicios de firma de terceros.
+  Solo la función RTMP necesita tu sesión de TikTok para abrir y cerrar tu directo.
+- Las claves de transmisión y las credenciales de Twitch y OBS se mantienen en memoria y no se escriben en registros.
+- Los datos se guardan en `%APPDATA%\app.afklivedesk.desktop`.
+
+## Limitaciones
+
+- La lectura de TikTok LIVE usa un protocolo no oficial que puede cambiar sin aviso. Revisa las condiciones de uso
+  de cada plataforma.
+- Una reconexión con TikTok puede perder eventos, y TikTok puede rechazar conexiones desde VPN o centros de datos.
+- Solo es posible enviar mensajes a Twitch. La moderación se hace en cada plataforma.
 
 ## Licencia
 
-MIT. Consulta [LICENSE](LICENSE). Las voces y binarios de Piper, las fuentes y los archivos de terceros
-conservan sus licencias originales.
+Código bajo [licencia MIT](LICENSE). Las tipografías (SIL Open Font License), los iconos de
+[Lucide](examples/overlays/vendor/lucide-LICENSE.txt) (ISC), Piper y los demás componentes de terceros conservan
+sus licencias. AFK Live Desk es un proyecto independiente, sin afiliación con TikTok, Twitch, Kick, YouTube ni OBS.

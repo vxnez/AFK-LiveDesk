@@ -2,7 +2,13 @@
  * One streamer's session: keeps a TikTok connection alive across stream
  * restarts, tracks running stats, and fans events out to subscribers.
  */
-import type { FiredAction, LiveEvent, SessionState, SessionStats, SessionStatus } from "@afklivedesk/contracts";
+import type {
+  FiredAction,
+  LiveEvent,
+  SessionState,
+  SessionStats,
+  SessionStatus,
+} from "@afklivedesk/contracts";
 import { demoEvents, LiveConnection, type RoomStatus, type TikTokWeb } from "@afklivedesk/core";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -97,7 +103,6 @@ export const make = (
       ...(liveSince ? { liveSince } : {}),
       ...(streamStartedAt ? { streamStartedAt } : {}),
       ...(room?.coverUrl ? { coverUrl: room.coverUrl } : {}),
-      ...(room?.hlsUrl ? { hlsUrl: room.hlsUrl } : {}),
       ...(error ? { error } : {}),
       stats: { ...stats },
     });
@@ -201,10 +206,10 @@ export const make = (
     const runLive = Effect.gen(function* () {
       while (true) {
         yield* setState("connecting", error);
-        const result = yield* LiveConnection.connect(username, options.connection).pipe(
-          Stream.runForEach(onConnection),
-          Effect.result,
-        );
+        const result = yield* LiveConnection.connect(username, {
+          includeHistory: true,
+          ...options.connection,
+        }).pipe(Stream.runForEach(onConnection), Effect.result);
         if (result._tag === "Success") {
           liveSince = undefined;
           yield* setState("waiting");

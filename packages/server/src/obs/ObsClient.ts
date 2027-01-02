@@ -25,10 +25,17 @@ export interface ObsSceneItem {
   readonly enabled: boolean;
 }
 
+export interface ObsStreamStateEvent {
+  readonly outputActive: boolean;
+  readonly outputState: string;
+}
+
 export interface ObsClientOptions {
   readonly url: string;
   readonly password: string;
   readonly onStatus: (status: ObsStatus) => void;
+  /** Emits OBS `StreamStateChanged` events for stream-start/end fallbacks. */
+  readonly onStreamState?: (event: ObsStreamStateEvent) => void;
   readonly socketFactory?: ObsSocketFactory;
   readonly now?: () => number;
   readonly reconnect?: boolean;
@@ -222,6 +229,11 @@ export class ObsClient {
         if (eventType === "CurrentProgramSceneChanged") {
           const sceneName = typeof eventData.sceneName === "string" ? eventData.sceneName : undefined;
           if (sceneName) this.#setStatus({ currentScene: sceneName });
+        } else if (eventType === "StreamStateChanged") {
+          this.#options.onStreamState?.({
+            outputActive: eventData.outputActive === true,
+            outputState: typeof eventData.outputState === "string" ? eventData.outputState : "",
+          });
         }
         return;
       }

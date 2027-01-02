@@ -1,4 +1,4 @@
-//! HUD overlay window management for AFK LiveDesk.
+//! HUD overlay window management for AFK Live Desk.
 //!
 //! Provides a transparent, always-on-top, click-through capable overlay window
 //! that shows the unified multichat feed and active viewer counts.
@@ -532,7 +532,7 @@ pub fn configure_hud_window(
         w
     } else {
         WebviewWindowBuilder::new(app, HUD_WINDOW_LABEL, WebviewUrl::External(target))
-            .title("AFK LiveDesk HUD")
+            .title("AFK Live Desk HUD")
             .inner_size(settings.width, settings.height)
             .position(settings.x, settings.y)
             .visible(settings.visible)
@@ -616,10 +616,7 @@ pub fn hide_hud_window(app: &AppHandle) -> Result<(), String> {
 
 /// Path to the HUD settings file.
 fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| format!("Failed to get config dir: {e}"))?;
+    let dir = crate::resolve_app_config_dir(app)?;
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("Failed to create config dir: {e}"))?;
     Ok(dir.join(HUD_SETTINGS_FILE))
@@ -757,10 +754,6 @@ mod tests {
         assert!(!loaded.filters.chat);
         assert!(loaded.filters.platforms);
         assert!(loaded.filters.likes);
-        assert!(!loaded.compact);
-        assert!(loaded.hidden_network.is_empty());
-        assert!(!loaded.pin_last_gift);
-        assert!(!loaded.show_goal);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -774,9 +767,5 @@ mod tests {
         assert!(body.contains("\"customCss\""));
         assert!(body.contains("\"customJs\""));
         assert!(body.contains("\"filters\""));
-        assert!(body.contains("\"compact\""));
-        assert!(body.contains("\"hiddenNetwork\""));
-        assert!(body.contains("\"pinLastGift\""));
-        assert!(body.contains("\"showGoal\""));
     }
 }

@@ -82,14 +82,11 @@ export const parseKickChannelIds = (
   if (!root) return undefined;
   const direct = asRecord(root.data) ?? root;
   const chatroom = asRecord(direct.chatroom) ?? asRecord(direct.channel);
-  const chatroomId =
-    (chatroom ? num(chatroom.id) : undefined) ?? num(direct.chatroom_id) ?? num(direct.id);
+  const chatroomId = (chatroom ? num(chatroom.id) : undefined) ?? num(direct.chatroom_id) ?? num(direct.id);
   if (chatroomId === undefined) return undefined;
   const channel = asRecord(direct.channel);
   const channelId =
-    num(chatroom?.chatable_id) ??
-    (channel ? num(channel.id) : undefined) ??
-    num(direct.channel_id);
+    num(chatroom?.chatable_id) ?? (channel ? num(channel.id) : undefined) ?? num(direct.channel_id);
   return { chatroomId, ...(channelId !== undefined ? { channelId } : {}) };
 };
 
@@ -97,9 +94,7 @@ export const parseKickChannelIds = (
  * Reads Kick's livestream object from the channel response.
  * `undefined` means the response did not say whether the channel is live.
  */
-export const parseKickLive = (
-  payload: unknown,
-): { live: boolean; viewerCount?: number } | undefined => {
+export const parseKickLive = (payload: unknown): { live: boolean; viewerCount?: number } | undefined => {
   const root = asRecord(payload);
   if (!root) return undefined;
   const direct = asRecord(root.data) ?? root;
@@ -112,9 +107,7 @@ export const parseKickLive = (
 };
 
 /** Kick live/offline notices on the channel feed. Unknown frames stay ignored. */
-export const parseKickLiveEvent = (
-  frame: unknown,
-): { live: boolean; viewerCount?: number } | undefined => {
+export const parseKickLiveEvent = (frame: unknown): { live: boolean; viewerCount?: number } | undefined => {
   const root = asRecord(frame);
   const eventName = root ? str(root.event) : undefined;
   if (!root || !eventName) return undefined;
@@ -187,10 +180,7 @@ export const parseKickContent = (
   return { text, fragments: parts };
 };
 
-const collectRoles = (
-  user: Record<string, unknown>,
-  payload: Record<string, unknown>,
-): Set<string> => {
+const collectRoles = (user: Record<string, unknown>, payload: Record<string, unknown>): Set<string> => {
   const roles = new Set<string>();
   const identity = asRecord(user["identity"]);
   const sources: Array<unknown> = [
@@ -246,13 +236,16 @@ export const parseKickUser = (
     asRecord(message?.sender);
   const fallbackName = str(payload.username) ?? str(payload.gifter_username);
   const slug = str(raw?.slug) ?? str(raw?.login) ?? str(raw?.username);
-  const displayName = str(raw?.display_name) ?? str(raw?.name) ?? str(raw?.firstname) ?? slug ?? fallbackName ?? "kick_user";
+  const displayName =
+    str(raw?.display_name) ?? str(raw?.name) ?? str(raw?.firstname) ?? slug ?? fallbackName ?? "kick_user";
   if (!raw && !slug && !fallbackName) return undefined;
   const source = raw ?? { username: fallbackName };
   const roles = collectRoles(source, payload);
   const isBroadcaster =
     roles.has("broadcaster") || roles.has("owner") || (slug !== undefined && slug === channelSlug);
-  const idRaw = raw ? (str(raw.id) ?? (num(raw.id) !== undefined ? String(num(raw.id)) : undefined)) : undefined;
+  const idRaw = raw
+    ? (str(raw.id) ?? (num(raw.id) !== undefined ? String(num(raw.id)) : undefined))
+    : undefined;
   const avatar = str(source.profile_picture) ?? str(source.img) ?? str(source.src);
   return {
     platform: "kick",
@@ -603,14 +596,14 @@ export class KickConnector {
       if (live) {
         this.#patch({
           live: live.live,
-          ...(live.viewerCount !== undefined ? { viewerCount: live.viewerCount } : { viewerCount: undefined }),
+          ...(live.viewerCount !== undefined
+            ? { viewerCount: live.viewerCount }
+            : { viewerCount: undefined }),
         });
       }
       if (generation !== this.#generation || this.#disposed) return undefined;
       if (!ids) {
-        this.#failTerminal(
-          `No se encontró el canal de chat de @${this.#slug}. Verifica el slug.`,
-        );
+        this.#failTerminal(`No se encontró el canal de chat de @${this.#slug}. Verifica el slug.`);
         return undefined;
       }
       return ids;
@@ -624,9 +617,7 @@ export class KickConnector {
   }
 
   /** Guest realtime credentials: Centrifugo url + short-lived token. */
-  async #acquireRealtime(
-    generation: number,
-  ): Promise<{ url: string; token: string } | undefined> {
+  async #acquireRealtime(generation: number): Promise<{ url: string; token: string } | undefined> {
     try {
       const discovery = await this.#fetchFn(REALTIME_CONNECTION_URL, {
         method: "POST",
@@ -654,7 +645,7 @@ export class KickConnector {
       for (const entry of list) {
         const record = asRecord(entry);
         const candidate = asRecord(record?.credentials);
-        const value = candidate ? str(candidate.url) ?? str(candidate.websocket_url) : undefined;
+        const value = candidate ? (str(candidate.url) ?? str(candidate.websocket_url)) : undefined;
         if (value?.startsWith("wss://")) {
           url = value;
           break;
@@ -830,17 +821,12 @@ export class KickConnector {
       const feed = purpose.slice("subscribe:".length);
       if (error) {
         if (feed === this.#feeds[0]) {
-          this.#scheduleReconnect(
-            `Kick rechazó el canal de chat (código ${num(error.code) ?? "?"}).`,
-          );
+          this.#scheduleReconnect(`Kick rechazó el canal de chat (código ${num(error.code) ?? "?"}).`);
           return;
         }
         // Secondary feeds (gifts, gifted subs) are best effort: surface and keep chat alive.
         this.#patch({
-          warnings: [
-            READ_ONLY_WARNING,
-            `Feed ${feed} rechazado (código ${num(error.code) ?? "?"}).`,
-          ],
+          warnings: [READ_ONLY_WARNING, `Feed ${feed} rechazado (código ${num(error.code) ?? "?"}).`],
         });
         return;
       }
@@ -889,7 +875,9 @@ export class KickConnector {
     }
     // Refused connects are retried only with a brand-new guest client id, like Kick's client.
     if (this.#reconnectAttempts >= 2) this.#clientId = newClientId();
-    this.#scheduleReconnect(`Kick rechazó la conexión de chat${code !== undefined ? ` (código ${code})` : ""}.`);
+    this.#scheduleReconnect(
+      `Kick rechazó la conexión de chat${code !== undefined ? ` (código ${code})` : ""}.`,
+    );
   }
 
   #scheduleRefresh(generation: number, seconds: number): void {
@@ -901,13 +889,19 @@ export class KickConnector {
         try {
           const auth = await this.#fetchFn(REALTIME_AUTH_CONNECTION_URL, {
             method: "POST",
-            headers: { "User-Agent": USER_AGENT, "Content-Type": "application/json", Accept: "application/json" },
+            headers: {
+              "User-Agent": USER_AGENT,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
             body: JSON.stringify({ client_id: this.#clientId }),
           });
           if (generation !== this.#generation || this.#disposed) return;
           const body = asRecord(auth.ok ? await auth.json().catch(() => undefined) : undefined);
           const token =
-            str(asRecord(body?.data)?.token) ?? str(body?.token) ?? str(asRecord(body?.data)?.connection_token);
+            str(asRecord(body?.data)?.token) ??
+            str(body?.token) ??
+            str(asRecord(body?.data)?.connection_token);
           const socket = this.#socket;
           if (!token || !socket) {
             this.#restart(generation, "No se pudo renovar el token de chat de Kick.");
@@ -1012,7 +1006,8 @@ export class KickConnector {
     this.#subscribed = false;
     this.#reconnectAttempts++;
     const delay =
-      TERMINAL_BACKOFF_MS[Math.min(this.#reconnectAttempts - 1, TERMINAL_BACKOFF_MS.length - 1)] ?? 30 * 60_000;
+      TERMINAL_BACKOFF_MS[Math.min(this.#reconnectAttempts - 1, TERMINAL_BACKOFF_MS.length - 1)] ??
+      30 * 60_000;
     const minutes = Math.round(delay / 60_000);
     this.#clientId = newClientId();
     this.#patch({

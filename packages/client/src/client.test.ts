@@ -516,7 +516,11 @@ describe("gifts", () => {
     const gift = { giftId: 5655, name: "Rose", diamondCount: 1, imageUrl: "", streakable: true };
     const fetchMock = vi.fn(async (_input: URL | string) => new Response(JSON.stringify({ gifts: [gift] })));
     vi.stubGlobal("fetch", fetchMock);
-    const live = new AfkLiveDesk({ server: "wss://overlays.test/ws", token: "t0k", WebSocket: FakeWebSocket });
+    const live = new AfkLiveDesk({
+      server: "wss://overlays.test/ws",
+      token: "t0k",
+      WebSocket: FakeWebSocket,
+    });
 
     expect(await live.gifts()).toEqual([gift]);
     expect(String(fetchMock.mock.calls[0]![0])).toBe("https://overlays.test/api/gifts?token=t0k");

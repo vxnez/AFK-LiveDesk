@@ -3,7 +3,7 @@
 //! TTS (Piper) and soundboard alerts used to play inside the hidden WebView2 player,
 //! so Windows saw `msedgewebview2.exe` as the audio source. This module keeps a
 //! dedicated worker thread that owns the WASAPI stream (through rodio/cpal). The
-//! stream belongs to the main `AFK LiveDesk.exe` process, which is what OBS
+//! stream belongs to the main `AFK Live Desk.exe` process, which is what OBS
 //! Application Audio Capture lists and can isolate.
 //!
 //! The worker opens the default output device at startup and queues 50 ms of silence,
@@ -31,7 +31,6 @@ use rodio::buffer::SamplesBuffer;
 use rodio::cpal::traits::HostTrait;
 use rodio::{Decoder, DeviceTrait, Player, Source};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
 
 /// A decoded sound is kept fully in memory; 25 MB is far above any alert clip and
 /// bounds what a page can make the native process fetch.
@@ -53,7 +52,7 @@ const DEFAULT_DEVICE_ID: &str = "default";
 /// Name of the settings file inside the app config dir that remembers the output device.
 const DEVICE_SETTINGS_FILE: &str = "audio-device.json";
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerStatus {
     pub playing: bool,
@@ -135,12 +134,10 @@ enum AudioCommand {
 /// Handle to the native playback worker. Cheap to clone through Tauri state. Commands
 /// are sent over a channel so no caller blocks the UI thread; `audio_play` additionally
 /// waits (off-thread) for the worker's per-track answer. `status` is a snapshot the
-/// worker refreshes. The UI listens for `audio:status` when that snapshot changes,
-/// so the hidden player does not have to poll the worker once a second.
+/// worker refreshes, so polling it from the UI never touches the audio thread.
 pub struct NativeAudio {
     tx: Mutex<Sender<AudioCommand>>,
     status: Arc<Mutex<PlayerStatus>>,
-    app: Arc<Mutex<Option<AppHandle>>>,
 }
 
 impl NativeAudio {
@@ -148,23 +145,13 @@ impl NativeAudio {
         let (tx, rx) = mpsc::channel();
         let status = Arc::new(Mutex::new(PlayerStatus::idle(1.0, "abriendo salida", None)));
         let worker_status = Arc::clone(&status);
-        let app = Arc::new(Mutex::new(None));
-        let worker_app = Arc::clone(&app);
         std::thread::Builder::new()
             .name("afklivedesk-native-audio".to_string())
-            .spawn(move || worker(rx, port, worker_status, worker_app))
+            .spawn(move || worker(rx, port, worker_status))
             .expect("could not start the native audio thread");
         Self {
             tx: Mutex::new(tx),
             status,
-            app,
-        }
-    }
-
-    /// Lets the worker emit `audio:status` once the Tauri app handle exists.
-    pub fn attach_app(&self, app: AppHandle) {
-        if let Ok(mut slot) = self.app.lock() {
-            *slot = Some(app);
         }
     }
 
@@ -259,7 +246,7 @@ impl Engine {
     }
 
     /// Plays 50 ms of silence so the stream starts immediately and Windows registers
-    /// `AFK LiveDesk` in the volume mixer (and OBS app capture) at boot, not on
+    /// `AFK Live Desk` in the volume mixer (and OBS app capture) at boot, not on
     /// the first event.
     fn prime_silence(&self) {
         let samples = (PRIME_SAMPLE_RATE as usize) * (PRIME_SILENCE_MS as usize) / 1000;
@@ -273,12 +260,7 @@ impl Engine {
     }
 }
 
-fn worker(
-    rx: Receiver<AudioCommand>,
-    port: u16,
-    status: Arc<Mutex<PlayerStatus>>,
-    app: Arc<Mutex<Option<AppHandle>>>,
-) {
+fn worker(rx: Receiver<AudioCommand>, port: u16, status: Arc<Mutex<PlayerStatus>>) {
     let mut master_volume = 1.0_f64;
     let mut last_error: Option<String> = None;
     // The output the user picked. Kept so a retry after a disconnect reopens the same
@@ -402,7 +384,7 @@ fn worker(
             }
         }
 
-        publish_status(&status, &app, engine.as_ref(), master_volume, &last_error);
+        publish_status(&status, engine.as_ref(), master_volume, &last_error);
     }
 }
 
@@ -450,7 +432,6 @@ fn play_test_tone(engine: &mut Option<Engine>, master_volume: f64) -> Result<(),
 
 fn publish_status(
     slot: &Arc<Mutex<PlayerStatus>>,
-    app: &Arc<Mutex<Option<AppHandle>>>,
     engine: Option<&Engine>,
     master_volume: f64,
     last_error: &Option<String>,
@@ -466,19 +447,8 @@ fn publish_status(
         },
         None => PlayerStatus::idle(master_volume, "sin salida", last_error.clone()),
     };
-    let changed = if let Ok(mut slot) = slot.lock() {
-        let changed = *slot != next;
-        *slot = next.clone();
-        changed
-    } else {
-        false
-    };
-    if !changed {
-        return;
-    }
-    let handle = app.lock().ok().and_then(|slot| slot.clone());
-    if let Some(handle) = handle {
-        let _ = handle.emit("audio:status", next);
+    if let Ok(mut slot) = slot.lock() {
+        *slot = next;
     }
 }
 
@@ -815,9 +785,7 @@ fn resolve_device(requested: &str) -> (String, bool) {
 
 /// Where the selected output is remembered between runs.
 fn device_settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .app_config_dir()
+    let dir = crate::resolve_app_config_dir(app)
         .map_err(|error| format!("No se pudo localizar la carpeta de configuración: {error}"))?;
     std::fs::create_dir_all(&dir)
         .map_err(|error| format!("No se pudo crear la carpeta de configuración: {error}"))?;

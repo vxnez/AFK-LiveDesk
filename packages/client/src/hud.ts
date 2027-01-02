@@ -34,12 +34,6 @@ export interface HudFilters {
 /** Corner the HUD snaps to when the user picks a preset. */
 export type HudPositionPreset = "topleft" | "topright" | "bottomleft" | "bottomright";
 
-/** Networks the HUD can hide. Empty keeps every connected network visible. */
-export const HUD_NETWORKS = ["tiktok", "twitch", "kick", "youtube"] as const;
-
-/** One live network the HUD header can hide. */
-export type HudNetwork = (typeof HUD_NETWORKS)[number];
-
 /** Full HUD configuration, as persisted by the desktop shell. */
 export interface HudConfig {
   /** Show the HUD automatically when the main window is minimized. */
@@ -70,14 +64,6 @@ export interface HudConfig {
   customJs: string;
   /** Corner preset the window was last snapped to, if any. */
   positionPreset: HudPositionPreset | null;
-  /** Counters-only panel. Off keeps the chat feed. Missing in older configs, so it stays off. */
-  compact: boolean;
-  /** One network hidden from the header chips. Empty shows every connected network. */
-  hiddenNetwork: HudNetwork | "";
-  /** Keep the last gift on the micro-strip. Off lets it expire with the other events. */
-  pinLastGift: boolean;
-  /** Show the live overlay goal. Off leaves the HUD without a goal row. */
-  showGoal: boolean;
 }
 
 /** Every filter the HUD understands. */
@@ -143,10 +129,6 @@ export const HUD_DEFAULT_CONFIG: HudConfig = {
   customCss: "",
   customJs: "",
   positionPreset: null,
-  compact: false,
-  hiddenNetwork: "",
-  pinLastGift: false,
-  showGoal: false,
 };
 
 /**
@@ -236,14 +218,96 @@ export function hudFeedAllowed(filters: HudFilters, type: string): boolean {
   return !isViewerCountEvent(type) && !isLikeEvent(type) && hudEventAllowed(filters, type);
 }
 
-const DISPLAY_NAME_FIELDS = [
-  "nickname",
-  "displayName",
-  "username",
-  "uniqueId",
-  "name",
-  "userName",
-] as const;
+/** Quick chat audience filters offered inside the floating HUD. */
+export const HUD_CHAT_FILTERS = ["all", "followers", "subscribers", "moderators", "gifters", "off"] as const;
+
+/** A single floating-HUD chat audience filter. */
+export type HudChatFilter = (typeof HUD_CHAT_FILTERS)[number];
+
+/** Spanish labels of the floating-HUD chat filters. */
+export const HUD_CHAT_FILTER_LABELS: Readonly<Record<HudChatFilter, string>> = {
+  all: "Todo el chat",
+  followers: "Seguidores",
+  subscribers: "Suscriptores",
+  moderators: "Moderadores",
+  gifters: "Gifters",
+  off: "Ocultar chat",
+};
+
+/** Coerce a stored or URL-provided value into a supported chat filter. */
+export function normalizeHudChatFilter(value: unknown): HudChatFilter {
+  return typeof value === "string" && (HUD_CHAT_FILTERS as readonly string[]).includes(value)
+    ? (value as HudChatFilter)
+    : "all";
+}
+
+type UnknownRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): UnknownRecord | null {
+  return typeof value === "object" && value !== null ? (value as UnknownRecord) : null;
+}
+
+function badgeMatches(user: UnknownRecord, pattern: RegExp): boolean {
+  const badges = user.badges;
+  if (!Array.isArray(badges)) return false;
+  return badges.some((badge) => {
+    const item = asRecord(badge);
+    if (!item) return false;
+    return [item.setId, item.id, item.label, item.name].some(
+      (value) => typeof value === "string" && pattern.test(value.toLowerCase()),
+    );
+  });
+}
+
+/**
+ * Follower state reported by the server. TikTok's normalized chat events only include
+ * `isFollower` when it is known; `unknown` lets callers fail open instead of dropping comments.
+ */
+export type HudChatFollowerState = "follower" | "not-follower" | "unknown";
+
+export function hudChatFollowerState(user: unknown): HudChatFollowerState {
+  const record = asRecord(user);
+  if (!record) return "unknown";
+  if (typeof record.isFollower === "boolean") return record.isFollower ? "follower" : "not-follower";
+  if (record.followStatus === "follower" || record.followStatus === "friend") return "follower";
+  if (record.followStatus === "none") return "not-follower";
+  if (badgeMatches(record, /follower|seguidor/)) return "follower";
+  return "unknown";
+}
+
+function hasRoleFlag(user: UnknownRecord, field: string, badgePattern: RegExp): boolean {
+  if (user[field] === true) return true;
+  return badgeMatches(user, badgePattern);
+}
+
+/**
+ * Whether a chat message passes the selected audience filter. Only chat events are affected;
+ * gifts, follows, alerts and counters keep flowing. "Follow" filters fail open when TikTok did
+ * not report follower metadata for that message, so a follower comment is never silently lost.
+ */
+export function hudChatFilterAllows(filter: HudChatFilter, event: unknown): boolean {
+  const record = asRecord(event);
+  if (!record || (record.type !== "chat" && record.type !== "chatDelete")) return true;
+  if (filter === "all") return true;
+  if (filter === "off") return false;
+  if (record.type !== "chat") return true;
+  const user = asRecord(record.user);
+  if (!user) return filter !== "followers";
+  switch (filter) {
+    case "followers":
+      return hudChatFollowerState(user) !== "not-follower";
+    case "subscribers":
+      return hasRoleFlag(user, "isSubscriber", /subscriber|suscriptor/);
+    case "moderators":
+      return hasRoleFlag(user, "isModerator", /moderator|moderador/);
+    case "gifters":
+      return hasRoleFlag(user, "isGifter", /gifter|gift/);
+    default:
+      return true;
+  }
+}
+
+const DISPLAY_NAME_FIELDS = ["nickname", "displayName", "username", "uniqueId", "name", "userName"] as const;
 
 /**
  * Pick the most readable name from a user payload. Empty and whitespace-only fields are
@@ -282,12 +346,6 @@ function isPreset(value: unknown): value is HudPositionPreset {
   return typeof value === "string" && HUD_POSITION_PRESETS.some((preset) => preset.id === value);
 }
 
-function hiddenNetworkOr(value: unknown): HudNetwork | "" {
-  return typeof value === "string" && (HUD_NETWORKS as readonly string[]).includes(value)
-    ? (value as HudNetwork)
-    : "";
-}
-
 /**
  * Coerce an arbitrary payload (usually the JSON returned by `hud_get_config`) into a
  * complete, valid {@link HudConfig}. Missing or malformed fields fall back to the
@@ -324,10 +382,6 @@ export function normalizeHudConfig(raw: unknown): HudConfig {
     customCss: textOr(source.customCss, HUD_DEFAULT_CONFIG.customCss),
     customJs: textOr(source.customJs, HUD_DEFAULT_CONFIG.customJs),
     positionPreset: isPreset(source.positionPreset) ? source.positionPreset : null,
-    compact: boolOr(source.compact, HUD_DEFAULT_CONFIG.compact),
-    hiddenNetwork: hiddenNetworkOr(source.hiddenNetwork),
-    pinLastGift: boolOr(source.pinLastGift, HUD_DEFAULT_CONFIG.pinLastGift),
-    showGoal: boolOr(source.showGoal, HUD_DEFAULT_CONFIG.showGoal),
   };
 }
 

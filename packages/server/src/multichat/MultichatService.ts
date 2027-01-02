@@ -6,7 +6,6 @@
  * platform cannot interrupt the other.
  */
 import {
-  CreatePollRequest,
   EVENT_CATALOG,
   MultichatSettings,
   normalizeUsername,
@@ -17,7 +16,6 @@ import {
   SaveSoundboardPadRequest,
   SaveTtsSettingsRequest,
   SaveTwitchSettingsRequest,
-  SaveWheelRequest,
   SaveYouTubeSettingsRequest,
   sanitizeTtsMessage,
   sanitizeTtsNickname,
@@ -30,7 +28,6 @@ import {
   type DeviceAuthStart,
   type ObsStep,
   type Platform,
-  type PollState,
   type RuleGiftOverlap,
   type RuleStep,
   type SoundboardPad,
@@ -38,8 +35,6 @@ import {
   type TtsControlAction,
   type TtsQueueState,
   type UpdateChannel,
-  type WheelSegment,
-  type WheelSpin,
 } from "@afklivedesk/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -58,9 +53,7 @@ import { PointsStore } from "../points/PointsStore.ts";
 import type { CounterDriver } from "../rules/evaluate.ts";
 import { MultichatHub, type MultichatAction } from "./MultichatHub.ts";
 import { normalizeTikTokEvent } from "./normalizeTikTok.ts";
-import { PollManager } from "./poll.ts";
 import { SoundboardStore } from "./soundboard.ts";
-import { WheelManager, WheelStore } from "./wheel.ts";
 import {
   MemorySecretStorage,
   OBS_PASSWORD_KEY,
@@ -110,24 +103,10 @@ export interface MultichatServiceShape {
   readonly removeSoundboardPad: (id: string) => Effect.Effect<boolean, Error>;
   /** Updates unified rules and soundboard pads after a library file URL changed. */
   readonly rewriteMediaUrl: (from: string, to: string) => Effect.Effect<void, Error>;
-  /** Current poll state (open or last closed), or null when cleared. */
-  readonly getPoll: Effect.Effect<PollState | null>;
-  /** Creates and opens a poll, replacing any running one. Auto-closes after durationSec when set. */
-  readonly createPoll: (request: CreatePollRequest) => Effect.Effect<PollState, Error>;
-  /** Closes the open poll, picks the winner and announces it. Idempotent. */
-  readonly closePoll: Effect.Effect<PollState | null>;
-  /** Removes the poll and clears every overlay. */
-  readonly clearPoll: Effect.Effect<void>;
-  readonly getWheel: Effect.Effect<ReadonlyArray<WheelSegment>>;
-  readonly saveWheel: (request: SaveWheelRequest) => Effect.Effect<ReadonlyArray<WheelSegment>, Error>;
-  /** Draws a weighted winner, broadcasts the spin and runs the winning action afterwards. */
-  readonly spinWheel: (platform?: Platform) => Effect.Effect<WheelSpin, Error>;
   readonly connectTikTok: (
     input: string,
   ) => Effect.Effect<import("@afklivedesk/contracts").MultichatStatus, Error>;
   readonly disconnectTikTok: Effect.Effect<void>;
-  /** Clears live ranking buffers and broadcasts a room reset to overlays. */
-  readonly resetRanking: Effect.Effect<void>;
   readonly connectTwitch: Effect.Effect<unknown, Error>;
   readonly disconnectTwitch: Effect.Effect<void>;
   readonly saveKickSettings: (request: SaveKickSettingsRequest) => Effect.Effect<MultichatSettings, Error>;
@@ -151,8 +130,6 @@ export interface MultichatServiceShape {
   readonly refreshObsScenes: Effect.Effect<ReadonlyArray<string>, Error>;
   readonly setObsScene: (scene: string) => Effect.Effect<void, Error>;
   readonly getRules: Effect.Effect<import("@afklivedesk/contracts").UnifiedRuleSet>;
-  /** Current values of the persistent named counters (`{count:clave}`). */
-  readonly getCounters: Effect.Effect<import("../rules/counters.ts").CounterValues>;
   readonly saveRules: (
     revision: number,
     rules: ReadonlyArray<UnifiedRule>,
@@ -353,9 +330,6 @@ const renderRule = (rule: UnifiedRule, event: UnifiedEvent, counters?: CounterDr
           ...(step.sourceName !== undefined ? { sourceName: fill(step.sourceName, values) } : {}),
         });
         break;
-      case "media":
-        steps.push({ ...step, ...(step.text ? { text: fill(step.text, values) } : {}) });
-        break;
       case "speak": {
         // Only the spoken nickname is cleaned. Other steps keep the viewer's name as typed.
         const spoken = {
@@ -390,8 +364,9 @@ const renderRule = (rule: UnifiedRule, event: UnifiedEvent, counters?: CounterDr
 
 /** Canonical gift id list for a rule: `giftIds` plus the legacy single `giftId`, deduplicated. */
 const ruleGiftIds = (rule: UnifiedRule): ReadonlyArray<string> => {
-  const ids = new Set<string>();
-  for (const id of rule.trigger.giftIds ?? []) ids.add(id);
+  const giftIds = rule.trigger.giftIds ?? [];
+  if (!rule.trigger.giftId && giftIds.length === 0) return [];
+  const ids = new Set<string>(giftIds);
   if (rule.trigger.giftId) ids.add(rule.trigger.giftId);
   return [...ids];
 };
@@ -489,6 +464,7 @@ export const make = (options: MultichatOptions = {}) =>
     let tiktokBroadcasterId: string | undefined;
     let evalTick = 0;
     let warnSeq = 0;
+    let obsGeneration = 0;
 
     /** Non-blocking activity-log warning for a rule whose server-side action failed. */
     const ruleWarning = (rule: UnifiedRule, event: UnifiedEvent, message: string): void => {
@@ -537,92 +513,7 @@ export const make = (options: MultichatOptions = {}) =>
       for (const step of speakSteps) ttsQueue.submit({ platform: event.platform, userKey, step, context });
     };
 
-    // ---- live interactivity: chat polls and prize wheel ----
-    const wheelStore = yield* attempt(() => WheelStore.load(options.dataDir));
     const pointsOption = yield* Effect.serviceOption(PointsStore);
-
-    /** Adds a system event to the activity log and returns it, so announcements can reuse it. */
-    const addSystemEvent = (
-      id: string,
-      platform: Platform,
-      originalType: string,
-      text: string,
-      ruleId: string,
-      ruleName: string,
-    ): UnifiedEvent => {
-      const event: UnifiedEvent = {
-        type: "system",
-        id,
-        platform,
-        timestamp: options.now?.() ?? Date.now(),
-        source: { ruleId, ruleName },
-        metadata: { generatedBy: ruleId },
-        originalType,
-        text,
-      };
-      hub.add(event);
-      return event;
-    };
-
-    /** Speaks a line through the normal TTS pipeline (queue when enabled). */
-    const speakNow = (step: SpeakStep, event: UnifiedEvent): void => {
-      // Poll and wheel lines don't go through the rule renderer, so they get the same
-      // mention/symbol cleanup here before reaching the queue.
-      const text = sanitizeTtsMessage(step.text);
-      if (text === "") return;
-      const spoken: SpeakStep = { ...step, text };
-      emitVisible(
-        {
-          source: event.platform,
-          ruleId: "interactivity",
-          ruleName: "Interacción en vivo",
-          eventId: event.id,
-          steps: [spoken],
-          timestamp: event.timestamp,
-        },
-        [spoken],
-        event,
-      );
-    };
-
-    const pollManager = new PollManager({
-      ...(options.now ? { now: options.now } : {}),
-      broadcast: (poll) => hub.emitPoll(poll),
-      announce: (text, platform) => {
-        const stamp = options.now?.() ?? Date.now();
-        const event = addSystemEvent(`poll:${stamp}`, platform, "poll-result", text, "poll", "Encuestas");
-        speakNow({ kind: "speak", text: text.slice(0, 300) }, event);
-      },
-    });
-
-    const wheelManager = new WheelManager({
-      store: wheelStore,
-      ...(options.now ? { now: options.now } : {}),
-      broadcast: (spin) => hub.emitWheel(spin),
-      onAction: (segment, spin) => {
-        const platform: Platform = spin.platform ?? "tiktok";
-        const event = addSystemEvent(
-          `wheel:${spin.spinId}`,
-          platform,
-          "wheel-result",
-          `Ruleta: ${segment.label}`,
-          "wheel",
-          "Ruleta",
-        );
-        if (segment.tts !== undefined) speakNow({ kind: "speak", text: segment.tts.slice(0, 300) }, event);
-        if (segment.ruleId !== undefined) evaluateRules(event, { ruleId: segment.ruleId });
-      },
-    });
-
-    /** Chat hooks: poll votes on any platform. */
-    const handleInteractivity = (event: UnifiedEvent): Effect.Effect<void> => {
-      if (event.type !== "chat") return Effect.void;
-      const user = event.user;
-      const userId = user.id ?? user.username.toLowerCase();
-      if (userId === "") return Effect.void;
-      pollManager.handleEvent(event);
-      return Effect.void;
-    };
 
     const evaluateRules = (
       event: UnifiedEvent,
@@ -640,9 +531,10 @@ export const make = (options: MultichatOptions = {}) =>
       const simulate = evaluation.simulate === true;
       const matched: Array<MultichatAction> = [];
       const now = simulate ? Date.now() : (options.now?.() ?? Date.now());
+      const rules = rulesStore.value.rules;
       // Periodic housekeeping: cooldown maps only need entries for current, enabled rules.
       if (++evalTick % 512 === 0) {
-        const active = new Set(rulesStore.value.rules.filter((rule) => rule.enabled).map((rule) => rule.id));
+        const active = new Set(rules.filter((rule) => rule.enabled).map((rule) => rule.id));
         for (const [id, at] of ruleGlobal) {
           if (!active.has(id) || now - at >= 86_400_000) ruleGlobal.delete(id);
         }
@@ -650,8 +542,18 @@ export const make = (options: MultichatOptions = {}) =>
           if (!active.has(key.slice(0, key.indexOf(":"))) || now - at >= 86_400_000) ruleUsers.delete(key);
         }
       }
+      // Event-derived values are identical for every rule; compute them once per evaluation.
+      const text = keywordOf(event);
+      const lowerText = text.toLowerCase();
+      const trimmedText = text.trim();
+      const textWords = trimmedText ? trimmedText.split(/\s+/) : [];
+      const wordCount = textWords.length;
+      const firstWord = (textWords[0] ?? "").toLowerCase().replace(/^!/, "");
+      const amount = amountOf(event);
+      const count =
+        event.type === "gift" ? event.gift.count : event.type === "giftSubscribe" ? event.count : undefined;
       const candidates: Array<{ rule: UnifiedRule; order: number; specificity: number }> = [];
-      for (const [order, rule] of rulesStore.value.rules.entries()) {
+      for (const [order, rule] of rules.entries()) {
         if (evaluation.ruleId && rule.id !== evaluation.ruleId) continue;
         if (!rule.enabled) continue;
         if (rule.platforms.length > 0 && !rule.platforms.includes(event.platform)) continue;
@@ -686,47 +588,34 @@ export const make = (options: MultichatOptions = {}) =>
                   user?.id === tiktokBroadcasterId)));
           if (!passesRole) continue;
         }
-        const text = keywordOf(event);
         if (trigger.keyword && trigger.keyword.length > 0) {
           const keyword = trigger.keyword.toLowerCase();
-          if (!text.toLowerCase().includes(keyword)) continue;
+          if (!lowerText.includes(keyword)) continue;
         }
         if (trigger.command !== undefined && trigger.command.trim().length > 0) {
           // Command trigger: first word of the message, case-insensitive, `!` optional in the field.
           const wanted = trigger.command.trim().toLowerCase().replace(/^!/, "");
-          const first = (text.trim().split(/\s+/)[0] ?? "").toLowerCase().replace(/^!/, "");
-          if (first !== wanted) continue;
+          if (firstWord !== wanted) continue;
         }
         if (trigger.minLength !== undefined && text.length < trigger.minLength) continue;
         if (trigger.maxLength !== undefined && trigger.maxLength > 0 && text.length > trigger.maxLength)
           continue;
-        const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-        if (trigger.minWords !== undefined && words < trigger.minWords) continue;
-        if (trigger.maxWords !== undefined && trigger.maxWords > 0 && words > trigger.maxWords) continue;
-        if (trigger.minAmount !== undefined && amountOf(event) < trigger.minAmount) continue;
-        if (trigger.maxAmount !== undefined && trigger.maxAmount > 0 && amountOf(event) > trigger.maxAmount)
-          continue;
+        if (trigger.minWords !== undefined && wordCount < trigger.minWords) continue;
+        if (trigger.maxWords !== undefined && trigger.maxWords > 0 && wordCount > trigger.maxWords) continue;
+        if (trigger.minAmount !== undefined && amount < trigger.minAmount) continue;
+        if (trigger.maxAmount !== undefined && trigger.maxAmount > 0 && amount > trigger.maxAmount) continue;
         if (trigger.minCount !== undefined) {
-          const count =
-            event.type === "gift"
-              ? event.gift.count
-              : event.type === "giftSubscribe"
-                ? event.count
-                : undefined;
           if (count === undefined || count < trigger.minCount) continue;
         }
         if (trigger.maxCount !== undefined && trigger.maxCount > 0) {
-          const count =
-            event.type === "gift"
-              ? event.gift.count
-              : event.type === "giftSubscribe"
-                ? event.count
-                : undefined;
           if (count === undefined || count > trigger.maxCount) continue;
         }
-        const wantedGiftIds = ruleGiftIds(rule);
-        if (wantedGiftIds.length > 0) {
-          if (event.type !== "gift" || !wantedGiftIds.includes(event.gift.id)) continue;
+        let hasGiftIdFilter = false;
+        if (trigger.giftId || (trigger.giftIds?.length ?? 0) > 0) {
+          if (event.type !== "gift") continue;
+          const wantedGiftIds = ruleGiftIds(rule);
+          if (!wantedGiftIds.includes(event.gift.id)) continue;
+          hasGiftIdFilter = true;
         }
         if (trigger.giftName && trigger.giftName.length > 0) {
           if (
@@ -745,7 +634,7 @@ export const make = (options: MultichatOptions = {}) =>
           if (tier !== trigger.tier) continue;
         }
         const specificity =
-          event.type === "gift" && wantedGiftIds.includes(event.gift.id)
+          event.type === "gift" && hasGiftIdFilter
             ? 2
             : trigger.giftName && trigger.giftName.length > 0
               ? 1
@@ -839,13 +728,31 @@ export const make = (options: MultichatOptions = {}) =>
       return name === event.gift.name ? event : { ...event, gift: { ...event.gift, name } };
     };
 
+    /** True for intermediate frames of a TikTok gift combo. They carry the running total and
+     * share the canonical combo id with the closing frame, so they must never trigger rules,
+     * points or overlay consumers. Only the closing frame (`streaking: false`)
+     * is processed once. */
+    const isStreakingGift = (event: UnifiedEvent): boolean =>
+      event.type === "gift" && event.gift.streaking === true;
+
+    /** Delivers an event to every consumer: history, pending broadcast, rules,
+     * platform status and (when rejected by dedup) WS listeners via notifyConsumers. Streaking
+     * gift frames are excluded from consumer delivery entirely. */
+    const deliverEvent = (platform: Platform, localized: UnifiedEvent, added: boolean): void => {
+      hub.patchPlatform(platform, { lastEventAt: localized.timestamp });
+      if (added) {
+        evaluateRules(localized);
+      } else if (!isStreakingGift(localized)) {
+        // Rejected by history dedup but still legitimate: WS consumers (HUD, overlays,
+        // dashboard) must see it without re-running rules or side effects.
+        hub.notifyConsumers(localized);
+      }
+    };
+
     const twitchEventHandler = (event: UnifiedEvent) => {
       const localized = localizeEvent(event);
-      if (hub.add(localized)) {
-        hub.patchPlatform("twitch", { lastEventAt: localized.timestamp });
-        evaluateRules(localized);
-        Effect.runFork(handleInteractivity(localized));
-      }
+      const added = hub.add(localized);
+      deliverEvent("twitch", localized, added);
     };
 
     /** Routes events from the lightweight Kick/YouTube connectors through the same pipeline. */
@@ -853,16 +760,15 @@ export const make = (options: MultichatOptions = {}) =>
       (platform: Platform) =>
       (event: UnifiedEvent): void => {
         const localized = localizeEvent(event);
-        if (hub.add(localized)) {
-          hub.patchPlatform(platform, { lastEventAt: localized.timestamp });
-          evaluateRules(localized);
-          Effect.runFork(handleInteractivity(localized));
-        }
+        const added = hub.add(localized);
+        deliverEvent(platform, localized, added);
       };
 
     const rebuildObs = async (): Promise<void> => {
-      obs?.dispose();
+      const previous = obs;
       obs = undefined;
+      previous?.dispose();
+      const generation = ++obsGeneration;
       if (!settings.obs.enabled) {
         hub.patchObs({ state: "disconnected", scenes: [], currentScene: undefined });
         return;
@@ -870,7 +776,10 @@ export const make = (options: MultichatOptions = {}) =>
       obs = new ObsClient({
         url: settings.obs.url,
         password: obsPassword,
-        onStatus: (status) => hub.patchObs(status),
+        onStatus: (status) => {
+          if (generation !== obsGeneration) return;
+          hub.patchObs(status);
+        },
         ...(options.obsSocketFactory ? { socketFactory: options.obsSocketFactory } : {}),
       });
       if (settings.obs.autoConnect) obs.connect();
@@ -1005,9 +914,13 @@ export const make = (options: MultichatOptions = {}) =>
         hub.setMaxHistory(saved.chat.historyLimit);
 
         // Emit settings change for multi-device sync
-        const appearanceChanged = JSON.stringify(prevSettings.obs?.appearance) !== JSON.stringify(saved.obs?.appearance);
-        const presetsChanged = JSON.stringify(prevSettings.obs?.appearancePresets) !== JSON.stringify(saved.obs?.appearancePresets);
-        const profilesChanged = JSON.stringify(prevSettings.obs?.overlayProfiles) !== JSON.stringify(saved.obs?.overlayProfiles);
+        const appearanceChanged =
+          JSON.stringify(prevSettings.obs?.appearance) !== JSON.stringify(saved.obs?.appearance);
+        const presetsChanged =
+          JSON.stringify(prevSettings.obs?.appearancePresets) !==
+          JSON.stringify(saved.obs?.appearancePresets);
+        const profilesChanged =
+          JSON.stringify(prevSettings.obs?.overlayProfiles) !== JSON.stringify(saved.obs?.overlayProfiles);
         if (appearanceChanged || profilesChanged) {
           hub.patchObs({
             ...(appearanceChanged ? { appearance: saved.obs.appearance } : {}),
@@ -1049,7 +962,9 @@ export const make = (options: MultichatOptions = {}) =>
       });
     });
 
-    const stateFromSession = (status: import("@afklivedesk/contracts").SessionStatus): PlatformStatusPatch => ({
+    const stateFromSession = (
+      status: import("@afklivedesk/contracts").SessionStatus,
+    ): PlatformStatusPatch => ({
       state:
         status.state === "live"
           ? "connected"
@@ -1118,11 +1033,11 @@ export const make = (options: MultichatOptions = {}) =>
               hub.patchPlatform("tiktok", stateFromSession(message.status));
             } else if (message._tag === "Event") {
               const normalized = localizeEvent(normalizeTikTokEvent(message.event));
-              if (hub.add(normalized)) {
-                evaluateRules(normalized);
-                yield* handleInteractivity(normalized);
-                hub.patchPlatform("tiktok", { lastEventAt: normalized.timestamp });
-              }
+              const added = hub.add(normalized);
+              // Consumers (rules/alerts/TTS, platform status) always receive the event,
+              // even when hub.add rejected it as a duplicate. The hub's history/dedupe is independent
+              // from consumer delivery so legitimate comments are never silently dropped.
+              deliverEvent("tiktok", normalized, added);
             }
           }
         }).pipe(
@@ -1283,7 +1198,7 @@ export const make = (options: MultichatOptions = {}) =>
       const localized = localizeEvent(event);
       // `live` (the default) pushes the event through the same pipeline as a connector event:
       // hub history + `/ws/multichat` broadcast, rules with their real side effects (sounds,
-      // Piper TTS, OBS, webhooks), persisted counters and cooldowns, poll votes and points.
+      // Piper TTS, OBS, webhooks), persisted counters, cooldowns and points.
       // The per-rule Test button and `live: false` stay isolated previews.
       const preview = request.live === false || request.ruleId !== undefined;
       const conflicts = giftRuleOverlaps(rulesStore.value.rules);
@@ -1300,13 +1215,13 @@ export const make = (options: MultichatOptions = {}) =>
           ...conflictField,
         };
       }
-      if (hub.add(localized)) {
-        Effect.runFork(handleInteractivity(localized));
+      const added = hub.add(localized);
+      if (added) {
         if (Option.isSome(pointsOption) && settings.tiktok.username !== "") {
           Effect.runFork(pointsOption.value.recordUnified(settings.tiktok.username, localized));
         }
       }
-      const actions = evaluateRules(localized);
+      const actions = added ? evaluateRules(localized) : [];
       return { event: localized, actions: [...actions], matched: actions.length, ...conflictField };
     };
 
@@ -1384,10 +1299,10 @@ export const make = (options: MultichatOptions = {}) =>
                   ]),
                 ),
               },
-              appearancePresets: {
-                ...settings.obs.appearancePresets,
-                ...appearancePresets,
-              },
+              appearancePresets:
+                request.replaceAppearancePresets === true
+                  ? { ...appearancePresets }
+                  : { ...settings.obs.appearancePresets, ...appearancePresets },
             },
           });
           const connectionChanged =
@@ -1451,18 +1366,8 @@ export const make = (options: MultichatOptions = {}) =>
           await rulesStore.rewriteMediaUrl(from, to);
           await soundboardStore.rewriteUrl(from, to);
         }),
-      getPoll: Effect.sync(() => pollManager.state),
-      createPoll: (request) => attemptSync(() => pollManager.create(request)),
-      closePoll: Effect.sync(() => pollManager.close()),
-      clearPoll: Effect.sync(() => pollManager.clear()),
-      getWheel: Effect.sync(() => wheelManager.segments),
-      saveWheel: (request) => attempt(() => wheelManager.save(request)),
-      spinWheel: (platform) => attemptSync(() => wheelManager.spin(platform)),
       connectTikTok,
       disconnectTikTok: stopTikTok,
-      resetRanking: Effect.sync(() => {
-        hub.resetRanking("tiktok", tiktokRoomId ?? "manual", "manual");
-      }),
       connectTwitch: attempt(async () => {
         if (!twitch) throw new Error("Twitch está deshabilitado en Configuración");
         return twitch.connect();
@@ -1551,7 +1456,9 @@ export const make = (options: MultichatOptions = {}) =>
         if (!obs) throw new Error("OBS está deshabilitado en Configuración");
         obs.connect();
       }),
-      disconnectObs: Effect.sync(() => obs?.disconnect()),
+      disconnectObs: Effect.sync(() => {
+        obs?.disconnect();
+      }),
       refreshObsScenes: attempt(async () => {
         if (!obs) throw new Error("OBS está desconectado");
         return obs.getScenes();
@@ -1562,7 +1469,6 @@ export const make = (options: MultichatOptions = {}) =>
           await obs.setScene(scene);
         }),
       getRules: Effect.sync(() => rulesStore.value),
-      getCounters: Effect.sync(() => counters.all()),
       saveRules: (revision, rules) =>
         attempt(async () => {
           const saved = await rulesStore.replace(revision, rules);
@@ -1579,7 +1485,6 @@ export const make = (options: MultichatOptions = {}) =>
         await rulesStore.reload();
         await counters.reload();
         await soundboardStore.reload();
-        await wheelStore.reload();
       }),
       get status() {
         return hub.status;
@@ -1598,8 +1503,6 @@ export const make = (options: MultichatOptions = {}) =>
         kick?.dispose();
         youtube?.dispose();
         obs?.dispose();
-        pollManager.dispose();
-        wheelManager.dispose();
         ttsQueue.dispose();
         hub.dispose();
         void counters.flush();

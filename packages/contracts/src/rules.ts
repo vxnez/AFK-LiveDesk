@@ -3,7 +3,7 @@
  *
  * The server stores the rules and evaluates them against every event. Each match
  * produces a `FiredAction`, which goes to the clients that subscribed with
- * `actions: true` (usually the `/overlays/actions.html` player in OBS). The player
+ * `actions: true` (usually the `/app/audio-player.html` player). The player
  * runs the steps; the server never talks to OBS or plays anything itself.
  */
 import * as Result from "effect/Result";
@@ -130,19 +130,6 @@ export const SoundStep = Schema.Struct({
 });
 export type SoundStep = typeof SoundStep.Type;
 
-/** Shows an image, GIF or video in the middle of the overlay. */
-export const MediaStep = Schema.Struct({
-  kind: Schema.tag("media"),
-  url: MediaUrl,
-  /** Seconds on screen. Default: 5 for images, the video's length for videos (at most 60). */
-  duration: Schema.optionalKey(Range(0.5, 120)),
-  /** Caption under the media. */
-  text: Schema.optionalKey(Text(300)),
-  /** Video volume, 0 to 1. Default 1. */
-  volume: Schema.optionalKey(Range(0, 1)),
-});
-export type MediaStep = typeof MediaStep.Type;
-
 /** Text-to-speech, spoken by the player with the browser's speech engine. */
 export const SpeakStep = Schema.Struct({
   kind: Schema.tag("speak"),
@@ -268,7 +255,6 @@ export type ObsStep = typeof ObsStep.Type;
 
 export const RuleStep = Schema.Union([
   SoundStep,
-  MediaStep,
   SpeakStep,
   ObsSceneStep,
   WebhookStep,

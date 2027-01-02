@@ -1,0 +1,190 @@
+<!doctype html>
+<!--
+  Full scene: chat, alerts, goal and leaderboard in one OBS Browser Source.
+    http://localhost:8080/overlays/scene.html?multichat=1
+  Each part is the real overlay page, so it keeps its own content and style.
+  showChat / showAlerts / showGoal / showBoard: 0 hides that part.
+  chatQuery / alertsQuery / goalQuery / boardQuery: extra query for one part (set by the dashboard).
+  &username=… &token=… &layout=… &live=0 are passed on to every part.
+-->
+<html lang="es-MX">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/svg+xml" href="/app/brand/afk-icon-32.svg" />
+    <title>AFK Live Desk · escena completa</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: var(--ov-root-bg, transparent);
+      }
+      html {
+        opacity: var(--ov-opacity, 1);
+      }
+      iframe {
+        position: absolute;
+        inset: 0;
+        border: 0;
+        background: transparent;
+        transform-origin: 0 0;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      import {
+        bindOverlayAppearance,
+        loadOverlayContent,
+        onOverlayContentChange,
+      } from "/overlays/overlays-fx.js";
+
+      const PARTS = [
+        { key: "leaderboard", show: "showBoard", query: "boardQuery", title: "Ranking" },
+        { key: "chat", show: "showChat", query: "chatQuery", title: "Chat" },
+        { key: "goal", show: "showGoal", query: "goalQuery", title: "Objetivo" },
+        { key: "alerts", show: "showAlerts", query: "alertsQuery", title: "Alertas" },
+      ];
+      const SHARED = ["username", "token", "multichat", "layout", "live", "demo"];
+
+      // Arrangements only move parts whose own position is automatic.
+      const ARRANGEMENTS = {
+        spread: { leaderboard: "top-left", chat: "bottom-right", goal: "top-center", alerts: "middle-center" },
+        mirror: { leaderboard: "top-right", chat: "bottom-left", goal: "top-center", alerts: "middle-center" },
+        column: { leaderboard: "top-left", chat: "bottom-left", goal: "bottom-center", alerts: "top-center" },
+        poster: { leaderboard: "bottom-left", chat: "bottom-right", goal: "bottom-center", alerts: "top-center" },
+      };
+      const TALL = {
+        spread: { leaderboard: "top-left", chat: "bottom-right", goal: "top-center", alerts: "middle-center" },
+        mirror: { leaderboard: "top-right", chat: "bottom-left", goal: "top-center", alerts: "middle-center" },
+        column: { leaderboard: "top-left", chat: "bottom-left", goal: "bottom-center", alerts: "middle-center" },
+        poster: { leaderboard: "bottom-right", chat: "bottom-left", goal: "top-center", alerts: "middle-center" },
+      };
+
+      let params = await loadOverlayContent();
+      let look = { design: "classic", options: {} };
+      const frames = new Map();
+
+      function srcOf(part) {
+        const query = new URLSearchParams(params.get(part.query) || "");
+        for (const key of SHARED) {
+          if (params.has(key) && !(key === "multichat" && query.has(key))) query.set(key, params.get(key));
+        }
+        if (query.get("multichat") === "0") query.delete("multichat");
+        return `/overlays/${part.key}.html?${query}`;
+      }
+
+      const isTall = () => {
+        const layout = params.get("layout");
+        if (layout) return layout === "vertical" || layout === "portrait";
+        return innerHeight > innerWidth;
+      };
+
+      function arrange(part, frame) {
+        let doc;
+        try {
+          doc = frame.contentDocument;
+        } catch {
+          return;
+        }
+        const root = doc?.documentElement;
+        if (!root || !doc.head) return;
+        const tall = isTall();
+        const slot = (tall ? TALL : ARRANGEMENTS)[look.design]?.[part.key];
+        let sheet = doc.getElementById("scene-slot");
+        if (!slot) {
+          sheet?.remove();
+          return;
+        }
+        if (!sheet) {
+          sheet = doc.createElement("style");
+          sheet.id = "scene-slot";
+          doc.head.append(sheet);
+        }
+        const [row, col] = slot.split("-");
+        const set = (tall ? TALL : ARRANGEMENTS)[look.design];
+        // Room left for a goal that shares the same edge on a narrow canvas.
+        const edge = (side) => {
+          const shared = tall && part.key !== "goal" && set.goal.startsWith(side) && params.get("showGoal") !== "0";
+          return shared ? `calc(var(--safe-${side}) + 130px)` : `var(--safe-${side})`;
+        };
+        const free = "html:not([data-ov-row])";
+        const side = col === "center" ? "" : `margin-${col}: 0;`;
+        const vert = row === "middle" ? "" : `margin-${row}: 0;`;
+        const box = `inset: ${edge("top")} var(--safe-right) ${edge("bottom")} var(--safe-left); margin: auto; ${side} ${vert} transform: none;`;
+        const stacked = set.chat.endsWith(set.leaderboard.split("-")[1]) || tall;
+        const middle = tall ? "calc(100vw - 24px)" : "min(680px, calc(100vw - 980px))";
+        const rules = {
+          chat: `${free} #chat { ${box} height: fit-content; max-height: min(${stacked ? "40vh" : "55vh"}, var(--ov-max-height)); }`,
+          leaderboard: `${free} #board { ${box} height: fit-content; animation: none; ${stacked ? "max-height: min(36vh, var(--ov-max-height));" : ""} }`,
+          goal: `${free} #goal { ${box} height: fit-content; width: min(calc(var(--opt-width, 680) * 1px), max(360px, ${middle}), var(--ov-max-width)); animation: none; }
+            ${free}[data-ov-design="ring"] #goal { width: min(calc(var(--opt-width, 440) * 1px), max(360px, ${middle})); }`,
+          alerts: `${free} #stage { align-items: ${row === "top" ? "flex-start" : "center"}; padding-top: var(--safe-top); }`,
+        };
+        if (sheet.textContent !== rules[part.key]) sheet.textContent = rules[part.key];
+      }
+
+      function layout() {
+        const scale = Math.min(1.5, Math.max(0.5, Number(look.options?.scale) || 1));
+        const margin = Math.min(200, Math.max(0, Number(look.options?.margin) || 0));
+        for (const part of PARTS) {
+          const frame = frames.get(part.key);
+          if (!frame) continue;
+          frame.style.left = frame.style.top = `${margin}px`;
+          frame.style.width = `${Math.max(100, innerWidth - margin * 2) / scale}px`;
+          frame.style.height = `${Math.max(100, innerHeight - margin * 2) / scale}px`;
+          frame.style.transform = scale === 1 ? "" : `scale(${scale})`;
+          arrange(part, frame);
+        }
+      }
+
+      function render() {
+        for (const part of PARTS) {
+          let frame = frames.get(part.key);
+          if (params.get(part.show) === "0") {
+            frame?.remove();
+            frames.delete(part.key);
+            continue;
+          }
+          if (!frame) {
+            frame = document.createElement("iframe");
+            frame.title = part.title;
+            frame.dataset.part = part.key;
+            frame.setAttribute("allowtransparency", "true");
+            frame.addEventListener("load", () => arrange(part, frames.get(part.key) ?? frame));
+            frames.set(part.key, frame);
+            // Keep alerts above everything else.
+            const after = PARTS.slice(PARTS.indexOf(part) + 1).find((next) => frames.has(next.key));
+            document.body.insertBefore(frame, after ? frames.get(after.key) : null);
+          }
+          const src = srcOf(part);
+          if (frame.getAttribute("src") !== src) frame.setAttribute("src", src);
+        }
+        layout();
+      }
+
+      // Relay the alerts queue size to the dashboard preview.
+      addEventListener("message", (event) => {
+        if (event.origin !== location.origin || window.parent === window) return;
+        const data = event.data;
+        if (data?.overlay && data.overlay !== "scene" && event.source === window.parent) {
+          frames.get(data.overlay)?.contentWindow?.postMessage(data, location.origin);
+          return;
+        }
+        if (event.data?.source === "afklivedesk:alerts") window.parent.postMessage(event.data, location.origin);
+      });
+      addEventListener("resize", layout);
+      onOverlayContentChange((next) => {
+        params = next;
+        render();
+      });
+      bindOverlayAppearance((appearance) => {
+        look = appearance;
+        layout();
+      });
+      render();
+    </script>
+  </body>
+</html>

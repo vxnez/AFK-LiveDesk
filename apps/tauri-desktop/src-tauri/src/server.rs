@@ -512,7 +512,7 @@ fn resolve_command(app: &tauri::AppHandle, port: Option<u16>, data_dir: &Path) -
 fn missing_sidecar_message() -> String {
     format!(
         "No se encontró afklivedesk-server.exe junto a la aplicación ni en sus recursos. \
-         Instala AFK LiveDesk con el instalador completo (NSIS o MSI): copiar solo el \
+         Instala AFK Live Desk con el instalador completo (NSIS o MSI): copiar solo el \
          ejecutable deja el servidor local fuera y la app no puede arrancar. \
          Registro: {}",
         crate::startup::log_path().display()

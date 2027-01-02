@@ -161,8 +161,6 @@ export interface FakeTikTokWebOptions {
   readonly streamStartedAt?: number;
   /** Cover image URL reported for the room. Omitted when not given. */
   readonly coverUrl?: string;
-  /** HLS URL reported for the room. Omitted when not given. */
-  readonly hlsUrl?: string;
   /** Gifts returned by `getGifts`. Default: two sample gifts. */
   readonly gifts?: ReadonlyArray<GiftInfo>;
 }
@@ -213,7 +211,6 @@ export const fakeTikTokWebLayer = (options: FakeTikTokWebOptions = {}): Layer.La
             },
             ...(options.streamStartedAt ? { streamStartedAt: options.streamStartedAt } : {}),
             ...(options.coverUrl ? { coverUrl: options.coverUrl } : {}),
-            ...(options.hlsUrl ? { hlsUrl: options.hlsUrl } : {}),
           };
           return room;
         });
@@ -227,21 +224,33 @@ const commonHeader = (msgId: string, timestamp = 1791744000000) =>
   new ProtoWriter().varint(2, msgId).varint(4, timestamp);
 
 /** Wraps one webcast message in a gzipped `msg` push frame, as TikTok sends it. */
-const batchFrame = (method: string, message: Uint8Array, msgId: string, logId: string): Uint8Array => {
-  const batch = new ProtoWriter()
-    .message(1, new ProtoWriter().string(1, method).bytes(2, message).varint(3, msgId))
-    .finish();
+const batchFrame = (
+  method: string,
+  message: Uint8Array,
+  msgId: string,
+  logId: string,
+  isHistory = false,
+): Uint8Array => {
+  const entry = new ProtoWriter().string(1, method).bytes(2, message).varint(3, msgId);
+  if (isHistory) entry.varint(6, true);
+  const batch = new ProtoWriter().message(1, entry).finish();
   return encodePushFrame({ logId, payloadType: "msg", payload: new Uint8Array(gzipSync(batch)) });
 };
 
 /** A `WebcastChatMessage` batch with one comment from viewer "viewer". */
-export const chatFrame = (msgId: string, comment: string, logId = "9001", timestamp?: number): Uint8Array => {
+export const chatFrame = (
+  msgId: string,
+  comment: string,
+  logId = "9001",
+  timestamp?: number,
+  isHistory = false,
+): Uint8Array => {
   const chat = new ProtoWriter()
     .message(1, commonHeader(msgId, timestamp))
     .message(2, new ProtoWriter().varint(1, "42").string(3, "Viewer").string(38, "viewer"))
     .string(3, comment)
     .finish();
-  return batchFrame("WebcastChatMessage", chat, msgId, logId);
+  return batchFrame("WebcastChatMessage", chat, msgId, logId, isHistory);
 };
 
 /** A `WebcastControlMessage` with action 3 (stream ended). */

@@ -113,9 +113,7 @@ Clients connect to ws://HOST:PORT/ws. Use the username "demo" for fake events.${
   ].map(normalizeUsername);
 
   // Port priority: --port > AFKLIVEDESK_PORT > PORT > 8080
-  const port = parsePort(
-    values.port ?? process.env.AFKLIVEDESK_PORT ?? process.env.PORT ?? "8080",
-  );
+  const port = parsePort(values.port ?? process.env.AFKLIVEDESK_PORT ?? process.env.PORT ?? "8080");
 
   const dataDir = values["data-dir"] ?? process.env.AFKLIVEDESK_DATA_DIR ?? join(homedir(), ".afklivedesk");
 

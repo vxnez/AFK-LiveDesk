@@ -3,18 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AFK LiveDesk</title>
+    <title>AFK Live Desk</title>
+    <link rel="icon" type="image/svg+xml" href="./brand/afk-icon-32.svg" />
     <script>
       try {
-        let t = localStorage.getItem("afklivedesk.theme");
-        if (t && (t.charCodeAt(0) === 123 || t.charCodeAt(0) === 34)) t = JSON.parse(t);
-        if (t && typeof t === "object") t = t.theme || t.mode || t.name;
-        const themes = { light: 1, dark: 1, paper: 1, midnight: 1, forest: 1, ember: 1, contrast: 1 };
-        t = String(t || "dark").toLowerCase();
-        if (t === "claro") t = "light";
-        if (t === "oscuro" || t === "night" || t === "system" || !themes[t]) t = "dark";
+        const saved = localStorage.getItem("afklivedesk.theme") || "";
+        const t = /^[a-z]+-light$/.test(saved) ? "light" : "dark";
         document.documentElement.dataset.theme = t;
-        document.documentElement.dataset.scheme = t === "light" || t === "paper" ? "light" : "dark";
+        document.documentElement.dataset.scheme = t;
       } catch {
         document.documentElement.dataset.theme = "dark";
         document.documentElement.dataset.scheme = "dark";
@@ -22,18 +18,11 @@
     </script>
     <style>
       @font-face {
-        font-family: "Instrument Sans";
-        src: url("./fonts/instrumentsans-latin.woff2") format("woff2");
-        font-weight: 400 700;
+        font-family: "Rubik";
         font-style: normal;
+        font-weight: 300 900;
         font-display: swap;
-      }
-      @font-face {
-        font-family: "Spline Sans Mono";
-        src: url("./fonts/splinesansmono-latin.woff2") format("woff2");
-        font-weight: 400 700;
-        font-style: normal;
-        font-display: swap;
+        src: url("./fonts/rubik-latin.woff2") format("woff2");
       }
       :root {
         color-scheme: dark;
@@ -61,8 +50,8 @@
         --radius-sm: 10px;
         --blur-md: 12px;
         --shadow: 0 1px 2px rgba(0, 0, 0, 0.24), 0 18px 48px rgba(0, 0, 0, 0.36);
-        --font: "Instrument Sans", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
-        --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+        --font: "Rubik", system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+        --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
       }
       :root[data-theme="light"],
       :root[data-scheme="light"] {
@@ -95,9 +84,7 @@
         font-family: var(--font);
         margin: 0;
         padding: 2rem;
-        background:
-          radial-gradient(ellipse at 50% 0%, var(--accent-soft), transparent 58%),
-          var(--bg);
+        background: radial-gradient(ellipse at 50% 0%, var(--accent-soft), transparent 58%), var(--bg);
         color: var(--text);
         min-height: 100vh;
         display: flex;
@@ -122,29 +109,40 @@
       .kicker {
         margin: 0 0 10px;
         color: var(--muted);
-        font-family: var(--font-mono);
-        font-size: 0.68rem;
-        letter-spacing: 0.12em;
+        font-family: var(--font);
+        font-size: 0.75rem;
+        font-weight: 500;
+        letter-spacing: 0.04em;
         text-transform: uppercase;
       }
+      .brand-icon {
+        display: block;
+        width: 84px;
+        height: 54px;
+        margin: 0.25rem auto 1.5rem;
+        color: var(--text);
+      }
       .spinner {
-        width: 40px;
-        height: 40px;
+        width: 28px;
+        height: 28px;
         border: 2px solid var(--border);
         border-top-color: var(--accent);
         border-radius: 50%;
         animation: spin 0.9s linear infinite;
-        margin: 0 auto 1.35rem;
+        margin: 0 auto 1.1rem;
       }
       @keyframes spin {
         to {
           transform: rotate(360deg);
         }
       }
+      h1 strong {
+        font-weight: 600;
+      }
       h1 {
         font-size: 1.5rem;
-        font-weight: 600;
-        letter-spacing: -0.015em;
+        font-weight: 400;
+        letter-spacing: -0.01em;
         margin: 0 0 0.35rem;
       }
       .status {
@@ -190,7 +188,7 @@
         border-radius: var(--radius-sm);
         font: inherit;
         font-size: 0.9rem;
-        font-weight: 600;
+        font-weight: 500;
         cursor: pointer;
         transition:
           background 0.12s cubic-bezier(0.2, 0, 0, 1),
@@ -220,9 +218,9 @@
       .footer {
         margin-top: 1rem;
         color: var(--faint);
-        font-family: var(--font-mono);
-        font-size: 0.68rem;
-        letter-spacing: 0.04em;
+        font-family: var(--font);
+        font-size: 0.75rem;
+        font-variant-numeric: tabular-nums;
       }
       @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
         :root {
@@ -254,10 +252,14 @@
   </head>
   <body>
     <main class="container" aria-labelledby="splash-title">
+      <svg class="brand-icon" viewBox="36 116.65 432 278.7" width="84" height="54" fill="currentColor" aria-hidden="true" focusable="false">
+        <path class="brand-af" d="M128.9 116.65 72.39 286.19 36 395.35H89.42L125.81 286.19H180V395.35H228.77V286.19H299.56L285.19 265.29L299.56 244.39H228.77V158.45H358.65L387.39 116.65ZM168.39 158.45H180V244.39H139.74Z" />
+        <path class="brand-k" d="M409.94 116.65 307.74 265.29 397.16 395.35H455.23L365.81 265.29L468 116.65Z" />
+      </svg>
       <p class="kicker">Aplicación de escritorio</p>
+      <h1 id="splash-title"><strong>AFK</strong> Live Desk</h1>
+      <div class="status"      <div class="status" id="status" role="status">Iniciando servidor local…</div>
       <div class="spinner" id="spinner" role="progressbar" aria-label="Iniciando servidor local"></div>
-      <h1 id="splash-title">AFK LiveDesk</h1>
-      <div class="status" id="status" role="status">Iniciando servidor local…</div>
       <div class="details" id="details" role="log" aria-label="Detalles del arranque"></div>
       <button id="retryBtn" type="button">Reintentar</button>
       <p class="footer">Multichat y overlays para OBS Studio</p>
@@ -283,77 +285,77 @@
        */
       function tauriInvoke(command, args) {
         const core = window.__TAURI__ && window.__TAURI__.core;
-        if (core && typeof core.invoke === 'function') return core.invoke(command, args);
+        if (core && typeof core.invoke === "function") return core.invoke(command, args);
         const internals = window.__TAURI_INTERNALS__;
-        if (internals && typeof internals.invoke === 'function') return internals.invoke(command, args);
-        return Promise.reject(new Error('La API de Tauri no está disponible en esta ventana'));
+        if (internals && typeof internals.invoke === "function") return internals.invoke(command, args);
+        return Promise.reject(new Error("La API de Tauri no está disponible en esta ventana"));
       }
 
       async function pollStatus() {
         try {
-          const result = await tauriInvoke('get_server_boot_status');
+          const result = await tauriInvoke("get_server_boot_status");
           updateUI(result);
         } catch (e) {
-          console.error('Error al consultar el estado de arranque:', e);
-          showFailure('No se pudo consultar el servidor local', e);
+          console.error("Error al consultar el estado de arranque:", e);
+          showFailure("No se pudo consultar el servidor local", e);
         }
       }
 
       function showFailure(title, error) {
-        const statusEl = document.getElementById('status');
-        const detailsEl = document.getElementById('details');
-        const retryBtn = document.getElementById('retryBtn');
-        const spinner = document.getElementById('spinner');
+        const statusEl = document.getElementById("status");
+        const detailsEl = document.getElementById("details");
+        const retryBtn = document.getElementById("retryBtn");
+        const spinner = document.getElementById("spinner");
         statusEl.textContent = title;
-        statusEl.className = 'status error';
-        spinner.style.display = 'none';
-        retryBtn.classList.add('visible');
+        statusEl.className = "status error";
+        spinner.style.display = "none";
+        retryBtn.classList.add("visible");
         retryBtn.disabled = false;
-        detailsEl.classList.add('visible');
-        const message = error && error.message ? error.message : String(error ?? '');
-        detailsEl.textContent = message ? `Error: ${message}` : '';
+        detailsEl.classList.add("visible");
+        const message = error && error.message ? error.message : String(error ?? "");
+        detailsEl.textContent = message ? `Error: ${message}` : "";
       }
 
       function updateUI(status) {
-        const statusEl = document.getElementById('status');
-        const detailsEl = document.getElementById('details');
-        const retryBtn = document.getElementById('retryBtn');
-        const spinner = document.getElementById('spinner');
+        const statusEl = document.getElementById("status");
+        const detailsEl = document.getElementById("details");
+        const retryBtn = document.getElementById("retryBtn");
+        const spinner = document.getElementById("spinner");
 
         // Update status text
-        let statusText = '';
-        let statusClass = '';
+        let statusText = "";
+        let statusClass = "";
 
         if (status.error) {
-          statusText = 'Error al iniciar el servidor';
-          statusClass = 'error';
-          spinner.style.display = 'none';
-          retryBtn.classList.add('visible');
+          statusText = "Error al iniciar el servidor";
+          statusClass = "error";
+          spinner.style.display = "none";
+          retryBtn.classList.add("visible");
           retryBtn.disabled = false;
-          detailsEl.classList.add('visible');
+          detailsEl.classList.add("visible");
         } else if (status.exited) {
-          statusText = 'El servidor se detuvo inesperadamente';
-          statusClass = 'error';
-          spinner.style.display = 'none';
-          retryBtn.classList.add('visible');
+          statusText = "El servidor se detuvo inesperadamente";
+          statusClass = "error";
+          spinner.style.display = "none";
+          retryBtn.classList.add("visible");
           retryBtn.disabled = false;
-          detailsEl.classList.add('visible');
+          detailsEl.classList.add("visible");
         } else if (status.healthy) {
-          statusText = 'Servidor listo. Cargando panel…';
-          statusClass = 'success';
-          spinner.style.display = 'none';
+          statusText = "Servidor listo. Cargando panel…";
+          statusClass = "success";
+          spinner.style.display = "none";
           stopPolling();
           // The dashboard window will open automatically
         } else if (status.port > 0) {
           statusText = `Servidor iniciado en puerto ${status.port}. Verificando salud…`;
-          statusClass = 'warning';
+          statusClass = "warning";
         } else {
-          statusText = 'Iniciando servidor local…';
-          statusClass = '';
+          statusText = "Iniciando servidor local…";
+          statusClass = "";
         }
 
         statusEl.textContent = statusText;
-        statusEl.className = 'status ' + statusClass;
+        statusEl.className = "status " + statusClass;
 
         // Build details output
         let detailsLines = [];
@@ -361,60 +363,60 @@
           detailsLines.push(`Puerto: ${status.port}`);
         }
         if (status.healthy) {
-          detailsLines.push('Verificación de salud correcta');
+          detailsLines.push("Verificación de salud correcta");
         }
         if (status.exited) {
-          detailsLines.push(`Proceso terminado (código: ${status.exit_code ?? 'desconocido'})`);
+          detailsLines.push(`Proceso terminado (código: ${status.exit_code ?? "desconocido"})`);
         }
         if (status.error) {
           detailsLines.push(`Error: ${status.error}`);
         }
         if (status.output) {
-          detailsLines.push('--- Salida del servidor ---');
+          detailsLines.push("--- Salida del servidor ---");
           detailsLines.push(status.output.trim());
         }
-        detailsEl.textContent = detailsLines.join('\n');
+        detailsEl.textContent = detailsLines.join("\n");
       }
 
       async function retry() {
-        const retryBtn = document.getElementById('retryBtn');
-        const spinner = document.getElementById('spinner');
-        const statusEl = document.getElementById('status');
-        const detailsEl = document.getElementById('details');
+        const retryBtn = document.getElementById("retryBtn");
+        const spinner = document.getElementById("spinner");
+        const statusEl = document.getElementById("status");
+        const detailsEl = document.getElementById("details");
 
-        retryBtn.classList.remove('visible');
+        retryBtn.classList.remove("visible");
         retryBtn.disabled = true;
-        spinner.style.display = 'block';
-        statusEl.textContent = 'Reintentando…';
-        statusEl.className = 'status warning';
-        detailsEl.classList.remove('visible');
+        spinner.style.display = "block";
+        statusEl.textContent = "Reintentando…";
+        statusEl.className = "status warning";
+        detailsEl.classList.remove("visible");
 
         try {
-          await tauriInvoke('retry_server_start');
+          await tauriInvoke("retry_server_start");
           // Reset polling to catch the new boot
           startPolling();
           pollStatus();
         } catch (e) {
-          console.error('Error al reintentar:', e);
-          showFailure('Error al reintentar', e);
+          console.error("Error al reintentar:", e);
+          showFailure("Error al reintentar", e);
         }
       }
 
       // Start polling
-      document.addEventListener('DOMContentLoaded', () => {
-        document.getElementById('retryBtn').addEventListener('click', retry);
+      document.addEventListener("DOMContentLoaded", () => {
+        document.getElementById("retryBtn").addEventListener("click", retry);
         pollStatus();
         startPolling();
       });
 
-      window.addEventListener('beforeunload', stopPolling);
+      window.addEventListener("beforeunload", stopPolling);
 
       // Also listen for the server port to be ready (dashboard will open)
-      window.addEventListener('message', (event) => {
-        if (event.data?.type === 'afklivedesk:server-ready') {
-          document.getElementById('status').textContent = 'Servidor listo. Redirigiendo…';
-          document.getElementById('status').className = 'status success';
-          document.getElementById('spinner').style.display = 'none';
+      window.addEventListener("message", (event) => {
+        if (event.data?.type === "afklivedesk:server-ready") {
+          document.getElementById("status").textContent = "Servidor listo. Redirigiendo…";
+          document.getElementById("status").className = "status success";
+          document.getElementById("spinner").style.display = "none";
         }
       });
     </script>

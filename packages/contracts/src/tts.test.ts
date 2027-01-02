@@ -109,6 +109,15 @@ describe("sanitizeTtsMessage", () => {
     expect(sanitizeTtsNickname("Ana")).toBe("Ana");
   });
 
+  it("keeps words apart across line breaks and tabs", () => {
+    expect(sanitizeTtsMessage("hola\namigos\tbuenas\r\nnoches")).toBe("hola amigos buenas noches");
+  });
+
+  it("folds other Latin accents and keeps the Spanish ones", () => {
+    expect(sanitizeTtsMessage("cafè, François y João")).toBe("cafe, Francois y Joao");
+    expect(sanitizeTtsMessage("ÁÉÍÓÚÜÑ áéíóúüñ")).toBe("ÁÉÍÓÚÜÑ áéíóúüñ");
+  });
+
   it("collapses repeated letters in the body", () => {
     expect(sanitizeTtsMessage("holaaaaaaa @ᴠᴀᴀɴ!!")).toBe("holaa vaan!");
     expect(sanitizeTtsMessage("NOOOO, gracias por el regalo!")).toBe("NOO, gracias por el regalo!");

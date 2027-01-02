@@ -1,4 +1,4 @@
-// Startup update notice for AFK LiveDesk.
+// Startup update notice for AFK Live Desk.
 // Reuses the desktop bridge shim (window.afklivedeskDesktop.updates), so the check, download and
 // installer launch stay in the existing update flow. Any failure stays silent: the notice is
 // only shown when the server reports an available release for the configured channel.
@@ -254,11 +254,12 @@
   }
 
   async function init(options = {}) {
-    if (started || isDismissed()) return;
+    if (started) return;
     const updates = window.afklivedeskDesktop?.updates;
     if (!updates || typeof updates.check !== "function") return;
     started = true;
     try {
+      // La consulta se hace aunque el aviso se haya descartado: alimenta el punto de la barra lateral.
       const state = await updates.check();
       if (isDismissed() || !state || state.status !== "available" || !state.availableVersion) return;
       const notice = createNotice(state, updates, options.onDetails);

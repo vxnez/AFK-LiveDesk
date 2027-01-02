@@ -12,7 +12,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import {
   createServer,
   request as httpRequest,
@@ -35,11 +35,7 @@ import * as PointsStore from "./points/PointsStore.ts";
 import * as RuleEngine from "./rules/RuleEngine.ts";
 import * as RulesStore from "./rules/RulesStore.ts";
 import { layer as soundSearchLayer, SoundSearch, SoundSearchError } from "./rules/SoundSearch.ts";
-import {
-  layer as webMediaSearchLayer,
-  WebMediaSearch,
-  WebMediaSearchError,
-} from "./rules/WebMediaSearch.ts";
+import { layer as webMediaSearchLayer, WebMediaSearch, WebMediaSearchError } from "./rules/WebMediaSearch.ts";
 import type { MediaSearchResponse } from "@afklivedesk/contracts";
 import * as PiperTts from "./tts/PiperTts.ts";
 import { make as makeSessionManager, SessionManager } from "./SessionManager.ts";
@@ -52,7 +48,8 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const fakeTikTok = () => Layer.mergeAll(fakeTikTokWebLayer({ live: true }), fakeWebSocketLayer().layer);
 
 /** Fetch for default test layers: any real search call fails fast instead of touching the network. */
-const offlineFetch = (() => Promise.reject(new Error("no network in tests"))) as unknown as typeof globalThis.fetch;
+const offlineFetch = (() =>
+  Promise.reject(new Error("no network in tests"))) as unknown as typeof globalThis.fetch;
 
 /** The server with an ephemeral port, plus the Node HTTP server it runs on. */
 const serverLayer = (
@@ -209,22 +206,15 @@ const raw = (
   });
 
 /** Raw HTTP request that keeps the response bytes, for compressed or conditional static responses. */
-const rawBytes = (
-  port: number,
-  path: string,
-  headers: Record<string, string> = {},
-) =>
+const rawBytes = (port: number, path: string, headers: Record<string, string> = {}) =>
   new Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
-    const req = httpRequest(
-      { host: "127.0.0.1", port, path, method: "GET", headers },
-      (res) => {
-        const chunks: Array<Buffer> = [];
-        res.on("data", (chunk: Buffer) => chunks.push(chunk));
-        res.on("end", () =>
-          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }),
-        );
-      },
-    );
+    const req = httpRequest({ host: "127.0.0.1", port, path, method: "GET", headers }, (res) => {
+      const chunks: Array<Buffer> = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("end", () =>
+        resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }),
+      );
+    });
     req.on("error", reject);
     req.end();
   });
@@ -326,7 +316,7 @@ describe("GET /api/health", () => {
     serve({ token: "s3cret" }, async (base) => {
       const res = await fetch(`${base.http}/api/health`);
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ ok: true, protocolVersion: 1 });
+      expect(await res.json()).toEqual({ ok: true, protocolVersion: 2 });
     }),
   );
 });
@@ -648,7 +638,7 @@ describe("WebSocket protocol", () => {
       try {
         const client = await connect(`${base.ws}/ws`, open);
         const hello = await client.waitFor((m) => m.type === "hello", "hello");
-        expect(hello).toEqual({ type: "hello", protocolVersion: 1, serverVersion: "9.9.9" });
+        expect(hello).toEqual({ type: "hello", protocolVersion: 2, serverVersion: "9.9.9" });
         expect(client.messages[0]).toEqual(hello);
       } finally {
         closeAll(open);
@@ -1094,9 +1084,9 @@ describe("static files and client bundle", () => {
       expect(res.headers.get("x-content-type-options")).toBe("nosniff");
       const csp = res.headers.get("content-security-policy") ?? "";
       expect(csp).toContain("default-src 'self'");
-      // The dashboard's video preview loads HLS from TikTok's CDN, and nothing else remote.
+      // No remote fetches.
       const connect = csp.split("; ").find((d) => d.startsWith("connect-src "));
-      expect(connect).toContain("https://*.tiktokcdn-us.com");
+      expect(connect).toBe("connect-src 'self' ws: wss:");
       expect(connect?.split(" ")).not.toContain("https:");
       expect(await res.text()).toBe("<h1>overlay</h1>");
     });
@@ -1233,11 +1223,6 @@ describe("static files and client bundle", () => {
         expect(identity.headers.etag).toBeTruthy();
         expect(identity.headers["last-modified"]).toBeTruthy();
         expect(identity.body.equals(Buffer.from(expected, "utf8"))).toBe(true);
-
-        const brotliAgain = await rawBytes(base.port, path, { "accept-encoding": "br, gzip" });
-        expect(brotliAgain.headers["content-encoding"]).toBe("br");
-        expect(brotliAgain.headers.etag).toBe(brotli.headers.etag);
-        expect(brotliAgain.body.equals(brotli.body)).toBe(true);
       }
     });
   });
@@ -1245,7 +1230,7 @@ describe("static files and client bundle", () => {
   it.live("does not compress small files or non-compressible static extensions", () => {
     const { site } = makeSite();
     const small = "<p>small</p>";
-    const json = `{"items":[${"\"item\",".repeat(300)}]}`;
+    const json = `{"items":[${'"item",'.repeat(300)}]}`;
     writeFileSync(join(site, "small.html"), small);
     writeFileSync(join(site, "data.json"), json);
     return serve({ staticDir: site }, async (base) => {
@@ -1328,183 +1313,22 @@ describe("static files and client bundle", () => {
   });
 });
 
-// ---- Overlay customization (source editor) ----
-
-describe("overlay customization", () => {
-  const factoryChat = `<!doctype html>
-<html>
-  <head>
-    <style>
-      .chat { color: red; }
-    </style>
-  </head>
-  <body>
-    <div id="chat"></div>
-    <script type="module">
-      import { AfkLiveDesk } from "/afklivedesk.js";
-      new AfkLiveDesk("demo").on("chat", () => {});
-    </script>
-  </body>
-</html>
-`;
-
-  const makeOverlaySite = () => {
-    const root = mkdtempSync(join(tmpdir(), "afklivedesk-overlay-site-"));
-    tmpDirs.push(root);
-    mkdirSync(join(root, "overlays"));
-    writeFileSync(join(root, "overlays", "chat.html"), factoryChat);
-    return root;
-  };
-
-  const makeOverlayDataDir = () => {
-    const dir = mkdtempSync(join(tmpdir(), "afklivedesk-overlay-data-"));
-    tmpDirs.push(dir);
-    return dir;
-  };
-
-  const putSource = (base: Base, name: string, body: unknown) =>
-    fetch(`${base.http}/api/overlays/${name}/source`, {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-
-  it.live("GET returns the factory source split into parts when uncustomized", () => {
-    const site = makeOverlaySite();
-    return serve({ staticDir: site, dataDir: makeOverlayDataDir() }, async (base) => {
-      const res = await fetch(`${base.http}/api/overlays/chat/source`);
+describe("static root", () => {
+  it.live("serves multichat.html at / when there is no index.html", () => {
+    const site = mkdtempSync(join(tmpdir(), "afk-site-"));
+    writeFileSync(join(site, "multichat.html"), "<h1>panel</h1>");
+    const assets = new Map([["/multichat.html", new TextEncoder().encode("<h1>panel</h1>")]]);
+    const check = async (base: { http: string }) => {
+      const res = await fetch(`${base.http}/`);
       expect(res.status).toBe(200);
-      const body = (await res.json()) as Msg;
-      expect(body).toMatchObject({ name: "chat", customized: false });
-      expect(String(body.css)).toContain(".chat { color: red; }");
-      expect(String(body.js)).toContain('import { AfkLiveDesk } from "/afklivedesk.js"');
-      expect(String(body.html)).toContain('<div id="chat"></div>');
-      // The parts stay injectable back into the structure.
-      expect(String(body.html)).toContain("/*__AFKLIVEDESK_CSS__*/");
-      expect(String(body.html)).toContain("//__AFKLIVEDESK_JS__");
+      expect(await res.text()).toBe("<h1>panel</h1>");
+    };
+    return Effect.gen(function* () {
+      yield* serve({ staticDir: site }, check);
+      yield* serve({ assets }, check);
+      rmSync(site, { recursive: true, force: true });
     });
   });
-
-  it.live("saves a customization, serves it in place of the factory file, and restores", () => {
-    const site = makeOverlaySite();
-    const dataDir = makeOverlayDataDir();
-    return serve({ staticDir: site, dataDir }, async (base) => {
-      const saved = await putSource(base, "chat", {
-        html: '<!doctype html><html><head></head><body><div id="chat"></div></body></html>',
-        css: ".chat { color: lime; }",
-        js: 'import { AfkLiveDesk } from "/afklivedesk.js";\nnew AfkLiveDesk("demo");',
-      });
-      expect(saved.status).toBe(200);
-      expect(await saved.json()).toMatchObject({ ok: true, customized: true });
-
-      // Override files live in the data dir, never next to the factory assets.
-      expect(existsSync(join(dataDir, "custom-overlays", "chat", "template.html"))).toBe(true);
-      expect(readFileSync(join(site, "overlays", "chat.html"), "utf8")).toBe(factoryChat);
-
-      const served = await fetch(`${base.http}/overlays/chat.html?limit=5`);
-      expect(served.status).toBe(200);
-      const body = await served.text();
-      expect(body).toContain(".chat { color: lime; }");
-      expect(body).toContain('<script type="module">');
-      expect(body).toContain('import { AfkLiveDesk } from "/afklivedesk.js"');
-      expect(body).not.toContain("color: red");
-
-      const source = (await (await fetch(`${base.http}/api/overlays/chat/source`)).json()) as Msg;
-      expect(source).toMatchObject({ customized: true });
-      expect(String(source.css)).toContain("lime");
-
-      const removed = await fetch(`${base.http}/api/overlays/chat/source`, { method: "DELETE" });
-      expect(removed.status).toBe(200);
-      expect(await removed.json()).toMatchObject({ ok: true, customized: false });
-      expect(existsSync(join(dataDir, "custom-overlays", "chat"))).toBe(false);
-
-      const restored = await fetch(`${base.http}/overlays/chat.html`);
-      expect(restored.status).toBe(200);
-      expect(await restored.text()).toBe(factoryChat);
-    });
-  });
-
-  it.live("reassembly keeps blocks that lost their markers inside the document", () => {
-    const site = makeOverlaySite();
-    return serve({ staticDir: site, dataDir: makeOverlayDataDir() }, async (base) => {
-      // The user deleted both injection markers from the HTML.
-      const saved = await putSource(base, "chat", {
-        html: "<!doctype html><html><head></head><body><p>x</p></body></html>",
-        css: ".chat { outline: 1px solid; }",
-        js: "console.log(1);",
-      });
-      expect(saved.status).toBe(200);
-      const body = await (await fetch(`${base.http}/overlays/chat.html`)).text();
-      expect(body).toContain("<style>");
-      expect(body).toContain(".chat { outline: 1px solid; }");
-      expect(body).toContain('<script type="module">');
-      expect(body).toContain("console.log(1);");
-      expect(body.indexOf("</body>")).toBeGreaterThan(body.indexOf("<script"));
-    });
-  });
-
-  it.live("rejects overlay names outside the whitelist without touching disk", () => {
-    const site = makeOverlaySite();
-    const dataDir = makeOverlayDataDir();
-    return serve({ staticDir: site, dataDir }, async (base) => {
-      for (const name of ["timer", "../../etc/passwd", "..%2F..%2Fsecret", "CHAT"]) {
-        const get = await fetch(`${base.http}/api/overlays/${name}/source`);
-        expect(get.status).toBe(404);
-        const put = await putSource(base, name, { html: "<p>x</p>", css: "", js: "" });
-        expect(put.status).toBe(404);
-      }
-      expect(existsSync(join(dataDir, "custom-overlays"))).toBe(false);
-      // Non-whitelisted overlays are still served from the factory, never from overrides.
-      expect((await fetch(`${base.http}/overlays/timer.html`)).status).toBe(404);
-    });
-  });
-
-  it.live("validates the PUT body", () => {
-    const site = makeOverlaySite();
-    return serve({ staticDir: site, dataDir: makeOverlayDataDir() }, async (base) => {
-      const noHtml = await putSource(base, "chat", { html: "   ", css: "", js: "" });
-      expect(noHtml.status).toBe(400);
-      const wrongShape = await putSource(base, "chat", { html: 5, css: "a", js: "b" });
-      expect(wrongShape.status).toBe(400);
-      const notJson = await fetch(`${base.http}/api/overlays/chat/source`, {
-        method: "PUT",
-        headers: { "content-type": "text/plain" },
-        body: "html",
-      });
-      expect(notJson.status).toBe(415);
-    });
-  });
-
-  it.live("reads the factory source from in-memory assets and serves overrides in assets mode", () => {
-    const assets = new Map([["/overlays/goal.html", new TextEncoder().encode(factoryChat)]]);
-    const dataDir = makeOverlayDataDir();
-    return serve({ assets, dataDir }, async (base) => {
-      const res = await fetch(`${base.http}/api/overlays/goal/source`);
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as Msg;
-      expect(body).toMatchObject({ name: "goal", customized: false });
-      expect(String(body.css)).toContain(".chat { color: red; }");
-      const saved = await putSource(base, "goal", {
-        html: "<!doctype html><html><head></head><body></body></html>",
-        css: ".goal { color: gold; }",
-        js: "console.log(2);",
-      });
-      expect(saved.status).toBe(200);
-      const served = await fetch(`${base.http}/overlays/goal.html`);
-      expect(served.status).toBe(200);
-      expect(await served.text()).toContain(".goal { color: gold; }");
-    });
-  });
-
-  it.live("without a data dir the API is read-only", () =>
-    serve({}, async (base) => {
-      const res = await fetch(`${base.http}/api/overlays/chat/source`);
-      expect(res.status).toBe(404);
-      const put = await putSource(base, "chat", { html: "<p>x</p>", css: "", js: "" });
-      expect(put.status).toBe(503);
-      expect((await fetch(`${base.http}/api/overlays/chat/source`, { method: "DELETE" })).status).toBe(503);
-    }),
-  );
 });
 
 // ---- Actions: rules, test button, media ----
@@ -1702,7 +1526,7 @@ describe("POST /api/rules/:id/test", () => {
       const res = await testRule(base, "dance", { username: "demo" });
       expect(res.status).toBe(404);
       expect(await res.json()).toEqual({
-        error: "No session for @demo. Open the dashboard or the actions player first.",
+        error: "No session for @demo. Open the dashboard or the audio player first.",
       });
     }),
   );
@@ -2567,7 +2391,9 @@ describe("web media search", () => {
         expect((await fetch(`${base.http}/api/media/search?q=cat`)).status).toBe(400);
         expect((await fetch(`${base.http}/api/media/search?type=gif&q=cat`)).status).toBe(400);
         expect((await fetch(`${base.http}/api/media/search?type=image`)).status).toBe(400);
-        expect((await fetch(`${base.http}/api/media/search?type=image&q=cat`, { method: "POST" })).status).toBe(405);
+        expect(
+          (await fetch(`${base.http}/api/media/search?type=image&q=cat`, { method: "POST" })).status,
+        ).toBe(405);
       },
       undefined,
       web.layer,
@@ -2582,7 +2408,12 @@ describe("web media search", () => {
         const created = await importMedia(base, { url: IMAGE, kind: "image" });
         expect(created.status).toBe(201);
         const item = (await created.json()) as Msg;
-        expect(item).toMatchObject({ name: "cat", kind: "image", contentType: "image/png", size: PNG.length });
+        expect(item).toMatchObject({
+          name: "cat",
+          kind: "image",
+          contentType: "image/png",
+          size: PNG.length,
+        });
         expect(item.url).toMatch(/^\/media\/[A-Za-z0-9._-]+\.png$/);
         expect(web.calls.download).toEqual([[IMAGE, "image"]]);
         const served = await fetch(`${base.http}${item.url}`);

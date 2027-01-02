@@ -322,10 +322,9 @@ export async function fetchTwitchStream(
   userId: string,
   fetchImpl: Fetch = fetch,
 ): Promise<TwitchStreamSnapshot> {
-  const response = await fetchImpl(
-    `${TWITCH_API_BASE}/helix/streams?user_id=${encodeURIComponent(userId)}`,
-    { headers: helixHeaders(clientId, accessToken) },
-  );
+  const response = await fetchImpl(`${TWITCH_API_BASE}/helix/streams?user_id=${encodeURIComponent(userId)}`, {
+    headers: helixHeaders(clientId, accessToken),
+  });
   const body = await readJson(response);
   if (!response.ok) {
     throw new TwitchHttpError(

@@ -298,8 +298,11 @@ export class UpdateService {
   #busy = false;
   #checking = false;
   /** Last successful check, reused by install() while it is fresh (see CHECK_CACHE_TTL_MS). */
-  #lastCheck: { readonly channel: UpdateChannel; readonly result: UpdateCheckResult; readonly at: number } | null =
-    null;
+  #lastCheck: {
+    readonly channel: UpdateChannel;
+    readonly result: UpdateCheckResult;
+    readonly at: number;
+  } | null = null;
 
   constructor(deps: UpdateServiceDeps) {
     this.#deps = {
@@ -397,7 +400,8 @@ export class UpdateService {
       const digest = asset?.digest;
       const sha256 = typeof digest === "string" ? /^sha256:([a-f0-9]{64})$/i.exec(digest)?.[1] : undefined;
       const invalidDigest = Boolean(digest && !sha256);
-      const available = isNewerTag(release.tag_name, currentVersion, channel) && asset !== undefined && !invalidDigest;
+      const available =
+        isNewerTag(release.tag_name, currentVersion, channel) && asset !== undefined && !invalidDigest;
       const result: UpdateCheckResult = {
         available,
         channel,
@@ -415,7 +419,9 @@ export class UpdateService {
               ...(sha256 ? { expectedSha256: sha256.toLowerCase() } : {}),
             }
           : { error: "El release no incluye un instalador de Windows." }),
-        ...(invalidDigest ? { error: "GitHub publicó un checksum SHA-256 inválido para el instalador." } : {}),
+        ...(invalidDigest
+          ? { error: "GitHub publicó un checksum SHA-256 inválido para el instalador." }
+          : {}),
       };
       // Cache an actionable result so a download started right after this check does not
       // query GitHub a second time (see #resolveCheck).
@@ -551,7 +557,8 @@ export class UpdateService {
   ): Promise<{ readonly size: number; readonly sha256: string }> {
     const { tag, assetName, expectedSha256 } = info;
     const response = await fetchFn(downloadUrl, { cache: "no-store" });
-    if (response.status !== 200) throw new Error(`GitHub respondió ${response.status} al descargar el instalador`);
+    if (response.status !== 200)
+      throw new Error(`GitHub respondió ${response.status} al descargar el instalador`);
     if (!response.body) throw new Error("La descarga llegó vacía");
     const headerTotal = Number(response.headers.get("content-length") ?? info.totalBytesHint ?? 0);
     const totalBytes = Number.isFinite(headerTotal) && headerTotal > 0 ? headerTotal : 0;
@@ -584,7 +591,8 @@ export class UpdateService {
       progressTimer();
     }
     if (receivedBytes <= 0) throw new Error("El instalador descargado está vacío");
-    if (totalBytes > 0 && receivedBytes < totalBytes) throw new Error("La descarga se interrumpió antes de terminar");
+    if (totalBytes > 0 && receivedBytes < totalBytes)
+      throw new Error("La descarga se interrumpió antes de terminar");
     const sha256 = hash.digest("hex");
     if (expectedSha256 && sha256 !== expectedSha256) {
       throw new Error("El SHA-256 del instalador no coincide con GitHub; se descartó la descarga.");

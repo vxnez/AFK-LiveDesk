@@ -4,7 +4,7 @@
  * #media-shell. multichat.js emite "multichat:view" al abrir una vista; la biblioteca solo
  * se carga cuando se abre "media".
  * Endpointes: GET/PATCH/DELETE /api/media (GET incluye directory), POST /api/media (subida raw), POST /api/media/import,
- * GET /api/sounds/search (MyInstants), GET /api/rules (uso en acciones, para avisos de borrado).
+ * GET /api/sounds/search (MyInstants), GET /api/multichat/rules (uso en acciones, para avisos de borrado).
  */
 import { ACCEPT, cleanName, filterItems, formatDate, formatSize, usageByUrl } from "/app/media.js";
 import {
@@ -42,6 +42,14 @@ if (shell) {
       if (child instanceof Node) node.appendChild(child);
       else node.appendChild(document.createTextNode(String(child)));
     }
+    return node;
+  }
+
+  function loadingBlock(label = "Cargando") {
+    const node = el("div", "empty is-loading");
+    node.setAttribute("role", "status");
+    node.setAttribute("aria-label", label);
+    for (let i = 0; i < 3; i++) node.appendChild(el("span", "skeleton-line"));
     return node;
   }
 
@@ -103,6 +111,10 @@ if (shell) {
     directory: "",
     lastSavedId: "",
     pick: null,
+    selectedId: "",
+    mode: "mine",
+    exploreKind: "audio",
+    ruleNames: new Map(),
   };
 
   const PICK_KEY = "afklivedesk.mediaPick";
@@ -310,8 +322,15 @@ if (shell) {
   // ---------- Carga ----------
   async function loadUsage() {
     try {
-      const data = await api("/api/rules");
+      const data = await api("/api/multichat/rules");
       state.usage = usageByUrl(data && data.rules);
+      state.ruleNames = new Map();
+      for (const rule of (data && data.rules) || []) {
+        for (const url of usageByUrl([rule]).keys()) {
+          if (!state.ruleNames.has(url)) state.ruleNames.set(url, []);
+          state.ruleNames.get(url).push(rule.name || "Regla sin nombre");
+        }
+      }
     } catch {
       state.usage = new Map();
     }
@@ -394,7 +413,10 @@ if (shell) {
       return;
     }
     try {
-      const renamed = await api(`/api/media/${encodeURIComponent(item.id)}`, { method: "PATCH", body: { name } });
+      const renamed = await api(`/api/media/${encodeURIComponent(item.id)}`, {
+        method: "PATCH",
+        body: { name },
+      });
       if (renamed && renamed.id) {
         const index = state.items.findIndex((candidate) => candidate.id === item.id);
         if (index >= 0) state.items[index] = renamed;
@@ -426,33 +448,16 @@ if (shell) {
   const WEB_NOTES = {
     audio: "Escucha un sonido de MyInstants con ▶ e impórtalo. La biblioteca guarda tu propia copia.",
     image: "Mira una imagen de Openverse con Ver y pulsa Seleccionar para guardarla.",
-    video: "Reproduce un video de Wikimedia Commons con Ver y pulsa Seleccionar para guardarlo. Los clips de más de 25 MB no caben.",
+    video:
+      "Reproduce un video de Wikimedia Commons con Ver y pulsa Seleccionar para guardarlo. Los clips de más de 25 MB no caben.",
   };
-  const KIND_SECTIONS = {
-    audio: {
-      title: "Sonidos",
-      obtain: "Graba uno con el micrófono, súbelo o búscalo en MyInstants. Al importarlo queda guardado en tu carpeta.",
-      empty: "Aún no hay sonidos guardados.",
-      saved: "Sonidos guardados",
-    },
-    image: {
-      title: "Imágenes",
-      obtain: "Súbela o búscala en Openverse. Seleccionar la copia a tu carpeta.",
-      empty: "Aún no hay imágenes guardadas.",
-      saved: "Imágenes guardadas",
-    },
-    video: {
-      title: "Videos",
-      obtain: "Súbelo o búscalo en Wikimedia Commons. Seleccionar lo copia a tu carpeta.",
-      empty: "Aún no hay videos guardados.",
-      saved: "Videos guardados",
-    },
-  };
+  const KIND_LABEL = { audio: "Sonido", image: "Imagen", video: "Video" };
+  const KIND_PLURAL = { audio: "Sonidos", image: "Imágenes", video: "Videos" };
   const SEARCH_PLACEHOLDERS = {
-    all: "Filtrar por nombre. Enter busca sonidos",
-    sounds: "Filtrar sonidos. Enter busca en MyInstants",
-    images: "Filtrar imágenes. Enter busca en Openverse",
-    videos: "Filtrar videos. Enter busca en Commons",
+    all: "Buscar archivos",
+    sounds: "Buscar sonidos",
+    images: "Buscar imágenes",
+    videos: "Buscar videos",
   };
   const WEB_SUGGESTIONS_BY_KIND = {
     audio: WEB_SUGGESTIONS,
@@ -464,13 +469,6 @@ if (shell) {
     if (state.filter === "images") return "image";
     if (state.filter === "videos") return "video";
     return "audio";
-  }
-
-  function kindsForFilter() {
-    if (state.filter === "sounds") return ["audio"];
-    if (state.filter === "images") return ["image"];
-    if (state.filter === "videos") return ["video"];
-    return ["audio", "image", "video"];
   }
 
   function resetWebSearch(kind) {
@@ -527,8 +525,9 @@ if (shell) {
     stopWebPreview();
     resetWebSearch(kind || kindForFilter());
     state.web.query = q;
-    const input = $("media-search");
-    if (input) input.value = q;
+    state.exploreKind = state.web.kind;
+    state.mode = "explore";
+    syncFilterButtons();
     void fetchWebPage(1);
   }
 
@@ -594,6 +593,7 @@ if (shell) {
       if (s.added) s.added.set(result.url, true);
       if (item && item.id) state.lastSavedId = item.id;
       toast("Importado a tu biblioteca.", "ok");
+      s.importing = "";
       render();
     } catch (error) {
       toast(`No se pudo importar: ${error.message}`, "error");
@@ -617,131 +617,248 @@ if (shell) {
       : "";
   }
 
-  function soundRow(item) {
-    const row = el("div", "media-row");
-    row.dataset.mediaId = item.id;
-    const play = el("button", "media-play");
-    play.type = "button";
-    play.setAttribute("aria-label", `Reproducir ${item.name}`);
-    play.innerHTML =
-      playingId === item.id
-        ? '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>'
-        : '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
-    play.addEventListener("click", () => toggleSound(item));
-    row.appendChild(play);
-
-    const main = el("div", "media-main");
-    const name = el("span", "media-name", item.name);
-    main.appendChild(name);
-    const count = state.usage.get(item.url) || 0;
-    const metaBits = [formatSize(Number(item.size) || 0), usageLabel(count), formatDate(Number(item.createdAt) || Date.now())];
-    main.appendChild(el("span", "media-meta", metaBits.join(" · ")));
-    row.appendChild(main);
-
-    const actions = el("div", "media-actions");
-    const rename = el("button", "media-icon-btn", "Renombrar");
-    rename.type = "button";
-    rename.title = "Renombrar";
-    rename.addEventListener("click", async () => {
-      const next = await window.afkPrompt({
-        title: "Renombrar archivo",
-        message: "Escribe el nuevo nombre para este archivo de la biblioteca.",
-        inputLabel: "Nuevo nombre",
-        input: item.name,
-        confirmLabel: "Renombrar",
-        requiredMessage: "Escribe un nombre para el archivo.",
-      });
-      if (next !== null) void renameItem(item, next);
-    });
-    actions.appendChild(rename);
-    if (state.pick) {
-      const use = el("button", "btn btn-small btn-primary", "Usar en la regla");
-      use.type = "button";
-      use.addEventListener("click", () => chooseForRule(item));
-      actions.appendChild(use);
-    }
-    const folder = el("button", "media-icon-btn", "Abrir carpeta");
-    folder.type = "button";
-    folder.title = "Abrir la carpeta donde está guardado";
-    folder.addEventListener("click", () => void revealItem(item));
-    actions.appendChild(folder);
-    const remove = el("button", "media-icon-btn media-danger", "Eliminar");
-    remove.type = "button";
-    remove.title = "Eliminar";
-    remove.addEventListener("click", async () => {
-      const warning = deleteWarning(state.usage.get(item.url) || 0);
-      const confirmed = await window.afkConfirm({
-        title: "Eliminar sonido",
-        message: warning || "¿Seguro que quieres eliminar este sonido de la biblioteca?",
-        confirmLabel: "Eliminar sonido",
-        danger: true,
-      });
-      if (confirmed) void deleteItem(item);
-    });
-    actions.appendChild(remove);
-    row.appendChild(actions);
-    return row;
+  function button(className, label, onClick) {
+    const node = el("button", className, label);
+    node.type = "button";
+    node.addEventListener("click", onClick);
+    return node;
   }
 
-  function mediaCard(item) {
-    const card = el("div", "media-card");
-    card.dataset.mediaId = item.id;
-    const thumb =
-      item.kind === "video" ? el("video", "media-thumb") : el("img", "media-thumb");
-    thumb.src = withToken(item.url);
-    thumb.alt = item.name;
-    if (item.kind === "video") {
-      thumb.muted = true;
-      thumb.playsInline = true;
+  // Formas de onda: se decodifican de una en una y se guardan por URL.
+  const waves = new Map();
+  let waveQueue = Promise.resolve();
+
+  function paintWave(host, wave) {
+    if (!wave || !wave.bins) return;
+    host.replaceChildren(
+      ...Array.from(wave.bins, (value) => {
+        const bar = el("span");
+        bar.style.height = `${Math.max(6, Math.round((value / wave.max) * 100))}%`;
+        return bar;
+      }),
+    );
+  }
+
+  function waveform(item) {
+    const host = el("div", "rd-wave");
+    host.setAttribute("aria-hidden", "true");
+    host.dataset.wave = item.url;
+    const known = waves.get(item.url);
+    if (known) paintWave(host, known);
+    else if ((Number(item.size) || 0) <= 8 * 1024 * 1024) {
+      waves.set(item.url, {});
+      waveQueue = waveQueue.then(async () => {
+        try {
+          const response = await fetch(withToken(item.url));
+          const buffer = await decodeRecording(await response.blob());
+          const channels = [];
+          for (let i = 0; i < buffer.numberOfChannels; i++) channels.push(buffer.getChannelData(i));
+          const bins = peaks(downmix(channels), 36);
+          const wave = { bins, max: Math.max(0.01, ...bins), duration: buffer.duration };
+          waves.set(item.url, wave);
+          document.querySelectorAll("[data-wave]").forEach((node) => {
+            if (node.dataset.wave === item.url) paintWave(node, wave);
+          });
+          document.querySelectorAll("[data-wave-time]").forEach((node) => {
+            if (node.dataset.waveTime === item.url) node.textContent = formatClock(wave.duration);
+          });
+        } catch {
+          /* sin forma de onda para este archivo */
+        }
+      });
     }
-    thumb.loading = "lazy";
-    thumb.style.cursor = "pointer";
-    thumb.addEventListener("click", () => openPreview(item));
-    card.appendChild(thumb);
-    const info = el("div", "media-card-info");
-    info.appendChild(el("span", "media-name", item.name));
-    const bytes = formatSize(Number(item.size) || 0);
-    const when = formatDate(Number(item.createdAt) || Date.now());
-    info.appendChild(el("span", "media-meta", `${bytes} · ${when}`));
-    card.appendChild(info);
-    const actions = el("div", "media-actions");
-    const rename = el("button", "media-icon-btn", "Renombrar");
-    rename.type = "button";
-    rename.addEventListener("click", async () => {
-      const next = await window.afkPrompt({
-        title: "Renombrar archivo",
-        message: "Escribe el nuevo nombre para este archivo de la biblioteca.",
-        inputLabel: "Nuevo nombre",
-        input: item.name,
-        confirmLabel: "Renombrar",
-        requiredMessage: "Escribe un nombre para el archivo.",
-      });
-      if (next !== null) void renameItem(item, next);
+    return host;
+  }
+
+  function waveTime(item) {
+    const wave = waves.get(item.url);
+    const node = el("span", "rd-time", wave && wave.bins ? formatClock(wave.duration) : "");
+    node.dataset.waveTime = item.url;
+    return node;
+  }
+
+  function playIcon(playing, key) {
+    const safe = String(key).replace(/[^\w-]/g, (c) => `_${c.charCodeAt(0)}`);
+    return `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" data-key="${safe}"><use href="#mod-${playing ? "pause" : "play"}"></use></svg>`;
+  }
+
+  function thumbnail(item, controls) {
+    if (item.kind === "audio") return waveform(item);
+    const thumb = el(item.kind === "video" ? "video" : "img", "rd-thumb");
+    thumb.src = withToken(item.url);
+    if (item.kind === "video") {
+      thumb.muted = !controls;
+      thumb.controls = Boolean(controls);
+      thumb.playsInline = true;
+      thumb.preload = "metadata";
+    } else {
+      thumb.alt = controls ? item.name : "";
+      thumb.loading = "lazy";
+    }
+    return thumb;
+  }
+
+  function selectItem(id) {
+    state.selectedId = id;
+    render();
+    const tile = document.querySelector(`[data-media-id="${CSS.escape(id)}"] .rd-tile-select`);
+    if (tile) tile.focus({ preventScroll: true });
+  }
+
+  function mediaTile(item) {
+    const tile = el("div", "rd-tile");
+    tile.dataset.mediaId = item.id;
+    tile.dataset.kind = item.kind;
+    const selected = state.selectedId === item.id;
+    tile.classList.toggle("is-selected", selected);
+    const select = button("rd-tile-select", "", () => selectItem(item.id));
+    select.setAttribute("aria-pressed", String(selected));
+    select.setAttribute("aria-label", `Seleccionar ${item.name}`);
+    select.addEventListener("dblclick", () => (item.kind === "audio" ? toggleSound(item) : openPreview(item)));
+    const art = el("span", "rd-tile-art", thumbnail(item, false));
+    if (item.kind === "audio") art.appendChild(waveTime(item));
+    else art.appendChild(el("span", "rd-time", KIND_LABEL[item.kind] || ""));
+    const count = state.usage.get(item.url) || 0;
+    select.append(
+      art,
+      el(
+        "span",
+        "rd-tile-info",
+        el("span", "media-name", item.name),
+        el("span", "media-meta", `${formatSize(Number(item.size) || 0)} · ${usageLabel(count)}`),
+      ),
+    );
+    tile.appendChild(select);
+    if (item.kind === "audio") {
+      const play = button("media-play rd-tile-play", "", () => toggleSound(item));
+      play.setAttribute("aria-label", `${playingId === item.id ? "Detener" : "Reproducir"} ${item.name}`);
+      play.innerHTML = playIcon(playingId === item.id, item.id);
+      tile.appendChild(play);
+      if (state.pick) tile.appendChild(button("btn btn-small btn-primary rd-tile-use", "Usar en la regla", () => chooseForRule(item)));
+    }
+    return tile;
+  }
+
+  async function askRename(item) {
+    const next = await window.afkPrompt({
+      title: "Renombrar archivo",
+      message: "Escribe el nuevo nombre para este archivo de la biblioteca.",
+      inputLabel: "Nuevo nombre",
+      input: item.name,
+      confirmLabel: "Renombrar",
+      requiredMessage: "Escribe un nombre para el archivo.",
     });
-    actions.appendChild(rename);
-    const view = el("button", "media-icon-btn", item.kind === "video" ? "Reproducir" : "Ver");
-    view.type = "button";
-    view.addEventListener("click", () => openPreview(item));
-    actions.appendChild(view);
-    const folder = el("button", "media-icon-btn", "Abrir carpeta");
-    folder.type = "button";
-    folder.addEventListener("click", () => void revealItem(item));
-    actions.appendChild(folder);
-    const remove = el("button", "media-icon-btn media-danger", "Eliminar");
-    remove.type = "button";
-    remove.addEventListener("click", async () => {
-      const confirmed = await window.afkConfirm({
-        title: "Eliminar archivo",
-        message: `¿Eliminar «${item.name}» de la biblioteca? Esta acción no se puede deshacer.`,
-        confirmLabel: "Eliminar archivo",
-        danger: true,
-      });
-      if (!confirmed) return;
-      void deleteItem(item);
+    if (next !== null) void renameItem(item, next);
+  }
+
+  async function askDelete(item) {
+    const audio = item.kind === "audio";
+    const warning = deleteWarning(state.usage.get(item.url) || 0);
+    const title = audio ? "Eliminar sonido" : "Eliminar archivo";
+    const confirmed = await window.afkConfirm({
+      title,
+      message: warning || `¿Eliminar «${item.name}» de la biblioteca? Esta acción no se puede deshacer.`,
+      confirmLabel: title,
+      danger: true,
     });
-    actions.appendChild(remove);
-    card.appendChild(actions);
-    return card;
+    if (confirmed) void deleteItem(item);
+  }
+
+  function inspector(item) {
+    const panel = el("aside", "card rd-inspector");
+    panel.setAttribute("aria-label", "Detalles del archivo");
+    if (!item) {
+      panel.append(
+        el("h3", null, "Detalles"),
+        el("p", "media-note", "Selecciona un archivo para ver sus detalles y acciones."),
+      );
+      return panel;
+    }
+    const art = el("div", "rd-inspector-art", thumbnail(item, true));
+    panel.append(art, el("h3", null, item.name));
+    const facts = el("dl", "rd-facts");
+    const fact = (label, value) => facts.append(el("dt", null, label), el("dd", null, value));
+    fact("Tipo", KIND_LABEL[item.kind] || item.kind);
+    fact("Tamaño", formatSize(Number(item.size) || 0));
+    if (item.kind === "audio") fact("Duración", waveTime(item));
+    fact("Añadido", formatDate(Number(item.createdAt) || Date.now()));
+    const names = state.ruleNames.get(item.url) || [];
+    fact("En uso", names.length ? names.join(", ") : usageLabel(state.usage.get(item.url) || 0));
+    panel.appendChild(facts);
+    const actions = el("div", "rd-inspector-actions");
+    if (state.pick) {
+      if (item.kind === "audio")
+        actions.appendChild(button("btn btn-primary", "Usar en la regla", () => chooseForRule(item)));
+    } else if (item.kind === "audio") {
+      actions.appendChild(
+        button("btn btn-primary", "Usar en una regla", () =>
+          document.dispatchEvent(
+            new CustomEvent("afklivedesk:media-use", {
+              detail: { url: item.url, name: item.name, kind: item.kind },
+            }),
+          ),
+        ),
+      );
+    }
+    actions.append(
+      item.kind === "audio"
+        ? button("btn btn-small", playingId === item.id ? "Detener" : "Escuchar", () => toggleSound(item))
+        : button("btn btn-small", "Ampliar", () => openPreview(item)),
+      button("btn btn-small", "Renombrar", () => void askRename(item)),
+      button("btn btn-small", "Abrir carpeta", () => void revealItem(item)),
+      button("btn btn-small btn-danger", "Eliminar", () => void askDelete(item)),
+    );
+    panel.appendChild(actions);
+    return panel;
+  }
+
+  function setMode(mode) {
+    if (state.mode === mode) return;
+    state.mode = mode;
+    if (mode === "explore") {
+      if (!state.web.query || state.pick) state.exploreKind = kindForFilter();
+    } else stopWebPreview();
+    syncFilterButtons();
+    render();
+  }
+
+  function exploreView() {
+    const kind = state.exploreKind;
+    const view = el("section", "rd-explore");
+    const sources = el("div", "segmented rd-sources");
+    sources.setAttribute("role", "group");
+    sources.setAttribute("aria-label", "Fuente");
+    for (const option of state.pick ? ["audio"] : ["audio", "image", "video"]) {
+      const source = button(option === kind ? "is-active" : "", `${KIND_PLURAL[option]} · ${WEB_TITLES[option]}`, () => {
+        if (option === kind) return;
+        const query = state.web.query;
+        state.exploreKind = option;
+        stopWebPreview();
+        if (query) searchWeb(query, option);
+        else {
+          resetWebSearch(option);
+          render();
+        }
+      });
+      source.setAttribute("aria-pressed", String(option === kind));
+      sources.appendChild(source);
+    }
+    const form = el("form", "rd-explore-form");
+    const input = el("input", "input");
+    input.type = "search";
+    input.id = "media-explore-search";
+    input.placeholder = `Buscar en ${WEB_TITLES[kind]}`;
+    input.setAttribute("aria-label", input.placeholder);
+    input.value = state.web.query || "";
+    const submit = el("button", "btn btn-small btn-primary", "Buscar");
+    submit.type = "submit";
+    form.append(input, submit);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      searchWeb(input.value, kind);
+    });
+    view.append(el("div", "rd-explore-bar", sources, form), webSection(kind));
+    return view;
   }
 
   function webSection(kind) {
@@ -771,20 +888,10 @@ if (shell) {
         chips.appendChild(chip);
       });
       block.appendChild(chips);
-      const canEnter = state.filter !== "all" || kind === "audio";
-      block.appendChild(
-        el(
-          "p",
-          "media-note",
-          canEnter
-            ? `También puedes escribir una búsqueda y pulsar Enter para buscar en ${WEB_TITLES[kind]}.`
-            : `Para buscar otra cosa en ${WEB_TITLES[kind]}, abre ${KIND_SECTIONS[kind].title} y pulsa Enter.`,
-        ),
-      );
       return block;
     }
     if (s.loading) {
-      block.appendChild(el("p", "media-note", "Buscando..."));
+      block.appendChild(loadingBlock("Buscando..."));
       return block;
     }
     if (s.results.length === 0 && s.done) {
@@ -799,10 +906,7 @@ if (shell) {
         const play = el("button", "media-play");
         play.type = "button";
         play.setAttribute("aria-label", `Escuchar ${result.title || "resultado"} antes de importar`);
-        play.innerHTML =
-          webPlayingUrl === result.url
-            ? '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>'
-            : '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+        play.innerHTML = playIcon(webPlayingUrl === result.url, `web-${result.url}`);
         play.addEventListener("click", () => toggleWebPreview(result));
         row.appendChild(play);
         const main = el("div", "media-main");
@@ -821,7 +925,11 @@ if (shell) {
         if (s.added && s.added.get(result.url)) {
           actions.appendChild(el("span", "media-added", "En tu biblioteca"));
         } else {
-          const btn = el("button", "btn btn-small btn-primary", s.importing === result.url ? "Importando..." : "Importar");
+          const btn = el(
+            "button",
+            "btn btn-small btn-primary",
+            s.importing === result.url ? "Importando..." : "Importar",
+          );
           btn.type = "button";
           btn.disabled = Boolean(s.importing);
           btn.addEventListener("click", () => void importWebMedia(result));
@@ -951,38 +1059,45 @@ if (shell) {
       }
     }
 
+    if (state.mode === "explore") {
+      content.appendChild(exploreView());
+      return;
+    }
     const visible = filterItems(state.items, { filter: state.filter, query: state.query });
-
-    kindsForFilter().forEach((kind) => {
-      const copy = KIND_SECTIONS[kind];
-      const section = el("section", "media-kind");
-      section.dataset.mediaKind = kind;
-      const head = el("div", "media-kind-head");
-      head.appendChild(el("h3", null, copy.title));
-      head.appendChild(el("p", null, copy.obtain));
-      section.appendChild(head);
-      section.appendChild(webSection(kind));
-
-      const saved = visible.filter((item) => item.kind === kind);
-      const savedBlock = el("div", "media-kind-saved");
-      savedBlock.appendChild(el("h4", null, copy.saved));
-      if (!state.loaded) {
-        savedBlock.appendChild(el("p", "media-note", "Cargando..."));
-      } else if (saved.length === 0) {
-        savedBlock.appendChild(el("p", "media-note", state.query ? "Nada guardado coincide con ese nombre." : copy.empty));
-      } else if (kind === "audio") {
-        const list = el("div", "media-rows");
-        list.setAttribute("role", "list");
-        saved.forEach((item) => list.appendChild(soundRow(item)));
-        savedBlock.appendChild(list);
-      } else {
-        const grid = el("div", "media-grid");
-        saved.forEach((item) => grid.appendChild(mediaCard(item)));
-        savedBlock.appendChild(grid);
-      }
-      section.appendChild(savedBlock);
-      content.appendChild(section);
-    });
+    if (!state.loaded) {
+      content.appendChild(loadingBlock("Cargando biblioteca"));
+      return;
+    }
+    if (visible.length === 0) {
+      const empty = el("div", "rd-drop");
+      empty.append(
+        el("h3", null, state.query ? "Nada guardado coincide con ese nombre" : "Arrastra archivos aquí"),
+        el(
+          "p",
+          "media-note",
+          state.query
+            ? "Pulsa Enter para buscarlo en las fuentes externas."
+            : "Sonidos, imágenes y videos de hasta 25 MB. También puedes grabar un sonido o explorar fuentes externas.",
+        ),
+        el(
+          "div",
+          "card-actions wrap",
+          button("btn btn-small btn-primary", "Subir archivos", () => $("media-file-input")?.click()),
+          button("btn btn-small", state.query ? "Buscar en Explorar" : "Explorar", () =>
+            state.query ? searchWeb(state.query, kindForFilter()) : setMode("explore"),
+          ),
+        ),
+      );
+      content.appendChild(empty);
+      return;
+    }
+    const grid = el("div", "rd-gallery");
+    visible.forEach((item) => grid.appendChild(mediaTile(item)));
+    const drop = button("rd-tile rd-tile-drop", "", () => $("media-file-input")?.click());
+    drop.append(el("strong", null, "Añadir archivos"), el("span", "media-meta", "Arrástralos aquí o haz clic"));
+    grid.appendChild(drop);
+    const selected = visible.find((item) => item.id === state.selectedId);
+    content.appendChild(el("div", "rd-library", grid, inspector(selected)));
   }
 
   // ---------- Recorder ----------
@@ -1325,17 +1440,44 @@ if (shell) {
     });
     const search = $("media-search");
     if (search) search.placeholder = SEARCH_PLACEHOLDERS[state.filter] || SEARCH_PLACEHOLDERS.all;
+    const exploring = state.mode === "explore";
+    if (search) search.hidden = exploring;
+    if ($("media-tools")) $("media-tools").hidden = exploring;
+    document.querySelectorAll("[data-media-mode]").forEach((node) => {
+      const active = node.dataset.mediaMode === state.mode;
+      node.classList.toggle("is-active", active);
+      node.setAttribute("aria-pressed", String(active));
+    });
+  }
+
+  function buildToolbar() {
+    const toolbar = shell.querySelector(".media-toolbar");
+    if (!toolbar) return;
+    const modes = el("div", "segmented rd-modes");
+    modes.setAttribute("role", "group");
+    modes.setAttribute("aria-label", "Vista de la biblioteca");
+    for (const [mode, label] of [
+      ["mine", "Mis archivos"],
+      ["explore", "Explorar"],
+    ]) {
+      const node = button("", label, () => setMode(mode));
+      node.dataset.mediaMode = mode;
+      modes.appendChild(node);
+    }
+    toolbar.prepend(modes);
+    const location = $("media-location");
+    const actions = toolbar.querySelector(".media-toolbar-actions");
+    if (location && actions) {
+      const menu = el("details", "rd-menu");
+      menu.append(el("summary", "btn btn-small", "Carpeta"), el("div", "rd-menu-body", location));
+      actions.prepend(menu);
+    }
   }
 
   function wireToolbar() {
     document.querySelectorAll("[data-media-filter]").forEach((button) => {
       button.addEventListener("click", () => {
         state.filter = button.dataset.mediaFilter;
-        const visibleKinds = kindsForFilter();
-        if (state.web && state.web.query && !visibleKinds.includes(state.web.kind)) {
-          stopWebPreview();
-          resetWebSearch(kindForFilter());
-        }
         syncFilterButtons();
         render();
       });
@@ -1392,6 +1534,7 @@ if (shell) {
 
   // ---------- Vista ----------
   resetWebSearch();
+  buildToolbar();
   wireToolbar();
   syncFilterButtons();
   document.addEventListener("multichat:view", (event) => {
@@ -1401,6 +1544,9 @@ if (shell) {
       if (state.pick) {
         state.filter = "sounds";
         state.query = "";
+        state.mode = "mine";
+        state.exploreKind = "audio";
+        if (state.web.kind !== "audio") resetWebSearch("audio");
         const searchInput = $("media-search");
         if (searchInput) searchInput.value = "";
         syncFilterButtons();

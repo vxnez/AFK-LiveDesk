@@ -148,6 +148,164 @@ const SPANISH_WORDS = new Set([
   "jaja",
   "jajaja",
   "jajajaja",
+  "yo",
+  "tu",
+  "ella",
+  "ellos",
+  "ellas",
+  "mis",
+  "tus",
+  "su",
+  "sus",
+  "vos",
+  "si",
+  "sí",
+  "aqui",
+  "alli",
+  "asi",
+  "así",
+  "ahora",
+  "luego",
+  "antes",
+  "despues",
+  "siempre",
+  "nunca",
+  "ayer",
+  "tambien",
+  "tampoco",
+  "entonces",
+  "aunque",
+  "mientras",
+  "quien",
+  "cual",
+  "cuanto",
+  "otra",
+  "otro",
+  "otros",
+  "otras",
+  "algo",
+  "alguien",
+  "nadie",
+  "mejor",
+  "peor",
+  "bueno",
+  "mala",
+  "chida",
+  "ayuda",
+  "saludame",
+  "mandame",
+  "manda",
+  "dime",
+  "ponme",
+  "canta",
+  "baila",
+  "juega",
+  "jugando",
+  "voy",
+  "vas",
+  "va",
+  "fui",
+  "fue",
+  "eran",
+  "soy",
+  "estamos",
+  "hay",
+  "habia",
+  "tienen",
+  "tenemos",
+  "quieres",
+  "quieren",
+  "hago",
+  "haces",
+  "hacen",
+  "digo",
+  "dice",
+  "dices",
+  "creo",
+  "sabe",
+  "veo",
+  "ves",
+  "amo",
+  "encanta",
+  "gusta",
+  "gustan",
+  "llegue",
+  "llegado",
+  "visto",
+  "jugado",
+  "hecho",
+  "dicho",
+  "estado",
+  "sido",
+  "tenido",
+  "ganado",
+  "perdido",
+  "comido",
+  "pasado",
+  "favor",
+  "perdon",
+  "adios",
+  "verdad",
+  "claro",
+  "listo",
+  "listos",
+  "gente",
+  "chicos",
+  "chicas",
+  "compa",
+  "carnal",
+  "wey",
+  "güey",
+  "guey",
+  "nomas",
+  "nomás",
+  "apenas",
+  "todavía",
+  "todavia",
+  "feliz",
+  "felicidades",
+  "primera",
+  "primero",
+  "ultima",
+  "ultimo",
+  "vez",
+  "nuevo",
+  "nueva",
+  "ganar",
+  "gane",
+  "ganaste",
+  "ganamos",
+  "perdiste",
+  "perdimos",
+  "cuidado",
+  "corre",
+  "espera",
+  "esperen",
+  "deja",
+  "dejen",
+  "sigan",
+  "siguiendo",
+  "seguidores",
+  "seguidor",
+  "suscribete",
+  "comparte",
+  "compartan",
+  "apoyen",
+  "apoyo",
+  "regalos",
+  "regalame",
+  "rosa",
+  "rosas",
+  "bonito",
+  "bonita",
+  "hermoso",
+  "hermosa",
+  "increible",
+  "genial",
+  "excelente",
+  "perfecto",
+  "aburrido",
+  "divertido",
 ]);
 
 const ENGLISH_WORDS = new Set([
@@ -256,6 +414,28 @@ const ENGLISH_WORDS = new Set([
   "yes",
 ]);
 
+/**
+ * Words that are also Spanish ("he llegado", "has ganado") or that Spanish chat borrows every day
+ * ("chat ayuda", "denle like"). They add to the English score but can't reject a comment alone.
+ */
+const AMBIGUOUS_WORDS = new Set([
+  "he",
+  "has",
+  "do",
+  "chat",
+  "stream",
+  "streaming",
+  "gameplay",
+  "like",
+  "love",
+  "cool",
+  "nice",
+  "hey",
+  "play",
+  "player",
+  "win",
+]);
+
 /** Words that appear in both languages count for Spanish (the safer default). */
 const SPANISH_HINTS = /[áéíóúüñ]/i;
 
@@ -277,6 +457,7 @@ export function isMostlySpanish(text: string): boolean {
   let spanishScore = 0;
   let englishScore = 0;
   let accented = 0;
+  let clearlyEnglish = 0;
 
   for (const token of tokens) {
     if (token.length < 2) continue;
@@ -284,6 +465,7 @@ export function isMostlySpanish(text: string): boolean {
     const isEnglish = ENGLISH_WORDS.has(token);
     if (isSpanish) spanishScore += 1;
     if (isEnglish) englishScore += 1;
+    if (isEnglish && !isSpanish && !AMBIGUOUS_WORDS.has(token)) clearlyEnglish += 1;
     if (SPANISH_HINTS.test(token)) accented += 1;
   }
 
@@ -291,9 +473,6 @@ export function isMostlySpanish(text: string): boolean {
   spanishScore += Math.min(accented, 3);
 
   if (spanishScore === 0 && englishScore === 0) return true;
-  if (englishScore === 0) return true;
+  if (englishScore === 0 || clearlyEnglish === 0) return true;
   return spanishScore > 0 && spanishScore >= englishScore;
 }
-
-/** Alias used by the service when deciding whether to queue a speak step. */
-export const shouldReadAloud = isMostlySpanish;

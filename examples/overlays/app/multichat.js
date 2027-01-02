@@ -1,39 +1,9 @@
-/* AFK LiveDesk dashboard. Talks only to the local server. */
+/* AFK Live Desk dashboard. Talks only to the local server. */
 (() => {
   "use strict";
 
-  // Local debounce: shell.js defines one but it is an ES-module export and this file loads as a
-  // classic script, so it is not reachable here (was the cause of "debounce is not defined").
-  function debounce(fn, wait) {
-    let timer = null;
-    const wrapped = (...args) => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = null;
-        fn(...args);
-      }, wait);
-    };
-    wrapped.cancel = () => {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    return wrapped;
-  }
-
-  // Appearance slider configs — id maps to the state/appearance key it edits. Shared by
-  // renderOverlayAppearanceControls and applyAppearancePatch so the two never drift apart.
   let appearanceListenersBound = false;
-
-  // Re-render sliders only when they are not focused (a pending debounced save must not
-  // overwrite a value the user is still dragging).
-  function refreshAppearanceSliders() {
-    const active = document.activeElement;
-    if (active && active.classList && active.classList.contains("range") && active.id.startsWith("ov-"))
-      return;
-    renderOverlayAppearanceControls();
-  }
+  let overlayInspector = null;
 
   // Canonical defaults for all appearance parameters (mirrors packages/contracts defaults).
   // Used by the per-card "Restablecer" buttons and the global "Restablecer todo".
@@ -42,13 +12,11 @@
     translucentSurface: 0.86,
     transparentBackground: true,
     glassBlur: 20,
-    glassLight: false,
     borderRadius: 16,
     borderOpacity: 0.14,
     shadowIntensity: 0.12,
     density: 1,
     fontScale: 1,
-    accentTone: "#334155",
     backgroundColor: "#121216",
     surfaceColor: "#121216",
     textColor: "#f2f4f7",
@@ -57,205 +25,87 @@
     backgroundTransparency: 0,
     maxWidth: null,
     maxHeight: null,
+    design: "classic",
+    fontFamily: "rubik",
+    fontWeight: "auto",
+    textEffect: "shadow",
+    highlightColor: null,
+    anchor: "auto",
+    direction: "up",
+    animation: "auto",
+    options: {},
+  };
+  const OVERLAY_STYLE_CHOICES = {
+    design: ["classic", "solid", "outline", "bubble", "stripe", "minimal", "poster", "banner", "compact", "segments", "ring", "podium", "cards", "digital", "spread", "mirror", "column"],
+    fontFamily: ["rubik", "inter", "alata", "instrument-sans", "spline-mono"],
+    fontWeight: ["auto", "regular", "medium", "bold"],
+    textEffect: ["none", "shadow", "outline"],
+    anchor: [
+      "auto",
+      ...["top", "middle", "bottom"].flatMap((r) => ["left", "center", "right"].map((c) => `${r}-${c}`)),
+    ],
+    direction: ["up", "down"],
+    animation: ["auto", "none", "fade", "slide", "pop"],
+  };
+  const OVERLAY_STYLE_RANGES = {
+    opacity: [0, 1],
+    translucentSurface: [0, 1],
+    glassBlur: [0, 100],
+    borderRadius: [0, 50],
+    borderOpacity: [0, 1],
+    shadowIntensity: [0, 1],
+    density: [0.5, 2],
+    fontScale: [0.75, 1.5],
+    backgroundTransparency: [0, 1],
+    maxWidth: [200, 2000],
+    maxHeight: [160, 2000],
   };
 
-  const OVERLAY_APPEARANCE_KEYS = ["chat", "alerts", "goal", "leaderboard", "poll", "wheel", "social"];
-  const SOCIAL_POSITIONS = [
-    "top-left",
-    "top-center",
-    "top-right",
-    "middle-left",
-    "center",
-    "middle-right",
-    "bottom-left",
-    "bottom-center",
-    "bottom-right",
-  ];
-  const SOCIAL_POSITION_DEFAULT = "bottom-left";
-
-  function socialPosition(value) {
-    return SOCIAL_POSITIONS.includes(value) ? value : SOCIAL_POSITION_DEFAULT;
-  }
-
+  const OVERLAY_LEGACY_KEYS = ["chat", "alerts", "goal", "leaderboard"];
+  const OVERLAY_APPEARANCE_KEYS = [...OVERLAY_LEGACY_KEYS, "timer", "hud", "scene"];
   function hydrateOverlayProfiles(legacyAppearance, savedProfiles) {
     const legacy = { ...DEFAULT_OVERLAY_APPEARANCE, ...sanitizeOverlayAppearancePatch(legacyAppearance) };
     const profiles = {};
     for (const key of OVERLAY_APPEARANCE_KEYS) {
       const saved = savedProfiles && typeof savedProfiles[key] === "object" ? savedProfiles[key] : {};
-      profiles[key] = { ...legacy, ...sanitizeOverlayAppearancePatch(saved) };
+      profiles[key] = {
+        ...(OVERLAY_LEGACY_KEYS.includes(key) ? legacy : DEFAULT_OVERLAY_APPEARANCE),
+        ...sanitizeOverlayAppearancePatch(saved),
+        content: saved?.content && typeof saved.content === "object" ? { ...saved.content } : {},
+      };
     }
     return profiles;
   }
 
-  const APPEARANCE_RANGE_CONFIG = [
-    {
-      id: "ov-opacity",
-      resetId: "ov-reset-opacity",
-      key: "opacity",
-      valueId: "ov-opacity-value",
-      min: 0,
-      max: 100,
-      divisor: 100,
-      suffix: "%",
-    },
-    {
-      id: "ov-translucent",
-      resetId: "ov-reset-translucent",
-      key: "translucentSurface",
-      valueId: "ov-translucent-value",
-      min: 0,
-      max: 100,
-      divisor: 100,
-      suffix: "%",
-    },
-    {
-      id: "ov-background-transparency",
-      resetId: "ov-reset-background-transparency",
-      key: "backgroundTransparency",
-      valueId: "ov-background-transparency-value",
-      min: 0,
-      max: 100,
-      divisor: 100,
-      suffix: "%",
-    },
-    {
-      id: "ov-blur",
-      resetId: "ov-reset-blur",
-      key: "glassBlur",
-      valueId: "ov-blur-value",
-      min: 0,
-      max: 100,
-      divisor: 1,
-      suffix: "px",
-    },
-    {
-      id: "ov-radius",
-      resetId: "ov-reset-radius",
-      key: "borderRadius",
-      valueId: "ov-radius-value",
-      min: 0,
-      max: 50,
-      divisor: 1,
-      suffix: "px",
-    },
-    {
-      id: "ov-border-opacity",
-      resetId: "ov-reset-border-opacity",
-      key: "borderOpacity",
-      valueId: "ov-border-opacity-value",
-      min: 0,
-      max: 100,
-      divisor: 100,
-      suffix: "%",
-    },
-    {
-      id: "ov-shadow",
-      resetId: "ov-reset-shadow",
-      key: "shadowIntensity",
-      valueId: "ov-shadow-value",
-      min: 0,
-      max: 100,
-      divisor: 100,
-      suffix: "%",
-    },
-    {
-      id: "ov-density",
-      resetId: "ov-reset-density",
-      key: "density",
-      valueId: "ov-density-value",
-      min: 50,
-      max: 200,
-      divisor: 100,
-      suffix: "%",
-    },
-    {
-      id: "ov-font-scale",
-      resetId: "ov-reset-font-scale",
-      key: "fontScale",
-      valueId: "ov-font-scale-value",
-      min: 75,
-      max: 150,
-      divisor: 100,
-      suffix: "%",
-    },
-    {
-      id: "ov-max-width",
-      resetId: "ov-reset-max-width",
-      key: "maxWidth",
-      valueId: "ov-max-width-value",
-      min: 200,
-      max: 2000,
-      divisor: 1,
-      suffix: "px",
-    },
-    {
-      id: "ov-max-height",
-      resetId: "ov-reset-max-height",
-      key: "maxHeight",
-      valueId: "ov-max-height-value",
-      min: 160,
-      max: 2000,
-      divisor: 1,
-      suffix: "px",
-    },
-  ];
-
-  const APPEARANCE_COLOR_CONFIG = [
-    { key: "backgroundColor", pickerId: "ov-background-color", textId: "ov-background-color-text", resetId: "ov-reset-background-color" },
-    { key: "surfaceColor", pickerId: "ov-surface-color", textId: "ov-surface-color-text", resetId: "ov-reset-surface-color" },
-    { key: "textColor", pickerId: "ov-text-color", textId: "ov-text-color-text", resetId: "ov-reset-text-color" },
-    { key: "mutedTextColor", pickerId: "ov-muted-text-color", textId: "ov-muted-text-color-text", resetId: "ov-reset-muted-text-color" },
-    { key: "borderColor", pickerId: "ov-border-color", textId: "ov-border-color-text", resetId: "ov-reset-border-color" },
-  ];
-
-  function formatAppearanceRangeValue(config, sliderValue) {
-    const numeric = Number(sliderValue);
-    return config.suffix === "%" ? `${Math.round(numeric)}%` : `${numeric}${config.suffix}`;
-  }
-
-  function updateAppearanceRangeProgress(input) {
-    const min = Number(input.min) || 0;
-    const max = Number(input.max) || 100;
-    const value = Number(input.value);
-    const progress = max === min ? 0 : ((value - min) / (max - min)) * 100;
-    input.style.setProperty("--range-progress", `${progress}%`);
-  }
-
-  // Keeps only supported appearance parameters. Legacy base-theme values are tolerated in saved
-  // presets/exports but ignored: overlays use a fixed neutral surface.
+  // Keeps only supported appearance parameters.
   function sanitizeOverlayAppearancePatch(patch) {
     const clean = {};
     if (!patch || typeof patch !== "object") return clean;
     for (const key of Object.keys(DEFAULT_OVERLAY_APPEARANCE)) {
-      if (patch[key] !== undefined) clean[key] = patch[key];
+      const value = patch[key];
+      if (value === undefined) continue;
+      const range = OVERLAY_STYLE_RANGES[key];
+      if (range) {
+        if (value === null && DEFAULT_OVERLAY_APPEARANCE[key] === null) clean[key] = null;
+        else if (typeof value === "number" && Number.isFinite(value))
+          clean[key] = Math.min(range[1], Math.max(range[0], value));
+      } else if (OVERLAY_STYLE_CHOICES[key]) {
+        if (OVERLAY_STYLE_CHOICES[key].includes(value)) clean[key] = value;
+      } else if (key === "options") {
+        if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+        clean.options = Object.fromEntries(
+          Object.entries(value).filter(
+            ([name, v]) =>
+              /^[A-Za-z][A-Za-z0-9]{0,31}$/.test(name) &&
+              (typeof v === "boolean" || Number.isFinite(v) || (typeof v === "string" && v.length <= 200)),
+          ),
+        );
+      } else if (key === "transparentBackground") {
+        if (typeof value === "boolean") clean[key] = value;
+      } else if (value === null && key === "highlightColor") clean[key] = null;
+      else if (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value)) clean[key] = value;
     }
     return clean;
-  }
-
-  async function resetOverlayAppearanceProperty(key) {
-    const value = DEFAULT_OVERLAY_APPEARANCE[key];
-    if (value === undefined) return;
-    const patch = { [key]: value };
-    const ok = await saveOverlayAppearance(patch);
-    if (!ok) {
-      renderOverlayAppearanceControls();
-      return;
-    }
-    applyAppearancePatch(patch);
-    broadcastAppearanceUpdate(patch);
-    toast("Propiedad de apariencia restablecida.", "ok");
-  }
-
-  async function resetOverlayAppearanceAll() {
-    const patch = { ...DEFAULT_OVERLAY_APPEARANCE };
-    const ok = await saveOverlayAppearance(patch);
-    if (!ok) {
-      renderOverlayAppearanceControls();
-      return;
-    }
-    applyAppearancePatch(patch);
-    broadcastAppearanceUpdate(patch);
-    toast("Apariencia de este overlay restablecida.", "ok");
   }
 
   // The desktop shell injects `window.__afklivedeskTauri` in the windows it builds. The main
@@ -294,9 +144,8 @@
     chatPauseLocked: false,
     ws: null,
     wsAttempts: 0,
+    wsReconnectTimer: null,
     serverOnline: false,
-    installedVersion: "",
-    installedChannel: "",
     editingRule: null,
     simulation: { active: false, count: 0 },
     voices: [],
@@ -312,7 +161,6 @@
     updatesPollTimer: null,
     view: "inicio",
     obsPreviewOverlay: "chat",
-    overlayCustomized: {},
     overlayAppearance: { ...DEFAULT_OVERLAY_APPEARANCE },
     overlaySelectedAppearance: "chat",
     overlayProfiles: {},
@@ -322,6 +170,8 @@
   };
 
   const $ = (id) => document.getElementById(id);
+  // Avisos para la capa de presentación (redesign.js).
+  const emitUi = (name, detail) => document.dispatchEvent(new CustomEvent(`multichat:${name}`, { detail }));
   const el = (tag, className, ...children) => {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -505,6 +355,23 @@
     entry.timer = setTimeout(() => dismissToast(key), 5200);
   }
 
+  function toastAction(message, label, action) {
+    const key = `action:${message}`;
+    toast(message, "ok", key);
+    const entry = activeToasts.get(`ok\u0000${key}`);
+    if (!entry) return;
+    const button = el("button", "btn btn-small toast-action", label);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      dismissToast(`ok\u0000${key}`);
+      action();
+    });
+    entry.node.querySelector(".toast-action")?.remove();
+    entry.node.querySelector(".toast-close").before(button);
+    clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => dismissToast(`ok\u0000${key}`), 10000);
+  }
+
   function errorMessage(error) {
     return error instanceof Error ? error.message : String(error);
   }
@@ -613,24 +480,31 @@
     disabled: "Desactivado",
   };
 
+  const EXCEPTION_STATES = new Set([
+    "initializing",
+    "authenticating",
+    "connecting",
+    "reconnecting",
+    "waiting",
+    "error",
+  ]);
+  const isExceptionState = (value) => EXCEPTION_STATES.has(value);
+
   const VIEW_META = {
-    inicio: ["Inicio", "Estado general de tus transmisiones y del servidor local."],
-    hud: ["HUD Flotante", "Ventana flotante y transparente con el feed y los espectadores en vivo."],
-    chat: ["Multichat", "TikTok, Twitch, Kick y YouTube en una sola línea temporal."],
-    alertas: ["Alertas y eventos", "Reglas unificadas y eventos especiales en tiempo real."],
-    golive: ["RTMP TikTok", "Inicia el directo de TikTok desde el escritorio con relés RTMP locales."],
-    media: ["Biblioteca", "Sonidos, imágenes y clips que usan tus reglas y pads."],
-    obs: ["OBS Studio", "Vista previa, apariencia y URL de cada overlay."],
-    stats: ["Estadísticas", "Actividad real recibida durante esta sesión."],
-    interactividad: ["Interactividad", "Encuestas por chat y ruleta de premios."],
-    config: ["Configuración", "Cuentas, conexiones, chat, apariencia y almacenamiento."],
-    updates: ["Actualizaciones", "Compara con GitHub, descarga e instala el instalador de Windows."],
+    inicio: ["Inicio", "Resumen de transmisiones y servidor."],
+    hud: ["HUD Flotante", "Feed y espectadores en ventana flotante."],
+    chat: ["Multichat", "Chat unificado de TikTok, Twitch, Kick y YouTube."],
+    alertas: ["Alertas y eventos", "Reglas y eventos en tiempo real."],
+    golive: ["RTMP TikTok", "Directo de TikTok con RTMP local."],
+    media: ["Biblioteca", "Sonidos, imágenes y clips."],
+    obs: ["OBS Studio", "Overlays, apariencia y URLs."],
+    config: ["Configuración", "Cuentas, interfaz, audio y datos."],
+    updates: ["Actualizaciones", "Actualizaciones de la app."],
   };
 
-  // Deep-linking: #<view> (or #view=<view>) selects a panel on load and via back/forward.
+  // Deep-linking: #<view> selects a panel on load and via back/forward.
   function viewFromLocation() {
     let raw = (location.hash || "").replace(/^#\/?/, "");
-    if (raw.startsWith("view=")) raw = raw.slice(5);
     try {
       raw = decodeURIComponent(raw);
     } catch {
@@ -641,26 +515,6 @@
   state.view = viewFromLocation() || "inicio";
 
   // ---------- Navigation ----------
-  // The sidebar groups sections in collapsible categories. Opening a view also opens
-  // its category (accordion: only one category expanded at a time).
-  function setCategory(cat, open) {
-    const toggle = cat.querySelector(".nav-cat-toggle");
-    const items = cat.querySelector(".nav-cat-items");
-    cat.classList.toggle("is-open", open);
-    if (toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
-    if (items) items.hidden = !open;
-  }
-
-  function syncNavCats(view) {
-    const active = document.querySelector(`#nav [data-view="${view}"]`);
-    const activeCat = active ? active.closest(".nav-cat") : null;
-    const fallbackCat = document.querySelector("#nav .nav-cat");
-    document.querySelectorAll("#nav .nav-cat").forEach((cat) => {
-      const owns = activeCat ? activeCat === cat : cat === fallbackCat;
-      setCategory(cat, owns);
-    });
-  }
-
   function showView(view, options = {}) {
     if (!Object.prototype.hasOwnProperty.call(VIEW_META, view)) view = "inicio";
     state.view = view;
@@ -673,19 +527,9 @@
       if (active) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
-    document.querySelectorAll("#nav .nav-cat").forEach((cat) => {
-      const toggle = cat.querySelector(".nav-cat-toggle");
-      if (!toggle) return;
-      const active = Boolean(cat.querySelector(`[data-view="${view}"]`));
-      toggle.classList.toggle("is-active", active);
-      if (active) toggle.setAttribute("aria-current", "true");
-      else toggle.removeAttribute("aria-current");
-    });
-    syncNavCats(view);
     const meta = VIEW_META[view];
     $("view-title").textContent = meta[0];
-    $("view-subtitle").textContent = meta[1];
-    document.title = `${meta[0]} · AFK LiveDesk`;
+    document.title = `${meta[0]} · AFK Live Desk`;
     const targetHash = `#${view}`;
     const historyMode = options.history || "push";
     try {
@@ -701,9 +545,18 @@
       void loadHudConfig();
       startHudSync();
     } else stopHudSync();
-    if (view === "interactividad") void loadInteractivity();
     if (view === "golive") refreshGoLive();
-    syncGoLivePoll();
+    // View-specific renderers are paused while their panel is hidden; refresh the active
+    // panel when navigation makes it visible again.
+    if (view === "inicio") {
+      renderCounters();
+      renderHomeFeed();
+      renderActivity();
+    } else if (view === "chat") {
+      renderChat();
+    } else if (view === "alertas") {
+      renderAlertFeed();
+    }
     document.dispatchEvent(new CustomEvent("multichat:view", { detail: { view } }));
     if (view === "obs") {
       mountOverlayPreview();
@@ -723,15 +576,11 @@
   window.addEventListener("popstate", syncViewFromLocation);
   window.addEventListener("hashchange", syncViewFromLocation);
 
-  document.querySelectorAll("#nav [data-view]").forEach((button) => {
-    button.addEventListener("click", () => {
-      showView(button.dataset.view);
-      if (sidebarApp.dataset.sidebar === "open") setSidebarMode("closed", true);
-    });
-  });
   const SIDEBAR_KEY = "multichat.sidebar";
   const sidebarApp = document.querySelector(".app");
-  const sidebarNarrow = window.matchMedia("(max-width: 860px)");
+  const sidebarNarrow = window.matchMedia("(max-width: 1099.98px)");
+  const sidebarToggle = $("sidebar-toggle");
+  const navTip = $("nav-tip");
 
   function readSidebarPref() {
     try {
@@ -749,56 +598,94 @@
     }
   }
 
-  function setSidebarMode(mode, persist) {
-    const next = mode === "open" || mode === "closed" ? mode : "docked";
-    sidebarApp.dataset.sidebar = next;
-    const scrim = $("sidebar-scrim");
-    if (scrim) scrim.hidden = true;
-    if (persist && next !== "open") writeSidebarPref(next);
+  const sidebarStill = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let sidebarClosing = 0;
+
+  function cancelSidebarClosing() {
+    clearTimeout(sidebarClosing);
+    sidebarClosing = 0;
+    delete sidebarApp.dataset.sidebarClosing;
   }
 
-  function expandSidebar() {
-    if (sidebarNarrow.matches) setSidebarMode("open", false);
-    else setSidebarMode("docked", true);
+  // El logo se repliega antes de que la barra se estreche, para que la animación se vea completa.
+  function collapseSidebar() {
+    if (sidebarClosing) return;
+    if (sidebarStill.matches) return setSidebarMode("closed");
+    sidebarApp.dataset.sidebarClosing = "";
+    sidebarClosing = setTimeout(() => setSidebarMode("closed"), 420);
+  }
+
+  function setSidebarMode(mode) {
+    cancelSidebarClosing();
+    sidebarApp.dataset.sidebar = mode;
+    const expanded = mode !== "closed";
+    const label = expanded ? "Plegar el menú" : "Desplegar el menú";
+    sidebarToggle.setAttribute("aria-expanded", String(expanded));
+    sidebarToggle.setAttribute("aria-label", label);
+    sidebarToggle.title = label;
+    $("sidebar-scrim").hidden = mode !== "open";
+    document.querySelector(".workspace").inert = mode === "open";
+    navTip.hidden = true;
+  }
+
+  function closeFloatingSidebar() {
+    if (sidebarApp.dataset.sidebar !== "open") return;
+    collapseSidebar();
+    sidebarToggle.focus({ preventScroll: true });
   }
 
   function syncSidebarMode() {
-    const pref = readSidebarPref();
-    if (sidebarNarrow.matches) setSidebarMode(pref === "docked" ? "closed" : pref, false);
-    else setSidebarMode(pref, false);
+    setSidebarMode(sidebarNarrow.matches ? "closed" : readSidebarPref());
   }
 
-  document.querySelectorAll("#nav .nav-cat-toggle").forEach((toggle) => {
-    toggle.addEventListener("click", () => {
-      const cat = toggle.closest(".nav-cat");
-      if (!cat) return;
-      if (sidebarApp.dataset.sidebar === "closed") {
-        const first = cat.querySelector(".nav-item[data-view]");
-        if (first) showView(first.dataset.view);
-        return;
-      }
-      const opening = !cat.classList.contains("is-open");
-      document.querySelectorAll("#nav .nav-cat").forEach((other) => setCategory(other, false));
-      if (opening) setCategory(cat, true);
+  function showNavTip(event) {
+    const item = event.target.closest?.("#nav [data-tip]");
+    if (!item || sidebarApp.dataset.sidebar !== "closed") return;
+    if (event.type === "focusin" && !item.matches(":focus-visible")) return;
+    const box = item.getBoundingClientRect();
+    navTip.textContent = item.dataset.tip;
+    navTip.style.top = `${box.top + box.height / 2}px`;
+    navTip.hidden = false;
+  }
+  const hideNavTip = () => (navTip.hidden = true);
+  $("nav").addEventListener("mouseover", showNavTip);
+  $("nav").addEventListener("focusin", showNavTip);
+  for (const type of ["mouseout", "focusout", "scroll"]) $("nav").addEventListener(type, hideNavTip);
+
+  document.querySelectorAll("#nav [data-view]").forEach((button) => {
+    button.addEventListener("click", () => {
+      closeFloatingSidebar();
+      showView(button.dataset.view);
     });
   });
-  $("sidebar-open").addEventListener("click", () => expandSidebar());
-  $("sidebar-close").addEventListener("click", () => setSidebarMode("closed", true));
-  $("sidebar-dock").addEventListener("click", () => {
-    writeSidebarPref("docked");
-    if (sidebarNarrow.matches) setSidebarMode("open", false);
-    else setSidebarMode("docked", true);
+  sidebarToggle.addEventListener("click", () => {
+    if (sidebarClosing) {
+      cancelSidebarClosing();
+      if (!sidebarNarrow.matches) writeSidebarPref("docked");
+      return;
+    }
+    if (sidebarNarrow.matches) {
+      if (sidebarApp.dataset.sidebar === "open") closeFloatingSidebar();
+      else setSidebarMode("open");
+      return;
+    }
+    const next = sidebarApp.dataset.sidebar === "closed" ? "docked" : "closed";
+    writeSidebarPref(next);
+    if (next === "closed") collapseSidebar();
+    else setSidebarMode(next);
   });
-  $("sidebar-scrim").addEventListener("click", () => setSidebarMode("closed", true));
+  $("sidebar-scrim").addEventListener("click", closeFloatingSidebar);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && sidebarApp.dataset.sidebar === "open") setSidebarMode("closed", true);
+    if (event.key !== "Escape") return;
+    hideNavTip();
+    closeFloatingSidebar();
   });
   sidebarNarrow.addEventListener("change", syncSidebarMode);
   syncSidebarMode();
   document.querySelectorAll("[data-goto]").forEach((button) => {
     button.addEventListener("click", () => showView(button.dataset.goto));
   });
-  document.querySelector(".sidebar-foot").addEventListener("click", () => {
+  $("sidebar-github").addEventListener("click", () => {
     window.open("https://github.com/vxnez/AFK-LiveDesk", "_blank", "noopener,noreferrer");
   });
   function selectConfigTab(tab, options = {}) {
@@ -816,6 +703,8 @@
       panel.classList.toggle("is-active", panel.dataset.configPanel === name);
     });
     if (options.focus) target.focus();
+    if (name === "interfaz") renderChatHistoryStatus();
+    if (name === "datos") void refreshStorageSummary();
     if (name === "audio") void refreshAudioDevices();
   }
   document.querySelectorAll("#config-tabs [data-config-tab]").forEach((button) => {
@@ -826,6 +715,8 @@
       let next = -1;
       if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
       else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+      else if (event.key === "ArrowDown") next = (index + 1) % tabs.length;
+      else if (event.key === "ArrowUp") next = (index - 1 + tabs.length) % tabs.length;
       else if (event.key === "Home") next = 0;
       else if (event.key === "End") next = tabs.length - 1;
       if (next < 0) return;
@@ -901,7 +792,6 @@
   function renderStatus() {
     const status = state.status;
     if (!status) return;
-    renderStats();
     renderTtsPanel(status);
     renderAccountIdentity();
     renderChatHistoryStatus();
@@ -918,22 +808,31 @@
       obs: effectiveState("obs", obs),
     };
 
-    const pill = (id, value, detail) => {
+    const pill = (id, value, detail, channel) => {
       const node = $(id);
-      node.dataset.state = value;
-      node.querySelector(".pill-state").textContent = STATE_LABEL[value] || value;
-      node.title = detail;
+      const stateText = STATE_LABEL[value] || value;
       const label = node.querySelector(".pill-label")?.textContent || "";
-      node.setAttribute("aria-label", `${label}: ${STATE_LABEL[value] || value}. ${detail}`);
+      const summary = `${label}: ${stateText}${channel && value !== "disabled" ? ` · ${channel}` : ""}`;
+      node.dataset.state = value;
+      node.dataset.exception = isExceptionState(value) ? "true" : "false";
+      node.querySelector(".pill-state").textContent = stateText;
+      node.title = `${summary}\n${detail}`;
+      node.setAttribute("aria-label", `${summary}. ${detail}`);
     };
-    pill("pill-tiktok", values.tiktok, stateDetail(tiktok, values.tiktok));
-    pill("pill-twitch", values.twitch, stateDetail(twitch, values.twitch));
-    pill("pill-kick", values.kick, stateDetail(kick, values.kick));
-    pill("pill-youtube", values.youtube, stateDetail(youtube, values.youtube));
-    pill("pill-obs", values.obs, stateDetail(obs, values.obs));
+    pill("pill-tiktok", values.tiktok, stateDetail(tiktok, values.tiktok), tiktok.channel);
+    pill(
+      "pill-twitch",
+      values.twitch,
+      stateDetail(twitch, values.twitch),
+      twitch.channel || twitch.account?.displayName,
+    );
+    pill("pill-kick", values.kick, stateDetail(kick, values.kick), kick.channel);
+    pill("pill-youtube", values.youtube, stateDetail(youtube, values.youtube), youtube.channel);
+    pill("pill-obs", values.obs, stateDetail(obs, values.obs), obs.currentScene);
 
     const card = (prefix, value, note, channel, platform) => {
       const badge = $(`home-${prefix}-state`);
+      badge.hidden = !isExceptionState(value);
       badge.textContent = STATE_LABEL[value] || value;
       badge.dataset.state = value;
       const homeCard = badge.closest(".platform-card");
@@ -1040,6 +939,7 @@
 
     const obsBadge = $("obs-state-badge");
     if (obsBadge) {
+      obsBadge.hidden = !isExceptionState(values.obs);
       obsBadge.textContent = STATE_LABEL[values.obs] || values.obs;
       obsBadge.dataset.state = values.obs;
     }
@@ -1054,7 +954,6 @@
     }
 
     renderIssues();
-    renderConnections();
     renderActionButtons(values);
     renderComposeState();
     updateServerBadge();
@@ -1078,7 +977,7 @@
       const connectDisabled = busyStates.has(value);
       const disconnectDisabled = value === "disabled" || value === "disconnected";
       document.querySelectorAll(`[data-action="${platform}-connect"]`).forEach((btn) => {
-        const onHome = Boolean(btn.closest('[data-panel="inicio"]'));
+        const onHome = Boolean(btn.closest(".platform-card"));
         btn.disabled = connectDisabled && !(onHome && value === "disabled");
       });
       document.querySelectorAll(`[data-action="${platform}-disconnect"]`).forEach((btn) => {
@@ -1103,7 +1002,10 @@
     const obs = state.status?.obs || {};
     if (effectiveState("obs", obs) !== "disabled" && obs.error)
       issues.push({ text: `OBS: ${obs.error}`, error: true });
-    $("home-issues-count").textContent = String(issues.length);
+    const issueCount = $("home-issues-count");
+    issueCount.textContent = String(issues.length);
+    issueCount.hidden = issues.length === 0;
+    issueCount.dataset.state = issues.length ? "error" : "disabled";
     if (issues.length === 0) {
       list.appendChild(el("p", "empty", "Todo en orden."));
       return;
@@ -1112,109 +1014,42 @@
       list.appendChild(el("div", `issue${issue.error ? " error" : ""}`, issue.text));
   }
 
-  function renderConnections() {
-    const list = $("connection-list");
-    list.replaceChildren();
-    const status = state.status || {};
-    const rows = [
-      ["tiktok", "TikTok", status.tiktok],
-      ["twitch", "Twitch", status.twitch],
-      ["kick", "Kick", status.kick],
-      ["youtube", "YouTube Live", status.youtube],
-      [
-        "obs",
-        "OBS Studio",
-        {
-          state: status.obs?.state,
-          url: status.obs?.url,
-          currentScene: status.obs?.currentScene,
-          warnings: [],
-          scopes: [],
-        },
-      ],
-    ];
-    for (const [key, name, platform] of rows) {
-      const value = effectiveState(key, platform);
-      const row = el("div", key === "obs" ? "connection is-obs" : "connection");
-      const info = el("div", "connection-info");
-      info.appendChild(el("strong", "", name));
-      const detail =
-        value === "connected"
-          ? platform.channel || platform.currentScene || platform.url || "Conectado"
-          : value === "disabled"
-            ? "Desactivado en Configuración"
-            : stateDetail(platform, value);
-      info.appendChild(el("small", "", detail));
-      if (value !== "disabled" && value !== "disconnected") {
-        const health = healthDetail(key, platform || {});
-        if (health) info.appendChild(el("small", "connection-health", health));
-      }
-      const badge = el("span", "badge", STATE_LABEL[value] || value);
-      badge.dataset.state = value;
-      const actions = el("div", "connection-actions");
-      if (key === "obs") {
-        const open = el("button", "btn btn-small", "Abrir OBS");
-        open.type = "button";
-        open.addEventListener("click", () => showView("obs"));
-        actions.appendChild(open);
-      } else {
-        const connect = el("button", "btn btn-small", "Conectar");
-        connect.type = "button";
-        connect.dataset.action = `${key}-connect`;
-        const disconnect = el("button", "btn btn-small", "Desconectar");
-        disconnect.type = "button";
-        disconnect.dataset.action = `${key}-disconnect`;
-        actions.append(connect, disconnect);
-      }
-      row.append(info, actions, badge);
-      list.appendChild(row);
-    }
-  }
-
-  function buildChannelOf(version) {
-    const text = String(version || "")
-      .trim()
-      .replace(/^v/i, "");
-    if (/^canary-/i.test(text)) return "canary";
-    if (/^stable-/i.test(text)) return "stable";
-    return "";
-  }
-
-  function formatBuildVersion(version) {
-    const text = String(version || "").trim();
-    if (!text) return "";
-    if (/^v\d/i.test(text) || /^canary-/i.test(text) || /^stable-/i.test(text)) return text;
-    return `v${text}`;
-  }
-
-  function buildChannelLabel(channel) {
-    if (channel === "canary") return "Canary";
-    if (channel === "stable") return "Estable";
-    return "";
-  }
-
   function updateServerBadge() {
+    const label = state.serverOnline ? "Servidor activo" : "Servidor sin conexión";
     $("server-dot").classList.toggle("is-live", state.serverOnline);
-    $("server-label").textContent = state.serverOnline ? "Servidor activo" : "Servidor sin conexión";
-    const version = state.installedVersion || state.serverVersion || "";
-    const followed = state.settings?.updateChannel === "canary" ? "canary" : state.settings ? "stable" : "";
-    const channel = buildChannelOf(version) || state.installedChannel || followed;
-    const parts = [];
-    if (version) parts.push(formatBuildVersion(version));
-    const channelText = buildChannelLabel(channel);
-    if (channelText) parts.push(channelText);
-    $("server-version").textContent = parts.join(" · ") || "conectando…";
+    if ($("server-label").textContent !== label) $("server-label").textContent = label;
+    $("server-dot").parentElement.title = label;
   }
 
-  async function loadInstalledBuild() {
-    try {
-      const check = await api("/api/updates/check");
-      if (check?.currentVersion) state.installedVersion = String(check.currentVersion);
-      if (check?.channel === "canary" || check?.channel === "stable") state.installedChannel = check.channel;
-    } catch {
-      // Keep the hello version and the saved channel when GitHub cannot be reached.
+  function setUpdateAvailable(version) {
+    const item = document.querySelector('#nav [data-view="updates"]');
+    const label = version ? `Actualizaciones (nueva versión ${version})` : "Actualizaciones";
+    $("nav-update-dot").hidden = !version;
+    item.setAttribute("aria-label", label);
+    item.dataset.tip = version ? "Actualizaciones · versión nueva" : "Actualizaciones";
+  }
+
+  function syncUpdateDot(check) {
+    if (!check || (check.error && !check.latestTag)) return;
+    setUpdateAvailable(check.available && check.latestTag ? String(check.latestTag) : "");
+  }
+
+  // El escritorio ya consulta al arrancar para su aviso; el navegador hace la misma consulta.
+  async function checkStartupUpdate() {
+    const desktop = window.afklivedeskDesktop?.updates;
+    if (desktop && typeof desktop.check === "function" && window.AFKUpdateNotice) {
+      desktop.onState?.((next) => {
+        if (next?.status === "available" && next.availableVersion) setUpdateAvailable(next.availableVersion);
+        else if (next?.status === "up-to-date") setUpdateAvailable("");
+      });
+      await window.AFKUpdateNotice.init({ onDetails: () => showView("updates") });
+      return;
     }
-    updateServerBadge();
+    try {
+      syncUpdateDot(await api("/api/updates/check"));
+    } catch {
+      // Sin respuesta de GitHub no se marca ninguna actualización.
+    }
   }
 
   // ---------- Compose ----------
@@ -1275,6 +1110,57 @@
   const GIFT_TYPES = new Set(["gift", "giftSubscribe", "bits"]);
   const FOLLOW_TYPES = new Set(["follow"]);
   const SUB_TYPES = new Set(["subscribe", "resubscribe", "giftSubscribe"]);
+  const COUNTER_GROUPS = [
+    ["messages", new Set(["chat"])],
+    ["gifts", GIFT_TYPES],
+    ["follows", FOLLOW_TYPES],
+    ["subs", SUB_TYPES],
+  ];
+  const COUNTER_PLATFORMS = [
+    ["tiktok", "TikTok"],
+    ["twitch", "Twitch"],
+    ["kick", "Kick"],
+    ["youtube", "YouTube"],
+  ];
+
+  // Events are immutable once received, so their normalized search text can be cached
+  // weakly per event. The search needle is only recomputed when the input changes.
+  const eventSearchHaystacks = new WeakMap();
+  let cachedSearchRaw = null;
+  let cachedSearchNeedle = "";
+
+  function currentSearchNeedle() {
+    const raw = state.search;
+    if (raw !== cachedSearchRaw) {
+      cachedSearchRaw = raw;
+      cachedSearchNeedle = String(raw || "").toLowerCase();
+    }
+    return cachedSearchNeedle;
+  }
+
+  function eventSearchHaystack(event) {
+    let haystack = eventSearchHaystacks.get(event);
+    if (haystack === undefined) {
+      haystack = [
+        event.user?.displayName,
+        event.user?.username,
+        event.message?.text,
+        event.type === "gift" ? event.gift.name : "",
+        event.type === "bits" ? event.message : "",
+        event.type === "question" ? event.question : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      eventSearchHaystacks.set(event, haystack);
+    }
+    return haystack;
+  }
+
+  function setTextIfChanged(id, value) {
+    const node = $(id);
+    if (node && node.textContent !== value) node.textContent = value;
+  }
 
   function eventCategory(type) {
     if (MESSAGE_TYPES.has(type)) return "messages";
@@ -1302,15 +1188,17 @@
     switch (event.type) {
       case "gift":
         return {
-          icon: "mod-award",
+          icon: "mod-gift",
           title: en
             ? `${user} sent ${formatNumber(event.gift.count)}× ${event.gift.name}`
             : `${user} envió ${formatNumber(event.gift.count)}× ${event.gift.name}`,
-          sub: en ? `${formatNumber(event.gift.totalCoins)} coins` : `${formatNumber(event.gift.totalCoins)} monedas`,
+          sub: en
+            ? `${formatNumber(event.gift.totalCoins)} coins`
+            : `${formatNumber(event.gift.totalCoins)} monedas`,
         };
       case "giftSubscribe":
         return {
-          icon: "mod-trophy",
+          icon: "mod-gift",
           title: en
             ? `${event.gifter?.displayName || user || "Anonymous"} gifted ${formatNumber(event.count)} subscription(s)`
             : `${event.gifter?.displayName || user || "Anónimo"} regaló ${formatNumber(event.count)} suscripción(es)`,
@@ -1318,39 +1206,45 @@
         };
       case "bits":
         return {
-          icon: "mod-zap",
-          title: en ? `${user} sent ${formatNumber(event.bits)} bits` : `${user} envió ${formatNumber(event.bits)} bits`,
+          icon: "mod-gem",
+          title: en
+            ? `${user} sent ${formatNumber(event.bits)} bits`
+            : `${user} envió ${formatNumber(event.bits)} bits`,
           sub: event.message || "",
         };
       case "follow":
         return {
-          icon: "mod-user",
+          icon: "mod-user-plus",
           title: en ? `${user} started following you` : `${user} empezó a seguirte`,
           sub: "",
         };
       case "share":
         return {
-          icon: "mod-external",
+          icon: "mod-share-2",
           title: en ? `${user} shared the stream` : `${user} compartió la transmisión`,
           sub: "",
         };
       case "join":
-        return { icon: "mod-user", title: en ? `${user} joined the channel` : `${user} entró al canal`, sub: "" };
+        return {
+          icon: "mod-log-in",
+          title: en ? `${user} joined the channel` : `${user} entró al canal`,
+          sub: "",
+        };
       case "subscribe":
         return {
-          icon: "mod-trophy",
+          icon: "mod-star",
           title: en ? `${user} subscribed` : `${user} se suscribió`,
           sub: event.tier || "",
         };
       case "resubscribe":
         return {
-          icon: "mod-trophy",
+          icon: "mod-star",
           title: en ? `${user} renewed ${event.months} month(s)` : `${user} renovó ${event.months} mes(es)`,
           sub: event.message || "",
         };
       case "raid":
         return {
-          icon: "mod-bell",
+          icon: "mod-swords",
           title: en
             ? `${user} raided with ${formatNumber(event.viewers)} viewers`
             : `${user} hizo raid con ${formatNumber(event.viewers)} espectadores`,
@@ -1358,21 +1252,25 @@
         };
       case "like":
         return {
-          icon: "mod-sparkles",
-          title: en ? `${user} sent ${formatNumber(event.count)} likes` : `${user} envió ${formatNumber(event.count)} likes`,
+          icon: "mod-heart",
+          title: en
+            ? `${user} sent ${formatNumber(event.count)} likes`
+            : `${user} envió ${formatNumber(event.count)} likes`,
           sub: `Total ${formatNumber(event.total)}`,
         };
       case "viewers":
         return {
-          icon: "mod-bars",
-          title: en ? `${formatNumber(event.viewers)} viewers` : `${formatNumber(event.viewers)} espectadores`,
+          icon: "mod-eye",
+          title: en
+            ? `${formatNumber(event.viewers)} viewers`
+            : `${formatNumber(event.viewers)} espectadores`,
           sub: "",
         };
       case "question":
         return { icon: "mod-help", title: en ? `${user} asked` : `${user} preguntó`, sub: event.question };
       case "chatDelete":
         return {
-          icon: "mod-list-checks",
+          icon: "mod-trash",
           title: en ? "Messages removed" : "Mensajes eliminados",
           sub: en
             ? `${formatNumber(event.messageIds.length || event.userIds.length)} reference(s)`
@@ -1380,42 +1278,31 @@
         };
       case "moderation":
         return {
-          icon: "mod-alert-triangle",
+          icon: "mod-shield",
           title: en ? `Moderation: ${event.action}` : `Moderación: ${event.action}`,
           sub: event.targetDisplayName || event.reason || "",
         };
       case "streamEnd":
-        return { icon: "mod-video", title: en ? "Stream ended" : "Fin de transmisión", sub: event.reason };
+        return { icon: "mod-video-off", title: en ? "Stream ended" : "Fin de transmisión", sub: event.reason };
       default:
         return { icon: "mod-chat", title: event.text || event.originalType || event.type, sub: "" };
     }
   }
 
-  function passesFilter(event) {
+  function passesBaseFilter(event) {
     if (state.platform !== "all" && event.platform !== state.platform) return false;
-    if (!eventMatchesType(event, state.typeFilter)) return false;
     if (event.type === "join" && state.settings?.chat?.showJoins === false) return false;
     if (event.type === "viewers" && state.settings?.chat?.showViewerCounts !== true) return false;
-    if (state.search) {
-      const needle = state.search.toLowerCase();
-      const haystack = [
-        event.user?.displayName,
-        event.user?.username,
-        event.message?.text,
-        event.type === "gift" ? event.gift.name : "",
-        event.type === "bits" ? event.message : "",
-        event.type === "question" ? event.question : "",
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      if (!haystack.includes(needle)) return false;
-    }
+    if (state.search && !eventSearchHaystack(event).includes(currentSearchNeedle())) return false;
     return true;
   }
 
+  function passesFilter(event) {
+    return eventMatchesType(event, state.typeFilter) && passesBaseFilter(event);
+  }
+
   function showTimestamps() {
-    return state.settings?.chat?.timestamps !== false && document.documentElement.dataset.hidetimes !== "1";
+    return state.settings?.chat?.timestamps !== false;
   }
 
   function appendFragments(container, event) {
@@ -1518,8 +1405,75 @@
   }
 
   function eventNode(event) {
-    if (event.type === "chat") return chatRow(event);
-    return specialRow(event);
+    const row = event.type === "chat" ? chatRow(event) : specialRow(event);
+    row.dataset.eventId = String(event.id ?? "");
+    row.dataset.platform = event.platform || "";
+    const value = eventValue(event);
+    if (value >= BIG_GIFT_VALUE) {
+      row.classList.add("is-highlight");
+      row.dataset.value = String(value);
+    }
+    return row;
+  }
+
+  const BIG_GIFT_VALUE = 500;
+  function eventValue(event) {
+    if (event.type === "gift") return Number(event.gift?.totalCoins) || 0;
+    if (event.type === "bits") return Number(event.bits) || 0;
+    return 0;
+  }
+
+  // En pantallas anchas y sin filtro de tipo, los eventos van en una columna aparte.
+  const chatSplitQuery = window.matchMedia("(min-width: 1100px)");
+  const chatIsSplit = () => chatSplitQuery.matches && state.typeFilter === "all" && Boolean($("chat-events"));
+  const goesToEvents = (event) => !MESSAGE_TYPES.has(event.type) && event.type !== "question";
+  chatSplitQuery.addEventListener("change", () => {
+    if (state.view === "chat") renderChat();
+  });
+
+  function appendChatEvents(events, split) {
+    const main = document.createDocumentFragment();
+    const side = document.createDocumentFragment();
+    for (const event of events) (split && goesToEvents(event) ? side : main).appendChild(eventNode(event));
+    $("chat-list").appendChild(main);
+    if (split) $("chat-events").appendChild(side);
+  }
+
+  function syncChatColumns(split, visible) {
+    const side = $("chat-events");
+    if (!side) return;
+    const host = $("chat-columns");
+    host.dataset.split = split ? "true" : "false";
+    const featured = $("chat-featured");
+    featured.replaceChildren();
+    featured.hidden = true;
+    if (!split) {
+      side.replaceChildren();
+      return;
+    }
+    const fill = (node, text) => {
+      const empty = node.querySelector(".empty");
+      const hasRows = node.querySelector(".chat-line, .event-line");
+      if (hasRows && empty) empty.remove();
+      else if (!hasRows && !empty) node.appendChild(el("p", "empty", text));
+    };
+    fill($("chat-list"), "Esperando mensajes…");
+    fill(side, "Los regalos, follows y suscripciones aparecerán aquí.");
+    let best = null;
+    for (const event of visible || state.events.filter(passesFilter)) {
+      const value = eventValue(event);
+      if (value >= BIG_GIFT_VALUE && (!best || value >= eventValue(best))) best = event;
+    }
+    if (best) {
+      const info = eventText(best);
+      featured.append(
+        el("span", "rd-eyebrow", spriteIcon("mod-gift", 14), "Regalo destacado"),
+        el("strong", "", info.title),
+      );
+      if (info.sub) featured.append(el("span", "muted", info.sub));
+      featured.hidden = false;
+    }
+    if (state.autoscroll && !state.paused) side.scrollTop = side.scrollHeight;
   }
 
   function renderChatFilterChips() {
@@ -1591,25 +1545,28 @@
   }
 
   function chatRows() {
-    return [...$("chat-list").querySelectorAll(".chat-line, .event-line")];
+    return [...($("chat-columns") || $("chat-list")).querySelectorAll(".chat-line, .event-line")];
   }
 
   function renderChatFilterCounts() {
-    const scoped = state.events.filter((event) => {
-      if (state.platform !== "all" && event.platform !== state.platform) return false;
-      if (event.type === "join" && state.settings?.chat?.showJoins === false) return false;
-      if (event.type === "viewers" && state.settings?.chat?.showViewerCounts !== true) return false;
-      if (!state.search) return true;
-      const previous = state.typeFilter;
-      state.typeFilter = "all";
-      const matches = passesFilter(event);
-      state.typeFilter = previous;
-      return matches;
-    });
-    document.querySelectorAll("#type-filter [data-count-for]").forEach((node) => {
+    const nodes = document.querySelectorAll("#type-filter [data-count-for]");
+    if (nodes.length === 0) return;
+    const filters = [];
+    for (const node of nodes) {
       const filter = node.dataset.countFor;
-      node.textContent = String(scoped.filter((event) => eventMatchesType(event, filter)).length);
-    });
+      if (filter && !filters.includes(filter)) filters.push(filter);
+    }
+    const counts = new Map(filters.map((filter) => [filter, 0]));
+    for (const event of state.events) {
+      if (!passesBaseFilter(event)) continue;
+      for (const filter of filters) {
+        if (eventMatchesType(event, filter)) counts.set(filter, counts.get(filter) + 1);
+      }
+    }
+    for (const node of nodes) {
+      const value = String(counts.get(node.dataset.countFor) || 0);
+      if (node.textContent !== value) node.textContent = value;
+    }
   }
 
   function setChatPaused(paused, options = {}) {
@@ -1638,6 +1595,8 @@
     if (!paused && options.scroll !== false) {
       const list = $("chat-list");
       list.scrollTop = list.scrollHeight;
+      const side = $("chat-events");
+      if (side) side.scrollTop = side.scrollHeight;
     }
   }
 
@@ -1662,7 +1621,11 @@
     const currentIndex = chatRows().findIndex((row) => row.classList.contains("is-current"));
     const visible = state.events.filter(passesFilter);
     list.replaceChildren();
+    const split = chatIsSplit();
+    $("chat-events")?.replaceChildren();
     if (visible.length === 0) {
+      syncChatColumns(split && state.events.length === 0, visible);
+      list.replaceChildren();
       list.appendChild(
         el(
           "p",
@@ -1674,9 +1637,8 @@
       );
       return;
     }
-    const fragment = document.createDocumentFragment();
-    for (const event of visible) fragment.appendChild(eventNode(event));
-    list.appendChild(fragment);
+    appendChatEvents(visible, split);
+    syncChatColumns(split, visible);
     if (state.paused) {
       list.scrollTop = previousTop;
       const rows = chatRows();
@@ -1688,10 +1650,10 @@
 
   function trimEvents() {
     const limit = Math.max(100, Math.min(5000, Number(state.settings?.chat?.historyLimit) || 1000));
-    if (state.events.length > limit) {
-      state.events.splice(0, state.events.length - limit);
-      state.seen = new Set(state.events.map((event) => event.id));
-    }
+    if (state.events.length <= limit) return [];
+    const removed = state.events.splice(0, state.events.length - limit);
+    state.seen = new Set(state.events.map((event) => event.id));
+    return removed;
   }
 
   // TikTok combo chunks (streaking gifts) are intermediate frames of one gift; only the closing frame
@@ -1700,305 +1662,232 @@
     return event && event.type === "gift" && event.gift && event.gift.streaking === true;
   }
 
+  // TikTok envía los mensajes hechos solo de emotes como evento aparte. En pantalla son chat.
+  function asChatEvent(event) {
+    if (!event || event.type !== "system" || event.originalType !== "emote") return event;
+    const emotes = Array.isArray(event.source?.emotes) ? event.source.emotes : [];
+    const fragments = emotes
+      .filter((emote) => emote && (emote.imageUrl || emote.emoteId))
+      .map((emote) => ({
+        type: "emote",
+        text: "[emote]",
+        id: String(emote.emoteId || ""),
+        imageUrl: emote.imageUrl || "",
+      }));
+    if (fragments.length === 0) fragments.push({ type: "text", text: "[emote]" });
+    return { ...event, type: "chat", message: { text: "", fragments } };
+  }
+
   function addEvents(events) {
     const fresh = [];
-    const lastBefore = state.events.length ? state.events[state.events.length - 1].timestamp : -Infinity;
+    let lastTimestamp = state.events.length ? state.events[state.events.length - 1].timestamp : -Infinity;
     let outOfOrder = false;
-    for (const event of events) {
+    for (const incoming of events) {
+      const event = asChatEvent(incoming);
       if (!event || !event.id || isStreakChunk(event) || state.seen.has(event.id)) continue;
       state.seen.add(event.id);
       state.events.push(event);
       fresh.push(event);
-      if (event.timestamp < lastBefore) outOfOrder = true;
+      if (event.timestamp < lastTimestamp) outOfOrder = true;
+      lastTimestamp = event.timestamp;
     }
     if (fresh.length === 0) return;
-    state.events.sort((a, b) => a.timestamp - b.timestamp);
-    trimEvents();
-    const list = $("chat-list");
-    if (outOfOrder || list.querySelector(".empty")) renderChat();
-    else {
-      for (const event of fresh.filter(passesFilter)) list.appendChild(eventNode(event));
-      while (list.childElementCount > state.events.length) list.firstElementChild?.remove();
-      if (state.autoscroll && !state.paused) list.scrollTop = list.scrollHeight;
+    if (outOfOrder) state.events.sort((a, b) => a.timestamp - b.timestamp);
+    const removed = trimEvents();
+    const removedIds = new Set(removed.map((event) => event.id));
+    const activeView = state.view;
+    if (activeView === "chat") {
+      const list = $("chat-list");
+      const split = chatIsSplit();
+      if (outOfOrder || (!split && list.querySelector(".empty"))) renderChat();
+      else {
+        if (removedIds.size > 0) {
+          for (const row of chatRows()) {
+            if (removedIds.has(row.dataset.eventId)) row.remove();
+          }
+        }
+        appendChatEvents(
+          fresh.filter((event) => state.seen.has(event.id) && passesFilter(event)),
+          split,
+        );
+        if (split) syncChatColumns(true);
+        if (!split && !list.querySelector(".chat-line, .event-line")) renderChat();
+        else {
+          if (state.autoscroll && !state.paused) list.scrollTop = list.scrollHeight;
+          renderChatFilterCounts();
+        }
+      }
     }
     if (state.paused) {
       state.pausedNew = (state.pausedNew || 0) + fresh.length;
       setChatPaused(true, { keepCount: true, scroll: false });
     }
-    renderChatFilterCounts();
     renderSimulatorBanner();
-    renderCounters();
-    renderHomeFeed();
-    renderAlertFeed();
-    renderActivity();
-    renderStats();
+    if (activeView === "inicio") {
+      renderCounters();
+      renderHomeFeed();
+      renderActivity();
+    }
+    if (activeView === "alertas") renderAlertFeed();
   }
 
   function renderCounters() {
-    const real = state.events.filter((event) => !event.simulated);
-    const count = (types) => real.filter((event) => types.has(event.type)).length;
-    const byPlatform = (types, platform) =>
-      real.filter((event) => event.platform === platform && types.has(event.type)).length;
-    const messages = new Set(["chat"]);
-    const gifts = new Set(["gift", "giftSubscribe", "bits"]);
-    const follows = new Set(["follow"]);
-    const subs = new Set(["subscribe", "resubscribe", "giftSubscribe"]);
-    const split = (types) => {
-      const parts = [
-        ["tiktok", "TikTok"],
-        ["twitch", "Twitch"],
-        ["kick", "Kick"],
-        ["youtube", "YouTube"],
-      ].map(([platform, label]) => `${label} ${byPlatform(types, platform)}`);
-      return parts.join(" · ");
-    };
-    $("count-messages").textContent = String(count(messages));
-    $("count-messages-split").textContent = split(messages);
-    $("count-gifts").textContent = String(count(gifts));
-    $("count-gifts-split").textContent = split(gifts);
-    $("count-follows").textContent = String(count(follows));
-    $("count-follows-split").textContent = split(follows);
-    $("count-subs").textContent = String(count(subs));
-    $("count-subs-split").textContent = split(subs);
+    const counts = {};
+    for (const [key] of COUNTER_GROUPS) {
+      counts[key] = { total: 0, tiktok: 0, twitch: 0, kick: 0, youtube: 0 };
+    }
+    for (const event of state.events) {
+      if (event.simulated) continue;
+      for (const [key, types] of COUNTER_GROUPS) {
+        if (!types.has(event.type)) continue;
+        const bucket = counts[key];
+        bucket.total += 1;
+        if (Object.prototype.hasOwnProperty.call(bucket, event.platform) && event.platform !== "total") {
+          bucket[event.platform] += 1;
+        }
+      }
+    }
+    const split = (bucket) =>
+      COUNTER_PLATFORMS.map(([platform, label]) => `${label} ${bucket[platform]}`).join(" · ");
+    setTextIfChanged("count-messages", String(counts.messages.total));
+    setTextIfChanged("count-messages-split", split(counts.messages));
+    setTextIfChanged("count-gifts", String(counts.gifts.total));
+    setTextIfChanged("count-gifts-split", split(counts.gifts));
+    setTextIfChanged("count-follows", String(counts.follows.total));
+    setTextIfChanged("count-follows-split", split(counts.follows));
+    setTextIfChanged("count-subs", String(counts.subs.total));
+    setTextIfChanged("count-subs-split", split(counts.subs));
+    for (const [key] of COUNTER_GROUPS) {
+      const note = $(`count-${key}-split`);
+      let bar = note.parentElement.querySelector(".rd-split");
+      if (!bar) {
+        bar = el("div", "rd-split");
+        bar.setAttribute("aria-hidden", "true");
+        for (const [platform] of COUNTER_PLATFORMS) {
+          const part = el("span");
+          part.dataset.platform = platform;
+          bar.appendChild(part);
+        }
+        note.before(bar);
+      }
+      for (const part of bar.children) part.style.flexGrow = String(counts[key][part.dataset.platform]);
+    }
   }
 
   function renderHomeFeed() {
     const feed = $("home-feed");
-    feed.replaceChildren();
-    const messages = state.events.filter((event) => !event.simulated && event.type === "chat").slice(-8);
+    const messages = [];
+    for (let index = state.events.length - 1; index >= 0 && messages.length < 30; index -= 1) {
+      const event = state.events[index];
+      if (!event.simulated && event.type === "chat") messages.push(event);
+    }
+    messages.reverse();
+    const fragment = document.createDocumentFragment();
     if (messages.length === 0) {
-      feed.appendChild(el("p", "empty", "Aún no hay mensajes. Conecta una cuenta para empezar."));
-      return;
+      fragment.appendChild(el("p", "empty", "Aún no hay mensajes. Conecta una cuenta para empezar."));
+    } else {
+      for (const event of messages) {
+        const line = el("div", "mini-line");
+        line.dataset.platform = event.platform || "";
+        line.appendChild(el("span", "who", event.user?.displayName || event.user?.username || "Anónimo"));
+        const what = el("span", "what", event.message?.text || "");
+        if (!event.message?.text && event.message?.fragments?.length) appendFragments(what, event);
+        line.appendChild(what);
+        line.appendChild(
+          el(
+            "span",
+            "chat-time",
+            new Date(event.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          ),
+        );
+        fragment.appendChild(line);
+      }
     }
-    for (const event of messages) {
-      const line = el("div", "mini-line");
-      line.appendChild(el("span", "who", event.user?.displayName || event.user?.username || "Anónimo"));
-      line.appendChild(el("span", "what", event.message?.text || ""));
-      line.appendChild(
-        el(
-          "span",
-          "chat-time",
-          new Date(event.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        ),
-      );
-      feed.appendChild(line);
-    }
+    feed.replaceChildren(fragment);
+    feed.scrollTop = feed.scrollHeight;
   }
+
+  const ACTIVITY_LABEL = {
+    chat: "Mensajes",
+    gift: "Regalos",
+    bits: "Bits",
+    follow: "Follows",
+    share: "Compartidos",
+    join: "Entradas",
+    like: "Likes",
+    subscribe: "Suscripciones",
+    resubscribe: "Renovaciones",
+    giftSubscribe: "Subs regaladas",
+    raid: "Raids",
+    viewers: "Espectadores",
+    question: "Preguntas",
+  };
 
   function renderAlertFeed() {
     const feed = $("alert-feed");
-    feed.replaceChildren();
-    const specials = state.events.filter((event) => eventCategory(event.type) !== "messages").slice(-10);
+    const specials = [];
+    for (let index = state.events.length - 1; index >= 0 && specials.length < 10; index -= 1) {
+      const event = state.events[index];
+      if (eventCategory(event.type) !== "messages") specials.push(event);
+    }
+    specials.reverse();
+    const fragment = document.createDocumentFragment();
     if (specials.length === 0) {
-      feed.appendChild(el("p", "empty", "Sin eventos especiales."));
-      return;
+      fragment.appendChild(el("p", "empty", "Sin eventos especiales."));
+    } else {
+      for (const event of specials) {
+        const info = eventText(event);
+        const line = el("div", event.simulated ? "mini-line is-simulated" : "mini-line");
+        line.appendChild(el("span", "who", spriteIcon(info.icon, 12)));
+        const what = el("span", "what", info.title);
+        if (event.simulated) what.appendChild(el("span", "test-badge", "PRUEBA"));
+        line.appendChild(what);
+        fragment.appendChild(line);
+      }
     }
-    for (const event of specials) {
-      const info = eventText(event);
-      const line = el("div", event.simulated ? "mini-line is-simulated" : "mini-line");
-      line.appendChild(el("span", "who", spriteIcon(info.icon, 12)));
-      const what = el("span", "what", info.title);
-      if (event.simulated) what.appendChild(el("span", "test-badge", "PRUEBA"));
-      line.appendChild(what);
-      feed.appendChild(line);
-    }
+    feed.replaceChildren(fragment);
   }
 
   function renderActivity() {
     const container = $("home-activity");
-    container.replaceChildren();
-    const real = state.events.filter((event) => !event.simulated);
     const counts = new Map();
-    for (const event of real) counts.set(event.type, (counts.get(event.type) || 0) + 1);
+    let total = 0;
+    for (const event of state.events) {
+      if (event.simulated) continue;
+      total += 1;
+      counts.set(event.type, (counts.get(event.type) || 0) + 1);
+    }
     const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
-    $("home-activity-total").textContent = `${formatNumber(real.length)} eventos`;
+    setTextIfChanged("home-activity-total", `${formatNumber(total)} eventos`);
+    const fragment = document.createDocumentFragment();
     if (top.length === 0) {
-      container.appendChild(el("p", "empty", "Sin actividad todavía."));
-      return;
-    }
-    const max = top[0][1] || 1;
-    for (const [type, value] of top) {
-      const row = el("div", "activity-row");
-      row.appendChild(el("span", "", type));
-      const bar = el("div", "bar");
-      const fill = el("span");
-      fill.style.width = `${Math.round((value / max) * 100)}%`;
-      bar.appendChild(fill);
-      row.append(bar, el("span", "", formatNumber(value)));
-      container.appendChild(row);
-    }
-  }
-
-  const STATS_PLATFORM_LABEL = { tiktok: "TikTok", twitch: "Twitch", kick: "Kick", youtube: "YouTube" };
-  const STATS_METRICS = [
-    { key: "chat", label: "Mensajes", platforms: ["tiktok", "twitch", "kick", "youtube"] },
-    { key: "gifts", label: "Regalos / Super Chats", platforms: ["tiktok", "kick", "youtube"] },
-    { key: "coins", label: "Monedas / diamantes / Kicks", platforms: ["tiktok", "kick"] },
-    { key: "bits", label: "Bits", platforms: ["twitch"] },
-    { key: "likes", label: "Likes", platforms: ["tiktok"] },
-    { key: "follows", label: "Follows", platforms: ["tiktok", "twitch"] },
-    { key: "shares", label: "Shares", platforms: ["tiktok"] },
-    { key: "joins", label: "Entradas", platforms: ["tiktok"] },
-    { key: "subs", label: "Suscripciones", platforms: ["tiktok", "twitch", "kick", "youtube"] },
-    { key: "giftSubs", label: "Subs regaladas", platforms: ["twitch"] },
-    { key: "raids", label: "Raids", platforms: ["twitch"] },
-    { key: "questions", label: "Preguntas", platforms: ["tiktok"] },
-    { key: "peakViewers", label: "Pico de espectadores", platforms: ["tiktok", "twitch", "kick"] },
-  ];
-
-  function liveSessionStats() {
-    const rows = Array.isArray(state.status?.stats?.platforms) ? state.status.stats.platforms : [];
-    return rows.filter((row) => row && row.live === true);
-  }
-
-  function statsValue(row, key) {
-    if (key === "peakViewers") return row.peakViewers == null ? null : Number(row.peakViewers) || 0;
-    return Number(row[key]) || 0;
-  }
-
-  function renderStats() {
-    const live = liveSessionStats();
-    const empty = $("stats-empty");
-    const platformsBox = $("stats-platforms");
-    const detail = $("stats-detail");
-    if (empty) empty.hidden = live.length > 0;
-    if (platformsBox) platformsBox.hidden = live.length === 0;
-    if (detail) detail.hidden = live.length === 0;
-
-    const events = live.reduce((sum, row) => sum + (Number(row.events) || 0), 0);
-    $("stats-total").textContent = formatNumber(events);
-    $("stats-total-note").textContent = live.length
-      ? live.map((row) => STATS_PLATFORM_LABEL[row.platform] || row.platform).join(" · ")
-      : "Plataformas en vivo";
-
-    const peaks = live.map((row) => row.peakViewers).filter((value) => value != null);
-    $("stats-viewers").textContent = peaks.length ? formatNumber(Math.max(...peaks.map(Number))) : "—";
-    $("stats-viewers-note").textContent = peaks.length ? "Mayor conteo recibido" : "Sin conteo de espectadores";
-
-    const bitsPlatforms = live.filter((row) => row.platform === "twitch" || row.platform === "youtube");
-    const bitsCard = $("stats-bits-card");
-    if (bitsCard) bitsCard.hidden = bitsPlatforms.length === 0;
-    const bits = live
-      .filter((row) => row.platform === "twitch")
-      .reduce((sum, row) => sum + (Number(row.bits) || 0), 0);
-    const superChats = live
-      .filter((row) => row.platform === "youtube")
-      .reduce((sum, row) => sum + (Number(row.coins) || 0), 0);
-    $("stats-bits").textContent = formatNumber(bits + superChats);
-    $("stats-bits-note").textContent = bitsPlatforms
-      .map((row) => STATS_PLATFORM_LABEL[row.platform] || row.platform)
-      .join(" · ");
-
-    const coinPlatforms = live.filter((row) => row.platform === "tiktok" || row.platform === "kick");
-    const coinsCard = $("stats-coins-card");
-    if (coinsCard) coinsCard.hidden = coinPlatforms.length === 0;
-    $("stats-coins").textContent = formatNumber(
-      coinPlatforms.reduce((sum, row) => sum + (Number(row.coins) || 0), 0),
-    );
-    $("stats-coins-note").textContent = coinPlatforms
-      .map((row) => STATS_PLATFORM_LABEL[row.platform] || row.platform)
-      .join(" · ");
-
-    if (platformsBox) {
-      platformsBox.replaceChildren();
-      for (const row of live) {
-        const card = el("article", "card stats-platform");
-        const head = el("div", "card-head");
-        head.appendChild(el("h2", "", STATS_PLATFORM_LABEL[row.platform] || row.platform));
-        head.appendChild(el("span", "muted", `${formatNumber(row.events || 0)} eventos`));
-        card.appendChild(head);
-        const list = el("dl", "stats-metrics");
-        for (const metric of STATS_METRICS) {
-          if (!metric.platforms.includes(row.platform)) continue;
-          const value = statsValue(row, metric.key);
-          list.appendChild(el("dt", "", metric.label));
-          list.appendChild(el("dd", "", value == null ? "—" : formatNumber(value)));
-        }
-        card.appendChild(list);
-        platformsBox.appendChild(card);
+      fragment.appendChild(el("p", "empty", "Sin actividad todavía."));
+    } else {
+      const max = top[0][1] || 1;
+      for (const [type, value] of top) {
+        const row = el("div", "activity-row");
+        row.appendChild(el("span", "", ACTIVITY_LABEL[type] || type));
+        const bar = el("div", "bar");
+        const fill = el("span");
+        fill.style.width = `${Math.round((value / max) * 100)}%`;
+        bar.appendChild(fill);
+        row.append(bar, el("span", "", formatNumber(value)));
+        fragment.appendChild(row);
       }
     }
-
-    const table = $("stats-table");
-    const thead = table.querySelector("thead");
-    const tbody = table.querySelector("tbody");
-    thead.replaceChildren();
-    tbody.replaceChildren();
-    if (live.length) {
-      const headRow = el("tr");
-      headRow.appendChild(el("th", "", "Métrica"));
-      for (const row of live) {
-        headRow.appendChild(el("th", "", STATS_PLATFORM_LABEL[row.platform] || row.platform));
-      }
-      headRow.appendChild(el("th", "", "Total"));
-      thead.appendChild(headRow);
-      for (const metric of STATS_METRICS) {
-        if (!live.some((row) => metric.platforms.includes(row.platform))) continue;
-        const tr = el("tr");
-        tr.appendChild(el("td", "", metric.label));
-        let total = 0;
-        let any = false;
-        for (const row of live) {
-          if (!metric.platforms.includes(row.platform)) {
-            tr.appendChild(el("td", "muted", "—"));
-            continue;
-          }
-          const value = statsValue(row, metric.key);
-          if (value == null) {
-            tr.appendChild(el("td", "muted", "—"));
-            continue;
-          }
-          any = true;
-          total += value;
-          tr.appendChild(el("td", "", formatNumber(value)));
-        }
-        tr.appendChild(el("td", "", any ? formatNumber(total) : "—"));
-        tbody.appendChild(tr);
-      }
-    }
-
-    const bars = $("stats-bars");
-    bars.replaceChildren();
-    const counts = [
-      ["chat", live.reduce((sum, row) => sum + (Number(row.chat) || 0), 0)],
-      ["gift", live.reduce((sum, row) => sum + (Number(row.gifts) || 0), 0)],
-      ["like", live.reduce((sum, row) => sum + (Number(row.likes) || 0), 0)],
-      ["follow", live.reduce((sum, row) => sum + (Number(row.follows) || 0), 0)],
-      ["subscribe", live.reduce((sum, row) => sum + (Number(row.subs) || 0), 0)],
-      ["bits", live.reduce((sum, row) => sum + (Number(row.bits) || 0), 0)],
-      ["raid", live.reduce((sum, row) => sum + (Number(row.raids) || 0), 0)],
-      ["share", live.reduce((sum, row) => sum + (Number(row.shares) || 0), 0)],
-      ["join", live.reduce((sum, row) => sum + (Number(row.joins) || 0), 0)],
-      ["question", live.reduce((sum, row) => sum + (Number(row.questions) || 0), 0)],
-    ]
-      .filter((entry) => entry[1] > 0)
-      .sort((a, b) => b[1] - a[1]);
-    if (!counts.length) {
-      bars.appendChild(el("p", "empty", live.length ? "Sin eventos todavía." : "Sin datos todavía."));
-      return;
-    }
-    const max = counts[0][1] || 1;
-    for (const [type, value] of counts) {
-      const row = el("div", "activity-row");
-      row.appendChild(el("span", "", type));
-      const bar = el("div", "bar");
-      const fill = el("span");
-      fill.style.width = `${Math.round((value / max) * 100)}%`;
-      bar.appendChild(fill);
-      row.append(bar, el("span", "", formatNumber(value)));
-      bars.appendChild(row);
-    }
+    container.replaceChildren(fragment);
   }
 
   function renderAllChat() {
+    state.events = state.events.map(asChatEvent);
     state.seen = new Set(state.events.map((event) => event.id));
     renderChat();
+    renderChatHistoryStatus();
     renderSimulatorBanner();
     renderCounters();
     renderHomeFeed();
     renderAlertFeed();
     renderActivity();
-    renderStats();
   }
 
   $("chat-list").addEventListener("scroll", () => {
@@ -2534,30 +2423,18 @@
         if (payload.target === "tts") ttsControl(payload.action);
       } else if (payload.type === "soundboard.play") {
         flashPad(payload.padId);
-      } else if (payload.type === "poll.update") {
-        pollLive = payload.poll ?? null;
-        renderPollPanel();
-        if (state.obsPreviewOverlay === "poll") refreshOverlayPreview();
-      } else if (payload.type === "wheel.spin") {
-        if (payload.spin && Array.isArray(payload.spin.segments)) {
-          wheelRows = payload.spin.segments.map((segment) => ({ ...segment }));
-        }
-        renderWheelResult(payload.spin);
-        if (state.obsPreviewOverlay === "wheel") refreshOverlayPreview();
       } else if (payload.type === "settings.update") {
-        if (payload.appearance) {
-          applyAppearancePatch(payload.appearance);
-        }
         if (payload.overlayProfiles) {
           state.overlayProfiles = hydrateOverlayProfiles(
-            payload.appearance ?? state.overlayAppearance,
+            payload.appearance ?? state.settings?.obs?.appearance,
             payload.overlayProfiles,
           );
           state.overlayAppearance = { ...state.overlayProfiles[state.overlaySelectedAppearance] };
           applyAppearancePatch(state.overlayAppearance);
         }
         if (payload.appearancePresets) {
-          state.overlayPresets = { ...state.overlayPresets, ...payload.appearancePresets };
+          state.overlayPresets = hydrateOverlayPresets(payload.appearancePresets);
+          saveOverlayPresetsToStorage();
           if (state.overlayPresetsUIInitialized) renderOverlayPresetsDropdown();
         }
         if (payload.settings) {
@@ -2581,9 +2458,13 @@
   }
 
   function scheduleReconnect() {
+    if (state.wsReconnectTimer !== null) return;
     state.wsAttempts += 1;
     const delay = Math.min(15000, 700 * 2 ** Math.min(state.wsAttempts, 5));
-    setTimeout(connectWs, delay);
+    state.wsReconnectTimer = setTimeout(() => {
+      state.wsReconnectTimer = null;
+      connectWs();
+    }, delay);
   }
 
   // ---------- Settings ----------
@@ -2620,20 +2501,12 @@
     $("chat-show-viewers").checked = settings.chat.showViewerCounts === true;
     $("chat-timestamps").checked = settings.chat.timestamps !== false;
     $("chat-compact").checked = settings.chat.compact === true;
+    document.documentElement.dataset.compact = $("chat-compact").checked ? "1" : "";
     $("obs-enabled").checked = settings.obs.enabled === true;
     $("obs-url").value = settings.obs.url || "ws://127.0.0.1:4455";
     setHomeInput("obs-url-input", settings.obs.url || "ws://127.0.0.1:4455");
     $("obs-autoconnect").checked = settings.obs.autoConnect === true;
     $("obs-password").placeholder = settings.obs.hasPassword ? "Contraseña guardada" : "Sin contraseña";
-    let savedAppearance = null;
-    try {
-      savedAppearance = localStorage.getItem("multichat.appearance");
-    } catch {
-      savedAppearance = null;
-    }
-    if (savedAppearance == null) {
-      $("appearance-timestamps").checked = settings.chat.timestamps !== false;
-    }
     // Load overlay appearance from server settings
     const appearance = settings.obs?.appearance || {};
     state.overlayProfiles = hydrateOverlayProfiles(appearance, settings.obs?.overlayProfiles);
@@ -2671,9 +2544,22 @@
   }
 
   function renderAccountIdentity() {
-    const node = $("account-identity-text");
-    if (!node) return;
-    node.textContent = accountIdentityLines().join(" · ");
+    const settings = state.settings || {};
+    const status = state.status || {};
+    const twitchAccount = status.twitch?.account?.displayName || "";
+    const note = $("twitch-account-note");
+    if (note) note.textContent = twitchAccount ? `Autorizada como ${twitchAccount}.` : "Sin cuenta autorizada.";
+    const saved = (platform, value) => ({
+      value: value || "",
+      enabled: settings[platform]?.enabled !== false,
+      autoConnect: settings[platform]?.autoConnect === true,
+    });
+    emitUi("accounts", {
+      tiktok: saved("tiktok", settings.tiktok?.username || status.tiktok?.channel),
+      twitch: { ...saved("twitch", settings.twitch?.channel || twitchAccount || status.twitch?.channel), authorized: Boolean(twitchAccount) },
+      kick: saved("kick", settings.kick?.channel || status.kick?.channel),
+      youtube: saved("youtube", settings.youtube?.source || status.youtube?.channel),
+    });
   }
 
   function renderChatHistoryStatus() {
@@ -2698,7 +2584,7 @@
       const data = await api("/api/media");
       const items = Array.isArray(data?.media) ? data.media : [];
       const bytes = items.reduce((sum, item) => sum + (Number(item.size) || 0), 0);
-      node.textContent = `Biblioteca: ${items.length} archivo${items.length === 1 ? "" : "s"} · ${formatBytes(bytes)}.`;
+      node.textContent = `${items.length} archivo${items.length === 1 ? "" : "s"} · ${formatBytes(bytes)}`;
     } catch (error) {
       node.textContent = `No se pudo leer la biblioteca: ${errorMessage(error)}`;
     }
@@ -2717,7 +2603,9 @@
     };
     try {
       if (retryable("tiktok") && settings.tiktok?.username) {
-        jobs.push(api("/api/multichat/tiktok", { method: "POST", body: { username: settings.tiktok.username } }));
+        jobs.push(
+          api("/api/multichat/tiktok", { method: "POST", body: { username: settings.tiktok.username } }),
+        );
       }
       if (retryable("twitch") && settings.twitch?.channel) {
         jobs.push(api("/api/multichat/twitch", { method: "POST" }));
@@ -2745,7 +2633,8 @@
       }
       await Promise.all(jobs);
       await loadStatus();
-      if (note) note.textContent = `Se pidió reconectar ${jobs.length} plataforma${jobs.length === 1 ? "" : "s"}.`;
+      if (note)
+        note.textContent = `Se pidió reconectar ${jobs.length} plataforma${jobs.length === 1 ? "" : "s"}.`;
       toast("Reconexión solicitada.", "ok");
     } catch (error) {
       if (note) note.textContent = errorMessage(error);
@@ -2871,7 +2760,7 @@
       });
       fillSettings();
       await loadStatus();
-      setFormState(form, "saved", "Guardado. Pulsa Conectar para abrir el chat de Kick.");
+      setFormState(form, "saved", "Guardado. Conecta Kick desde la barra superior.");
       toast("Ajustes de Kick guardados.", "ok");
     } catch (error) {
       setFormState(form, "error", error.message);
@@ -2900,7 +2789,7 @@
       });
       fillSettings();
       await loadStatus();
-      setFormState(form, "saved", "Guardado. Pulsa Conectar para abrir el Live Chat.");
+      setFormState(form, "saved", "Guardado. Conecta YouTube desde la barra superior.");
       toast("Ajustes de YouTube guardados.", "ok");
     } catch (error) {
       setFormState(form, "error", error.message);
@@ -2912,7 +2801,7 @@
   const connectFromHome = (formId, action) => {
     $(formId).addEventListener("submit", (event) => {
       event.preventDefault();
-      document.querySelector(`[data-panel="inicio"] [data-action="${action}"]`)?.click();
+      document.querySelector(`.platform-card [data-action="${action}"]`)?.click();
     });
   };
   connectFromHome("tiktok-card-form", "tiktok-connect");
@@ -3047,7 +2936,8 @@
   $("twitch-logout").addEventListener("click", async () => {
     const confirmed = await window.afkConfirm({
       title: "Cerrar sesión de Twitch",
-      message: "¿Cerrar la sesión de Twitch en esta aplicación? Tendrás que autorizarla de nuevo para volver a usarla.",
+      message:
+        "¿Cerrar la sesión de Twitch en esta aplicación? Tendrás que autorizarla de nuevo para volver a usarla.",
       confirmLabel: "Cerrar sesión",
       danger: true,
     });
@@ -3081,16 +2971,14 @@
   const ACTION_LABELS = {
     sound: "Sonido",
     speak: "Voz (TTS)",
-    media: "Imagen / GIF",
     obsScene: "Cambiar escena OBS",
     obs: "Control de OBS",
     counter: "Contador",
     webhook: "Webhook",
   };
   const STEP_HELP = {
-    sound: "Se reproduce un sonido en el reproductor de acciones de OBS.",
+    sound: "Se reproduce un sonido en el reproductor de audio.",
     speak: "Se lee el texto con la voz del sistema o la voz elegida.",
-    media: "Se muestra una imagen o GIF en el overlay de acciones.",
     obsScene: "Se cambia la escena de OBS. La acción se ejecuta en el servidor.",
     obs: "Cambia de escena o muestra/oculta una fuente. Se ejecuta en el servidor contra OBS WebSocket.",
     counter: "Suma, resta, fija o reinicia un contador persistente del servidor. Léelo con {count:clave}.",
@@ -3204,12 +3092,6 @@
     return state.gifts;
   }
 
-  function giftOptionLabel(gift) {
-    const diamonds = giftDiamondCost(gift);
-    const price = diamonds === null ? "" : ` · ${diamonds} diamantes`;
-    return `${gift.name}${price}`;
-  }
-
   /** Normalizes the catalog diamond price: accepts `diamondCount`, `diamonds` or `diamondCost`. */
   function giftDiamondCost(gift) {
     const raw = gift?.diamondCount ?? gift?.diamonds ?? gift?.diamondCost;
@@ -3244,7 +3126,8 @@
     for (const rule of state.rules?.rules || []) {
       if (!rule.enabled || rule.id === excludeId) continue;
       const otherPlatforms = rule.platforms || [];
-      if (platforms.length && otherPlatforms.length && !platforms.some((p) => otherPlatforms.includes(p))) continue;
+      if (platforms.length && otherPlatforms.length && !platforms.some((p) => otherPlatforms.includes(p)))
+        continue;
       const shared = ruleGiftIdList(rule.trigger).filter((id) => wanted.has(id));
       if (!shared.length) continue;
       const tier = Number(rule.trigger?.diamondTier);
@@ -3399,9 +3282,7 @@
     const tierMatches = (item) => {
       if (tierFilter.mode === "exact") return item.diamonds === tierFilter.exact;
       if (tierFilter.mode === "range")
-        return (
-          item.diamonds !== null && item.diamonds >= tierFilter.min && item.diamonds <= tierFilter.max
-        );
+        return item.diamonds !== null && item.diamonds >= tierFilter.min && item.diamonds <= tierFilter.max;
       return true;
     };
 
@@ -3506,7 +3387,11 @@
           ? `Sin regalos seleccionados · filtro tier ${tier}.`
           : "Cualquier regalo (sin filtro por ID).";
       const formPlatform = $("rule-platform").value;
-      const conflicts = ruleGiftOverlaps(ids, state.editingRule, formPlatform === "all" ? [] : [formPlatform]);
+      const conflicts = ruleGiftOverlaps(
+        ids,
+        state.editingRule,
+        formPlatform === "all" ? [] : [formPlatform],
+      );
       if (!conflicts.length) {
         notice.hidden = true;
         notice.textContent = "";
@@ -3528,8 +3413,10 @@
       const matching = tierFilter.mode === "all" ? [] : tierMatchesAll();
       const remaining = matching.filter((item) => !selected.has(item.id));
       const selectedMatching = matching.filter((item) => selected.has(item.id));
-      selectTier.textContent = tierFilter.mode === "all" ? "Seleccionar tier" : `Seleccionar tier (${matching.length})`;
-      clearTier.textContent = tierFilter.mode === "all" ? "Quitar tier" : `Quitar tier (${selectedMatching.length})`;
+      selectTier.textContent =
+        tierFilter.mode === "all" ? "Seleccionar tier" : `Seleccionar tier (${matching.length})`;
+      clearTier.textContent =
+        tierFilter.mode === "all" ? "Quitar tier" : `Quitar tier (${selectedMatching.length})`;
       selectTier.disabled = !catalog || tierFilter.mode === "all" || remaining.length === 0;
       clearTier.disabled = tierFilter.mode === "all" || selectedMatching.length === 0;
     };
@@ -3621,9 +3508,7 @@
       const min = minRaw === "" ? 0 : Number(minRaw);
       const max = maxRaw === "" ? undefined : Number(maxRaw);
       const valid =
-        Number.isInteger(min) &&
-        min >= 0 &&
-        (max === undefined || (Number.isInteger(max) && max >= min));
+        Number.isInteger(min) && min >= 0 && (max === undefined || (Number.isInteger(max) && max >= min));
       if (!valid) {
         tierRangeError.hidden = false;
         tierRangeError.textContent = "Rango de diamantes inválido: usa enteros iguales o mayores que 0.";
@@ -3972,9 +3857,7 @@
     const select = $("rule-step-kind");
     if (!select) return;
     const event = currentCatalogEvent();
-    const actions = event
-      ? event.actions
-      : ["sound", "speak", "media", "obsScene", "obs", "counter", "webhook"];
+    const actions = event ? event.actions : ["sound", "speak", "obsScene", "obs", "counter", "webhook"];
     select.replaceChildren(...actions.map((kind) => new Option(ACTION_LABELS[kind] || kind, kind)));
     select.value = selected && actions.includes(selected) ? selected : actions[0];
     syncRuleActionFields();
@@ -4047,7 +3930,9 @@
       status.textContent = "Ningún sonido elegido.";
       return;
     }
-    status.textContent = soundLibraryNames.get(url) ? `Elegido: ${soundLibraryNames.get(url)}` : `Elegido: ${url}`;
+    status.textContent = soundLibraryNames.get(url)
+      ? `Elegido: ${soundLibraryNames.get(url)}`
+      : `Elegido: ${url}`;
   }
 
   function syncRuleActionFields() {
@@ -4259,7 +4144,10 @@
       .normalize("NFKD")
       .replace(/\p{M}+/gu, "")
       .toLowerCase()
-      .replace(/[013457@$]/g, (char) => ({ 0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t", "@": "a", $: "s" })[char] ?? char)
+      .replace(
+        /[013457@$]/g,
+        (char) => ({ 0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t", "@": "a", $: "s" })[char] ?? char,
+      )
       .replace(/[^a-zñ]/g, "")
       .replace(/(.)\1+/g, "$1");
     return folded.length > 0 && RESTRICTED_SPEECH.has(folded);
@@ -4536,10 +4424,14 @@
     void refreshAudioDevices();
   } else if (audioDeviceNote) {
     audioDeviceNote.textContent =
-      "En el navegador el audio lo reproduce el propio navegador, así que no hay dispositivo que elegir aquí. Instala la app de escritorio (AFK LiveDesk.exe) para elegir la salida WASAPI y mandarla directa a OBS Studio.";
+      "En el navegador el audio lo reproduce el propio navegador, así que no hay dispositivo que elegir aquí. Instala la app de escritorio (AFK Live Desk.exe) para elegir la salida WASAPI y mandarla directa a OBS Studio.";
     if (audioDeviceSelect) audioDeviceSelect.disabled = true;
+    if (audioDeviceSelect) audioDeviceSelect.hidden = true;
     if (audioDeviceRefresh) audioDeviceRefresh.hidden = true;
     if (audioDeviceTest) audioDeviceTest.hidden = true;
+    $("audio-device-actions").hidden = true;
+    // En el navegador no hay otra salida: el interruptor no tiene efecto.
+    if (audioLocalEnabled) audioLocalEnabled.closest("label").hidden = true;
   }
 
   async function loadMediaLibrary() {
@@ -4760,6 +4652,7 @@
     };
     if (await saveRuleList([...state.rules.rules, rule])) {
       toast(`Plantilla «${name}» instalada. Puedes editarla o desactivarla.`, "ok");
+      emitUi("rule-editor", { open: false });
     }
   }
 
@@ -4900,11 +4793,6 @@
     }
     ttsStop();
     if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
-    const host = $("rule-demo");
-    if (host) {
-      host.hidden = true;
-      host.replaceChildren();
-    }
   }
 
   function playDemoSound(url, volume, token) {
@@ -4925,28 +4813,6 @@
         else playWeb();
       });
     });
-  }
-
-  function showDemoMedia(step, token) {
-    const host = $("rule-demo");
-    const url = demoMediaUrl(step.url);
-    if (!host || !url || token !== ruleDemoToken) return Promise.resolve();
-    host.hidden = false;
-    host.replaceChildren();
-    const video = /\.(mp4|webm|ogg)(\?|$)/i.test(url);
-    const node = document.createElement(video ? "video" : "img");
-    node.src = url;
-    if (video) {
-      node.controls = true;
-      node.volume = Math.min(1, Math.max(0, Number(step.volume ?? 1)));
-      void node.play().catch(() => {});
-    } else {
-      node.alt = step.text || "Alerta de la regla";
-    }
-    host.appendChild(node);
-    if (step.text) host.appendChild(el("p", "", step.text));
-    const waitMs = Math.min(8000, Math.max(1500, Number(step.duration ?? 4) * 1000));
-    return new Promise((resolve) => setTimeout(resolve, waitMs));
   }
 
   async function playRuleDemo(actions) {
@@ -4974,9 +4840,6 @@
       } else if (step.kind === "speak" && typeof step.text === "string" && step.text.trim()) {
         played.push(`TTS: «${step.text.trim()}»`);
         jobs.push(ttsPlayStep({ ...step, text: step.text.trim() }));
-      } else if (step.kind === "media") {
-        played.push("alerta visual");
-        jobs.push(showDemoMedia(step, token));
       }
     }
     await Promise.all(jobs);
@@ -4989,11 +4852,10 @@
     for (const step of steps) {
       if (step.kind === "sound") parts.push(step.intro ? "sonido de entrada" : "sonido");
       else if (step.kind === "speak" && step.text) parts.push(`TTS «${step.text}»`);
-      else if (step.kind === "media") parts.push("alerta visual");
     }
     return parts.length
       ? ` Demo: ${parts.join(", ")}.`
-      : " Esta regla no tiene sonido, alerta ni TTS para reproducir.";
+      : " Esta regla no tiene sonido ni TTS para reproducir.";
   }
 
   async function testRule(rule) {
@@ -5112,10 +4974,14 @@
       input.type = "checkbox";
       input.checked = rule.enabled;
       input.setAttribute("aria-label", `Activar regla ${rule.name}`);
-      input.addEventListener("change", () =>
-        void saveRuleList(
-          state.rules.rules.map((item) => (item.id === rule.id ? { ...item, enabled: input.checked } : item)),
-        ),
+      input.addEventListener(
+        "change",
+        () =>
+          void saveRuleList(
+            state.rules.rules.map((item) =>
+              item.id === rule.id ? { ...item, enabled: input.checked } : item,
+            ),
+          ),
       );
       toggle.title = rule.enabled ? "Regla activada" : "Regla desactivada";
       toggle.append(input, el("span"));
@@ -5236,7 +5102,7 @@
     const step = rule.steps[0];
     if (step) {
       $("rule-step-value").value =
-        step.kind === "sound" || step.kind === "media" || step.kind === "webhook"
+        step.kind === "sound" || step.kind === "webhook"
           ? step.url
           : step.kind === "speak"
             ? step.text
@@ -5275,10 +5141,14 @@
     $("rule-test-result").textContent = "";
     $("rule-test-result").className = "rule-test-result";
     syncRuleActionFields();
+    emitUi("rule-editor", { open: true, mode: "edit" });
     $("rule-name").focus();
   }
 
-  $("rule-cancel").addEventListener("click", () => resetRuleForm());
+  $("rule-cancel").addEventListener("click", () => {
+    resetRuleForm();
+    emitUi("rule-editor", { open: false });
+  });
   function resetRuleForm() {
     state.editingRule = null;
     $("rule-form-title").textContent = "Nueva regla";
@@ -5392,12 +5262,14 @@
     } else if (kind === "speak" && value.length > 300) {
       addInvalid(valueInput, `El texto de voz admite como máximo 300 caracteres (actual: ${value.length}).`);
     } else if (
-      (kind === "sound" || kind === "media" || kind === "webhook") &&
+      (kind === "sound" || kind === "webhook") &&
       !/^(https?:\/\/|\/media\/)/.test(value)
     ) {
       addInvalid(
         kind === "sound" ? $("rule-sound-pick-btn") : valueInput,
-        kind === "sound" ? "Selecciona un sonido de la biblioteca." : "Usa una URL http(s) o un archivo /media/…",
+        kind === "sound"
+          ? "Selecciona un sonido de la biblioteca."
+          : "Usa una URL http(s) o un archivo /media/…",
       );
     }
 
@@ -5431,7 +5303,7 @@
       return;
     }
     let step;
-    if (kind === "sound" || kind === "media" || kind === "webhook") step = { kind, url: value };
+    if (kind === "sound" || kind === "webhook") step = { kind, url: value };
     else if (kind === "speak") {
       step = {
         kind,
@@ -5489,7 +5361,10 @@
     const rules = existing
       ? state.rules.rules.map((item) => (item.id === rule.id ? rule : item))
       : [...state.rules.rules, rule];
-    if (await saveRuleList(rules)) resetRuleForm();
+    if (await saveRuleList(rules)) {
+      resetRuleForm();
+      emitUi("rule-editor", { open: false });
+    }
   });
 
   function refreshRuleErrorSummary() {
@@ -5528,6 +5403,31 @@
 
   $("rule-new").addEventListener("click", () => {
     resetRuleForm();
+    emitUi("rule-editor", { open: true, mode: "new" });
+    $("rule-name").focus();
+  });
+  document.addEventListener("afklivedesk:media-use", (event) => {
+    const { url, name } = event.detail || {};
+    if (typeof url !== "string") return;
+    showView("alertas");
+    resetRuleForm();
+    emitUi("rule-editor", { open: true, mode: "new" });
+    const action = "sound";
+    const select = $("rule-step-kind");
+    if (![...select.options].some((option) => option.value === action)) {
+      const match = catalogEvents().find((item) => item.actions?.includes(action));
+      if (match) {
+        $("rule-platform").value = "all";
+        renderRuleTypeOptions(match.id);
+        $("rule-type").dispatchEvent(new Event("change", { bubbles: true }));
+        renderRuleActions(action);
+      }
+    }
+    select.value = action;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    $("rule-step-value").value = url;
+    if (name) soundLibraryNames.set(url, name);
+    refreshSoundPick();
     $("rule-name").focus();
   });
 
@@ -5599,7 +5499,9 @@
     refreshRuleErrorSummary();
     $("rule-intro-enabled").checked = true;
     $("rule-intro-options").hidden = false;
-    $("rule-intro-status").textContent = detail.name ? `Elegido: ${detail.name}` : "Sonido elegido de la biblioteca.";
+    $("rule-intro-status").textContent = detail.name
+      ? `Elegido: ${detail.name}`
+      : "Sonido elegido de la biblioteca.";
     showView("alertas");
     $("rule-intro-options").scrollIntoView({ block: "nearest" });
   });
@@ -5636,47 +5538,27 @@
 
   // ---------- Appearance ----------
   const THEME_KEY = "afklivedesk.theme";
-  const THEMES = ["light", "dark", "paper", "midnight", "forest", "ember", "contrast"];
-  const ACCENTS = ["slate", "copper", "indigo", "moss", "rose"];
-  const APPEARANCE_KEY = "multichat.appearance";
+  const THEMES = [
+    "porcelain-light",
+    "porcelain-dark",
+    "graphite-light",
+    "graphite-dark",
+    "sandstone-light",
+    "sandstone-dark",
+    "slate-light",
+    "slate-dark",
+    "sage-light",
+    "sage-dark",
+    "espresso-light",
+    "espresso-dark",
+  ];
 
   function normalizeTheme(value) {
-    if (typeof value === "string") {
-      const trimmed = value.trim();
-      if (!trimmed) return "dark";
-      if (trimmed.startsWith("{") || trimmed.startsWith('"')) {
-        try {
-          return normalizeTheme(JSON.parse(trimmed));
-        } catch {
-          /* fall through to literal parsing */
-        }
-      }
-      const lower = trimmed.toLowerCase();
-      if (lower === "claro") return "light";
-      if (lower === "oscuro" || lower === "night") return "dark";
-      return THEMES.includes(lower) ? lower : "dark";
-    }
-    if (value && typeof value === "object") {
-      return normalizeTheme(value.theme ?? value.mode ?? value.name);
-    }
-    return "dark";
+    return THEMES.includes(value) ? value : "graphite-dark";
   }
 
   function themeScheme(theme) {
-    return theme === "light" || theme === "paper" ? "light" : "dark";
-  }
-
-  function normalizeAccent(value) {
-    const accent = String(value || "slate").toLowerCase();
-    return ACCENTS.includes(accent) ? accent : "slate";
-  }
-
-  function readAppearance() {
-    try {
-      return JSON.parse(localStorage.getItem(APPEARANCE_KEY) || "{}") || {};
-    } catch {
-      return {};
-    }
+    return theme.endsWith("-light") ? "light" : "dark";
   }
 
   function getTheme() {
@@ -5697,32 +5579,10 @@
     return theme;
   }
 
-  function themeColors() {
-    const cs = getComputedStyle(document.documentElement);
-    const out = {};
-    for (const name of [
-      "bg",
-      "surface",
-      "text",
-      "muted",
-      "faint",
-      "icon",
-      "accent",
-      "focus",
-      "live",
-      "danger",
-    ]) {
-      out[name] = cs.getPropertyValue(`--${name}`).trim();
-    }
-    return out;
-  }
-
   function applyTheme(theme) {
     const resolved = normalizeTheme(theme);
     document.documentElement.dataset.theme = resolved;
     document.documentElement.dataset.scheme = themeScheme(resolved);
-    window.dispatchEvent(new CustomEvent("afklivedesk:theme", { detail: resolved }));
-    window.dispatchEvent(new CustomEvent("afklivedesk:theme-resolved", { detail: themeColors() }));
   }
 
   function withThemeCrossfade(fn) {
@@ -5746,23 +5606,22 @@
   }
 
   function setTheme(theme) {
-    if (!THEMES.includes(theme)) {
+    const normalized = normalizeTheme(theme);
+    if (!THEMES.includes(normalized)) {
       throw new Error(`Unknown theme: ${theme}`);
     }
-    const next = normalizeTheme(theme);
     try {
-      localStorage.setItem(THEME_KEY, next);
+      localStorage.setItem(THEME_KEY, normalized);
     } catch {
       /* private mode */
     }
-    withThemeCrossfade(() => applyTheme(next));
+    withThemeCrossfade(() => applyTheme(normalized));
     syncThemeChoice();
   }
 
   document.querySelectorAll("#theme-segmented [data-theme-choice]").forEach((button) => {
     button.addEventListener("click", () => setTheme(button.dataset.themeChoice));
   });
-  window.addEventListener("afklivedesk:theme", syncThemeChoice);
   window.addEventListener("storage", (event) => {
     if (event.key === null || event.key === THEME_KEY) {
       applyTheme(getTheme());
@@ -5771,40 +5630,9 @@
   });
   syncThemeChoice();
 
-  function syncAccentChoice(accent) {
-    document.querySelectorAll("#accent-swatches [data-accent]").forEach((button) => {
-      button.classList.toggle("is-active", button.dataset.accent === accent);
-    });
-  }
-
-  function applyAppearance() {
-    const accent = normalizeAccent(document.documentElement.dataset.accent);
-    document.documentElement.dataset.accent = accent;
-    document.documentElement.dataset.compact = $("appearance-compact").checked ? "1" : "";
-    document.documentElement.dataset.hidetimes = $("appearance-timestamps").checked ? "" : "1";
-    const appearance = {
-      accent,
-      compact: $("appearance-compact").checked,
-      timestamps: $("appearance-timestamps").checked,
-    };
-    try {
-      localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance));
-    } catch {
-      /* private mode */
-    }
-    syncAccentChoice(accent);
-    renderChat();
-  }
-
-  $("appearance-compact").addEventListener("change", applyAppearance);
-  $("appearance-timestamps").addEventListener("change", applyAppearance);
   $("appearance-reset")?.addEventListener("click", () => {
-    setTheme("dark");
-    document.documentElement.dataset.accent = "slate";
-    $("appearance-compact").checked = false;
-    $("appearance-timestamps").checked = true;
-    applyAppearance();
-    toast("Apariencia restablecida.", "ok");
+    setTheme("graphite-dark");
+    toast("Tema restablecido.", "ok");
   });
   $("account-identity-copy")?.addEventListener("click", async () => {
     const text = accountIdentityLines().join("\n");
@@ -5858,13 +5686,6 @@
       toast(`No se pudo abrir la carpeta de medios: ${errorMessage(error)}`, "error");
     }
   });
-  document.querySelectorAll("#accent-swatches [data-accent]").forEach((button) => {
-    button.addEventListener("click", () => {
-      document.documentElement.dataset.accent = normalizeAccent(button.dataset.accent);
-      applyAppearance();
-    });
-  });
-
   // ---------- Actions ----------
   document.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-action]");
@@ -5872,7 +5693,7 @@
     const action = button.dataset.action;
     button.disabled = true;
     try {
-      const fromHome = Boolean(button.closest('[data-panel="inicio"]'));
+      const fromHome = Boolean(button.closest(".platform-card"));
       if (action === "tiktok-connect") {
         const typed = (fromHome ? $("tiktok-username-input")?.value : $("tiktok-username")?.value) || "";
         const username = (
@@ -5886,8 +5707,7 @@
           renderStatus();
           toast("Conectando TikTok…", "ok");
         } else {
-          showView("inicio");
-          $("tiktok-username-input")?.focus();
+          emitUi("connections", { platform: "tiktok" });
           toast("Escribe tu usuario de TikTok para conectar.", "error");
         }
       } else if (action === "tiktok-disconnect") {
@@ -5931,8 +5751,7 @@
           (fromHome ? "" : state.settings?.kick?.channel || "")
         ).trim();
         if (!channel) {
-          showView("inicio");
-          $("kick-channel-input")?.focus();
+          emitUi("connections", { platform: "kick" });
           return toast("Escribe el canal de Kick para conectar.", "error");
         }
         await api("/api/multichat/connectors/kick/connect", { method: "POST", body: { channel } });
@@ -5950,8 +5769,7 @@
           (fromHome ? "" : state.settings?.youtube?.source || "")
         ).trim();
         if (!source) {
-          showView("inicio");
-          $("youtube-source-input")?.focus();
+          emitUi("connections", { platform: "youtube" });
           return toast("Escribe la URL, videoId o @handle del directo de YouTube.", "error");
         }
         await api("/api/multichat/connectors/youtube/connect", { method: "POST", body: { source } });
@@ -6084,66 +5902,34 @@
       ],
     },
     {
-      id: "poll",
-      label: "Encuesta",
-      description: "Ancho, tamaño, presentación, color de acento y cuánto permanece al cerrarse.",
-      path: "/overlays/poll.html",
-      needsUsername: false,
+      id: "timer",
+      label: "Temporizador",
+      description: "Cuenta atrás que suma tiempo con regalos, seguidores y suscripciones.",
+      path: "/overlays/timer.html",
+      needsUsername: true,
       fields: [
-        { key: "width", label: "Ancho (px)", kind: "number", def: 420, min: 280, max: 960 },
-        { key: "scale", label: "Tamaño (%)", kind: "number", def: 100, min: 60, max: 180 },
-        {
-          key: "place",
-          label: "Presentación",
-          kind: "select",
-          def: "bottom",
-          options: [
-            ["bottom", "Inferior"],
-            ["center", "Centro"],
-          ],
-        },
-        { key: "accent", label: "Acento (#hex)", kind: "text", def: "", max: 7, placeholder: "#334155" },
-        { key: "hideAfter", label: "Ocultar al cerrar (s)", kind: "number", def: 15, min: 0, max: 600 },
+        { key: "id", label: "ID", kind: "text", def: "default", max: 40 },
+        { key: "multichat", label: "Feed multichat (sin sesión)", kind: "switch", def: true, always: true },
       ],
     },
     {
-      id: "wheel",
-      label: "Ruleta",
-      description: "Ruleta centrada, con tamaño, vueltas, tiempo del resultado y etiqueta.",
-      path: "/overlays/wheel.html",
+      id: "hud",
+      label: "HUD",
+      description: "Panel flotante con espectadores, eventos y chat.",
+      path: "/overlays/hud.html",
       needsUsername: false,
-      fields: [
-        { key: "size", label: "Tamaño (px)", kind: "number", def: 360, min: 200, max: 560 },
-        { key: "turns", label: "Vueltas", kind: "number", def: 4, min: 1, max: 9 },
-        { key: "hold", label: "Mostrar resultado (s)", kind: "number", def: 5, min: 0, max: 600 },
-        { key: "label", label: "Etiqueta", kind: "text", def: "", max: 60, placeholder: "Ruleta" },
-      ],
+      fields: [],
     },
     {
-      id: "social",
-      label: "Redes sociales",
-      description:
-        "Muestra cada red un momento y la oculta. El intervalo entre apariciones se mide en segundos.",
-      path: "/overlays/social.html",
-      needsUsername: false,
-      fields: [
-        { key: "interval", label: "Intervalo (s)", kind: "number", def: 30, min: 3, max: 600 },
-        { key: "hold", label: "Visible (s)", kind: "number", def: 6, min: 2, max: 30 },
-        { key: "tiktok", label: "TikTok", kind: "text", def: "", max: 80, placeholder: "@usuario" },
-        { key: "tiktokTitle", label: "Título TikTok", kind: "text", def: "", max: 40, placeholder: "TikTok" },
-        { key: "instagram", label: "Instagram", kind: "text", def: "", max: 80, placeholder: "@usuario" },
-        { key: "instagramTitle", label: "Título Instagram", kind: "text", def: "", max: 40, placeholder: "Instagram" },
-        { key: "kick", label: "Kick", kind: "text", def: "", max: 80, placeholder: "canal" },
-        { key: "kickTitle", label: "Título Kick", kind: "text", def: "", max: 40, placeholder: "Kick" },
-        { key: "youtube", label: "YouTube", kind: "text", def: "", max: 120, placeholder: "@canal o URL" },
-        { key: "youtubeTitle", label: "Título YouTube", kind: "text", def: "", max: 40, placeholder: "YouTube" },
-        { key: "twitch", label: "Twitch", kind: "text", def: "", max: 80, placeholder: "canal" },
-        { key: "twitchTitle", label: "Título Twitch", kind: "text", def: "", max: 40, placeholder: "Twitch" },
-        { key: "discord", label: "Discord", kind: "text", def: "", max: 80, placeholder: "discord.gg/…" },
-        { key: "discordTitle", label: "Título Discord", kind: "text", def: "", max: 40, placeholder: "Discord" },
-      ],
+      id: "scene",
+      label: "Escena completa",
+      description: "Chat, alertas, objetivo y ranking en una sola fuente de OBS.",
+      path: "/overlays/scene.html",
+      needsUsername: true,
+      fields: [],
     },
   ];
+  const SCENE_QUERIES = { chat: "chatQuery", alerts: "alertsQuery", goal: "goalQuery", leaderboard: "boardQuery" };
   // Test events now use the multichat simulator (POST /api/multichat/simulate, live pipeline):
   // no open TikTok session required, and every event runs unified rules, sounds/TTS,
   // points and the /ws/multichat broadcast that feeds the previews and OBS Browser Sources.
@@ -6176,30 +5962,6 @@
   }
 
   const OVERLAY_PARAMS_KEY = "multichat.overlayParams";
-  const OVERLAY_ORDER_KEY = "multichat.overlayOrder";
-
-  function loadOverlayOrder() {
-    try {
-      const saved = localStorage.getItem(OVERLAY_ORDER_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return OBS_OVERLAY_DEFS.map((def) => def.id);
-  }
-
-  function saveOverlayOrder(order) {
-    try {
-      localStorage.setItem(OVERLAY_ORDER_KEY, JSON.stringify(order));
-    } catch {
-      // storage is a convenience only
-    }
-  }
-
-  let overlayOrder = loadOverlayOrder();
 
   function coerceOverlayField(field, raw, fromStorage) {
     if (field.kind === "number") {
@@ -6218,8 +5980,8 @@
       return field.def;
     }
     if (field.kind === "select") {
-      const value = String(raw ?? "");
-      return field.options.some(([option]) => option === value) ? value : field.def;
+      const match = field.options.find(([option]) => String(option) === String(raw ?? ""));
+      return match ? match[0] : field.def;
     }
     return typeof raw === "string" ? raw.slice(0, field.max ?? 200) : field.def;
   }
@@ -6233,42 +5995,22 @@
     }
     const params = {};
     for (const def of OBS_OVERLAY_DEFS) {
-      const entry = def.id === "social" ? migrateSocialParams(saved[def.id] ?? {}) : (saved[def.id] ?? {});
+      const entry = saved[def.id] ?? {};
       params[def.id] = {};
       for (const field of def.fields) {
         const raw = entry[field.key];
         params[def.id][field.key] =
           raw === undefined || raw === null ? field.def : coerceOverlayField(field, raw, true);
       }
-      if (def.id === "social") params.social.position = socialPosition(entry.position);
     }
     return params;
-  }
-
-  // A short-lived save stored the social interval in minutes. The overlay uses seconds.
-  function migrateSocialParams(entry) {
-    const next = { ...entry };
-    if (next.intervalUnit === "min") {
-      const minutes = Number(next.interval);
-      if (Number.isFinite(minutes)) {
-        next.interval = Math.max(3, Math.min(600, Math.round(minutes * 60)));
-      }
-    }
-    delete next.intervalUnit;
-    return next;
   }
 
   let overlayParams = loadOverlayParams();
 
   function saveOverlayParams() {
     try {
-      localStorage.setItem(
-        OVERLAY_PARAMS_KEY,
-        JSON.stringify({
-          ...overlayParams,
-          social: { ...overlayParams.social },
-        }),
-      );
+      localStorage.setItem(OVERLAY_PARAMS_KEY, JSON.stringify(overlayParams));
     } catch {
       /* storage is a convenience only */
     }
@@ -6283,11 +6025,20 @@
     for (const field of def.fields) {
       const value = overlayParams[id][field.key];
       if (!field.always && value === field.def) continue;
+      // Saved live content reaches the overlay from the server, so the URL stays fixed.
+      if (state.overlayProfiles[id]?.content?.[field.key] !== undefined) continue;
       params.set(field.key, field.kind === "switch" ? (value ? "1" : "0") : String(value));
     }
-    if (id === "social") {
-      const position = socialPosition(overlayParams.social?.position);
-      if (position !== SOCIAL_POSITION_DEFAULT) params.set("position", position);
+    if (id === "scene") {
+      params.set("multichat", "1");
+      // Each part keeps the options that only live in its own URL.
+      for (const [part, key] of Object.entries(SCENE_QUERIES)) {
+        const own = new URLSearchParams(overlayQuery(part));
+        own.delete("username");
+        own.delete("token");
+        if (own.get("multichat") === "1") own.delete("multichat");
+        if (own.toString()) params.set(key, own.toString());
+      }
     }
     // OBS URL stays canonical: appearance is hydrated live, never encoded in the query.
     return params.toString();
@@ -6299,30 +6050,8 @@
     return query ? `${location.origin}${def.path}?${query}` : `${location.origin}${def.path}`;
   }
 
-  // The preview shows realistic demo data when there is no real poll or wheel yet.
-  // Copy/open links keep using overlayUrl(), so OBS never receives ?demo=1.
-  function socialOverlayHasNetworks() {
-    const settings = state.settings || {};
-    const params = overlayParams.social || {};
-    return Boolean(
-      String(params.instagram || "").trim() ||
-        String(params.discord || "").trim() ||
-        String(params.tiktok || "").trim() ||
-        String(params.twitch || "").trim() ||
-        String(params.kick || "").trim() ||
-        String(params.youtube || "").trim() ||
-        String(settings.tiktok?.username || "").trim() ||
-        String(settings.twitch?.channel || "").trim() ||
-        String(settings.kick?.channel || "").trim() ||
-        String(settings.youtube?.source || "").trim(),
-    );
-  }
-
   function overlayPreviewUrl(id) {
     const url = new URL(overlayUrl(id));
-    if (id === "poll" && pollLive === null) url.searchParams.set("demo", "1");
-    if (id === "wheel" && wheelRows.length === 0) url.searchParams.set("demo", "1");
-    if (id === "social" && !socialOverlayHasNetworks()) url.searchParams.set("demo", "1");
     return url.toString();
   }
 
@@ -6335,7 +6064,9 @@
         const url = new URL(value, location.origin);
         const ovKeys = [];
         url.searchParams.forEach((_v, key) => {
-          if (key.startsWith("ov_")) ovKeys.push(key);
+          const id = url.pathname.match(/\/overlays\/(\w+)\.html$/)?.[1];
+          const live = id && window.afkInspector?.fieldsOf(id).some((f) => f.key === key && !f.url);
+          if (key.startsWith("ov_") || live) ovKeys.push(key);
         });
         for (const key of ovKeys) url.searchParams.delete(key);
         return `${url.pathname}?${[...url.searchParams.entries()]
@@ -6350,8 +6081,6 @@
   }
 
   function refreshOverlayPreview() {
-    const demoSpin = $("obs-preview-demo-spin");
-    if (demoSpin) demoSpin.hidden = state.obsPreviewOverlay !== "wheel" || wheelRows.length > 0;
     if (state.view !== "obs") return;
     const frame = $("obs-preview-frame");
     const url = overlayPreviewUrl(state.obsPreviewOverlay);
@@ -6384,6 +6113,7 @@
     });
     if (options.focus) target.focus();
     target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    emitUi("obs-tab", { tab: name });
   }
 
   function renderSelectedOverlayPanel() {
@@ -6392,373 +6122,86 @@
     const title = $("obs-overlay-title");
     if (title) title.textContent = def.label;
     const note = $("obs-overlay-note");
-    if (note) {
-      note.textContent =
-        `${def.description} Estas opciones y la URL pertenecen solo a ${def.label}.` +
-        " La apariencia está en Colores, Cristal y Tamaño.";
-    }
+    if (note) note.textContent = def.description;
     const previewName = $("obs-preview-name");
     if (previewName) previewName.textContent = def.label;
     const appearanceTitle = $("ov-appearance-title");
     if (appearanceTitle) appearanceTitle.textContent = `Apariencia de ${def.label}`;
-    const appearanceScope = $("ov-appearance-scope");
-    if (appearanceScope) {
-      appearanceScope.textContent = `Estos controles solo cambian ${def.label}. La vista previa se actualiza en vivo, sin recargar. Los overlays usan una superficie neutra fija que no cambia con el tema Claro/Oscuro de la app.`;
-    }
     const urlNode = $("obs-overlay-url");
     if (urlNode) {
       const url = overlayUrl(def.id);
       urlNode.textContent = url;
       urlNode.title = url;
     }
-    const badge = $("obs-overlay-badge");
-    if (badge) badge.dataset.customizedBadge = def.id;
-    applyOverlayBadges();
   }
 
   function renderOverlayControls() {
-    const host = $("overlay-params");
-    if (!host) return;
-    host.replaceChildren();
-
-    const def = overlayDefinition(state.obsPreviewOverlay || "chat");
-    if (!def) return;
-    host.dataset.overlay = def.id;
-    const body = el("div", "overlay-param-body");
-    for (const field of def.fields) {
-      const value = overlayParams[def.id][field.key];
-      const inputId = `ovp-${def.id}-${field.key}`;
-      if (field.kind === "switch") {
-        const label = el("label", "check");
-        const input = document.createElement("input");
-        input.type = "checkbox";
-        input.id = inputId;
-        input.checked = value === true;
-        input.addEventListener("change", () => {
-          overlayParams[def.id][field.key] = input.checked;
-          saveOverlayParams();
-          scheduleOverlaySync();
-        });
-        label.append(input, el("span", "", field.label));
-        body.appendChild(label);
-        continue;
-      }
-      const label = el("label", "");
-      label.appendChild(document.createTextNode(field.label));
-      let input;
-      if (field.kind === "select") {
-        input = document.createElement("select");
-        for (const [optionValue, optionLabel] of field.options) {
-          const option = document.createElement("option");
-          option.value = optionValue;
-          option.textContent = optionLabel;
-          input.appendChild(option);
-        }
-        input.value = value;
-      } else {
-        input = document.createElement("input");
-        if (field.kind === "number") {
-          input.type = "number";
-          if (field.min !== undefined) input.min = String(field.min);
-          if (field.max !== undefined) input.max = String(field.max);
-          input.step = "1";
-        } else {
-          input.type = "text";
-          if (field.max) input.maxLength = field.max;
-        }
-        input.value = String(value);
-        if (field.placeholder) input.placeholder = field.placeholder;
-      }
-      input.id = inputId;
-      input.addEventListener("change", () => {
-        overlayParams[def.id][field.key] = coerceOverlayField(field, input.value, false);
-        saveOverlayParams();
-        scheduleOverlaySync();
-      });
-      label.appendChild(input);
-      body.appendChild(label);
-    }
-    host.appendChild(body);
+    if (!overlayDefinition(state.obsPreviewOverlay || "chat")) return;
+    ensureOverlayInspector()?.refresh();
     renderSelectedOverlayPanel();
   }
 
-  // ---------- Overlay Appearance (global parametric theme) ----------
-  function renderSocialPositionControls() {
-    const section = $("ov-social-position");
-    if (!section) return;
-    const socialSelected = (state.overlaySelectedAppearance || state.obsPreviewOverlay) === "social";
-    section.hidden = !socialSelected;
-    if (!socialSelected) return;
-    const current = socialPosition(overlayParams.social?.position);
-    section.querySelectorAll("[data-social-position]").forEach((button) => {
-      const active = button.dataset.socialPosition === current;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-checked", String(active));
+  // ---------- Overlay Appearance (per-overlay profiles, edited in inspector.js) ----------
+  function ensureOverlayInspector() {
+    if (overlayInspector || !window.afkInspector || !$("overlay-params")) return overlayInspector;
+    overlayInspector = window.afkInspector.create({
+      defaults: DEFAULT_OVERLAY_APPEARANCE,
+      keys: OVERLAY_APPEARANCE_KEYS,
+      contentHost: $("overlay-params"),
+      styleHost: $("ov-style"),
+      barHost: $("ov-preset-bar"),
+      selected: () => state.overlaySelectedAppearance,
+      open: (id) => setOverlayPreview(id),
+      profile: (id) => state.overlayProfiles[id],
+      coerce: (field, value) => coerceOverlayField(field, value, false),
+      urlValue: (id, key) => overlayParams[id]?.[key],
+      setUrlValue: (id, key, value) => {
+        overlayParams[id][key] = value;
+        saveOverlayParams();
+        scheduleOverlaySync();
+      },
+      saveStyle: (id, patch) => saveOverlayAppearance(patch, id),
+      saveContent: (id, content) => saveOverlayAppearance({ content }, id),
+      saveStyles: applyOverlayPreset,
+      presets: () => state.overlayPresets,
+      savePresets: saveOverlayPreset,
+      readPreset: hydrateOverlayPreset,
+      platformIcon: platformIconEl,
+      toast,
+      toastAction,
     });
-  }
-
-  function bindSocialPositionControls() {
-    const section = $("ov-social-position");
-    if (!section || section.dataset.bound === "1") return;
-    section.dataset.bound = "1";
-    section.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-social-position]");
-      if (!button || !section.contains(button)) return;
-      overlayParams.social.position = socialPosition(button.dataset.socialPosition);
-      saveOverlayParams();
-      renderSocialPositionControls();
-      scheduleOverlaySync();
-    });
+    return overlayInspector;
   }
 
   function renderOverlayAppearanceControls() {
-    const appearance = state.overlayAppearance;
-    bindSocialPositionControls();
-    renderSocialPositionControls();
+    ensureOverlayInspector()?.refresh();
+    if (appearanceListenersBound) return;
+    appearanceListenersBound = true;
 
-    // Range inputs with value displays + paired numeric (stepper) inputs. Listeners are bound
-    // once (the dashboard cards are static markup); each render only syncs values.
-    function initRange(config) {
-      const input = $(config.id);
-      const valueEl = $(config.valueId);
-      if (!input || !valueEl) return;
-      const key = config.key;
-      const unset = (key === "maxWidth" || key === "maxHeight") && appearance[key] == null;
-      const val = (appearance[key] ?? (unset ? config.max : config.min / config.divisor)) * config.divisor;
-      input.value = String(Math.round(val));
-      valueEl.textContent = unset ? "Sin límite" : formatAppearanceRangeValue(config, input.value);
-      updateAppearanceRangeProgress(input);
-
-      if (appearanceListenersBound) return;
-
-      const saveAndApply = debounce(async () => {
-        const appearancePatch = { [key]: Number(input.value) / config.divisor };
-        const ok = await saveOverlayAppearance(appearancePatch);
-        if (!ok) {
-          renderOverlayAppearanceControls();
-          return;
-        }
-        applyAppearancePatch(appearancePatch);
-        broadcastAppearanceUpdate(appearancePatch);
-        refreshAppearanceSliders();
-      }, 150);
-
-      input.addEventListener("input", () => {
-        valueEl.textContent = formatAppearanceRangeValue(config, input.value);
-        updateAppearanceRangeProgress(input);
-        saveAndApply();
-      });
-    }
-
-    for (const config of APPEARANCE_RANGE_CONFIG) initRange(config);
-
-    // Accent tone color picker + text input sync
-    const ovAccent = $("ov-accent");
-    const ovAccentText = $("ov-accent-text");
-    ovAccent.value = appearance.accentTone;
-    ovAccentText.value = appearance.accentTone;
-
-    const saveAccent = debounce(async () => {
-      const value = ovAccent.value;
-      ovAccentText.value = value;
-      const ok = await saveOverlayAppearance({ accentTone: value });
-      if (!ok) {
-        renderOverlayAppearanceControls();
-        return;
-      }
-      applyAppearancePatch({ accentTone: value });
-      broadcastAppearanceUpdate({ accentTone: value });
-    }, 150);
-
-    if (!appearanceListenersBound) {
-      appearanceListenersBound = true;
-
-      document.querySelectorAll("#ov-overlay-select [data-overlay-key]").forEach((button) => {
-        button.addEventListener("click", () => setOverlayPreview(button.dataset.overlayKey));
-      });
-
-      for (const config of APPEARANCE_COLOR_CONFIG) {
-        const picker = $(config.pickerId);
-        const text = $(config.textId);
-        if (!picker || !text) continue;
-        const saveColor = debounce(async () => {
-          const value = picker.value;
-          text.value = value;
-          const patch = { [config.key]: value };
-          const ok = await saveOverlayAppearance(patch);
-          if (!ok) {
-            renderOverlayAppearanceControls();
-            return;
-          }
-          applyAppearancePatch(patch);
-          broadcastAppearanceUpdate(patch);
-        }, 150);
-        picker.addEventListener("input", saveColor);
-        text.addEventListener("input", () => {
-          if (/^#[0-9a-fA-F]{6}$/.test(text.value)) {
-            picker.value = text.value;
-            saveColor();
-          }
-        });
-        $(config.resetId)?.addEventListener("click", () => resetOverlayAppearanceProperty(config.key));
-      }
-
-      // Lighter glass keeps the current look as the default. The switch only drops backdrop-filter.
-      const ovGlassLight = $("ov-glass-light");
-      ovGlassLight?.addEventListener("click", async () => {
-        const next = ovGlassLight.getAttribute("aria-checked") !== "true";
-        ovGlassLight.setAttribute("aria-checked", String(next));
-        const ok = await saveOverlayAppearance({ glassLight: next });
-        if (!ok) {
-          ovGlassLight.setAttribute("aria-checked", String(!next));
-          renderOverlayAppearanceControls();
-          return;
-        }
-        applyAppearancePatch({ glassLight: next });
-        broadcastAppearanceUpdate({ glassLight: next });
-      });
-      $("ov-reset-glass-light")?.addEventListener("click", () => resetOverlayAppearanceProperty("glassLight"));
-
-      // Transparent background switch
-      const ovTransparent = $("ov-transparent");
-      ovTransparent.addEventListener("click", async () => {
-        const next = ovTransparent.getAttribute("aria-checked") !== "true";
-        ovTransparent.setAttribute("aria-checked", String(next));
-        const ok = await saveOverlayAppearance({ transparentBackground: next });
-        if (!ok) {
-          ovTransparent.setAttribute("aria-checked", String(!next));
-          renderOverlayAppearanceControls();
-          return;
-        }
-        applyAppearancePatch({ transparentBackground: next });
-        broadcastAppearanceUpdate({ transparentBackground: next });
-      });
-
-      ovAccent.addEventListener("input", saveAccent);
-      ovAccentText.addEventListener("input", () => {
-        if (/^#[0-9a-fA-F]{6}$/.test(ovAccentText.value)) {
-          ovAccent.value = ovAccentText.value;
-          saveAccent();
-        }
-      });
-
-      // Copy the fixed per-overlay URL (per-overlay params only) for the overlay shown in the
-      // single main preview ("Vista previa del overlay").
-      $("obs-copy-url")?.addEventListener("click", copySelectedOverlayUrl);
-      $("obs-overlay-copy")?.addEventListener("click", copySelectedOverlayUrl);
-      $("obs-open-url")?.addEventListener("click", openSelectedOverlayUrl);
-      $("obs-overlay-open")?.addEventListener("click", openSelectedOverlayUrl);
-      document.querySelectorAll("#obs-panel-tabs [data-obs-panel-tab]").forEach((button) => {
-        button.addEventListener("click", () => selectObsPanelTab(button.dataset.obsPanelTab));
-        button.addEventListener("keydown", (event) => {
-          const tabs = [...document.querySelectorAll("#obs-panel-tabs [data-obs-panel-tab]")];
-          const index = tabs.indexOf(button);
-          let next = -1;
-          if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
-          else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
-          else if (event.key === "Home") next = 0;
-          else if (event.key === "End") next = tabs.length - 1;
-          if (next < 0) return;
-          event.preventDefault();
-          const nextTab = tabs[next];
-          if (nextTab) selectObsPanelTab(nextTab.dataset.obsPanelTab, { focus: true });
-        });
-      });
-
-      // Per-property reset buttons on each dashboard card + the global "Restablecer todo".
-      for (const config of APPEARANCE_RANGE_CONFIG) {
-        if (config.resetId)
-          $(config.resetId)?.addEventListener("click", () => resetOverlayAppearanceProperty(config.key));
-      }
-      $("ov-reset-transparent")?.addEventListener("click", () =>
-        resetOverlayAppearanceProperty("transparentBackground"),
-      );
-      $("ov-reset-accent")?.addEventListener("click", () => resetOverlayAppearanceProperty("accentTone"));
-      $("ov-reset-all")?.addEventListener("click", resetOverlayAppearanceAll);
-
-      // Listen for appearance updates from other tabs/windows (BroadcastChannel)
-      if (window.BroadcastChannel) {
-        state.appearanceChannel = new BroadcastChannel("afklivedesk:appearance");
-        state.appearanceChannel.addEventListener("message", (event) => {
-          if (event.data?.source === "afklivedesk:appearance") {
-            applyAppearancePatch(event.data.appearance);
-          }
-        });
-      }
-    }
-
-    // Reflect current state in controls whose value lives outside the sliders
-    $("ov-transparent").setAttribute("aria-checked", String(appearance.transparentBackground));
-    $("ov-glass-light")?.setAttribute("aria-checked", String(appearance.glassLight === true));
-    for (const config of APPEARANCE_COLOR_CONFIG) {
-      const picker = $(config.pickerId);
-      const text = $(config.textId);
-      if (picker) picker.value = appearance[config.key] || picker.value;
-      if (text) text.value = appearance[config.key] || text.value;
-    }
+    $("obs-copy-url")?.addEventListener("click", copySelectedOverlayUrl);
+    $("obs-overlay-copy")?.addEventListener("click", copySelectedOverlayUrl);
+    $("obs-open-url")?.addEventListener("click", openSelectedOverlayUrl);
+    $("obs-overlay-open")?.addEventListener("click", openSelectedOverlayUrl);
+    document.querySelectorAll("#obs-panel-tabs [data-obs-panel-tab]").forEach((button) => {
+      button.addEventListener("click", () => selectObsPanelTab(button.dataset.obsPanelTab));
+    });
   }
 
   function applyAppearancePatch(patch) {
-    const appearance = state.overlayAppearance;
-    const cleanPatch = sanitizeOverlayAppearancePatch(patch);
-    Object.assign(appearance, cleanPatch);
+    Object.assign(state.overlayAppearance, sanitizeOverlayAppearancePatch(patch));
+    overlayInspector?.refresh();
+    scheduleOverlaySync();
+  }
 
-    // Update UI controls
-    for (const config of APPEARANCE_RANGE_CONFIG) {
-      const key = config.key;
-      if (cleanPatch[key] !== undefined) {
-        const input = $(config.id);
-        const valueEl = $(config.valueId);
-        if (input && valueEl) {
-          const unset = cleanPatch[key] == null && (key === "maxWidth" || key === "maxHeight");
-          input.value = String(Math.round((unset ? config.max : cleanPatch[key]) * config.divisor));
-          valueEl.textContent = unset ? "Sin límite" : formatAppearanceRangeValue(config, input.value);
-          updateAppearanceRangeProgress(input);
-        }
-      }
-    }
-
-    if (cleanPatch.transparentBackground !== undefined) {
-      const ovTransparent = $("ov-transparent");
-      ovTransparent.setAttribute("aria-checked", String(cleanPatch.transparentBackground));
-    }
-
-    if (cleanPatch.glassLight !== undefined) {
-      $("ov-glass-light")?.setAttribute("aria-checked", String(cleanPatch.glassLight === true));
-    }
-
-    if (cleanPatch.accentTone) {
-      const ovAccent = $("ov-accent");
-      const ovAccentText = $("ov-accent-text");
-      ovAccent.value = cleanPatch.accentTone;
-      ovAccentText.value = cleanPatch.accentTone;
-    }
-
-    for (const config of APPEARANCE_COLOR_CONFIG) {
-      if (cleanPatch[config.key] === undefined) continue;
-      const picker = $(config.pickerId);
-      const text = $(config.textId);
-      if (picker) picker.value = cleanPatch[config.key];
-      if (text) text.value = cleanPatch[config.key];
-    }
-
-    // Refresh the copyable overlay URLs. The main OBS preview receives the patch live via
-    // postMessage and the OBS browser sources via settings.update on /ws/multichat, so the
-    // iframe is never reloaded here and in-flight test events survive an appearance change.
-    const frame = $("obs-preview-frame");
+  function postAppearanceToPreview(id) {
     try {
-      frame?.contentWindow?.postMessage(
-        {
-          source: "afklivedesk:appearance",
-          overlay: state.overlaySelectedAppearance,
-          appearance: { ...cleanPatch },
-        },
+      $("obs-preview-frame")?.contentWindow?.postMessage(
+        { source: "afklivedesk:appearance", overlay: id, appearance: { ...state.overlayProfiles[id] } },
         location.origin,
       );
     } catch {
       // Cross-origin, ignore
     }
-    scheduleOverlaySync();
   }
 
   async function responseErrorMessage(response, fallback) {
@@ -6784,19 +6227,16 @@
     toast(`Error al guardar en servidor: ${message}`, "error", "overlay-appearance-save");
   }
 
-  async function saveOverlayAppearance(patch) {
+  async function saveOverlayAppearance(patch, selected = state.overlaySelectedAppearance) {
     const cleanPatch = sanitizeOverlayAppearancePatch(patch);
-    if (!Object.keys(cleanPatch).length) return true;
-    const selected = state.overlaySelectedAppearance;
-    const nextProfile = { ...state.overlayProfiles[selected], ...cleanPatch };
+    // Each edit belongs to one overlay, so it never goes into the shared legacy appearance.
+    const profilePatch = patch.content ? { ...cleanPatch, content: patch.content } : cleanPatch;
+    if (!Object.keys(profilePatch).length) return true;
     try {
       const res = await fetch(withToken("/api/multichat/settings/obs"), {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          appearance: cleanPatch,
-          overlayProfiles: { [selected]: nextProfile },
-        }),
+        body: JSON.stringify({ overlayProfiles: { [selected]: profilePatch } }),
       });
       if (!res.ok) throw new Error(await responseErrorMessage(res, "Error al guardar la apariencia"));
       const settings = await res.json();
@@ -6805,8 +6245,11 @@
       }
       state.settings = settings;
       state.overlayProfiles = hydrateOverlayProfiles(settings.obs.appearance, settings.obs.overlayProfiles);
-      state.overlayAppearance = { ...state.overlayProfiles[selected] };
+      state.overlayAppearance = { ...state.overlayProfiles[state.overlaySelectedAppearance] };
       lastAppearanceSaveError = "";
+      postAppearanceToPreview(selected);
+      broadcastAppearanceUpdate({ overlayProfiles: { [selected]: state.overlayProfiles[selected] } });
+      scheduleOverlaySync();
       return true;
     } catch (error) {
       reportAppearanceSaveError(error);
@@ -6828,31 +6271,19 @@
     state.settings = settings;
   }
 
+  const pendingBroadcast = {};
   function broadcastAppearanceUpdate(patch) {
-    // Debounce: avoid spamming postMessage/BroadcastChannel when user drags sliders rapidly
+    Object.assign(pendingBroadcast, patch.overlayProfiles);
     if (state.appearanceBroadcastDebounce) clearTimeout(state.appearanceBroadcastDebounce);
     state.appearanceBroadcastDebounce = setTimeout(() => {
-      const message = {
-        source: "afklivedesk:appearance",
-        ...(!patch.overlayProfiles ? { overlay: state.overlaySelectedAppearance } : {}),
-        appearance: patch.overlayProfiles ? patch.overlayProfiles[state.overlaySelectedAppearance] : patch,
-        ...(patch.overlayProfiles ? { overlayProfiles: patch.overlayProfiles } : {}),
-      };
-      // Send to all iframes in the page (previews embedded in dashboard)
-      document.querySelectorAll("iframe").forEach((iframe) => {
-        try {
-          iframe.contentWindow?.postMessage(message, location.origin);
-        } catch {
-          // Cross-origin, ignore
-        }
-      });
-      // Also send to window.open() previews via BroadcastChannel
-      if (window.BroadcastChannel) {
-        const channel = new BroadcastChannel("afklivedesk:appearance");
-        channel.postMessage(message);
-        channel.close();
-      }
-    }, 50); // 50ms debounce
+      const overlayProfiles = { ...pendingBroadcast };
+      for (const key of Object.keys(pendingBroadcast)) delete pendingBroadcast[key];
+      if (!window.BroadcastChannel) return;
+      // The profile map travels inside `appearance`, which is what overlays read.
+      const channel = new BroadcastChannel("afklivedesk:appearance");
+      channel.postMessage({ source: "afklivedesk:appearance", appearance: { overlayProfiles } });
+      channel.close();
+    }, 50);
   }
 
   // ---- Overlay Appearance Presets ----
@@ -6861,38 +6292,37 @@
 
   function hydrateOverlayPreset(preset) {
     if (!preset || typeof preset !== "object") return null;
-    if (preset.overlays && typeof preset.overlays === "object") {
-      const profiles = {};
-      for (const key of OVERLAY_APPEARANCE_KEYS) {
-        profiles[key] = { ...DEFAULT_OVERLAY_APPEARANCE, ...sanitizeOverlayAppearancePatch(preset.overlays[key]) };
-      }
-      return { overlays: profiles };
+    const source =
+      preset.overlays && typeof preset.overlays === "object"
+        ? preset.overlays
+        : Object.fromEntries(OVERLAY_LEGACY_KEYS.map((key) => [key, preset]));
+    const overlays = {};
+    for (const key of OVERLAY_APPEARANCE_KEYS) {
+      const clean = sanitizeOverlayAppearancePatch(source[key]);
+      if (Object.keys(clean).length) overlays[key] = { ...DEFAULT_OVERLAY_APPEARANCE, ...clean };
     }
-    const legacy = { ...DEFAULT_OVERLAY_APPEARANCE, ...sanitizeOverlayAppearancePatch(preset) };
-    return {
-      overlays: Object.fromEntries(OVERLAY_APPEARANCE_KEYS.map((key) => [key, { ...legacy }])),
-    };
+    return Object.keys(overlays).length ? { overlays } : null;
+  }
+
+  function hydrateOverlayPresets(map) {
+    return Object.fromEntries(
+      Object.entries(map || {})
+        .map(([name, preset]) => [name, hydrateOverlayPreset(preset)])
+        .filter(([, preset]) => preset),
+    );
   }
 
   function loadOverlayPresets() {
+    const saved = state.settings?.obs?.appearancePresets;
+    if (saved) {
+      state.overlayPresets = hydrateOverlayPresets(saved);
+      return;
+    }
     try {
-      const stored = localStorage.getItem(PRESETS_STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.version === PRESETS_VERSION && parsed.presets) {
-          state.overlayPresets = Object.fromEntries(
-            Object.entries(parsed.presets)
-              .map(([name, preset]) => [name, hydrateOverlayPreset(preset)])
-              .filter(([, preset]) => preset),
-          );
-        }
-      }
+      const parsed = JSON.parse(localStorage.getItem(PRESETS_STORAGE_KEY) || "null");
+      if (parsed?.version === PRESETS_VERSION) state.overlayPresets = hydrateOverlayPresets(parsed.presets);
     } catch {
       state.overlayPresets = {};
-    }
-    // Also load from server if available
-    if (state.settings?.obs?.appearancePresets) {
-      state.overlayPresets = { ...state.overlayPresets, ...state.settings.obs.appearancePresets };
     }
   }
 
@@ -6911,287 +6341,55 @@
     }
   }
 
-  async function saveOverlayPresetsToServer() {
+  async function saveOverlayPresetsToServer(presets) {
     const res = await fetch(withToken("/api/multichat/settings/obs"), {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ appearancePresets: state.overlayPresets }),
+      body: JSON.stringify({ appearancePresets: presets, replaceAppearancePresets: true }),
     });
     if (!res.ok) throw new Error(await responseErrorMessage(res, "Error al guardar los presets"));
+    state.settings = await res.json();
   }
 
   function renderOverlayPresetsDropdown() {
-    const select = $("ov-preset-select");
-    const applyBtn = $("ov-preset-apply");
-    const deleteBtn = $("ov-preset-delete");
-    if (!select) return;
-
-    const currentValue = select.value;
-    select.innerHTML = '<option value="" selected disabled>— Seleccionar preset —</option>';
-
-    const presetNames = Object.keys(state.overlayPresets).sort();
-    for (const name of presetNames) {
-      const option = document.createElement("option");
-      option.value = name;
-      option.textContent = name;
-      select.appendChild(option);
-    }
-
-    select.value = presetNames.includes(currentValue) ? currentValue : "";
-    const hasSelection = Boolean(select.value);
-    if (applyBtn) applyBtn.disabled = !hasSelection;
-    if (deleteBtn) deleteBtn.hidden = !hasSelection;
+    overlayInspector?.refresh();
   }
 
-  async function applyOverlayPreset(name) {
-    const preset = state.overlayPresets[name];
-    if (!preset) {
-      toast(`Preset "${name}" no encontrado.`, "error");
-      return;
-    }
-    if (state.presetApplyInFlight) return; // avoid duplicated requests/notifications on double click
-    const hydrated = hydrateOverlayPreset(preset);
-    if (!hydrated) {
-      toast(`Preset "${name}" inválido o vacío.`, "error");
-      return;
-    }
+  async function applyOverlayPreset(profiles) {
+    if (state.presetApplyInFlight) return false; // avoid duplicated requests/notifications on double click
     state.presetApplyInFlight = true;
     try {
-      await saveOverlayProfiles(hydrated.overlays);
-      state.overlayProfiles = hydrated.overlays;
+      await saveOverlayProfiles(profiles);
+      const obs = state.settings.obs;
+      state.overlayProfiles = hydrateOverlayProfiles(obs.appearance, obs.overlayProfiles);
       state.overlayAppearance = { ...state.overlayProfiles[state.overlaySelectedAppearance] };
-      applyAppearancePatch(state.overlayAppearance);
-      broadcastAppearanceUpdate({ overlayProfiles: hydrated.overlays });
-      toast(`Preset "${name}" aplicado.`, "ok");
+      postAppearanceToPreview(state.overlaySelectedAppearance);
+      broadcastAppearanceUpdate({ overlayProfiles: profiles });
+      return true;
     } catch (error) {
       reportAppearanceSaveError(error);
+      return false;
     } finally {
       state.presetApplyInFlight = false;
-      renderOverlayAppearanceControls();
     }
   }
 
-  async function saveOverlayPreset() {
-    const name = await window.afkPrompt({
-      title: "Guardar preset de apariencia",
-      message: "Escribe un nombre para el nuevo preset de apariencia de overlays.",
-      inputLabel: "Nombre del preset",
-      input: "Mi preset",
-      placeholder: "Mi preset",
-      confirmLabel: "Guardar preset",
-      requiredMessage: "Escribe un nombre para el preset.",
-    });
-    if (!name) return;
-    const trimmedName = name.trim();
-    if (!trimmedName) return;
-
-    if (state.overlayPresets[trimmedName]) {
-      const overwrite = await window.afkConfirm({
-        title: "Sobrescribir preset",
-        message: `El preset «${trimmedName}» ya existe. ¿Sobrescribir su configuración guardada?`,
-        confirmLabel: "Sobrescribir",
-        danger: true,
-      });
-      if (!overwrite) return;
+  async function saveOverlayPreset(presets) {
+    try {
+      await saveOverlayPresetsToServer(presets);
+    } catch (error) {
+      toast(`No se pudieron guardar los presets: ${errorMessage(error)}`, "error", "overlay-presets-save");
+      return false;
     }
-
-    state.overlayPresets[trimmedName] = {
-      overlays: Object.fromEntries(
-        OVERLAY_APPEARANCE_KEYS.map((key) => [key, { ...state.overlayProfiles[key] }]),
-      ),
-    };
+    state.overlayPresets = hydrateOverlayPresets(state.settings.obs.appearancePresets);
     saveOverlayPresetsToStorage();
-    void saveOverlayPresetsToServer().catch((error) =>
-      toast(`No se pudieron guardar los presets: ${errorMessage(error)}`, "error", "overlay-presets-save"),
-    );
     renderOverlayPresetsDropdown();
-    toast(`Preset "${trimmedName}" guardado.`, "ok");
-  }
-
-  async function deleteOverlayPreset() {
-    const select = $("ov-preset-select");
-    const name = select?.value;
-    if (!name) return;
-    const confirmed = await window.afkConfirm({
-      title: "Eliminar preset",
-      message: `¿Eliminar el preset «${name}»? Esta acción no se puede deshacer.`,
-      confirmLabel: "Eliminar preset",
-      danger: true,
-    });
-    if (!confirmed) return;
-
-    delete state.overlayPresets[name];
-    saveOverlayPresetsToStorage();
-    void saveOverlayPresetsToServer().catch((error) =>
-      toast(`No se pudieron guardar los presets: ${errorMessage(error)}`, "error", "overlay-presets-save"),
-    );
-    renderOverlayPresetsDropdown();
-    toast(`Preset "${name}" eliminado.`, "ok");
-  }
-
-  function exportOverlayPresets() {
-    const data = {
-      version: PRESETS_VERSION,
-      exportedAt: new Date().toISOString(),
-      presets: state.overlayPresets,
-    };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `afklivedesk-appearance-presets-${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast("Presets exportados.", "ok");
-  }
-
-  function importOverlayPresets(file) {
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const data = JSON.parse(event.target.result);
-        if (!data.presets || typeof data.presets !== "object") {
-          throw new Error("Formato inválido: falta 'presets'");
-        }
-        let imported = 0;
-        let skipped = 0;
-        for (const [name, preset] of Object.entries(data.presets)) {
-          const clean = hydrateOverlayPreset(preset);
-          if (clean) {
-            if (state.overlayPresets[name]) {
-              const overwrite = await window.afkConfirm({
-                title: "Sobrescribir preset",
-                message: `El preset «${name}» ya existe. ¿Sobrescribir su configuración guardada con la del archivo?`,
-                confirmLabel: "Sobrescribir",
-                danger: true,
-              });
-              if (!overwrite) {
-                skipped++;
-                continue;
-              }
-            }
-            state.overlayPresets[name] = clean;
-            imported++;
-          }
-        }
-        saveOverlayPresetsToStorage();
-        await saveOverlayPresetsToServer();
-        renderOverlayPresetsDropdown();
-        toast(`Importados: ${imported}${skipped ? ` · Omitidos: ${skipped}` : ""}`, "ok");
-      } catch (error) {
-        toast(`Error al importar: ${error.message}`, "error");
-      }
-    };
-    reader.readAsText(file);
-  }
-
-  // ---- Standalone Appearance Export/Import (without presets) ----
-  function exportOverlayAppearance() {
-    const data = {
-      version: 1,
-      type: "appearance",
-      exportedAt: new Date().toISOString(),
-      appearance: state.overlayAppearance,
-      overlayProfiles: state.overlayProfiles,
-    };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `afklivedesk-appearance-${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast("Apariencia exportada.", "ok");
-  }
-
-  function importOverlayAppearance(file) {
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const data = JSON.parse(event.target.result);
-        if (data.type !== "appearance" || !data.appearance || typeof data.appearance !== "object") {
-          throw new Error("Formato inválido: debe ser un archivo de apariencia exportado por afklivedesk");
-        }
-        const appearance = data.appearance;
-        const clean = sanitizeOverlayAppearancePatch(appearance);
-        if (data.overlayProfiles && typeof data.overlayProfiles === "object") {
-          const profiles = hydrateOverlayProfiles(clean, data.overlayProfiles);
-          await saveOverlayProfiles(profiles);
-          state.overlayProfiles = profiles;
-          state.overlayAppearance = { ...profiles[state.overlaySelectedAppearance] };
-          applyAppearancePatch(state.overlayAppearance);
-          broadcastAppearanceUpdate({ overlayProfiles: profiles });
-          toast("Apariencia importada y aplicada.", "ok");
-          return;
-        }
-        // Validate supported fields (legacy base-theme-only exports have nothing to apply)
-        if (!Object.keys(clean).length) {
-          throw new Error("Apariencia incompleta: no contiene parámetros válidos");
-        }
-        const ok = await saveOverlayAppearance(clean);
-        if (!ok) {
-          return;
-        }
-        applyAppearancePatch(clean);
-        broadcastAppearanceUpdate(clean);
-        toast("Apariencia importada y aplicada.", "ok");
-      } catch (error) {
-        toast(`Error al importar apariencia: ${error.message}`, "error");
-      }
-    };
-    reader.readAsText(file);
+    return true;
   }
 
   function initOverlayPresetsUI() {
     loadOverlayPresets();
     renderOverlayPresetsDropdown();
-
-    const select = $("ov-preset-select");
-    const applyBtn = $("ov-preset-apply");
-    const saveBtn = $("ov-preset-save");
-    const deleteBtn = $("ov-preset-delete");
-    const exportBtn = $("ov-preset-export");
-    const importBtn = $("ov-preset-import");
-    const importFile = $("ov-preset-import-file");
-
-    // Standalone appearance export/import
-    const appearanceExportBtn = $("ov-appearance-export");
-    const appearanceImportBtn = $("ov-appearance-import");
-    const appearanceImportFile = $("ov-appearance-import-file");
-
-    select?.addEventListener("change", () => {
-      const hasValue = Boolean(select.value);
-      if (applyBtn) applyBtn.disabled = !hasValue;
-      if (deleteBtn) deleteBtn.hidden = !hasValue;
-    });
-
-    applyBtn?.addEventListener("click", () => applyOverlayPreset(select.value));
-    saveBtn?.addEventListener("click", saveOverlayPreset);
-    deleteBtn?.addEventListener("click", deleteOverlayPreset);
-    exportBtn?.addEventListener("click", exportOverlayPresets);
-    importBtn?.addEventListener("click", () => importFile?.click());
-    importFile?.addEventListener("change", (event) => {
-      const file = event.target.files?.[0];
-      if (file) importOverlayPresets(file);
-      importFile.value = "";
-    });
-
-    appearanceExportBtn?.addEventListener("click", exportOverlayAppearance);
-    appearanceImportBtn?.addEventListener("click", () => appearanceImportFile?.click());
-    appearanceImportFile?.addEventListener("change", (event) => {
-      const file = event.target.files?.[0];
-      if (file) importOverlayAppearance(file);
-      appearanceImportFile.value = "";
-    });
-  }
-
-  function openOverlayPreviewWithAppearance(overlayName) {
-    const params = new URLSearchParams();
-    params.set("username", state.settings?.tiktok?.username || state.status?.tiktok?.channel || "demo");
-    if (TOKEN) params.set("token", TOKEN);
-    // Keep the opened OBS URL canonical; appearance syncs live over WebSocket postMessage.
-    const url = `/overlays/${overlayName}.html?${params.toString()}`;
-    window.open(url, "_blank", "noopener,noreferrer,width=1280,height=720");
   }
 
   function copySelectedOverlayUrl() {
@@ -7265,7 +6463,10 @@
     // test event never races the navigation.
     frame.dataset.loaded = "";
     frame.dataset.readyUrl = "";
+    // Timer and HUD declare a dark scheme; a mismatch would paint an opaque backdrop.
+    frame.style.colorScheme = /\/overlays\/(timer|hud)\.html/.test(url) ? "dark" : "";
     frame.setAttribute("src", url);
+    applyPreviewScale();
   }
 
   function unloadOverlayPreview() {
@@ -7296,6 +6497,44 @@
 
   let previewScaleObserver;
   let previewScaleWatched = false;
+  let applyPreviewScale = () => {};
+
+  // Caja que encierra el contenido visible del overlay, en coordenadas del lienzo.
+  function previewContentBox(frame, width, height) {
+    let doc;
+    try {
+      doc = frame.contentDocument;
+    } catch {
+      return null;
+    }
+    if (!doc?.body) return null;
+    let box = null;
+    const visit = (node, depth) => {
+      for (const child of node.children) {
+        if (["SCRIPT", "STYLE", "LINK", "TEMPLATE"].includes(child.tagName)) continue;
+        if (child.matches(".tl-fx-layer, .tl-particle")) continue;
+        const rect = child.getBoundingClientRect();
+        const style = doc.defaultView.getComputedStyle(child);
+        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) continue;
+        const large = rect.width * rect.height > width * height * 0.6;
+        if ((large || rect.width === 0 || rect.height === 0) && depth < 6) {
+          visit(child, depth + 1);
+          continue;
+        }
+        if (rect.width < 4 || rect.height < 4 || large) continue;
+        box = box
+          ? {
+              left: Math.min(box.left, rect.left),
+              top: Math.min(box.top, rect.top),
+              right: Math.max(box.right, rect.right),
+              bottom: Math.max(box.bottom, rect.bottom),
+            }
+          : { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+      }
+    };
+    visit(doc.body, 0);
+    return box;
+  }
 
   function ensurePreviewScale() {
     if (previewScaleWatched) return;
@@ -7305,12 +6544,37 @@
     previewScaleWatched = true;
     const apply = (width, height) => {
       if (width <= 0 || height <= 0) return;
-      const scale = Math.min(width / OBS_CANVAS_WIDTH, height / 1080);
+      const mode = box.dataset.format || "landscape";
+      const hud = state.obsPreviewOverlay === "hud";
+      const hudSize = (input, fallback, min) => Math.min(1600, Math.max(min, Number($(input)?.value) || fallback));
+      const canvasWidth = hud ? hudSize("hud-width", 420, 280) : mode === "portrait" ? 1080 : OBS_CANVAS_WIDTH;
+      const canvasHeight = hud ? hudSize("hud-height", 600, 320) : mode === "portrait" ? 1920 : 1080;
+      frame.style.width = `${canvasWidth}px`;
+      frame.style.height = `${canvasHeight}px`;
+      let scale = Math.min(width / canvasWidth, height / canvasHeight, hud ? 1.25 : Infinity);
+      let left = Math.max(0, (width - canvasWidth * scale) / 2);
+      let top = Math.max(0, (height - canvasHeight * scale) / 2);
+      if (mode === "zoom" && !hud && state.obsPreviewOverlay !== "scene") {
+        const content = previewContentBox(frame, canvasWidth, canvasHeight);
+        box.dataset.zoomEmpty = content ? "false" : "true";
+        if (content) {
+          const w = content.right - content.left + 80;
+          const h = content.bottom - content.top + 80;
+          scale = Math.max(scale, Math.min(1.5, width / w, height / h));
+          // Un overlay tan ancho como el lienzo se acerca sobre su lado izquierdo.
+          const wide = scale < 0.6 && w > canvasWidth * 0.7 && h < canvasHeight * 0.5;
+          if (wide) scale = Math.min(1, height / h);
+          const place = (view, size, center) => Math.min(0, Math.max(view - size, view / 2 - center));
+          left = wide ? 0 : place(width, canvasWidth * scale, ((content.left + content.right) / 2) * scale);
+          top = place(height, canvasHeight * scale, ((content.top + content.bottom) / 2) * scale);
+        }
+      } else delete box.dataset.zoomEmpty;
       frame.style.setProperty("--scale", String(scale));
-      frame.style.left = `${Math.max(0, (width - OBS_CANVAS_WIDTH * scale) / 2)}px`;
-      frame.style.top = `${Math.max(0, (height - 1080 * scale) / 2)}px`;
+      frame.style.left = `${left}px`;
+      frame.style.top = `${top}px`;
     };
-    apply(box.clientWidth, box.clientHeight);
+    applyPreviewScale = () => apply(box.clientWidth, box.clientHeight);
+    applyPreviewScale();
     if (typeof ResizeObserver === "undefined") return;
     previewScaleObserver = new ResizeObserver((entries) => {
       for (const entry of entries) apply(entry.contentRect.width, entry.contentRect.height);
@@ -7318,10 +6582,20 @@
     previewScaleObserver.observe(box);
   }
 
+  document.addEventListener("afklivedesk:preview-format", (event) => {
+    const box = $("obs-preview");
+    if (!box) return;
+    box.dataset.format = event.detail?.format || "landscape";
+    applyPreviewScale();
+    requestAnimationFrame(() => applyPreviewScale());
+  });
+  // El contenido del overlay aparece y desaparece: el zoom lo sigue mientras está activo.
+  setInterval(() => {
+    if (state.view === "obs" && $("obs-preview")?.dataset.format === "zoom") applyPreviewScale();
+  }, 1000);
+
   function mountOverlayPreview() {
     ensurePreviewScale();
-    const demoSpin = $("obs-preview-demo-spin");
-    if (demoSpin) demoSpin.hidden = state.obsPreviewOverlay !== "wheel" || wheelRows.length > 0;
     const url = overlayPreviewUrl(state.obsPreviewOverlay);
     setOverlayPreviewSrc(url);
     schedulePreviewNudge(state.obsPreviewOverlay, url);
@@ -7336,11 +6610,6 @@
         state.overlayProfiles[id] = { ...state.overlayAppearance };
       }
       state.overlayAppearance = { ...state.overlayProfiles[id] };
-      document.querySelectorAll("#ov-overlay-select [data-overlay-key]").forEach((button) => {
-        const active = button.dataset.overlayKey === id;
-        button.classList.toggle("is-active", active);
-        button.setAttribute("aria-selected", String(active));
-      });
       renderOverlayAppearanceControls();
     }
     // The queue indicator only tracks the alerts overlay; reset it when leaving that tab.
@@ -7349,8 +6618,6 @@
       button.classList.toggle("is-active", button.dataset.overlay === id);
     });
     renderOverlayControls();
-    const demoSpin = $("obs-preview-demo-spin");
-    if (demoSpin) demoSpin.hidden = id !== "wheel" || wheelRows.length > 0;
     if (state.view === "obs") {
       const url = overlayPreviewUrl(id);
       setOverlayPreviewSrc(url);
@@ -7365,7 +6632,8 @@
    */
   function previewNudgePayload(id) {
     const base = { platform: "tiktok", username: "vista_previa", displayName: "Vista previa", live: true };
-    if (id === "chat") return { ...base, type: "chat", message: "Evento de prueba en la vista previa" };
+    if (id === "timer") return { ...base, type: "follow" };
+    if (id === "chat" || id === "hud" || id === "scene") return { ...base, type: "chat", message: "Evento de prueba en la vista previa" };
     if (id === "alerts") return { ...base, type: "gift", giftName: "Rose", giftCoins: 1, giftCount: 1 };
     return null;
   }
@@ -7382,23 +6650,6 @@
     });
   }
 
-  function requestWheelPreviewSpin() {
-    const frame = $("obs-preview-frame");
-    if (state.obsPreviewOverlay !== "wheel" || !frame?.dataset.loaded || !frame.contentWindow) {
-      setOverlayTestStatus("La vista previa de la ruleta aún se está cargando.");
-      return;
-    }
-    try {
-      frame.contentWindow.postMessage(
-        { source: "afklivedesk:overlay-demo", overlay: "wheel", action: "spin" },
-        location.origin,
-      );
-      setOverlayTestStatus("Girando la ruleta de prueba…");
-    } catch {
-      setOverlayTestStatus("No se pudo girar la ruleta de prueba.");
-    }
-  }
-
   function renderOverlayUrls() {
     const list = $("overlay-urls");
     if (!list) return;
@@ -7408,9 +6659,6 @@
       const card = el("article", `overlay-url-card${def.id === state.obsPreviewOverlay ? " is-active" : ""}`);
       const head = el("div", "overlay-url-head");
       head.appendChild(el("strong", "", def.label));
-      const badge = el("span", "badge overlay-state-badge", "");
-      badge.dataset.customizedBadge = def.id;
-      head.appendChild(badge);
       card.appendChild(head);
       card.appendChild(el("p", "overlay-url-desc", def.description));
       const code = el("code", "", url);
@@ -7439,211 +6687,7 @@
       card.appendChild(actions);
       list.appendChild(card);
     }
-    applyOverlayBadges();
   }
-
-  // ---------- Editor de código de overlays (Personalizar) ----------
-  // Edits the user's copy of a factory overlay. The server stores the parts under
-  // <dataDir>/custom-overlays/ and serves them in place of /overlays/<name>.html.
-  const overlayEditor = { name: "", lang: "html", source: null };
-  const OVERLAY_EDITOR_FILES = {
-    html: "template.html · estructura",
-    css: "style.css · estilos",
-    js: "script.js · lógica y conexión",
-  };
-
-  function applyOverlayBadges() {
-    document.querySelectorAll("[data-customized-badge]").forEach((node) => {
-      const customized = state.overlayCustomized[node.dataset.customizedBadge] === true;
-      node.textContent = customized ? "Personalizado" : "Original";
-      node.dataset.state = customized ? "connected" : "disabled";
-    });
-  }
-
-  async function refreshOverlayCustomizations() {
-    await Promise.all(
-      OBS_OVERLAY_DEFS.map(async (def) => {
-        try {
-          const data = await api(`/api/overlays/${encodeURIComponent(def.id)}/source`);
-          state.overlayCustomized[def.id] = data.customized === true;
-        } catch {
-          state.overlayCustomized[def.id] = false;
-        }
-      }),
-    );
-    applyOverlayBadges();
-  }
-
-  function renderOverlayEditorChrome() {
-    const def = overlayDefinition(overlayEditor.name);
-    const title = $("overlay-code-title");
-    if (title && def) title.textContent = `Personalizar ${def.label}`;
-    const customized = state.overlayCustomized[overlayEditor.name] === true;
-    const badge = $("overlay-code-state");
-    if (badge) {
-      badge.textContent = customized ? "Personalizado" : "Original";
-      badge.dataset.state = customized ? "connected" : "disabled";
-    }
-    document.querySelectorAll("#overlay-code-tabs [data-lang]").forEach((button) => {
-      button.classList.toggle("is-active", button.dataset.lang === overlayEditor.lang);
-    });
-    const file = $("overlay-code-file");
-    if (file) file.textContent = OVERLAY_EDITOR_FILES[overlayEditor.lang] ?? "";
-  }
-
-  function syncOverlayCodeFromEditor() {
-    const editor = $("overlay-code-editor");
-    if (editor && overlayEditor.source) overlayEditor.source[overlayEditor.lang] = editor.value;
-  }
-
-  function renderOverlayCode() {
-    const editor = $("overlay-code-editor");
-    if (!editor || !overlayEditor.source) return;
-    editor.value = overlayEditor.source[overlayEditor.lang] ?? "";
-  }
-
-  async function loadOverlayEditorSource(id) {
-    const data = await api(`/api/overlays/${encodeURIComponent(id)}/source`);
-    return {
-      source: { html: data.html ?? "", css: data.css ?? "", js: data.js ?? "" },
-      customized: data.customized === true,
-    };
-  }
-
-  async function openOverlayEditor(id) {
-    const modal = $("overlay-code-modal");
-    const editor = $("overlay-code-editor");
-    if (!modal || !editor || !overlayDefinition(id)) return;
-    overlayEditor.name = id;
-    overlayEditor.lang = "html";
-    overlayEditor.source = null;
-    editor.disabled = true;
-    editor.value = "Cargando el código del overlay…";
-    renderOverlayEditorChrome();
-    const trigger = activeDialogTrigger();
-    showModalDialog(modal, trigger);
-    try {
-      const loaded = await loadOverlayEditorSource(id);
-      overlayEditor.source = loaded.source;
-      state.overlayCustomized[id] = loaded.customized;
-      applyOverlayBadges();
-      renderOverlayEditorChrome();
-      renderOverlayCode();
-      editor.disabled = false;
-      editor.focus();
-    } catch (error) {
-      editor.value = "";
-      modal.close();
-      toast(`No se pudo cargar el código del overlay: ${errorMessage(error)}`, "error");
-    }
-  }
-
-  function reloadOverlayPreview(id) {
-    const url = new URL(overlayUrl(id), location.origin);
-    url.searchParams.set("_r", String(Date.now()));
-    setOverlayPreviewSrc(url.toString());
-  }
-
-  async function saveOverlayCode() {
-    syncOverlayCodeFromEditor();
-    if (!overlayEditor.name || !overlayEditor.source) return;
-    const button = $("overlay-code-save");
-    if (button) button.disabled = true;
-    try {
-      await api(`/api/overlays/${encodeURIComponent(overlayEditor.name)}/source`, {
-        method: "PUT",
-        body: overlayEditor.source,
-      });
-      state.overlayCustomized[overlayEditor.name] = true;
-      applyOverlayBadges();
-      renderOverlayEditorChrome();
-      state.obsPreviewOverlay = overlayEditor.name;
-      reloadOverlayPreview(overlayEditor.name);
-      toast("Overlay guardado: la vista previa ya usa tu versión.", "ok");
-    } catch (error) {
-      toast(`No se pudo guardar: ${errorMessage(error)}`, "error");
-    } finally {
-      if (button) button.disabled = false;
-    }
-  }
-
-  async function restoreOverlayCode() {
-    if (!overlayEditor.name) return;
-    const confirmed = await window.afkConfirm({
-      title: "Restaurar overlay original",
-      message:
-        "Se eliminará tu versión personalizada de este overlay y volverá el diseño original. ¿Continuar?",
-      confirmLabel: "Restaurar original",
-      danger: true,
-    });
-    if (!confirmed) return;
-    const button = $("overlay-code-restore");
-    if (button) button.disabled = true;
-    try {
-      await api(`/api/overlays/${encodeURIComponent(overlayEditor.name)}/source`, { method: "DELETE" });
-      const loaded = await loadOverlayEditorSource(overlayEditor.name);
-      overlayEditor.source = loaded.source;
-      state.overlayCustomized[overlayEditor.name] = false;
-      applyOverlayBadges();
-      renderOverlayEditorChrome();
-      renderOverlayCode();
-      state.obsPreviewOverlay = overlayEditor.name;
-      reloadOverlayPreview(overlayEditor.name);
-      toast("Overlay restaurado al diseño original.", "ok");
-    } catch (error) {
-      toast(`No se pudo restaurar: ${errorMessage(error)}`, "error");
-    } finally {
-      if (button) button.disabled = false;
-    }
-  }
-
-  (function wireOverlayEditor() {
-    const tabs = $("overlay-code-tabs");
-    if (tabs) {
-      tabs.addEventListener("click", (event) => {
-        const button = event.target.closest("[data-lang]");
-        if (!button || !button.dataset.lang) return;
-        syncOverlayCodeFromEditor();
-        overlayEditor.lang = button.dataset.lang;
-        renderOverlayEditorChrome();
-        renderOverlayCode();
-        const editor = $("overlay-code-editor");
-        if (editor) editor.focus();
-      });
-    }
-    const editor = $("overlay-code-editor");
-    if (editor) {
-      editor.addEventListener("keydown", (event) => {
-        if (event.key !== "Tab" || event.ctrlKey || event.metaKey || event.altKey) return;
-        event.preventDefault();
-        const start = editor.selectionStart;
-        const end = editor.selectionEnd;
-        editor.setRangeText("  ", start, end, "end");
-        editor.selectionStart = start + 2;
-        editor.selectionEnd = start + 2;
-      });
-    }
-    const save = $("overlay-code-save");
-    if (save) save.addEventListener("click", () => void saveOverlayCode());
-    const restore = $("overlay-code-restore");
-    if (restore) restore.addEventListener("click", () => void restoreOverlayCode());
-    const dismiss = $("overlay-code-dismiss");
-    if (dismiss) {
-      dismiss.addEventListener("click", () => {
-        syncOverlayCodeFromEditor();
-        $("overlay-code-modal").close();
-      });
-    }
-    const modal = $("overlay-code-modal");
-    if (modal) {
-      // Esc cancels the native dialog; keep unsynced edits by storing them first.
-      modal.addEventListener("close", () => {
-        syncOverlayCodeFromEditor();
-        restoreDialogFocus(modal);
-      });
-      modal.addEventListener("cancel", () => syncOverlayCodeFromEditor());
-    }
-  })();
 
   function setOverlayTestStatus(message) {
     const status = $("obs-preview-status");
@@ -7653,9 +6697,8 @@
   // ---------- Prueba continua del panel OBS ----------
   // Drives POST /api/multichat/simulate (live pipeline) with a rotating, realistic
   // Spanish catalog: every event runs unified rules, sounds/TTS, points and reaches
-  // the six overlay previews and any OBS Browser Source over /ws/multichat. No open
-  // TikTok session is required. The cycle also votes on the active poll and spins
-  // the prize wheel periodically.
+  // the overlay previews and any OBS Browser Source over /ws/multichat. No open
+  // TikTok session is required.
   const CONTINUOUS_SIM_PLATFORMS = [
     {
       platform: "tiktok",
@@ -7710,7 +6753,6 @@
     "Me encanta la energía del directo",
     "¿Subes el clip a YouTube?",
     "Saludos a todos los que están viendo",
-    "Esa ruleta está arreglada jajaja",
   ];
   const CONTINUOUS_SIM_GIFTS = [
     { name: "Rose", coins: 1, counts: [1, 2, 3, 5, 10] },
@@ -7760,14 +6802,6 @@
     return value === 3000 || value === 700 ? value : 1500;
   }
 
-  function continuousPollOptions() {
-    const poll = pollLive;
-    if (poll && poll.status === "open" && Array.isArray(poll.options) && poll.options.length > 0) {
-      return poll.options;
-    }
-    return null;
-  }
-
   function continuousSimPayload() {
     const platform = CONTINUOUS_SIM_PLATFORMS[continuousSimStep % CONTINUOUS_SIM_PLATFORMS.length];
     const type = CONTINUOUS_SIM_CYCLE[continuousSimStep % CONTINUOUS_SIM_CYCLE.length];
@@ -7780,13 +6814,7 @@
       live: true,
     };
     if (type === "chat") {
-      // Half of the chats vote on the active poll (the server turns matching messages
-      // into votes and broadcasts poll.update). Otherwise a normal Spanish comment.
-      const options = continuousPollOptions();
-      payload.message =
-        options !== null && continuousSimStep % 2 === 0
-          ? String(continuousPick(options).key)
-          : continuousPick(CONTINUOUS_SIM_COMMENTS);
+      payload.message = continuousPick(CONTINUOUS_SIM_COMMENTS);
       if (continuousSimStep % 13 === 0) payload.isModerator = true;
     } else if (type === "gift") {
       const gift = continuousPick(CONTINUOUS_SIM_GIFTS);
@@ -7831,23 +6859,6 @@
     if (count) count.textContent = String(continuousSimCount);
   }
 
-  /**
-   * Keeps the wheel busy during the continuous test: a real spin when the wheel has
-   * segments (broadcasts `wheel.spin` to every overlay, OBS included), and a demo spin
-   * over postMessage while the preview shows the sample wheel.
-   */
-  async function continuousSpinWheel() {
-    try {
-      if (wheelRows.length > 0) {
-        await api("/api/wheel/spin", { method: "POST", body: {} });
-      } else if (state.obsPreviewOverlay === "wheel") {
-        requestWheelPreviewSpin();
-      }
-    } catch {
-      /* la prueba continúa; los ticks de eventos reportan sus propios errores */
-    }
-  }
-
   async function runContinuousSimTick() {
     if (continuousSimInFlight) return;
     continuousSimInFlight = true;
@@ -7858,7 +6869,6 @@
       continuousSimCount += 1;
       continuousSimLastError = "";
       renderContinuousSimulation(true);
-      if (continuousSimCount % 12 === 0) void continuousSpinWheel();
     } catch (error) {
       if (generation !== continuousSimGeneration) return;
       const message = `Prueba continua: ${error?.message || error}`;
@@ -7954,7 +6964,7 @@
   // instantly, even if the server call is slow.
   async function sendAlertControl(action) {
     const frame = $("obs-preview-frame");
-    if (state.obsPreviewOverlay === "alerts" && frame && frame.dataset.loaded && frame.contentWindow) {
+    if (["alerts", "scene"].includes(state.obsPreviewOverlay) && frame && frame.dataset.loaded && frame.contentWindow) {
       try {
         frame.contentWindow.postMessage(
           { source: "afklivedesk:overlay-control", overlay: "alerts", action },
@@ -8463,8 +7473,6 @@
         chatRate.value = continuousRate.value;
       });
     }
-    const demoSpin = $("obs-preview-demo-spin");
-    if (demoSpin) demoSpin.addEventListener("click", requestWheelPreviewSpin);
     window.addEventListener("pagehide", () => stopContinuousSimulation(true));
     const toggle = $("obs-test-toggle");
     const menu = $("obs-test-menu");
@@ -8518,7 +7526,7 @@
     if (audio) {
       audio.replaceChildren();
       for (const [label, url] of [
-        ["Reproductor de acciones", `${location.origin}/overlays/actions.html?app=1&visuals=0&obs=0`],
+        ["Reproductor de audio", `${location.origin}/app/audio-player.html${TOKEN ? `?token=${encodeURIComponent(TOKEN)}` : ""}`],
         ["Alertas visuales", overlayUrl("alerts")],
       ]) {
         const row = el("div", "url-row");
@@ -8527,6 +7535,7 @@
         code.title = url;
         const copy = el("button", "btn btn-small", "Copiar");
         copy.type = "button";
+        copy.setAttribute("aria-label", `Copiar URL: ${label}`);
         copy.addEventListener("click", () => {
           navigator.clipboard
             .writeText(url)
@@ -8534,6 +7543,14 @@
             .catch(() => toast("No se pudo copiar.", "error"));
         });
         row.append(code, copy);
+        if (label === "Alertas visuales") {
+          const open = el("a", "btn btn-small", "Abrir");
+          open.href = url;
+          open.target = "_blank";
+          open.rel = "noopener";
+          open.setAttribute("aria-label", "Abrir overlay de alertas");
+          row.appendChild(open);
+        }
         audio.appendChild(row);
       }
     }
@@ -8561,7 +7578,10 @@
   const BACKUP_HISTORY_KEY = "afklivedesk.lastBackup";
   function updateBackupLocationHint(filename, timestamp = Date.now()) {
     const node = $("backup-location-hint");
-    const safeName = String(filename ?? "").split(/[\\/]/).pop().slice(0, 200);
+    const safeName = String(filename ?? "")
+      .split(/[\\/]/)
+      .pop()
+      .slice(0, 200);
     if (!node || !safeName) return;
     node.textContent = `Último archivo de respaldo: ${safeName} · ${new Date(timestamp).toLocaleString("es-MX")}. La ruta absoluta se oculta por privacidad.`;
     try {
@@ -8573,7 +7593,11 @@
 
   try {
     const previousBackup = JSON.parse(localStorage.getItem(BACKUP_HISTORY_KEY) || "null");
-    if (previousBackup && typeof previousBackup.filename === "string" && Number.isFinite(previousBackup.timestamp)) {
+    if (
+      previousBackup &&
+      typeof previousBackup.filename === "string" &&
+      Number.isFinite(previousBackup.timestamp)
+    ) {
       updateBackupLocationHint(previousBackup.filename, previousBackup.timestamp);
     }
   } catch {
@@ -8624,8 +7648,8 @@
     const ok = await window.afkConfirm({
       title: "Restaurar respaldo",
       message:
-        `Vas a restaurar el respaldo «${file.name}». Se reemplazarán ajustes, reglas, contadores, soundboard, ruleta, ` +
-        "puntos, audios y overlays personalizados. El estado actual queda guardado primero en una " +
+        `Vas a restaurar el respaldo «${file.name}». Se reemplazarán ajustes, reglas, contadores, soundboard, ` +
+        "puntos y audios. El estado actual queda guardado primero en una " +
         "copia de seguridad en el servidor.",
       confirmLabel: "Restaurar respaldo",
       danger: true,
@@ -8721,26 +7745,10 @@
     );
 
     const controls = el("div", "update-controls");
-    const channelLabel = el("label", "field-label", "Canal de actualizaciones");
-    const channel = document.createElement("select");
-    channel.id = "update-channel";
-    channelLabel.htmlFor = "update-channel";
-    channel.className = "input update-channel";
-    for (const [value, label] of [
-      ["stable", "Estable"],
-      ["canary", "Canary (pre-releases)"],
-    ]) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = label;
-      channel.appendChild(option);
-    }
-    channel.value = followedChannel();
-    const channelBadge = el("span", "badge update-channel-badge", CHANNEL_LABEL[channel.value] || "Estable");
     const checkMeta = el("p", "update-meta", `Última consulta: ${updateDateTime(state.lastUpdateCheckAt)}`);
     const checkButton = el("button", "btn btn-small", "Buscar en ambos canales");
     checkButton.type = "button";
-    controls.append(channelLabel, channel, channelBadge, checkButton);
+    controls.append(checkMeta, checkButton);
 
     const switchHost = el("div", "update-switch");
     const progress = el("div", "update-progress");
@@ -8749,7 +7757,9 @@
     const progressText = el("span", "update-progress-text", "");
     progress.append(progressFill, progressText);
     const result = el("div", "update-result");
-    panel.append(facts, controls, checkMeta, switchHost, progress, result);
+    const compare = el("div", "rd-channels");
+    panel.append(el("div", "rd-update-head", facts, controls), progress, result, compare, switchHost);
+    paintChannels();
 
     function fact(label, value) {
       const item = el("div");
@@ -8799,44 +7809,24 @@
     function paintSwitch() {
       switchHost.replaceChildren();
       const installed = channelOfVersion(installedVersion);
-      const followed = followedChannel();
       const notes = [];
-      const actions = el("div", "card-actions wrap");
       if (!lastChecks.stable && !lastChecks.canary) return;
-
-      for (const target of ["stable", "canary"]) {
-        if (followed === target) continue;
-        const check = lastChecks[target];
-        const button = el("button", "btn btn-small", `Cambiar a ${CHANNEL_LABEL[target]}`);
-        button.type = "button";
-        if (!channelHasRelease(check)) {
-          button.disabled = true;
-          const reason =
-            check && check.error
-              ? check.error
-              : `El canal ${CHANNEL_LABEL[target]} no tiene una versión publicada.`;
-          notes.push(`No se puede cambiar a ${CHANNEL_LABEL[target]}: ${reason}`);
-        } else {
-          button.addEventListener("click", () => void saveFollowedChannel(target, true));
-        }
-        actions.append(button);
-      }
 
       if (installed === "canary") {
         notes.unshift(
           channelHasRelease(lastChecks.stable)
             ? "Esta instalación es Canary. Puedes cambiar a Estable " +
-              "porque ese canal tiene una versión publicada."
+                "porque ese canal tiene una versión publicada."
             : "Esta instalación es Canary. El cambio a Estable queda bloqueado " +
-              "mientras ese canal no tenga una versión publicada.",
+                "mientras ese canal no tenga una versión publicada.",
         );
       } else if (installed === "stable") {
         notes.unshift(
           channelHasRelease(lastChecks.canary)
             ? "Esta instalación es Estable. Puedes cambiar a Canary " +
-              "porque ese canal tiene una versión publicada."
+                "porque ese canal tiene una versión publicada."
             : "Esta instalación es Estable. El cambio a Canary queda bloqueado " +
-              "mientras ese canal no tenga una versión publicada.",
+                "mientras ese canal no tenga una versión publicada.",
         );
       } else if (installedVersion) {
         notes.unshift(
@@ -8846,39 +7836,84 @@
       }
 
       for (const note of notes) switchHost.append(el("p", "card-note", note));
-      if (actions.childNodes.length) switchHost.append(actions);
     }
 
     async function saveFollowedChannel(next, announce) {
       const data = await api("/api/updates/channel", { method: "PUT", body: { channel: next } });
       const saved = data.updateChannel === "canary" ? "canary" : "stable";
       if (state.settings) state.settings.updateChannel = saved;
-      channel.value = saved;
-      channelBadge.textContent = CHANNEL_LABEL[saved];
       followedValue.textContent = CHANNEL_LABEL[saved];
       paintSwitch();
+      paintChannels();
       if (announce) toast(`Canal de actualizaciones: ${CHANNEL_LABEL[saved]}.`, "ok");
       return saved;
     }
 
-    channel.addEventListener("change", async () => {
-      const requested = channel.value === "canary" ? "canary" : "stable";
-      const check = lastChecks[requested];
-      if (check && !channelHasRelease(check)) {
-        channel.value = followedChannel();
-        toast(
-          `No se puede seguir ${CHANNEL_LABEL[requested]}: ese canal no tiene una versión publicada.`,
-          "error",
-        );
-        return;
-      }
+    async function followChannel(target, button) {
+      button.disabled = true;
       try {
-        await saveFollowedChannel(requested, true);
+        await saveFollowedChannel(target, true);
       } catch (error) {
-        channel.value = followedChannel();
+        button.disabled = false;
         toast(`No se pudo guardar el canal: ${errorMessage(error)}`, "error");
       }
-    });
+    }
+
+    // Las etiquetas llevan la fecha: canary-AAAAMMDD-slug-HHMM.
+    function releaseDate(check) {
+      if (check.publishedAt) return updateDate(check.publishedAt);
+      const match = /^(?:canary|stable)-(\d{4})(\d{2})(\d{2})/.exec(check.latestTag || "");
+      return match ? updateDate(`${match[1]}-${match[2]}-${match[3]}T12:00:00`) : "";
+    }
+
+    function paintChannels(loading = false) {
+      const purpose = {
+        stable: "Versiones revisadas. Recomendado para transmitir a diario.",
+        canary: "Novedades antes que nadie. Puede incluir cambios en prueba.",
+      };
+      compare.replaceChildren();
+      syncUpdateDot(lastChecks[followedChannel()]);
+      for (const name of ["stable", "canary"]) {
+        const check = lastChecks[name];
+        const label = CHANNEL_LABEL[name];
+        const followed = followedChannel() === name;
+        const card = el("article", "rd-channel");
+        card.dataset.channel = name;
+        card.dataset.followed = String(followed);
+        const head = el("header", "rd-channel-head", el("h3", "", label));
+        if (followed) head.append(el("span", "rd-badge", "Sigues este canal"));
+        if (channelOfVersion(installedVersion) === name) head.append(el("span", "rd-badge is-quiet", "Instalado"));
+        card.append(head, el("p", "rd-channel-purpose", purpose[name]));
+        const body = el("div", "rd-channel-body");
+        if (!check) {
+          body.append(
+            el("p", "card-note", loading ? "Consultando GitHub…" : "Pulsa «Buscar en ambos canales» para comparar."),
+          );
+        } else {
+          const date = releaseDate(check);
+          body.append(
+            el("strong", "rd-channel-version", check.latestTag ? labelVersion(check.latestTag) : "Sin versión"),
+          );
+          if (date) body.append(el("p", "update-meta", `Publicada el ${date}`));
+          body.append(channelCard(check));
+        }
+        card.append(body);
+        const foot = el("footer", "rd-channel-foot");
+        if (followed) {
+          foot.append(el("span", "rd-channel-current", spriteIcon("mod-check", 14), "Canal activo"));
+        } else {
+          const button = el("button", "btn btn-small", `Cambiar a ${label}`);
+          button.type = "button";
+          button.disabled = loading || (Boolean(check) && !channelHasRelease(check));
+          button.addEventListener("click", () => void followChannel(name, button));
+          foot.append(button);
+          if (check && !channelHasRelease(check))
+            foot.append(el("span", "card-note", `El canal ${label} no tiene una versión publicada.`));
+        }
+        card.append(foot);
+        compare.append(card);
+      }
+    }
 
     function showCard(node) {
       result.replaceChildren(node);
@@ -9075,7 +8110,7 @@
       const label = CHANNEL_LABEL[r.channel] || r.channel;
       if (r.error && (!r.latestTag || !r.available)) {
         const card = el("div", "update-card update-error");
-        card.append(el("strong", "", `Canal ${label}`), el("p", "", r.error));
+        card.append(el("strong", "", "No se pudo comprobar"), el("p", "", r.error));
         return card;
       }
       if (!r.available) {
@@ -9083,37 +8118,16 @@
         const head = el("div", "update-latest-head");
         head.append(
           el("span", "update-latest-icon", spriteIcon("mod-check", 12)),
-          el("strong", "", `${label}: al día con la versión publicada`),
+          el("strong", "", r.latestTag ? "Al día con la versión publicada" : "Sin publicaciones"),
         );
-        card.append(
-          head,
-          el("p", "card-note", `Versión instalada: ${labelVersion(r.currentVersion)}.`),
-          el(
-            "p",
-            "card-note",
-            r.latestTag
-              ? `Última versión del canal ${label}: ${labelVersion(r.latestTag)}.`
-              : `El canal ${label} aún no tiene versiones publicadas.`,
-          ),
-        );
+        card.append(head);
+        if (!r.latestTag) card.append(el("p", "card-note", `El canal ${label} aún no tiene versiones publicadas.`));
         return card;
       }
       const card = el("div", "update-card update-available");
       const title = el("div", "update-card-title");
-      title.append(el("strong", "", `${label}: nueva versión ${r.latestTag}`));
-      const published = updateDate(r.publishedAt);
-      title.append(
-        el(
-          "span",
-          "card-note",
-          [
-            r.latestTitle && r.latestTitle !== r.latestTag ? r.latestTitle : "",
-            published ? `publicada el ${published}` : "",
-          ]
-            .filter(Boolean)
-            .join(" · "),
-        ),
-      );
+      title.append(el("strong", "", "Nueva versión disponible"));
+      if (r.latestTitle && r.latestTitle !== r.latestTag) title.append(el("span", "card-note", r.latestTitle));
       card.append(title);
       if (r.notes) {
         const notes = el("div", "update-notes");
@@ -9139,7 +8153,13 @@
         );
       }
       if (r.source)
-        card.append(el("p", "update-meta", `Origen de la publicación: ${r.source === "gh" ? "GitHub CLI" : "GitHub API"}.`));
+        card.append(
+          el(
+            "p",
+            "update-meta",
+            `Origen de la publicación: ${r.source === "gh" ? "GitHub CLI" : "GitHub API"}.`,
+          ),
+        );
       const actions = el("div", "card-actions wrap");
       const start = el("button", "btn btn-small btn-primary", `Descargar actualización de ${label}`);
       start.type = "button";
@@ -9178,18 +8198,15 @@
     function renderBothChecks() {
       lastDownload = null;
       setProgress(false);
-      const host = el("div", "update-channel-results");
-      for (const name of ["stable", "canary"]) {
-        const check = lastChecks[name];
-        if (check) host.append(channelCard(check));
-      }
-      showCard(host);
+      result.replaceChildren();
+      paintChannels();
       paintSwitch();
     }
 
     async function checkBothChannels() {
       checkButton.disabled = true;
-      showCard(el("p", "card-note", "Consultando Estable y Canary en GitHub…"));
+      result.replaceChildren();
+      paintChannels(true);
       try {
         // El servidor rechaza una segunda comprobación mientras la primera sigue abierta.
         lastChecks.stable = await withRetry(() => api("/api/updates/check?channel=stable"));
@@ -9201,6 +8218,7 @@
         renderBothChecks();
       } catch (error) {
         state.lastUpdateCheckAt = Date.now();
+        paintChannels();
         showCard(
           el("div", "update-card update-error", `No se pudo contactar el servidor: ${errorMessage(error)}`),
         );
@@ -9250,253 +8268,6 @@
       // Sin respuesta del estado: la consulta de canales dará el error real.
     }
     await checkBothChannels();
-  }
-
-  // ---------- Panel Interactividad: encuestas y ruleta ----------
-  let pollLive = null;
-  let wheelRows = [];
-  const WHEEL_PALETTE = ["#334155", "#475569", "#64748b", "#1e293b", "#475569", "#64748b"];
-
-  function renderPollPanel() {
-    const badge = $("poll-state-badge");
-    const status = $("poll-status");
-    if (!badge || !status) return;
-    const has = pollLive !== null;
-    badge.textContent = has
-      ? pollLive.status === "open"
-        ? "Encuesta activa"
-        : "Encuesta cerrada"
-      : "Sin encuesta";
-    if (!has) {
-      status.textContent = "El chat vota con el número o la palabra clave.";
-    } else {
-      const total = pollLive.totalVotes;
-      const lines = pollLive.options
-        .map(
-          (option) =>
-            `«${option.label}» ${option.votes} (${total ? Math.round((option.votes / total) * 100) : 0}%)`,
-        )
-        .join(" · ");
-      const winnerOption = pollLive.winnerKey
-        ? pollLive.options.find((option) => option.key === pollLive.winnerKey)
-        : undefined;
-      const timer =
-        pollLive.status === "open" && pollLive.endsAt
-          ? ` Cierra en ${Math.max(0, Math.round((pollLive.endsAt - Date.now()) / 1000))} s.`
-          : pollLive.status === "open"
-            ? " Sin límite de tiempo."
-            : "";
-      status.textContent =
-        `${pollLive.question} — ${total} voto${total === 1 ? "" : "s"}. ${lines}.` +
-        (winnerOption ? ` Ganó «${winnerOption.label}».` : "") +
-        timer;
-    }
-    $("poll-close").disabled = !has || pollLive.status !== "open";
-    $("poll-clear").disabled = !has;
-  }
-
-  async function loadInteractivity() {
-    try {
-      const [poll, wheel] = await Promise.all([api("/api/poll"), api("/api/wheel")]);
-      pollLive = poll.poll ?? null;
-      wheelRows = Array.isArray(wheel.segments) ? wheel.segments.map((segment) => ({ ...segment })) : [];
-    } catch (error) {
-      toast(String(error), "error");
-    }
-    renderPollPanel();
-    renderWheelRows();
-    refreshOverlayPreview();
-  }
-
-  function addWheelRow() {
-    if (wheelRows.length >= 24) {
-      toast("La ruleta admite hasta 24 segmentos.", "error");
-      return;
-    }
-    wheelRows.push({ label: "", weight: 10, color: WHEEL_PALETTE[wheelRows.length % WHEEL_PALETTE.length] });
-    renderWheelRows();
-  }
-
-  function renderWheelRows() {
-    const host = $("wheel-segments");
-    if (!host) return;
-    $("wheel-count-badge").textContent = `${wheelRows.length} segmento${wheelRows.length === 1 ? "" : "s"}`;
-    host.textContent = "";
-    if (wheelRows.length === 0) {
-      host.appendChild(el("p", "empty", "Sin segmentos. Añade premios y castigos antes de girar."));
-      return;
-    }
-    wheelRows.forEach((segment, index) => {
-      const row = el("div", "wheel-row");
-      const label = el("input");
-      label.type = "text";
-      label.maxLength = 40;
-      label.value = segment.label;
-      label.placeholder = "Premio o castigo";
-      label.autocomplete = "off";
-      label.addEventListener("input", () => {
-        segment.label = label.value;
-      });
-      const weight = el("input");
-      weight.type = "number";
-      weight.min = "1";
-      weight.max = "1000";
-      weight.value = String(segment.weight);
-      weight.title = "Peso (probabilidad relativa)";
-      weight.addEventListener("input", () => {
-        segment.weight = Math.max(1, Math.min(1000, Number(weight.value) || 1));
-      });
-      const color = el("input");
-      color.type = "color";
-      color.value = /^#[0-9a-fA-F]{6}$/.test(segment.color || "")
-        ? segment.color
-        : WHEEL_PALETTE[index % WHEEL_PALETTE.length];
-      color.addEventListener("input", () => {
-        segment.color = color.value;
-      });
-      const remove = el("button", "btn btn-small", "Quitar");
-      remove.type = "button";
-      remove.addEventListener("click", () => {
-        wheelRows.splice(index, 1);
-        renderWheelRows();
-      });
-      row.append(label, weight, color, remove);
-      host.appendChild(row);
-    });
-  }
-
-  async function saveWheel(silent) {
-    const segments = wheelRows
-      .filter((segment) => String(segment.label).trim().length > 0)
-      .map((segment) => ({
-        ...(segment.id ? { id: segment.id } : {}),
-        label: String(segment.label).trim().slice(0, 40),
-        weight: Math.max(1, Math.min(1000, Math.round(Number(segment.weight) || 1))),
-        color: /^#[0-9a-fA-F]{6}$/.test(segment.color || "") ? segment.color : WHEEL_PALETTE[0],
-        ...(segment.tts ? { tts: segment.tts } : {}),
-      }));
-    if (segments.length === 0) {
-      if (!silent) toast("Añade al menos un segmento con texto.", "error");
-      return false;
-    }
-    try {
-      const body = await api("/api/wheel", { method: "PUT", body: { segments } });
-      wheelRows = Array.isArray(body.segments) ? body.segments.map((segment) => ({ ...segment })) : wheelRows;
-      renderWheelRows();
-      if (!silent) toast("Ruleta guardada.", "ok");
-      return true;
-    } catch (error) {
-      toast(String(error), "error");
-      return false;
-    }
-  }
-
-  async function spinWheelNow() {
-    if (!(await saveWheel(true))) return;
-    try {
-      const body = await api("/api/wheel/spin", { method: "POST", body: {} });
-      renderWheelResult(body.spin);
-    } catch (error) {
-      toast(String(error), "error");
-    }
-  }
-
-  function renderWheelResult(spin) {
-    if (!spin) return;
-    const segments = Array.isArray(spin.segments) && spin.segments.length > 0 ? spin.segments : wheelRows;
-    const winner = segments.find((segment) => segment.id === spin.winnerId) || segments[spin.winnerIndex];
-    const note = $("wheel-note");
-    if (note) {
-      note.textContent = winner
-        ? `Resultado: «${winner.label}». El overlay gira y anuncia el premio.`
-        : "Resultado registrado en los overlays.";
-    }
-    toast(winner ? `Ruleta: ${winner.label}` : "Ruleta girada.", "ok");
-  }
-
-  function addPollOptionRow() {
-    const host = $("poll-options");
-    if (host.querySelectorAll(".poll-option-row").length >= 6) {
-      toast("Máximo 6 opciones.", "error");
-      return;
-    }
-    const row = el("div", "form-row poll-option-row");
-    const key = el("input");
-    key.className = "poll-option-key";
-    key.maxLength = 16;
-    key.placeholder = "clave (opcional)";
-    key.autocomplete = "off";
-    key.setAttribute("aria-label", "Clave de la opción (opcional)");
-    const label = el("input");
-    label.className = "poll-option-label";
-    label.maxLength = 80;
-    label.placeholder = "Texto de la opción";
-    label.required = true;
-    label.autocomplete = "off";
-    label.setAttribute("aria-label", "Texto de la opción");
-    row.append(key, label);
-    host.appendChild(row);
-  }
-
-  async function startPoll(event) {
-    event.preventDefault();
-    const options = Array.from(document.querySelectorAll("#poll-options .poll-option-row"))
-      .map((row) => ({
-        key: String(row.querySelector(".poll-option-key").value || "").trim(),
-        label: String(row.querySelector(".poll-option-label").value || "").trim(),
-      }))
-      .filter((option) => option.label.length > 0)
-      .map((option) => (option.key ? { key: option.key, label: option.label } : { label: option.label }));
-    if (options.length < 2) {
-      toast("Escribe al menos dos opciones.", "error");
-      return;
-    }
-    const durationSec = Math.max(0, Math.round(Number($("poll-duration").value) || 0));
-    try {
-      const body = await api("/api/poll", {
-        method: "POST",
-        body: {
-          question: String($("poll-question").value || "").trim(),
-          options,
-          ...(durationSec > 0 ? { durationSec } : {}),
-        },
-      });
-      pollLive = body.poll ?? null;
-      renderPollPanel();
-      toast("Encuesta iniciada.", "ok");
-    } catch (error) {
-      toast(String(error), "error");
-    }
-  }
-
-  async function closePollNow() {
-    try {
-      const body = await api("/api/poll/close", { method: "POST", body: {} });
-      pollLive = body.poll ?? null;
-      renderPollPanel();
-    } catch (error) {
-      toast(String(error), "error");
-    }
-  }
-
-  async function clearPollNow() {
-    try {
-      await api("/api/poll", { method: "DELETE" });
-      pollLive = null;
-      renderPollPanel();
-    } catch (error) {
-      toast(String(error), "error");
-    }
-  }
-
-  function wireInteractivity() {
-    $("poll-form").addEventListener("submit", (event) => void startPoll(event));
-    $("poll-add-option").addEventListener("click", addPollOptionRow);
-    $("poll-close").addEventListener("click", () => void closePollNow());
-    $("poll-clear").addEventListener("click", () => void clearPollNow());
-    $("wheel-add-segment").addEventListener("click", addWheelRow);
-    $("wheel-save").addEventListener("click", () => void saveWheel(false));
-    $("wheel-spin").addEventListener("click", () => void spinWheelNow());
   }
 
   // ---------- HUD flotante (overlay transparente) ----------
@@ -9561,6 +8332,7 @@
 
   function fillHudForm(config) {
     hudConfig = config;
+    delete $("hud-position-preset").dataset.free;
     $("hud-visible").checked = config.visible === true;
     $("hud-auto-show").checked = config.autoShowOnMinimize !== false;
     $("hud-always-on-top").checked = config.alwaysOnTop !== false;
@@ -9581,10 +8353,6 @@
       const input = $(`hud-filter-${key}`);
       if (input) input.checked = config.filters?.[key] !== false;
     }
-    if ($("hud-compact")) $("hud-compact").checked = config.compact === true;
-    if ($("hud-pin-gift")) $("hud-pin-gift").checked = config.pinLastGift === true;
-    if ($("hud-show-goal")) $("hud-show-goal").checked = config.showGoal === true;
-    if ($("hud-hidden-network")) $("hud-hidden-network").value = config.hiddenNetwork || "";
     document.querySelectorAll("#hud-position-preset [data-hud-preset]").forEach((button) => {
       button.classList.toggle("is-active", button.dataset.hudPreset === (config.positionPreset || ""));
     });
@@ -9593,6 +8361,7 @@
     $("hud-custom-js").value = config.customJs || "";
     const badge = $("hud-state-badge");
     if (badge) badge.textContent = config.visible ? "Activo" : "Inactivo";
+    emitUi("hud");
   }
 
   function readHudForm() {
@@ -9603,7 +8372,8 @@
       filters[key] = input ? input.checked : base.filters?.[key] !== false;
     }
     const active = document.querySelector("#hud-position-preset button.is-active");
-    const preset = active ? active.dataset.hudPreset : base.positionPreset || null;
+    const free = $("hud-position-preset")?.dataset.free === "true";
+    const preset = active ? active.dataset.hudPreset : free ? null : base.positionPreset || null;
     return {
       autoShowOnMinimize: $("hud-auto-show").checked,
       visible: $("hud-visible").checked,
@@ -9619,10 +8389,6 @@
       customCss: $("hud-custom-css").value,
       customJs: $("hud-custom-js").value,
       positionPreset: preset && HUD_PRESET_KEYS.includes(preset) ? preset : null,
-      compact: $("hud-compact") ? $("hud-compact").checked : base.compact === true,
-      pinLastGift: $("hud-pin-gift") ? $("hud-pin-gift").checked : base.pinLastGift === true,
-      showGoal: $("hud-show-goal") ? $("hud-show-goal").checked : base.showGoal === true,
-      hiddenNetwork: $("hud-hidden-network") ? $("hud-hidden-network").value : base.hiddenNetwork || "",
     };
   }
 
@@ -9640,7 +8406,7 @@
       const config = await hudInvoke("hud_get_config");
       fillHudForm(config);
       $("hud-status").textContent =
-        "Configuración guardada en hud-config.json. «Actualizar» la aplica en caliente al HUD.";
+        "Configuración guardada en hud-config.json. «Aplicar cambios» la envía en caliente al HUD.";
     } catch (error) {
       $("hud-status").textContent = `No se pudo leer la configuración del HUD: ${errorMessage(error)}`;
     }
@@ -9775,6 +8541,7 @@
     const visibleBox = $("hud-visible");
     if (visibleBox && visibleBox.checked !== visible) visibleBox.checked = visible;
     hudConfig = { ...(hudConfig || {}), ...config };
+    emitUi("hud");
   }
 
   function applyHudOpacity(value) {
@@ -9782,6 +8549,7 @@
     const input = $("hud-opacity");
     if (input && Number(input.value) !== opacity) input.value = String(opacity);
     updateHudOpacityLabel(opacity);
+    emitUi("hud");
   }
 
   function stopHudSync() {
@@ -9869,6 +8637,8 @@
     document.querySelectorAll("#hud-position-preset [data-hud-preset]").forEach((button) => {
       button.classList.toggle("is-active", button.dataset.hudPreset === preset);
     });
+    delete $("hud-position-preset").dataset.free;
+    emitUi("hud");
   }
 
   function selectHudCodeTab(tab) {
@@ -10001,7 +8771,7 @@
     { hashtagId: "43", name: "Noticias y eventos" },
     { hashtagId: "45", name: "Educación" },
   ];
-  const GOLIVE_TOPIC_CATEGORY_IDS = { "3": 119, "4": 111, "5": 103, "6": 119, "45": 116 };
+  const GOLIVE_TOPIC_CATEGORY_IDS = { 3: 119, 4: 111, 5: 103, 6: 119, 45: 116 };
 
   // Shared sanitizer: strips control characters, collapses whitespace, truncates.
   function clipText(value, max) {
@@ -10028,7 +8798,8 @@
         ? `El archivo de cookies no es JSON válido (línea ${s.line}${s.column ? `, columna ${s.column}` : ""}).`
         : `El archivo de cookies no es JSON válido${s.stage ? ` (${clipText(s.stage, 40)})` : ""}.`,
     no_tiktok_cookies: () => "El archivo no contiene cookies de TikTok.",
-    missing_session_cookie: () => "Falta una cookie de sesión válida (sessionid o sid_tt). Vuelve a exportar las cookies desde TikTok.",
+    missing_session_cookie: () =>
+      "Falta una cookie de sesión válida (sessionid o sid_tt). Vuelve a exportar las cookies desde TikTok.",
     expired: (s) => `La cookie ${clipText(s.name || "de sesión", 40)} ha caducado. Vuelve a exportarlas.`,
     client_config: () => "No se pudo obtener la configuración del cliente de TikTok.",
     sign: () => "El firmado de la petición falló. Revisa el SDK de TikTok e inténtalo de nuevo.",
@@ -10063,9 +8834,9 @@
     bad_result: () => "El SDK devolvió un resultado ilegible.",
     no_tokens: () => "TikTok no devolvió tokens de emisión.",
     ffmpeg_not_found: () =>
-      "No hay una compilación válida de ffmpeg.exe 64-bit para el relé RTMP. Vuelve a extraer o instala ffmpeg.exe x64 en %LOCALAPPDATA%\\AFK LiveDesk; si está en otra carpeta, define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
+      "No hay una compilación válida de ffmpeg.exe 64-bit para el relé RTMP. Vuelve a extraer o instala ffmpeg.exe x64 en %LOCALAPPDATA%\\AFK Live Desk; si está en otra carpeta, define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
     ffmpeg_invalid: () =>
-      "ffmpeg.exe está corrupto, truncado o no es PE/x64. Se apartó el binario local inválido en cuarentena; vuelve a extraer o reemplaza ffmpeg.exe por una compilación x64 válida en %LOCALAPPDATA%\\AFK LiveDesk, o define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
+      "ffmpeg.exe está corrupto, truncado o no es PE/x64. Se apartó el binario local inválido en cuarentena; vuelve a extraer o reemplaza ffmpeg.exe por una compilación x64 válida en %LOCALAPPDATA%\\AFK Live Desk, o define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
     spawn_failed: () => "No se pudo iniciar el relé RTMP local.",
     port_in_use: () =>
       "El puerto local del relé RTMP ya está ocupado. Cierra la otra aplicación o relé que lo use y vuelve a intentarlo.",
@@ -10097,7 +8868,8 @@
 
   const GOLIVE_TOP_MESSAGES = {
     already_active: "Ya hay una transmisión de TikTok activa en este servidor.",
-    transition_in_progress: "Ya hay una operación de TikTok en curso. Espera a que termine y vuelve a intentarlo.",
+    transition_in_progress:
+      "Ya hay una operación de TikTok en curso. Espera a que termine y vuelve a intentarlo.",
     no_active_room: "No hay una transmisión activa para actualizar en vivo.",
     auth: "Las cookies de TikTok no son válidas o han caducado.",
     room: "No se pudo abrir la sala en TikTok.",
@@ -10500,13 +9272,16 @@
     const badge = $("golive-topic-source");
     if (!badge) return;
     const fromTikTok = source === "live" || source === "cache" || source === "stale";
-    badge.textContent = fromTikTok ? "Catálogo de TikTok" : "Respaldo local";
+    const isFallback = source === "stale" || source === "fallback";
+    badge.hidden = !isFallback;
+    badge.textContent = source === "stale" ? "Catálogo en caché" : "Respaldo local";
     badge.dataset.source = fromTikTok ? "tiktok" : "local";
+    if (isFallback) badge.dataset.state = "warning";
     badge.title =
       source === "stale"
         ? "Se muestra la última copia de TikTok disponible."
         : fromTikTok
-          ? "Temas oficiales de TikTok."
+          ? ""
           : "Respaldo local mientras TikTok no entrega su catálogo.";
   }
 
@@ -10557,11 +9332,16 @@
         option.className = "golive-combobox-option";
         option.type = "button";
         option.setAttribute("role", "option");
-        option.setAttribute("aria-selected", String(Boolean(
-          goliveState.selectedCategory &&
-            goliveState.selectedCategory.categoryId === item.categoryId &&
-            goliveState.selectedCategory.hashtagId === item.hashtagId,
-        )));
+        option.setAttribute(
+          "aria-selected",
+          String(
+            Boolean(
+              goliveState.selectedCategory &&
+              goliveState.selectedCategory.categoryId === item.categoryId &&
+              goliveState.selectedCategory.hashtagId === item.hashtagId,
+            ),
+          ),
+        );
         option.dataset.index = String(index);
         const label = document.createElement("span");
         label.textContent = item.name;
@@ -10705,11 +9485,7 @@
       if (message) {
         goliveFieldNote("golive-topic-status", message, false);
       } else if (fromTikTok && topics.length) {
-        goliveFieldNote(
-          "golive-topic-status",
-          `${topics.length} temas del catálogo de TikTok.`,
-          false,
-        );
+        goliveFieldNote("golive-topic-status", `${topics.length} temas del catálogo de TikTok.`, false);
       } else {
         goliveFieldNote(
           "golive-topic-status",
@@ -10846,7 +9622,7 @@
       if (d.ffmpegError) facts.push(`Detalle: ${clipText(String(d.ffmpegError), 180)}.`);
       if (d.ffmpegPath) facts.push(`Ruta descartada: ${clipText(String(d.ffmpegPath), 160)}.`);
       facts.push(
-        "Recuperación: vuelve a extraer o coloca un ffmpeg.exe PE/x64 válido junto a la aplicación o en %LOCALAPPDATA%\\AFK LiveDesk; si está en otra carpeta, define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
+        "Recuperación: vuelve a extraer o coloca un ffmpeg.exe PE/x64 válido junto a la aplicación o en %LOCALAPPDATA%\\AFK Live Desk; si está en otra carpeta, define AFKLIVEDESK_FFMPEG_PATH con la ruta completa y reinicia la app.",
       );
     }
     facts.push(`WebView2: ${d.webview2 ? "instalado" : "faltante"}.`);
@@ -10886,15 +9662,9 @@
     }
     facts.forEach((fact) => box.appendChild(el("p", "golive-diagnostic-line", fact)));
     if (ffmpegStatus !== "found") {
-      const copy = el(
-        "button",
-        "btn btn-small golive-diagnostic-action",
-        "Copiar variable de ffmpeg",
-      );
+      const copy = el("button", "btn btn-small golive-diagnostic-action", "Copiar variable de ffmpeg");
       copy.type = "button";
-      copy.addEventListener("click", () =>
-        goliveCopy(GOLIVE_FFMPEG_ENV_EXAMPLE, "AFKLIVEDESK_FFMPEG_PATH"),
-      );
+      copy.addEventListener("click", () => goliveCopy(GOLIVE_FFMPEG_ENV_EXAMPLE, "AFKLIVEDESK_FFMPEG_PATH"));
       box.appendChild(copy);
     }
     box.hidden = false;
@@ -10911,30 +9681,13 @@
       goliveState.diagnostics = null;
     }
     goliveRenderDiagnostics();
+    goliveRenderGuide();
   }
 
   // "streaming" era solo un espejo local: si TikTok cerraba la sala vacía (OBS nunca empujó)
   // o el heartbeat desistía, la UI seguía mostrando "En directo" con relés muertos. Este
   // sondeo reconcilia el flag contra la verdad viva que reporta el puente: sala activa + relés.
   const GOLIVE_POLL_MS = 5000;
-  let golivePollTimer = null;
-
-  function goliveShouldPoll() {
-    return IS_DESKTOP_APP && (state.view === "golive" || goliveState.streaming);
-  }
-
-  function syncGoLivePoll() {
-    if (!goliveShouldPoll()) {
-      if (golivePollTimer) {
-        clearInterval(golivePollTimer);
-        golivePollTimer = null;
-      }
-      return;
-    }
-    if (golivePollTimer) return;
-    void golivePollLiveState();
-    golivePollTimer = setInterval(() => void golivePollLiveState(), GOLIVE_POLL_MS);
-  }
   function goliveRelayFailureDetail(failure) {
     const f = failure && typeof failure === "object" ? failure : null;
     const code =
@@ -10980,9 +9733,7 @@
     goliveState.diagnostics = diag;
     const roomAlive = Boolean(diag && diag.activeRoomId);
     const closePending = Boolean(roomAlive && diag && diag.closePending);
-    const heartbeatLost = Boolean(
-      roomAlive && !closePending && diag && diag.heartbeatAlive === false,
-    );
+    const heartbeatLost = Boolean(roomAlive && !closePending && diag && diag.heartbeatAlive === false);
     const relayHealth = goliveRelayHealth();
     // Cierre pendiente: los relés ya se detuvieron a propósito y el registro de sala se
     // conserva para reintentar Detener, así que no es un relé degradado ni un latido roto.
@@ -11009,7 +9760,6 @@
       return;
     }
     goliveState.streaming = roomAlive;
-    syncGoLivePoll();
     if (roomAlive) {
       if (closePending) {
         goliveSetError(
@@ -11070,6 +9820,7 @@
     }
     const line = $("golive-sdk-status");
     if (line) line.textContent = goliveState.sdkNote || goliveSdkLabel(goliveState.sdk);
+    goliveRenderGuide();
   }
 
   // Keys must match the backend's serialized `kind` tag (SdkSyncError in sdk.rs is
@@ -11331,7 +10082,15 @@
       li.lastChild.dataset.state = step.state;
       const wrap = el("div", "golive-guide-body");
       wrap.appendChild(el("strong", "", step.label));
+      wrap.appendChild(el("span", "rd-guide-detail", step.detail));
       li.appendChild(wrap);
+      if (["ffmpeg", "check"].includes(step.action) && step.state !== "ok" && IS_DESKTOP_APP) {
+        const button = el("button", "btn btn-small", step.actionLabel);
+        button.type = "button";
+        button.dataset.goliveGuide = step.action;
+        button.disabled = goliveState.busy;
+        li.appendChild(button);
+      }
       list.appendChild(li);
     });
     const now = $("golive-guide-now");
@@ -11347,6 +10106,14 @@
         action.removeAttribute("data-golive-guide");
       }
     }
+    emitUi("golive", {
+      desktop: IS_DESKTOP_APP,
+      steps: steps.map((step) => step.state),
+      streaming: goliveState.streaming || Boolean(goliveState.closePending),
+      busy: goliveState.busy,
+      dual: goliveState.dual,
+      category: goliveState.selectedCategory?.name || "",
+    });
   }
 
   function goliveRenderPorts() {
@@ -11556,7 +10323,6 @@
     try {
       const session = await goliveInvoke("tiktok_start_stream", { cookiesPath: path, config: config });
       goliveState.streaming = true;
-      syncGoLivePoll();
       goliveState.closePending = false;
       goliveState.heartbeatLost = false;
       goliveState.relayDegraded = false;
@@ -11575,7 +10341,6 @@
       if (data && String(data.kind) === "already_active") {
         // The server already streams; mirror that state instead of blocking the UI.
         goliveState.streaming = true;
-        syncGoLivePoll();
         goliveState.session = null;
       }
       throw err;
@@ -11644,7 +10409,6 @@
       // El backend conserva el registro de sala para reintentar el cierre: la UI sigue
       // en modo transmisión (Detener habilitado, Iniciar bloqueado) hasta confirmarlo.
       goliveState.streaming = true;
-      syncGoLivePoll();
       goliveState.closePending = true;
       goliveState.heartbeatLost = false;
       goliveState.relayDegraded = false;
@@ -11657,7 +10421,6 @@
       return;
     }
     goliveState.streaming = false;
-    syncGoLivePoll();
     goliveState.closePending = false;
     goliveState.heartbeatLost = false;
     goliveState.relayDegraded = false;
@@ -11914,7 +10677,8 @@
       if (pathInput) pathInput.value = goliveReadPath();
       void goliveDiagnose(pathInput ? pathInput.value : "");
       void goliveRefreshSdk();
-      syncGoLivePoll();
+      void golivePollLiveState();
+      setInterval(() => void golivePollLiveState(), GOLIVE_POLL_MS);
     }
     void goliveLoadTopics();
     if (pathInput) {
@@ -11933,8 +10697,7 @@
     const categoryMenu = $("golive-category-menu");
     if (categoryMenu) {
       categoryMenu.addEventListener("click", (event) => {
-        const option =
-          event.target && event.target.closest ? event.target.closest("[data-index]") : null;
+        const option = event.target && event.target.closest ? event.target.closest("[data-index]") : null;
         if (!option) return;
         const index = Number(option.dataset.index);
         if (Number.isInteger(index)) goliveChooseCategory(goliveState.categoryResults[index]);
@@ -12020,8 +10783,7 @@
         else if (action === "session") goliveSetMode("qr");
         else if (action === "check") void goliveRunCommand(goliveCheck);
         else if (action === "start") void goliveRunCommand(goliveStart);
-        else if (action === "ffmpeg")
-          goliveCopy(GOLIVE_FFMPEG_ENV_EXAMPLE, "AFKLIVEDESK_FFMPEG_PATH");
+        else if (action === "ffmpeg") goliveCopy(GOLIVE_FFMPEG_ENV_EXAMPLE, "AFKLIVEDESK_FFMPEG_PATH");
       });
     }
     if (goliveReadPath()) void goliveSafetyRefresh();
@@ -12049,31 +10811,16 @@
   async function boot() {
     applyTheme(getTheme());
     syncThemeChoice();
-    // Restore appearance toggles from localStorage.
-    try {
-      const saved = readAppearance();
-      $("appearance-compact").checked = saved.compact === true;
-      $("appearance-timestamps").checked = saved.timestamps !== false;
-      document.documentElement.dataset.accent = normalizeAccent(saved.accent);
-      document.documentElement.dataset.compact = saved.compact === true ? "1" : "";
-      document.documentElement.dataset.hidetimes = saved.timestamps === false ? "1" : "";
-      syncAccentChoice(document.documentElement.dataset.accent);
-    } catch {
-      /* ignore */
-    }
     await loadStatus();
     await loadSettings();
-    void loadInstalledBuild();
-    applyAppearance();
     renderAccountIdentity();
     renderChatHistoryStatus();
     void refreshStorageSummary();
-    void window.AFKUpdateNotice?.init({ onDetails: () => showView("updates") });
+    void checkStartupUpdate();
     await loadHistory();
     await loadEventCatalog();
     await loadMediaLibrary();
     await loadRules();
-    await loadInteractivity();
     resetRuleForm();
     ttsBindUnlock();
     connectWs();
@@ -12081,13 +10828,12 @@
     wireTtsForm();
     wireSoundboard();
     void loadSoundboard();
-    wireInteractivity();
     wireHudPanel();
     void loadHudConfig();
     renderOverlayControls();
     renderOverlayLinks();
-    void refreshOverlayCustomizations();
     mountGoLive();
+    emitUi("ready");
     // Reflect the deep-linked view (or Inicio) in the header, sidebar and document title.
     showView(state.view, { history: location.hash ? "replace" : "none" });
     setInterval(() => {
@@ -12095,7 +10841,12 @@
     }, 15000);
     // Keep the health lines (uptime, last event, retries) fresh without a server push.
     setInterval(() => {
-      if (document.visibilityState === "visible" && state.status && state.view === "inicio") renderStatus();
+      if (
+        document.visibilityState === "visible" &&
+        state.status &&
+        (state.view === "inicio" || document.querySelector(".rd-global .rd-drawer:not([hidden])"))
+      )
+        renderStatus();
     }, 10000);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") loadStatus();

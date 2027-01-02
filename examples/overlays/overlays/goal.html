@@ -7,11 +7,11 @@
   &multichat=1 (accumulate from the shared /ws/multichat feed instead of one TikTok session)
   &token=… if the server requires one
 -->
-<html>
+<html lang="es-MX">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="data:," />
-    <title>AFK LiveDesk · goal</title>
+    <link rel="icon" type="image/svg+xml" href="/app/brand/afk-icon-32.svg" />
+    <title>AFK Live Desk · goal</title>
     <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
       html,
@@ -34,7 +34,10 @@
         left: 50%;
         right: auto;
         transform: translateX(-50%);
-        width: min(var(--layout-goal-width, calc(100vw - var(--safe-left) - var(--safe-right))), var(--ov-max-width));
+        width: min(
+          var(--layout-goal-width, calc(100vw - var(--safe-left) - var(--safe-right))),
+          var(--ov-max-width)
+        );
         max-height: var(--ov-max-height);
         max-width: none;
         padding: calc(12px * var(--ov-density)) calc(16px * var(--ov-density)) calc(14px * var(--ov-density));
@@ -66,7 +69,7 @@
         gap: 8px;
         flex: 1 1 160px;
         min-width: 0;
-        font-size: calc(16px * var(--ov-font-scale));
+        font-size: calc(18px * var(--ov-font-scale));
         font-weight: 700;
         line-height: 1.2;
         letter-spacing: 0.01em;
@@ -121,8 +124,8 @@
         background: transparent;
         color: var(--studio-text);
         font-family: var(--font-numeric);
-        font-size: calc(12px * var(--ov-font-scale));
-        font-weight: 700;
+        font-size: calc(13px * var(--ov-font-scale));
+        font-weight: 600;
         line-height: 1.2;
         letter-spacing: 0.04em;
         font-variant-numeric: tabular-nums;
@@ -285,7 +288,7 @@
       @media (prefers-reduced-motion: reduce) {
         .goal,
         .goal * {
-          transition-duration: 0.01s !important;
+          transition: none !important;
         }
         .goal,
         .goal.leave,
@@ -321,18 +324,33 @@
         aria-valuenow="0"
       >
         <div class="fill" id="fill"></div>
+        <svg class="ring" viewBox="0 0 132 132" aria-hidden="true" hidden>
+          <circle cx="66" cy="66" r="58" pathLength="100" />
+        </svg>
         <div class="bubbles" id="bubbles" aria-hidden="true"></div>
       </div>
     </div>
     <script type="module">
       import { AfkLiveDesk } from "/afklivedesk.js";
-      import { ParticleField, finiteNumber, platformEffectColors, parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from "/overlays/overlays-fx.js";
+      import {
+        ParticleField,
+        finiteNumber,
+        platformEffectColors,
+        parseOverlayAppearanceFromUrl,
+        applyOverlayAppearance,
+        syncOverlayAppearanceFromServer,
+        listenForAppearancePostMessage,
+        loadOverlayContent,
+        onOverlayContentChange,
+      } from "/overlays/overlays-fx.js";
 
-      const params = new URLSearchParams(location.search);
+      let params = await loadOverlayContent();
       // Optional layout override: ?layout=vertical|horizontal (auto-detects otherwise).
       const layout = params.get("layout");
-      if (layout === "vertical" || layout === "portrait") document.documentElement.classList.add("is-portrait");
-      else if (layout === "horizontal" || layout === "landscape") document.documentElement.classList.add("is-landscape");
+      if (layout === "vertical" || layout === "portrait")
+        document.documentElement.classList.add("is-portrait");
+      else if (layout === "horizontal" || layout === "landscape")
+        document.documentElement.classList.add("is-landscape");
 
       // Parse and apply parametric overlay appearance from URL params.
       const appearance = parseOverlayAppearanceFromUrl(params);
@@ -342,21 +360,25 @@
       // Listen for live appearance updates from the dashboard (via /ws/multichat).
       const cleanupAppearanceSync = syncOverlayAppearanceFromServer((newAppearance) => {
         applyOverlayAppearance(document.documentElement, newAppearance);
-        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground
+          ? "true"
+          : "false";
       });
 
       // Listen for live appearance updates from the dashboard via postMessage (preview iframe).
       const cleanupPostMessageSync = listenForAppearancePostMessage((newAppearance) => {
         applyOverlayAppearance(document.documentElement, newAppearance);
-        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground
+          ? "true"
+          : "false";
       });
 
       const METRICS = {
-        likes: "Like goal",
-        diamonds: "Coin goal",
-        follows: "Follower goal",
-        shares: "Share goal",
-        viewers: "Viewer goal",
+        likes: "Meta de likes",
+        diamonds: "Meta de monedas",
+        follows: "Meta de seguidores",
+        shares: "Meta de compartidos",
+        viewers: "Meta de espectadores",
       };
       const METRIC_ICONS = {
         likes:
@@ -378,8 +400,23 @@
         viewers: "viewers",
       };
       const metric = Object.hasOwn(METRICS, params.get("metric")) ? params.get("metric") : "likes";
-      const target = Math.max(1, Number(params.get("target")) || 1000);
-      document.getElementById("label").textContent = params.get("label") ?? METRICS[metric];
+      let target = Math.max(1, Number(params.get("target")) || 1000);
+      let lastPlatform = "";
+      function readOptions() {
+        target = Math.max(1, Number(params.get("target")) || 1000);
+        const root = document.documentElement;
+        const readout = params.get("readout") || "both";
+        root.toggleAttribute("data-hide-count", readout === "percent");
+        root.toggleAttribute("data-hide-pct", readout === "count");
+        const size = numOr("barSize", 16);
+        root.style.setProperty("--ov-bar-size", `${Math.min(48, Math.max(4, size))}px`);
+        root.toggleAttribute("data-hide-icon", params.get("icon") === "0");
+        root.toggleAttribute("data-hide-done", params.get("hideDone") === "1");
+      }
+      function numOr(key, fallback) {
+        return params.has(key) ? finiteNumber(params.get(key), fallback) : fallback;
+      }
+      readOptions();
 
       const goalEl = document.getElementById("goal");
       const countEl = document.getElementById("count");
@@ -401,7 +438,6 @@
       window.addEventListener("pagehide", () => field.clear(), { once: true });
 
       const prefersReducedMotion = () => Boolean(reduceMotionQuery?.matches);
-
 
       let lastValue = 0;
       let initialized = false;
@@ -471,6 +507,14 @@
         goalEl.classList.remove("just-done", "follow-pulse", "viewers-pulse");
       });
 
+      let lastCountText = "";
+      let lastWidth = "";
+      let lastBarColor = "";
+      let lastPctText = "";
+      let lastAriaMax = "";
+      let lastAriaNow = "";
+      let lastAriaText = "";
+
       function render(value, platform = "") {
         const safe = Math.max(0, finiteNumber(value, 0));
         const rawPct = (safe / target) * 100;
@@ -479,18 +523,54 @@
         const displayPct = done ? 100 : Math.max(0, Math.floor(rawPct));
         const color = done ? "var(--glass-green)" : "var(--glass-red)";
         const barColor = metric === "likes" ? likeBarColor(platform, done) : color;
+        if (platform) lastPlatform = platform;
+        const label = params.get("label") || METRICS[metric];
+        document.getElementById("label").textContent = (done && params.get("doneText")?.trim()) || label;
 
-        countEl.textContent = `${safe.toLocaleString()} / ${target.toLocaleString()}`;
-        fillEl.style.width = `${pct}%`;
-        fillEl.style.backgroundColor = barColor;
-        goalEl.style.setProperty("--goal-color", barColor);
-        goalEl.style.setProperty("--goal-glow", `color-mix(in srgb, ${barColor} 40%, transparent)`);
-        goalEl.style.setProperty("--goal-soft", `color-mix(in srgb, ${barColor} 14%, transparent)`);
-        goalEl.style.setProperty("--goal-border", `color-mix(in srgb, ${barColor} 34%, transparent)`);
-        pctEl.textContent = `${displayPct}%`;
-        trackEl.setAttribute("aria-valuemax", String(target));
-        trackEl.setAttribute("aria-valuenow", String(Math.min(safe, target)));
-        trackEl.setAttribute("aria-valuetext", `${displayPct}% (${safe.toLocaleString()} / ${target.toLocaleString()})`);
+        const countText =
+          params.get("countMode") === "left"
+            ? `Faltan ${Math.max(0, target - safe).toLocaleString()}`
+            : params.get("countMode") === "current"
+              ? safe.toLocaleString()
+              : `${safe.toLocaleString()} / ${target.toLocaleString()}`;
+        goalEl.style.setProperty("--ov-pct", pct.toFixed(1));
+        if (countText !== lastCountText) {
+          countEl.textContent = countText;
+          lastCountText = countText;
+        }
+        const width = `${pct}%`;
+        if (width !== lastWidth) {
+          fillEl.style.width = width;
+          lastWidth = width;
+        }
+        if (barColor !== lastBarColor) {
+          fillEl.style.backgroundColor = barColor;
+          goalEl.style.setProperty("--goal-color", barColor);
+          goalEl.style.setProperty("--goal-glow", `color-mix(in srgb, ${barColor} 40%, transparent)`);
+          goalEl.style.setProperty("--goal-soft", `color-mix(in srgb, ${barColor} 14%, transparent)`);
+          goalEl.style.setProperty("--goal-border", `color-mix(in srgb, ${barColor} 34%, transparent)`);
+          lastBarColor = barColor;
+        }
+        const pctText = `${displayPct}%`;
+        if (pctText !== lastPctText) {
+          pctEl.textContent = pctText;
+          lastPctText = pctText;
+        }
+        const ariaMax = String(target);
+        if (ariaMax !== lastAriaMax) {
+          trackEl.setAttribute("aria-valuemax", ariaMax);
+          lastAriaMax = ariaMax;
+        }
+        const ariaNow = String(Math.min(safe, target));
+        if (ariaNow !== lastAriaNow) {
+          trackEl.setAttribute("aria-valuenow", ariaNow);
+          lastAriaNow = ariaNow;
+        }
+        const ariaText = `${displayPct}% (${countText})`;
+        if (ariaText !== lastAriaText) {
+          trackEl.setAttribute("aria-valuetext", ariaText);
+          lastAriaText = ariaText;
+        }
 
         const wasDone = goalEl.classList.contains("done");
         goalEl.classList.toggle("done", done);
@@ -510,6 +590,14 @@
         initialized = true;
       }
       render(0);
+      onOverlayContentChange(
+        (next) => {
+          params = next;
+          readOptions();
+          render(lastValue, lastPlatform);
+        },
+        ["metric"],
+      );
 
       // Stats are tracked server-side (so the bar survives overlay reloads) and
       // pushed with status updates; no individual events are needed.
@@ -547,10 +635,9 @@
               const count = Number(event.count);
               const batch = Number.isFinite(count) && count > 0 ? count : 1;
               // TikTok's room total is authoritative. Like batches can be missed, so the
-              // bar follows max(sum of batches, total) — the same rule as session stats.
+              // bar follows max(sum of batches, total), the same rule as Session stats.
               const total = Number(event.total);
-              value =
-                Number.isFinite(total) && total >= 0 ? Math.max(value + batch, total) : value + batch;
+              value = Number.isFinite(total) && total >= 0 ? Math.max(value + batch, total) : value + batch;
               break;
             }
             case "gift": {

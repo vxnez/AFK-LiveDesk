@@ -484,7 +484,10 @@ export class TwitchClient {
           if (live) void this.#refreshLive();
           if (!live) {
             const normalizedEnd = normalizeTwitchNotification(
-              (parsed.payload as Record<string, unknown> | undefined)?.subscription as Record<string, unknown>,
+              (parsed.payload as Record<string, unknown> | undefined)?.subscription as Record<
+                string,
+                unknown
+              >,
               (event ?? {}) as Record<string, unknown>,
               (parsed.metadata as Record<string, unknown> | undefined) ?? {},
               this.#tokens?.account,
@@ -689,7 +692,9 @@ export class TwitchClient {
       );
       this.#setStatus({
         live: stream.live,
-        ...(stream.viewerCount !== undefined ? { viewerCount: stream.viewerCount } : { viewerCount: undefined }),
+        ...(stream.viewerCount !== undefined
+          ? { viewerCount: stream.viewerCount }
+          : { viewerCount: undefined }),
       });
     } catch {
       // A failed live lookup leaves the previous live flag untouched.

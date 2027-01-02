@@ -988,10 +988,7 @@ pub(crate) fn lock_slot<T>(slot: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// App data dir or a clean error kind.
 pub(crate) fn app_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, LoginError> {
-    use tauri::Manager;
-    app.path()
-        .app_data_dir()
-        .map_err(|_| LoginError::NoAppDataDir)
+    Ok(crate::resolve_app_data_dir(app))
 }
 
 #[derive(Serialize)]
@@ -1163,7 +1160,7 @@ pub async fn tiktok_browser_login_start(
         BROWSER_WINDOW_LABEL,
         tauri::WebviewUrl::External(url),
     )
-    .title("Iniciar sesión en TikTok — AFK LiveDesk")
+    .title("Iniciar sesión en TikTok — AFK Live Desk")
     .inner_size(980.0, 780.0)
     .min_inner_size(640.0, 480.0)
     .resizable(true)

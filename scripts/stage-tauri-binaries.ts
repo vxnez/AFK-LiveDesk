@@ -68,10 +68,7 @@ for (const { from, to } of artifacts) {
   console.log(`staged ${to} (${(size / 1024 / 1024).toFixed(1)} MiB)`);
 }
 
-// Vendor is restored beside the checkout and is not rebuilt here. Prune unused
-// espeak data when it is present so the installer does not ship dictionaries the
-// bundled es_MX voice does not load.
-await run([process.execPath, "scripts/prune-piper-es-mx.ts"]);
-await run([process.execPath, "scripts/stage-copy-ffmpeg.ts"]);
+// Replace the full ffmpeg from the vendor assets with the bundled copy-only build.
+if (platform.exe) await run([process.execPath, "scripts/stage-copy-ffmpeg.ts"]);
 
 console.log(`\nReady: bun run tauri:build`);

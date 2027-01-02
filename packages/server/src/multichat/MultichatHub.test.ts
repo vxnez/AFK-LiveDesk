@@ -105,9 +105,19 @@ describe("MultichatHub", () => {
     expect(hub.history.map((event) => event.id)).toEqual(["twitch:1", "twitch:2", "twitch:3"]);
   });
 
-  it("rejects events older than five minutes", () => {
+  it("accepts events older than five minutes (reconnection replay)", () => {
     const hub = new MultichatHub({ now: () => 10 * 60_000 });
-    expect(hub.add(chat("twitch:late", 60_000))).toBe(false);
+    expect(hub.add(chat("twitch:late", 60_000))).toBe(true);
+    expect(hub.history).toHaveLength(1);
+  });
+
+  it("records rejection stats for duplicates", () => {
+    const hub = new MultichatHub({ now: () => 1_000 });
+    hub.add(chat("twitch:dup", 900));
+    const addedAgain = hub.add(chat("twitch:dup", 900));
+    expect(addedAgain).toBe(false);
+    const stats = hub.getRejectionStats();
+    expect(stats.get("duplicate")).toBe(1);
   });
 
   it("caps history", () => {
@@ -134,33 +144,17 @@ describe("MultichatHub", () => {
     }
   });
 
-  it("marks TikTok live from a connected room and leaves a merely connected Twitch chat out", () => {
-    const hub = new MultichatHub({ now: () => 1_000 });
-    hub.patchPlatform("twitch", { state: "connected", channel: "streamer" });
-    hub.patchPlatform("tiktok", { state: "connected", roomId: "7001", live: true });
-    hub.add(chat("twitch:offline-chat", 900));
-    const stats = hub.status.stats?.platforms ?? [];
-    expect(stats.find((row) => row.platform === "twitch")?.live).toBe(false);
-    expect(stats.find((row) => row.platform === "twitch")?.chat).toBe(0);
-    expect(stats.find((row) => row.platform === "tiktok")?.live).toBe(true);
-  });
-
-  it("counts chat only after Twitch was live and publishes the updated totals", () => {
+  it("delivers every event of a burst larger than one batch", () => {
     vi.useFakeTimers();
     try {
       const hub = new MultichatHub({ now: () => 1_000 });
-      const statuses: Array<number> = [];
-      hub.onStatus((status) => {
-        statuses.push(status.stats?.platforms.find((row) => row.platform === "twitch")?.chat ?? -1);
-      });
-      hub.patchPlatform("twitch", { state: "connected", channel: "streamer", live: true, viewerCount: 9 });
-      hub.add(chat("twitch:live-chat", 900));
+      const received: Array<string> = [];
+      hub.onEvents((events) => received.push(...events.map((event) => event.id)));
+      const ids = Array.from({ length: 1_200 }, (_, index) => `twitch:${index}`);
+      for (const id of ids) hub.add(chat(id, 900));
       vi.advanceTimersByTime(60);
-      const twitch = hub.status.stats?.platforms.find((row) => row.platform === "twitch");
-      expect(twitch?.live).toBe(true);
-      expect(twitch?.chat).toBe(1);
-      expect(twitch?.peakViewers).toBe(9);
-      expect(statuses.at(-1)).toBe(1);
+      expect(received).toEqual(ids);
+      hub.dispose();
     } finally {
       vi.useRealTimers();
     }

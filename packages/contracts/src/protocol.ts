@@ -7,7 +7,7 @@ import { LiveEvent, LiveEventType } from "./events.ts";
 import { FiredAction } from "./rules.ts";
 
 /** Bumped on breaking changes to any message below. Sent in the `hello` message. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** TikTok handle as used in URLs: lowercase letters, digits, `.` and `_`. */
 export const Username = Schema.String.check(Schema.isPattern(/^[a-z0-9._]{1,32}$/));
@@ -67,8 +67,6 @@ export const SessionStatus = Schema.Struct({
   streamStartedAt: Schema.optionalKey(Schema.Finite),
   /** Stream cover image URL. */
   coverUrl: Schema.optionalKey(Schema.String),
-  /** HLS playlist URL for watching the stream. Signed by TikTok and only valid for the current stream. */
-  hlsUrl: Schema.optionalKey(Schema.String),
   error: Schema.optionalKey(Schema.String),
   stats: SessionStats,
 });

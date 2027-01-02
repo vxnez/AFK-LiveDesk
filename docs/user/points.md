@@ -1,68 +1,56 @@
-# Viewer points
+# Puntos de espectadores
 
-Viewer points are a loyalty score. Viewers earn points for chatting, gifting, liking, following, sharing,
-subscribing and joining. The score is kept per streamer, so it carries over from one stream to the next.
-Use it to reward regulars, run a leaderboard on stream, or pick a winner.
+Los espectadores de tu canal de TikTok acumulan puntos por participar. Los puntos están siempre activos y se
+conservan de un directo a otro. Los eventos reales de Twitch, Kick y YouTube no suman puntos.
 
-Points are on by default. Viewers keep earning them for chat, gifts, likes and follows.
-The leaderboard overlay can show them with `metric=points`. Settings, adjustments and resets
-stay available on the points API.
+## Cómo se ganan
 
-## How viewers earn points
+| Acción | Valor por defecto | Ajuste |
+| --- | --- | --- |
+| Mensaje de chat | 1 punto, como máximo una vez cada 60 s por espectador | `perMessage`, `messageCooldownSeconds` |
+| Regalo | 10 puntos por moneda, una vez al terminar el combo | `perCoin` |
+| Likes | 1 punto cada 20 likes acumulados | `likesPerPoint` |
+| Seguir | 50 puntos | `perFollow` |
+| Compartir | 20 puntos | `perShare` |
+| Suscribirse | 200 puntos | `perSubscribe` |
+| Entrar | 0 puntos | `perJoin` |
 
-Every number below is a points setting. Defaults are in brackets. Change them with the points settings API.
+- Solo cuentan los eventos recibidos mientras AFK Live Desk está conectado.
+- Las preguntas y los emotes no suman. Se omiten los espectadores sin identificador.
+- Los eventos de prueba del panel también pueden sumar puntos si hay un canal de TikTok configurado.
+- Los valores son enteros no negativos. Un cambio se aplica desde ese momento.
 
-| Action            | Points                                                                                        |
-| ----------------- | --------------------------------------------------------------------------------------------- |
-| Chat message      | Per message [1]. A viewer earns chat points at most once per cooldown [60 seconds].           |
-| Coins from a gift | Per coin [10]. A gift combo counts once, when it ends, with its total coins.                  |
-| Likes             | One point per [20] likes. Likes add up across batches, so 20 likes are one point.             |
-| Follow            | Per follow [50].                                                                              |
-| Share             | Per share [20].                                                                               |
-| Subscribe         | Per subscription [200].                                                                       |
-| Join              | Per join [0]. While a join is worth 0, joining alone doesn't add a viewer to the leaderboard. |
+## Mostrarlos en OBS
 
-Notes:
-
-- Only whole numbers are allowed. A setting can't be negative.
-- The chat cooldown is per viewer. With a cooldown of 0, every chat message earns the chat points.
-- Chat messages are counted even when they don't earn points, so the stored message total is the viewer's full count.
-- Questions, emotes and viewer counts don't earn points.
-- A viewer whose user id TikTok doesn't send is skipped.
-- Points start counting when the server sees the event. Events that happen while afklivedesk isn't connected
-  aren't counted, the same as the rest of the overlays.
-
-Changing a setting applies to points earned from then on. It doesn't change points already earned.
-
-## Show points in OBS
-
-- **Leaderboard overlay**: set `metric=points` to rank viewers by points. The overlay reads the leaderboard every 5 seconds.
+En **OBS Studio → Ranking**, elige **Puntos** en **Qué se ordena**, o usa esta URL:
 
 ```text
-http://127.0.0.1:8080/overlays/leaderboard.html?username=yourname&metric=points&limit=5
+http://127.0.0.1:8090/overlays/leaderboard.html?username=tuusuario&metric=points&limit=5
 ```
 
-Add `&token=…` if the server runs with `--token`. See [overlays](./overlays.md#leaderboard-overlaysleaderboardhtml) for every option.
+El ranking se actualiza cada 5 segundos. Consulta las demás opciones en [Ranking](./overlays.md#ranking).
 
-## Where points are kept
+## Administrarlos con la API
 
-With `--data-dir`, each streamer's points are in `<data-dir>/points/<streamer>.json`. While a stream is busy,
-the server writes them about every 5 seconds, not after every event, and it writes them again when it stops.
-Changes made through the points API (settings, adjustments and resets) are written at once.
-
-Without a data directory, points are kept in memory and are lost when the server stops.
-
-If a points file can't be read, it's moved aside as `<streamer>.json.broken-<time>` and that streamer starts
-with no points. The other streamers aren't affected.
-
-## Use points from the API
-
-The routes are in [the wire protocol](../PROTOCOL.md#rest-api). For example:
+El panel no tiene una pantalla de puntos. Usa la [API REST](../PROTOCOL.md#api-rest), que funciona aunque no haya
+una sesión activa. Los ejemplos usan el puerto del servidor de línea de comandos.
 
 ```sh
-curl "http://127.0.0.1:8080/api/sessions/yourname/points?limit=10"
+# Consultar el ranking
+curl "http://127.0.0.1:8080/api/sessions/tuusuario/points?limit=10"
+
+# Sumar 100 puntos a un espectador
 curl -X PATCH -H "content-type: application/json" -d '{"delta": 100}' \
-  "http://127.0.0.1:8080/api/sessions/yourname/points/123456789"
+  "http://127.0.0.1:8080/api/sessions/tuusuario/points/123456789"
+
+# Poner todos los puntos en cero
+curl -X DELETE "http://127.0.0.1:8080/api/sessions/tuusuario/points"
 ```
 
-Points don't need a running session. Any streamer name works, and a name with no points returns an empty leaderboard.
+`PUT /api/sessions/:username/points/settings` cambia los valores y requiere el objeto completo.
+
+## Dónde se guardan
+
+Cada canal tiene un archivo `points/<canal>.json` en la carpeta de datos. Se escribe aproximadamente cada 5
+segundos y al detener el servidor; los cambios hechos por la API se escriben al momento. Si un archivo está dañado,
+se aparta como `<canal>.json.broken-<fecha>` y ese canal empieza de cero.

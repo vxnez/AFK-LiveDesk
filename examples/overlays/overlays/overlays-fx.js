@@ -44,10 +44,30 @@ export function safeHttpUrl(value) {
 
 /** Restrained slate palette; text tinting blends it with the theme text token for AA contrast. */
 export const USER_PALETTE = Object.freeze([
-  "#334155", "#475569", "#64748b", "#94a3b8", "#64748b", "#334155",
-  "#475569", "#1e293b", "#64748b", "#334155", "#475569", "#94a3b8",
-  "#334155", "#64748b", "#475569", "#1e293b", "#64748b", "#334155",
-  "#64748b", "#475569", "#334155", "#94a3b8", "#475569", "#64748b",
+  "#334155",
+  "#475569",
+  "#64748b",
+  "#94a3b8",
+  "#64748b",
+  "#334155",
+  "#475569",
+  "#1e293b",
+  "#64748b",
+  "#334155",
+  "#475569",
+  "#94a3b8",
+  "#334155",
+  "#64748b",
+  "#475569",
+  "#1e293b",
+  "#64748b",
+  "#334155",
+  "#64748b",
+  "#475569",
+  "#334155",
+  "#94a3b8",
+  "#475569",
+  "#64748b",
 ]);
 
 /** FNV-1a 32-bit followed by an avalanche mix. */
@@ -71,7 +91,10 @@ export function hashString(input) {
  * same palette entry; case and surrounding whitespace are ignored.
  */
 export function userColor(seed) {
-  const key = String(seed ?? "").trim().toLowerCase() || "anonymous";
+  const key =
+    String(seed ?? "")
+      .trim()
+      .toLowerCase() || "anonymous";
   return USER_PALETTE[hashString(key) % USER_PALETTE.length];
 }
 
@@ -86,14 +109,18 @@ export const GOAL_COLORS = Object.freeze({
 });
 
 export function parseHexColor(hex) {
-  const raw = String(hex ?? "").trim().replace(/^#/, "");
-  const full = raw.length === 3 ? raw.split("").map((c) => c + c).join("") : raw;
+  const raw = String(hex ?? "")
+    .trim()
+    .replace(/^#/, "");
+  const full =
+    raw.length === 3
+      ? raw
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : raw;
   if (!/^[0-9a-f]{6}$/i.test(full)) return null;
-  return [
-    parseInt(full.slice(0, 2), 16),
-    parseInt(full.slice(2, 4), 16),
-    parseInt(full.slice(4, 6), 16),
-  ];
+  return [parseInt(full.slice(0, 2), 16), parseInt(full.slice(2, 4), 16), parseInt(full.slice(4, 6), 16)];
 }
 
 function mixRgb(a, b, t) {
@@ -125,24 +152,37 @@ export function goalColorAt(ratio) {
 // by normalized gift name so fallbacks are real TikTok assets too.
 const TIKTOK_GIFT_IMAGES = Object.freeze({
   rose: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/eba3a9bb85c33e017f3648eaf88d7189~tplv-obj.webp",
-  heart: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/dd300fd35a757d751301fba862a258f1~tplv-obj.webp",
-  fingerHeart: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/a4c4dc437fd3a6632aba149769491f49.png~tplv-obj.webp",
-  donut: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/4e7ad6bdf0a1d860c538f38026d4e812~tplv-obj.webp",
-  perfume: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/20b8f61246c7b6032777bb81bf4ee055~tplv-obj.webp",
+  heart:
+    "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/dd300fd35a757d751301fba862a258f1~tplv-obj.webp",
+  fingerHeart:
+    "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/a4c4dc437fd3a6632aba149769491f49.png~tplv-obj.webp",
+  donut:
+    "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/4e7ad6bdf0a1d860c538f38026d4e812~tplv-obj.webp",
+  perfume:
+    "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/20b8f61246c7b6032777bb81bf4ee055~tplv-obj.webp",
   swan: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/97a26919dbf6afe262c97e22a83f4bf1~tplv-obj.webp",
-  galaxy: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/resource/79a02148079526539f7599150da9fd28.png~tplv-obj.webp",
+  galaxy:
+    "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/resource/79a02148079526539f7599150da9fd28.png~tplv-obj.webp",
   lion: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/4fb89af2082a290b37d704e20f4fe729~tplv-obj.webp",
-  universe: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/8f471afbcebfda3841a6cc515e381f58~tplv-obj.webp",
+  universe:
+    "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/8f471afbcebfda3841a6cc515e381f58~tplv-obj.webp",
   gg: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/3f02fa9594bd1495ff4e8aa5ae265eef~tplv-obj.webp",
-  iceCream: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/968820bc85e274713c795a6aef3f7c67~tplv-obj.webp",
-  heartMe: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/d56945782445b0b8c8658ed44f894c7b~tplv-resize:258:258.webp",
-  corgi: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/148eef0884fdb12058d1c6897d1e02b9~tplv-obj.webp",
-  handHeart: "https://p16-webcast.tiktokcdn.com/img/alisg/webcast-sg/resource/374dfe46d5b09ce1db19be06202d34f5.png~tplv-obj.webp",
-  sunglasses: "https://p16-webcast.tiktokcdn.com/img/alisg/webcast-sg/08af67ab13a8053269bf539fd27f3873.png~tplv-obj.webp",
+  iceCream:
+    "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/968820bc85e274713c795a6aef3f7c67~tplv-obj.webp",
+  heartMe:
+    "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/d56945782445b0b8c8658ed44f894c7b~tplv-resize:258:258.webp",
+  corgi:
+    "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/148eef0884fdb12058d1c6897d1e02b9~tplv-obj.webp",
+  handHeart:
+    "https://p16-webcast.tiktokcdn.com/img/alisg/webcast-sg/resource/374dfe46d5b09ce1db19be06202d34f5.png~tplv-obj.webp",
+  sunglasses:
+    "https://p16-webcast.tiktokcdn.com/img/alisg/webcast-sg/08af67ab13a8053269bf539fd27f3873.png~tplv-obj.webp",
   cap: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/6c2ab2da19249ea570a2ece5e3377f04~tplv-obj.webp",
-  crown: "https://p16-webcast.tiktokcdn.com/img/alisg/webcast-sg/resource/3070d46dd3a4ab39c24f094e14996784.png~tplv-obj.webp",
+  crown:
+    "https://p16-webcast.tiktokcdn.com/img/alisg/webcast-sg/resource/3070d46dd3a4ab39c24f094e14996784.png~tplv-obj.webp",
   star: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/resource/3d136834fe9964927d6b30499a68b741.png~tplv-obj.webp",
-  tiktok: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/802a21ae29f9fae5abe3693de9f874bd~tplv-obj.webp",
+  tiktok:
+    "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/802a21ae29f9fae5abe3693de9f874bd~tplv-obj.webp",
 });
 
 /** Official TikTok "TikTok" gift image used when a name has no dedicated asset. */
@@ -163,7 +203,14 @@ function normalizeGiftKey(name) {
 
 addGiftAliases("rose", ["rose", "rosa", "roses", "rosas"]);
 addGiftAliases("heart", ["heart", "corazon", "corazón", "hearts"]);
-addGiftAliases("fingerHeart", ["finger heart", "corazon con dedos", "corazón con dedos", "finger hearts", "corazones con dedos", "finger heart gesture"]);
+addGiftAliases("fingerHeart", [
+  "finger heart",
+  "corazon con dedos",
+  "corazón con dedos",
+  "finger hearts",
+  "corazones con dedos",
+  "finger heart gesture",
+]);
 addGiftAliases("donut", ["doughnut", "donut", "dona", "dona glaseada"]);
 addGiftAliases("perfume", ["perfume", "perfume bottle"]);
 addGiftAliases("swan", ["swan", "cisne"]);
@@ -171,11 +218,24 @@ addGiftAliases("galaxy", ["galaxy", "galaxia", "galaxy swirl"]);
 addGiftAliases("lion", ["lion", "leon", "león"]);
 addGiftAliases("universe", ["universe", "universo", "planet", "planeta"]);
 addGiftAliases("gg", ["gg", "gg wp"]);
-addGiftAliases("iceCream", ["ice cream cone", "ice cream", "icecream", "helado", "cono de helado", "helado de cono"]);
+addGiftAliases("iceCream", [
+  "ice cream cone",
+  "ice cream",
+  "icecream",
+  "helado",
+  "cono de helado",
+  "helado de cono",
+]);
 addGiftAliases("heartMe", ["heart me", "quiereme", "quiéreme", "love me"]);
 addGiftAliases("weights", ["weights", "pesas", "dumbbell", "mancuernas"]);
 addGiftAliases("corgi", ["corgi", "perrito corgi"]);
-addGiftAliases("handHeart", ["hand heart", "hand hearts", "corazon con manos", "corazón con manos", "corazones con manos"]);
+addGiftAliases("handHeart", [
+  "hand heart",
+  "hand hearts",
+  "corazon con manos",
+  "corazón con manos",
+  "corazones con manos",
+]);
 addGiftAliases("sunglasses", ["sunglasses", "lentes de sol", "gafas de sol"]);
 addGiftAliases("cap", ["cap", "gorra"]);
 addGiftAliases("crown", ["crown", "corona", "little crown", "coronita"]);
@@ -186,11 +246,6 @@ addGiftAliases("tiktok", ["tiktok", "gift", "regalo", "present", "generic gift"]
 export function giftImageUrl(name) {
   const id = GIFT_ALIASES.get(normalizeGiftKey(name)) ?? "tiktok";
   return TIKTOK_GIFT_IMAGES[id] ?? GENERIC_GIFT_ART;
-}
-
-/** Legacy alias retained for existing callers: returns the official gift image URL. */
-export function giftSvgDataUri(name) {
-  return giftImageUrl(name);
 }
 
 /**
@@ -230,33 +285,65 @@ export const PLATFORM_EFFECT_COLORS = Object.freeze({
 });
 
 export function platformEffectColors(platform) {
-  const key = String(platform ?? "").trim().toLowerCase();
+  const key = String(platform ?? "")
+    .trim()
+    .toLowerCase();
   return PLATFORM_EFFECT_COLORS[key] ?? null;
 }
 
 const FX_RULES = Object.freeze({
   likes: {
-    min: 4, max: 16, rise: false, duration: [3.2, 5], size: [18, 32], drift: [70, 180], alpha: [0.78, 0.95],
+    min: 4,
+    max: 16,
+    rise: false,
+    duration: [3.2, 5],
+    size: [18, 32],
+    drift: [70, 180],
+    alpha: [0.78, 0.95],
     tints: ["#475569", "#64748b", "#94a3b8", "#334155", "#475569"],
     pick: () => (Math.random() < 0.58 ? "heart" : "thumb"),
   },
   coins: {
-    min: 3, max: 14, rise: false, duration: [2.8, 4.4], size: [18, 30], drift: [50, 150], alpha: [0.82, 0.96],
+    min: 3,
+    max: 14,
+    rise: false,
+    duration: [2.8, 4.4],
+    size: [18, 30],
+    drift: [50, 150],
+    alpha: [0.82, 0.96],
     tints: ["#92400e", "#78350f", "#475569", "#92400e"],
     pick: () => (Math.random() < 0.62 ? "coin" : "star"),
   },
   follows: {
-    min: 3, max: 9, rise: false, duration: [3.8, 5.6], size: [22, 34], drift: [20, 80], alpha: [0.5, 0.72],
+    min: 3,
+    max: 9,
+    rise: false,
+    duration: [3.8, 5.6],
+    size: [22, 34],
+    drift: [20, 80],
+    alpha: [0.5, 0.72],
     tints: ["#334155", "#475569", "#64748b"],
     pick: () => (Math.random() < 0.7 ? "userPlus" : "heart"),
   },
   shares: {
-    min: 4, max: 12, rise: true, duration: [2.6, 4.2], size: [18, 30], drift: [40, 130], alpha: [0.62, 0.85],
+    min: 4,
+    max: 12,
+    rise: true,
+    duration: [2.6, 4.2],
+    size: [18, 30],
+    drift: [40, 130],
+    alpha: [0.62, 0.85],
     tints: ["#166534", "#14532d", "#475569", "#166534"],
     pick: () => (Math.random() < 0.6 ? "share" : "chevron"),
   },
   viewers: {
-    min: 3, max: 8, rise: true, duration: [2.8, 4.2], size: [12, 24], drift: [15, 60], alpha: [0.5, 0.78],
+    min: 3,
+    max: 8,
+    rise: true,
+    duration: [2.8, 4.2],
+    size: [12, 24],
+    drift: [15, 60],
+    alpha: [0.5, 0.78],
     tints: ["#475569", "#64748b", "#334155"],
     pick: () => (Math.random() < 0.45 ? "spark" : "dot"),
   },
@@ -336,7 +423,7 @@ export class ParticleField {
 
     const spread = 8 + Math.random() * 84;
     // Even-ish horizontal distribution avoids clumps while staying organic.
-    const x = clamp(spread + ((index / Math.max(1, total)) - 0.5) * 14, 3, 97);
+    const x = clamp(spread + (index / Math.max(1, total) - 0.5) * 14, 3, 97);
     const size = randBetween(rule.size[0], rule.size[1]);
     const duration = randBetween(rule.duration[0], rule.duration[1]);
     const delay = Math.random() * 0.55;
@@ -394,7 +481,6 @@ export const DEFAULT_OVERLAY_APPEARANCE = Object.freeze({
   translucentSurface: 0.86,
   transparentBackground: true,
   glassBlur: 20,
-  glassLight: false,
   borderRadius: 16,
   borderOpacity: 0.14,
   shadowIntensity: 0.12,
@@ -409,7 +495,60 @@ export const DEFAULT_OVERLAY_APPEARANCE = Object.freeze({
   backgroundTransparency: 0,
   maxWidth: null,
   maxHeight: null,
+  design: "classic",
+  fontFamily: "rubik",
+  fontWeight: "auto",
+  textEffect: "shadow",
+  highlightColor: null,
+  anchor: "auto",
+  direction: "up",
+  animation: "auto",
+  content: Object.freeze({}),
+  options: Object.freeze({}),
 });
+
+const OVERLAY_CHOICES = {
+  design: ["classic", "solid", "outline", "bubble", "stripe", "minimal", "poster", "banner", "compact", "segments", "ring", "podium", "cards", "digital", "spread", "mirror", "column"],
+  fontFamily: ["rubik", "inter", "alata", "instrument-sans", "spline-mono"],
+  fontWeight: ["auto", "regular", "medium", "bold"],
+  textEffect: ["none", "shadow", "outline"],
+  anchor: [
+    "auto",
+    ...["top", "middle", "bottom"].flatMap((row) => ["left", "center", "right"].map((col) => `${row}-${col}`)),
+  ],
+  direction: ["up", "down"],
+  animation: ["auto", "none", "fade", "slide", "pop"],
+};
+const OVERLAY_FONTS = {
+  inter: "Inter",
+  alata: "Alata",
+  "instrument-sans": "Instrument Sans",
+  "spline-mono": "Spline Sans Mono",
+};
+
+/** Keeps only primitive content options. */
+export function normalizeOverlayContent(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [key, value] of Object.entries(raw)) {
+    if (!/^[A-Za-z][A-Za-z0-9]{0,31}$/.test(key)) continue;
+    if (typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))) out[key] = value;
+    else if (typeof value === "string") out[key] = value.slice(0, 200);
+  }
+  return out;
+}
+
+/** URL options with the saved content on top. Options left unsaved keep their URL value. */
+export function mergeOverlayContent(search, content) {
+  const params = new URLSearchParams(search);
+  if (params.get("live") === "0") return params;
+  for (const [key, value] of Object.entries(normalizeOverlayContent(content))) {
+    // These identify one source, so they always come from its URL.
+    if (["username", "token", "multichat", "id", "reset", "demo", "layout", "live"].includes(key)) continue;
+    params.set(key, typeof value === "boolean" ? (value ? "1" : "0") : String(value));
+  }
+  return params;
+}
 
 /**
  * Normalizes and clamps overlay appearance parameters from a plain object
@@ -431,9 +570,6 @@ export function normalizeOverlayAppearance(raw) {
   }
   if (typeof raw.glassBlur === "number" && Number.isFinite(raw.glassBlur)) {
     out.glassBlur = clamp(raw.glassBlur, 0, 100);
-  }
-  if (typeof raw.glassLight === "boolean") {
-    out.glassLight = raw.glassLight;
   }
   if (typeof raw.borderRadius === "number" && Number.isFinite(raw.borderRadius)) {
     out.borderRadius = clamp(raw.borderRadius, 0, 50);
@@ -465,6 +601,14 @@ export function normalizeOverlayAppearance(raw) {
   if (typeof raw.maxHeight === "number" && Number.isFinite(raw.maxHeight)) {
     out.maxHeight = clamp(raw.maxHeight, 160, 2000);
   }
+  for (const [key, choices] of Object.entries(OVERLAY_CHOICES)) {
+    if (choices.includes(raw[key])) out[key] = raw[key];
+  }
+  if (typeof raw.highlightColor === "string" && /^#[0-9a-fA-F]{6}$/.test(raw.highlightColor)) {
+    out.highlightColor = raw.highlightColor;
+  }
+  out.content = normalizeOverlayContent(raw.content);
+  out.options = normalizeOverlayContent(raw.options);
   return out;
 }
 
@@ -473,7 +617,6 @@ const OVERLAY_APPEARANCE_URL_FIELDS = [
   ["translucentSurface", "ov_translucent", Number, Number.isFinite],
   ["transparentBackground", "ov_transparent", (value) => value === "1", () => true],
   ["glassBlur", "ov_blur", Number, Number.isFinite],
-  ["glassLight", "ov_glass_light", (value) => value === "1", () => true],
   ["borderRadius", "ov_radius", Number, Number.isFinite],
   ["borderOpacity", "ov_border_opacity", Number, Number.isFinite],
   ["shadowIntensity", "ov_shadow", Number, Number.isFinite],
@@ -515,7 +658,6 @@ export function applyOverlayAppearance(element, appearance) {
   const style = element.style;
   if (typeof element.setAttribute === "function") {
     element.setAttribute("data-ov-transparent", a.transparentBackground ? "true" : "false");
-    element.setAttribute("data-ov-glass", a.glassLight ? "light" : "full");
   }
 
   // CSS custom properties for parametric styling
@@ -540,32 +682,85 @@ export function applyOverlayAppearance(element, appearance) {
   const backgroundAlpha = Math.round((1 - a.backgroundTransparency) * 100);
   style.setProperty(
     "--ov-root-bg",
-    a.transparentBackground ? "transparent" : `color-mix(in srgb, ${a.backgroundColor} ${backgroundAlpha}%, transparent)`,
+    a.transparentBackground
+      ? "transparent"
+      : `color-mix(in srgb, ${a.backgroundColor} ${backgroundAlpha}%, transparent)`,
   );
 
   // Accent tone mapping to status colors (restrained, non-gradient)
-  const accent = a.accentTone;
+  const accent = a.highlightColor || a.accentTone;
   style.setProperty("--ov-accent", accent);
   style.setProperty("--ov-accent-soft", `${accent}20`); // 12% alpha approx
+  if (typeof element.setAttribute === "function" && currentOverlayKey()) applyOverlayStyle(element, a);
 }
 
-/**
- * Builds a URLSearchParams object with the current overlay appearance,
- * suitable for appending to overlay URLs (e.g. /overlays/chat.html?...).
- */
-export function buildOverlayAppearanceQuery(appearance) {
-  const params = new URLSearchParams();
-  params.set("ov_opacity", String(appearance.opacity));
-  params.set("ov_translucent", String(appearance.translucentSurface));
-  params.set("ov_transparent", appearance.transparentBackground ? "1" : "0");
-  params.set("ov_blur", String(appearance.glassBlur));
-  params.set("ov_radius", String(appearance.borderRadius));
-  params.set("ov_border_opacity", String(appearance.borderOpacity));
-  params.set("ov_shadow", String(appearance.shadowIntensity));
-  params.set("ov_density", String(appearance.density));
-  params.set("ov_font_scale", String(appearance.fontScale));
-  params.set("ov_accent", appearance.accentTone);
-  return params;
+function luminance(hex) {
+  const [r, g, b] = parseHexColor(hex) ?? [255, 255, 255];
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
+/** Sets or clears one style hook, so untouched overlays keep their original CSS. */
+function setStyleHook(element, name, value, fallback) {
+  if (value && value !== fallback) element.setAttribute(name, value);
+  else element.removeAttribute?.(name);
+}
+
+function setStyleVar(style, name, value) {
+  if (value) style.setProperty(name, value);
+  else style.removeProperty?.(name);
+}
+
+let appliedOptions = [];
+
+/** Exposes each overlay-specific style option as data-opt-<key> and --opt-<key>. */
+function applyOverlayOptions(element, options) {
+  for (const name of appliedOptions) {
+    element.removeAttribute?.(`data-opt-${name}`);
+    element.style.removeProperty?.(`--opt-${name}`);
+  }
+  appliedOptions = [];
+  for (const [key, value] of Object.entries(options ?? {})) {
+    const name = key.toLowerCase();
+    appliedOptions.push(name);
+    element.setAttribute(`data-opt-${name}`, String(value));
+    if (typeof value === "number") element.style.setProperty(`--opt-${name}`, String(value));
+  }
+}
+
+function applyOverlayStyle(element, a) {
+  const style = element.style;
+  applyOverlayOptions(element, a.options);
+  // Timer and HUD keep their own look until any style value changes.
+  const styled = Object.keys(DEFAULT_OVERLAY_APPEARANCE).some(
+    (key) => !["content", "options", "accentTone"].includes(key) && a[key] !== DEFAULT_OVERLAY_APPEARANCE[key],
+  );
+  setStyleHook(element, "data-ov-styled", styled ? "on" : "", "");
+  const highlight = a.highlightColor || "";
+  setStyleHook(element, "data-ov-design", a.design, "classic");
+  setStyleHook(element, "data-ov-weight", a.fontWeight, "auto");
+  setStyleHook(element, "data-ov-text", a.textEffect, "shadow");
+  setStyleHook(element, "data-ov-direction", a.direction, "up");
+  setStyleHook(element, "data-ov-anim", a.animation, "auto");
+  setStyleHook(element, "data-ov-highlight", highlight ? "on" : "", "");
+  const [row, col] = a.anchor && a.anchor !== "auto" ? a.anchor.split("-") : ["", ""];
+  setStyleHook(element, "data-ov-row", row, "");
+  setStyleHook(element, "data-ov-col", col, "");
+
+  const font = OVERLAY_FONTS[a.fontFamily];
+  setStyleVar(style, "--font-ui", font ? `"${font}", system-ui, "Segoe UI", sans-serif` : "");
+  setStyleVar(style, "--font-numeric", font ? "var(--font-ui)" : "");
+  if (highlight) style.setProperty("--ov-accent-tone", highlight);
+  setStyleVar(style, "--studio-on-accent", highlight && luminance(highlight) < 0.5 ? "#ffffff" : "");
+
+  const ink = luminance(a.textColor) < 0.5 ? "#ffffff" : "#000000";
+  let shadow = "";
+  if (a.textEffect === "none") shadow = "none";
+  else if (a.textEffect === "outline") {
+    shadow = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]
+      .map(([x, y]) => `${x * 1.5}px ${y * 1.5}px 0 ${ink}`)
+      .join(", ");
+  } else if (ink === "#ffffff") shadow = "0 1px 2px rgba(255, 255, 255, 0.5)";
+  setStyleVar(style, "--glass-text-shadow", shadow);
 }
 
 let overlayAppearanceSyncState;
@@ -600,7 +795,9 @@ function mergeOverlayAppearance(base, patch) {
 
 export function currentOverlayKey() {
   try {
-    const name = location.pathname.match(/\/overlays\/(chat|alerts|goal|leaderboard|poll|wheel|social)\.html$/i)?.[1];
+    const name = location.pathname.match(
+      /\/overlays\/(chat|alerts|goal|leaderboard|timer|hud|scene)\.html$/i,
+    )?.[1];
     return name ? name.toLowerCase() : "";
   } catch {
     return "";
@@ -611,15 +808,97 @@ export function appearanceForOverlay(appearance) {
   if (!appearance || typeof appearance !== "object") return appearance;
   const key = currentOverlayKey();
   const profile = key && appearance.overlayProfiles?.[key];
+  if (["timer", "hud", "scene"].includes(key)) {
+    if (profile) return { ...DEFAULT_OVERLAY_APPEARANCE, ...profile };
+    // A partial update for another overlay leaves this one alone.
+    if (appearance.overlayProfiles && appearance.opacity === undefined) return null;
+    return appearance.overlayProfiles ? { ...DEFAULT_OVERLAY_APPEARANCE } : appearance;
+  }
   return profile ? { ...appearance, ...profile } : appearance;
 }
 
 /** Merges one live appearance update while keeping explicit URL ov_* overrides pinned. */
 function applyOverlayAppearanceUpdate(onAppearanceChange, incoming) {
+  if (incoming === null) return;
   const state = getOverlayAppearanceSyncState();
   const next = mergeOverlayAppearance(mergeOverlayAppearance(state.current, incoming), state.overrides);
   state.current = next;
   onAppearanceChange(next);
+  notifyOverlayContent(next.content);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Live content options                                                       */
+/* -------------------------------------------------------------------------- */
+
+let overlayContentListener = null;
+let overlayContentKey = "";
+let overlayContentParams = null;
+
+const contentKey = (content) =>
+  JSON.stringify(Object.entries(normalizeOverlayContent(content)).sort(([a], [b]) => (a < b ? -1 : 1)));
+
+function notifyOverlayContent(content) {
+  if (!overlayContentListener) return;
+  const key = contentKey(content);
+  if (key === overlayContentKey) return;
+  overlayContentKey = key;
+  const next = mergeOverlayContent(location.search, content);
+  const previous = overlayContentParams;
+  overlayContentParams = next;
+  overlayContentListener(next, previous);
+}
+
+/**
+ * Resolves the page options: URL parameters overridden by the content saved on the server.
+ * Falls back to the URL alone when the server does not answer in time.
+ */
+export async function loadOverlayContent(timeoutMs = 1500) {
+  const params = new URLSearchParams(location.search);
+  if (params.get("live") === "0") return params;
+  let content = {};
+  try {
+    const statusUrl = new URL("/api/multichat/status", location.origin);
+    const token = readOverlayAuthToken();
+    if (token) statusUrl.searchParams.set("token", token);
+    const response = await fetch(statusUrl.toString(), {
+      cache: "no-store",
+      signal: AbortSignal.timeout?.(timeoutMs),
+    });
+    if (response.ok) {
+      const data = await response.json();
+      content = data?.obs?.overlayProfiles?.[currentOverlayKey()]?.content ?? {};
+    }
+  } catch {
+    // The WebSocket snapshot delivers the saved content later.
+  }
+  getOverlayAppearanceSyncState().current.content = normalizeOverlayContent(content);
+  overlayContentKey = contentKey(content);
+  overlayContentParams = mergeOverlayContent(location.search, content);
+  return overlayContentParams;
+}
+
+/**
+ * Calls `onChange(params)` whenever the saved content changes. Keys listed in `restartOn`
+ * decide how the page connects, so changing one of them reloads the page.
+ */
+export function onOverlayContentChange(onChange, restartOn = []) {
+  if (new URLSearchParams(location.search).get("live") === "0") return;
+  overlayContentListener = (next, previous) => {
+    if (restartOn.some((key) => next.get(key) !== previous.get(key))) location.reload();
+    else onChange(next);
+  };
+}
+
+/** Applies the saved appearance and keeps following live updates. */
+export function bindOverlayAppearance(onChange) {
+  const apply = (appearance) => {
+    applyOverlayAppearance(document.documentElement, appearance);
+    onChange?.(appearance);
+  };
+  apply(parseOverlayAppearanceFromUrl(new URLSearchParams(location.search)));
+  syncOverlayAppearanceFromServer(apply);
+  listenForAppearancePostMessage(apply);
 }
 
 function readOverlayAuthToken() {
@@ -666,7 +945,10 @@ export function syncOverlayAppearanceFromServer(onAppearanceChange) {
       .then((data) => {
         const obs = data?.obs ?? data?.status?.obs;
         const appearance = obs
-          ? { ...(obs.appearance ?? {}), ...(obs.overlayProfiles ? { overlayProfiles: obs.overlayProfiles } : {}) }
+          ? {
+              ...(obs.appearance ?? {}),
+              ...(obs.overlayProfiles ? { overlayProfiles: obs.overlayProfiles } : {}),
+            }
           : undefined;
         if (appearance) receive(appearance);
       })
@@ -711,13 +993,15 @@ export function syncOverlayAppearanceFromServer(onAppearanceChange) {
           }
         : undefined;
       const settingsAppearance =
+        msg && msg.type === "settings.update" ? (msg.appearance ?? msg.settings?.obs?.appearance) : undefined;
+      // Updates that only touch presets still carry the full settings; keep this overlay's profile.
+      const settingsProfiles =
         msg && msg.type === "settings.update"
-          ? msg.appearance ?? msg.settings?.obs?.appearance
+          ? (msg.overlayProfiles ?? msg.settings?.obs?.overlayProfiles)
           : undefined;
-      const profilesAppearance =
-        msg && msg.type === "settings.update" && msg.overlayProfiles
-          ? { ...settingsAppearance, overlayProfiles: msg.overlayProfiles }
-          : undefined;
+      const profilesAppearance = settingsProfiles
+        ? { ...settingsAppearance, overlayProfiles: settingsProfiles }
+        : undefined;
       const appearance = statusAppearance ?? profilesAppearance ?? settingsAppearance;
       if (appearance) receive(appearance);
     });

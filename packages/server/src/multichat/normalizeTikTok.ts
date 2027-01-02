@@ -16,9 +16,12 @@ function badgesOf(user: LiveUser): ReadonlyArray<UnifiedBadge> {
 }
 
 export function userFromTikTok(user: LiveUser): UnifiedUser {
+  // `userId` is optional in the TikTok payload. When absent, fall back to `uniqueId` so the
+  // identity is never an empty string, which would break dedupe and filters downstream.
+  const resolvedId = user.userId && user.userId.trim().length > 0 ? user.userId : user.uniqueId;
   return {
     platform: "tiktok",
-    id: user.userId,
+    id: resolvedId,
     username: user.uniqueId,
     displayName: user.nickname,
     avatarUrl: user.profilePictureUrl,
@@ -55,15 +58,15 @@ export function normalizeTikTokEvent(event: LiveEvent): UnifiedEvent {
         user: userFromTikTok(event.user),
         message: {
           text: event.comment,
-          fragments:
-            event.emotes.length > 0
-              ? event.emotes.map((emote) => ({
-                  type: "emote" as const,
-                  text: emote.emoteId,
-                  id: emote.emoteId,
-                  imageUrl: emote.imageUrl,
-                }))
-              : [{ type: "text" as const, text: event.comment }],
+          fragments: [
+            ...(event.comment.length > 0 ? [{ type: "text" as const, text: event.comment }] : []),
+            ...event.emotes.map((emote) => ({
+              type: "emote" as const,
+              text: emote.emoteId,
+              id: emote.emoteId,
+              imageUrl: emote.imageUrl,
+            })),
+          ],
         },
         sourceId,
       };

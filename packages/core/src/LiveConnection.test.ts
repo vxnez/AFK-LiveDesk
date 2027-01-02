@@ -97,7 +97,7 @@ describe("LiveConnection.connect", () => {
     }),
   );
 
-  it.effect("emits chat events from a batch, drops duplicate msgIds and acks each batch", () =>
+  it.effect("emits chat events from a batch, keeps redelivered msgIds and acks each batch", () =>
     Effect.gen(function* () {
       const ws = fakeWebSocketLayer();
       const { fiber, events, sockets } = yield* start(
@@ -109,12 +109,12 @@ describe("LiveConnection.connect", () => {
       const socket = sockets[0]!;
 
       socket.receive(chatFrame("1", "hello", "9001"));
-      socket.receive(chatFrame("1", "hello again", "9002")); // same msgId: redelivered, must be dropped
+      socket.receive(chatFrame("1", "hello again", "9002")); // same msgId: redelivered, kept (dedupe lives in the hub)
       socket.receive(chatFrame("2", "world", "9003"));
-      yield* waitFor(() => chatComments(events).length >= 2, { label: "two chat events" });
+      yield* waitFor(() => chatComments(events).length >= 3, { label: "three chat events" });
       yield* tick;
 
-      expect(chatComments(events)).toEqual(["hello", "world"]);
+      expect(chatComments(events)).toEqual(["hello", "hello again", "world"]);
       const chat = eventsOfTag(events, "Event")[0]!.event;
       expect(chat).toMatchObject({
         type: "chat",

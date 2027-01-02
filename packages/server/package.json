@@ -1,6 +1,6 @@
 {
   "name": "afklivedesk",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "description": "TikTok LIVE connector and self-hosted event server for overlays and apps",
   "keywords": [
     "livestream",
@@ -84,10 +84,10 @@
     "@effect/platform-node": "^4.0.2"
   },
   "devDependencies": {
-    "@effect/vitest": "catalog:",
     "@afklivedesk/client": "workspace:*",
     "@afklivedesk/contracts": "workspace:*",
     "@afklivedesk/core": "workspace:*",
+    "@effect/vitest": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:"

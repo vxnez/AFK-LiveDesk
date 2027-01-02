@@ -233,8 +233,6 @@ const renderStep = (step: RuleStep, vars: Vars): RuleStep | undefined => {
       const text = sanitizeTtsMessage(renderTemplate(step.text, spoken));
       return text.trim() ? { ...step, text } : undefined;
     }
-    case "media":
-      return step.text === undefined ? step : { ...step, text: renderTemplate(step.text, vars) };
     case "webhook": {
       // Values go into the URL percent-encoded, so they can't add a path segment, query or fragment.
       const url = fill(step.url, vars, encodeURIComponent);
@@ -319,14 +317,6 @@ export const renderRule = (
   }
   return { steps, vars: vars as TemplateValues };
 };
-
-/** The rule's steps with templates filled in for this event. See `renderRule`. */
-export const renderSteps = (
-  rule: Rule,
-  event: LiveEvent,
-  extra: Vars = {},
-  counters?: CounterDriver,
-): ReadonlyArray<RuleStep> => renderRule(rule, event, extra, counters).steps;
 
 /** Follows the streamer. Friends (mutual follows) count too. */
 const followsStreamer = (user: LiveUser): boolean =>

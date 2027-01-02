@@ -1,302 +1,132 @@
-# Architecture
+# Arquitectura
 
-afklivedesk has two halves. One is a **connector** that turns TikTok's LIVE WebSocket into typed
-events. The other is a **server** that shares those events with overlays and apps over a simple
-JSON protocol. The connector is a library you can use alone. The server is built on top of it.
+AFK Live Desk combina una aplicación de escritorio Tauri, un servidor local escrito en TypeScript con Effect 4 y
+un conjunto de páginas web sin compilación que forman el panel y los overlays.
 
-## Packages
+## Componentes
 
-`afklivedesk` is one npm package. It is built from `packages/server`, and it bundles three private workspace
-packages: `contracts`, `core` and `client`. They're exposed as subpaths (`afklivedesk/contracts`, `afklivedesk/core`,
-`afklivedesk/client`), so the workspace names below are for development only.
+| Ruta | Función | Depende de |
+| --- | --- | --- |
+| `packages/contracts` | Esquemas de eventos, protocolo, multichat, reglas, puntos y voz | `effect` |
+| `packages/core` | Conector de TikTok LIVE: `LiveConnection`, `TikTokWeb`, decodificadores y demo | contracts |
+| `packages/client` | Cliente para navegador y Node, sin dependencias | contracts (solo tipos) |
+| `packages/server` | Sesiones, HTTP/WebSocket, multichat, reglas, puntos, voz, OBS y actualizaciones | core, contracts, client |
+| `apps/tauri-desktop` | Ventana, bandeja, HUD, audio nativo, atajos globales, RTMP y actualizador | server |
+| `crates/afklivedesk-native` | Motor opcional en Rust para Piper y ZIP | |
+| `examples/overlays` | Panel (`multichat.html`, `app/`) y overlays (`overlays/`) | client |
 
-```
-                ┌────────────────────┐
-                │ contracts          │  event + protocol schemas, PROTOCOL_VERSION
-                └─────────┬──────────┘
-          ┌───────────────┼────────────────┐
-          ▼               ▼                ▼
-  ┌───────────────┐ ┌─────────────┐ ┌────────────────┐
-  │ core          │ │ client      │ │ afklivedesk client │ (dist/afklivedesk.js, no deps)
-  │ TikTok side   │ │             │ └───────▲────────┘
-  └───────┬───────┘ └──────┬──────┘         │ /afklivedesk.js
-          │                │                │
-          ▼                ▼                │
-  ┌──────────────────────────────────────┐  │
-  │ afklivedesk (packages/server)            │──┘  serves bundle, static overlays
-  │ SessionManager → Session → HTTP/WS   │
-  └──────────────────────────────────────┘
-          ▲                    ▲
-     overlays, dashboards   OBS, apps
-```
+`packages/server` empaqueta los otros tres paquetes como subrutas de `afklivedesk`.
 
-| Workspace package    | Published as        | Depends on                                         | Role                                                                                                                |
-| -------------------- | ------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `packages/contracts` | `afklivedesk/contracts` | `effect` (Schema only)                             | Event and protocol schemas. Types come from here.                                                                   |
-| `packages/core`      | `afklivedesk/core`      | contracts, `effect`                                | Talks to TikTok. Exposes the `LiveConnection` stream, the `TikTokWeb` service, errors, decoders, and a demo stream. |
-| `packages/server`    | `afklivedesk`           | core, contracts, client (for the bundle), `effect` | Shares sessions over HTTP and WebSocket. Ships the `afklivedesk` CLI.                                                   |
-| `packages/client`    | `afklivedesk/client`    | contracts (types only)                             | Browser and Node client. Built into one file with no runtime dependencies.                                          |
-| `examples/overlays`  | (not published)     | none at runtime                                    | Static HTML dashboard and OBS overlays. Served by the server with `--static`.                                       |
+## Flujo de datos
 
-The client's only import from contracts is types, so `dist/afklivedesk.js` contains no Effect code.
-
-## Data flow
-
-From TikTok to an overlay:
-
-```
-TikTok webcast WebSocket
-  │  binary frames: protobuf envelope, gzipped payload
-  ▼
-core/LiveConnection   decodeSocketFrame → RawMessage[]
-  │                   skip history unless includeHistory; drop msgIds seen in the last 5000
-  │                   decodeLiveEvent → LiveEvent (unknown methods are skipped)
-  │  Stream<ConnectionEvent>   (buffer 1024, backpressure: suspend)
-  ▼
-server/Session        one per streamer
-  │                   • stats (likes, diamonds, follows, …) and status snapshot
-  │                   • history: last 50 events, excluding likes and viewers
-  │                   • PubSub (sliding, 512 per subscriber): events + status
-  ▼
-server/SessionManager shares one Session per streamer (RcMap)
-  │                   • acquire (per-socket) or watch (--watch / REST)
-  │                   • idle timeout (60s) after the last user leaves
-  ▼
-server/http           /ws subscribers filter by event type, send replay, forward PubSub
-  │                   /api/* REST, /afklivedesk.js, static files
-  ▼
-overlay (AfkLiveDesk client) → handlers
+```text
+TikTok LIVE ──► core/LiveConnection ──► Session ──► /ws ──► overlays por sesión
+                                           │
+                                           ├─► PointsStore, RuleEngine
+                                           ▼
+Twitch (EventSub) ─┐
+Kick (Pusher)     ─┼─► MultichatService ──► MultichatHub ──► /ws/multichat ──► panel, HUD, overlays
+YouTube (InnerTube)┘          │
+                              └─► reglas unificadas ──► TtsQueue, ObsClient, contadores, webhooks
 ```
 
-Two details matter for correctness:
+## Conector de TikTok (`packages/core`)
 
-- **Ordering within one streamer.** A subscriber subscribes to the PubSub before reading status and a
-  replay snapshot. Each event publication gets a per-session sequence number, assigned atomically with
-  history insertion and publication. The snapshot contains retained events plus their inclusive sequence
-  range. After replay, the route skips queued replayable publications within that range. Earlier queued
-  events evicted from history still go out live; likes and viewer counts always go out live. Each matching
-  publication is delivered once, subject to sliding-buffer loss, even when objects or ids are reused.
-  Replay and the remaining live queue each preserve publication order, but replay goes first, so older
-  queued events can follow newer replayed events. Without replay, no queued publications are skipped.
-  `Session.recentEvents` still returns plain events; the additive `replaySnapshot` API and `SessionMessage`
-  Event variant's `seq` expose the boundary to library consumers. Sequence numbers are not sent on the wire.
-- **Slow subscribers.** Each subscriber's PubSub is sliding. A slow socket loses its oldest
-  undelivered messages instead of making the server buffer without limit. Library users who
-  consume `LiveConnection` directly get backpressure instead (see below).
+1. **Sala.** `GET https://www.tiktok.com/api-live/user/room/?uniqueId=…` devuelve el ID de sala y si hay directo.
+   Una respuesta vacía o un 429 produce `TikTokRequestError` con `rateLimited: true`.
+2. **Cookie.** `GET https://www.tiktok.com/` entrega una cookie anónima `ttwid`, que se guarda en caché y se
+   renueva una vez si el socket no abre.
+3. **WebSocket.** Conecta a `wss://webcast-ws.tiktok.com/webcast/im/ws_proxy/ws_reuse_supplement/`, con
+   `webcast-ws.us.tiktok.com` como respaldo. Envía `im_enter_room`, un latido cada 10 s y confirmaciones. Tras 60 s
+   sin datos se considera caído.
+4. **Decodificación.** Un decodificador propio en [`proto`](../packages/core/src/proto) lee solo los campos
+   necesarios de las tramas protobuf comprimidas. Se ignoran los métodos desconocidos y se descartan los `msgId`
+   repetidos entre los últimos 5000.
 
-## How it reaches TikTok
+El conector omite la petición firmada `im/fetch`, por lo que no necesita servicios de firma, inicio de sesión ni
+navegador. A cambio no hay cursor de reanudación y pueden perderse eventos durante una reconexión.
 
-1. **Room lookup.** `GET tiktok.com/api-live/user/room/?uniqueId=…` returns the current room ID and whether the
-   user is live. It needs no signature.
-2. **Device cookie.** A plain `GET tiktok.com/` issues an anonymous `ttwid` cookie.
-3. **WebSocket.** Connects to `wss://webcast-ws.tiktok.com/webcast/im/ws_proxy/ws_reuse_supplement/` (falls back
-   to `webcast-ws.us.tiktok.com`) with that cookie. It sends an `im_enter_room` frame, a heartbeat every 10
-   seconds, and an ack for each batch.
-4. **Decoding.** Frames are protobuf envelopes holding gzipped batches of webcast messages (`WebcastChatMessage`,
-   `WebcastGiftMessage`, and so on). A small hand-written decoder in [`packages/core/src/proto`](../packages/core/src/proto)
-   reads only the fields overlays need, so new fields from TikTok don't break it.
+`LiveConnection.connect` emite `Connected`, `Event`, `Raw` (con `includeRaw`) y `Disconnected`
+(`network`, `streamEnd` u `offline`).
 
-TikTok's website adds a signed HTTP request (`X-Bogus` / `X-Gnarly`) before it opens the socket. Libraries
-normally need a signing service or a browser for that. The socket doesn't depend on the request, so afklivedesk
-skips it. That request also provides the resume cursor, which is why afklivedesk has none (see Known gaps).
+- Antes de la primera conexión, cualquier fallo termina el stream.
+- Después, reintenta con espera exponencial de 1 s a 30 s (±20 %), hasta 10 intentos, buscando la sala cada vez.
+  Solo `UserNotFound` y `ReconnectFailed` lo terminan con error.
 
-## Connection lifecycle (`LiveConnection`)
+| Error | Significado |
+| --- | --- |
+| `UserNotFound` | La cuenta no existe o está oculta |
+| `UserOffline` | La cuenta no está en directo |
+| `TikTokRequestError` | Fallo HTTP, respuesta inesperada o límite de peticiones |
+| `SocketOpenFailed` | Ningún host aceptó la conexión |
+| `ReconnectFailed` | Se agotaron los reintentos |
 
-`LiveConnection.connect(username)` is a `Stream` of `ConnectionEvent`s:
+## Sesiones
 
-| Event          | When                                                                                                                         |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `Connected`    | The socket opened and the room was entered. Carries `roomId`, `room` (absent when you pass `roomId` yourself), and `wsHost`. |
-| `Event`        | A normalized `LiveEvent`                                                                                                     |
-| `Raw`          | Every webcast message, when `includeRaw: true`                                                                               |
-| `Disconnected` | `reason` is `network`, `streamEnd`, or `offline`. `willReconnect` says whether a retry follows.                              |
+`Session` sigue a un canal. Si está desconectado pasa a `waiting` y reintenta cada 30 s. `UserNotFound` la detiene
+en `error`; otros fallos se reintentan. El usuario `demo` usa `demoEvents`. Las estadísticas se reinician con cada
+sala nueva y se publican como máximo una vez por segundo.
 
-Each connection attempt does three things:
+Guarda los últimos 50 eventos (sin likes ni espectadores) y reparte por un PubSub deslizante de 512 mensajes por
+suscriptor. Cada publicación recibe un número de secuencia interno para no duplicar eventos entre el historial y la
+cola en vivo.
 
-1. **Room lookup.** `GET https://www.tiktok.com/api-live/user/room/?uniqueId=…` returns the room ID
-   and whether the user is live. This call needs no signature. An empty body or HTTP 429 becomes
-   a `TikTokRequestError` with `rateLimited: true`.
-2. **Device cookie.** A plain `GET https://www.tiktok.com/` returns an anonymous `ttwid` cookie.
-   It's cached. If the socket later refuses to open, a fresh cookie is fetched once and the open
-   is retried.
-3. **Socket.** Connects to `wss://webcast-ws.tiktok.com/webcast/im/ws_proxy/ws_reuse_supplement/`
-   and falls back to `webcast-ws.us.tiktok.com`. It sends the `ttwid` cookie and an
-   `im_enter_room` frame. A heartbeat goes out every 10 seconds, and each frame with a log ID is
-   acked. If nothing arrives for 60 seconds (`idleTimeout`), the socket counts as dropped and the
-   stream reconnects.
+`SessionManager` mantiene una sesión por canal en un `RcMap`. `acquire` la retiene mientras dura una suscripción y
+`watch` hasta `unwatch`. Sin referencias, se cierra a los 60 s.
 
-**Why there's no signing.** TikTok's website signs an `im/fetch` request (`X-Bogus`, `X-Gnarly`)
-before it opens the socket. The socket itself doesn't depend on that request. Skipping it is why
-afklivedesk needs no signing service, no login, and no headless browser. The cost is that the signed
-request normally gives you a resume cursor, and afklivedesk doesn't have one. Events during a reconnect
-gap can be lost.
+## Multichat (`server/multichat`)
 
-**Reconnects.** After a drop once connected, the stream retries with exponential backoff: 1 s,
-doubling, capped at 30 s, with ±20% jitter. It makes up to 10 attempts (both configurable). Each
-retry does a fresh room lookup, because rooms change when a streamer restarts. The stream ends
-with `Disconnected { reason: "streamEnd" | "offline" }` when TikTok says the stream ended, or when
-the room lookup says the user is no longer live.
+- `MultichatService` coordina conectores, ajustes, reglas unificadas, simulación y OBS.
+- `normalizeTikTok.ts`, `twitch/`, `connectors/KickConnector.ts` y `connectors/YouTubeConnector.ts` producen
+  `UnifiedEvent`.
+- `MultichatHub` guarda el historial en memoria, elimina duplicados y difunde por `/ws/multichat`.
+- `giftLocalization.ts` traduce nombres de regalos antes de evaluar reglas.
+- `store.ts` persiste ajustes y reglas en `<dataDir>/multichat/`.
+- `secrets.ts` define `SecretStorage`. La implementación por defecto es en memoria.
+- `soundboard.ts`, `backup.ts` y `updates.ts` cubren el soundboard, los respaldos y las actualizaciones.
 
-**Failure rules:**
+## Reglas, puntos, medios y voz
 
-- Before the first successful connection, any failure fails the stream immediately. `UserOffline`
-  and `SocketOpenFailed` are examples.
-- After a connection was established, only `UserNotFound` and `ReconnectFailed` fail the stream.
-  Other problems retry.
+- Las reglas unificadas (`/api/multichat/rules`) son las que edita el panel. `RulesStore` y `RuleEngine`
+  (`/api/rules`, `<dataDir>/rules.json`) conservan las reglas clásicas de sesión. Ambos almacenes usan un número de
+  revisión para evitar sobrescrituras y apartan los archivos ilegibles.
+- `evaluate.ts` es lógica pura. Los webhooks salen del servidor, con un máximo de 4 simultáneos, 5 s de espera y
+  sin reintentos. Las acciones nunca se repiten desde el historial.
+- `PointsStore` guarda `<dataDir>/points/<canal>.json`, agrupa escrituras cada 5 s y registra cada evento antes de
+  evaluar las reglas.
+- `MediaStore` guarda archivos en `<dataDir>/media/` con un `index.json`. `/media/:file` solo sirve nombres
+  indexados.
+- `SoundSearch` y `WebMediaSearch` consultan MyInstants, Openverse y Wikimedia Commons desde el servidor.
+- `tts/` contiene la cola con filtros (`TtsQueue`), el filtro de idioma y Piper (`PiperTts`).
 
-Interrupting the stream closes the socket.
+## HTTP y composición
 
-## Sessions (`server/Session`)
+`http.ts` usa `HttpRouter`. Las rutas protegidas comprueban Host, Origin y autorización. `/api/health`, los
+archivos estáticos, `/afklivedesk.js` y `/media` quedan fuera. Los estáticos de 1 KiB o más usan `ETag`,
+`Last-Modified` y compresión `br`/`gzip`.
 
-A session follows one streamer and runs until its scope closes.
+`Server.layer(options)` compone los servicios y necesita una capa `HttpServer` de `platform/bun.ts` o
+`platform/node.ts`. `ServerOptions.tiktok` permite sustituir la conexión con TikTok.
 
-- **Live streamer:** connects and records `Connected`, `Event`, and `Disconnected`.
-- **Offline streamer:** the stream ends with `offline`, so the state goes to `waiting`. The session
-  waits `pollInterval` (30 s) and tries again.
-- **`UserNotFound`:** the session goes to `error` and stops trying.
-- **Other failures:** the session goes to `error` and retries after `pollInterval`.
-- **Demo:** the username `demo` runs `demoEvents` (fake events) instead of connecting.
+## Interfaz y overlays
 
-Stats update on each event. Stats reset when a new stream (room) starts, and survive reconnects to the
-same room. A status push is published at most once per second, and only when the stats changed. State
-changes publish immediately.
+El panel es una sola página (`multichat.html`) con módulos en `app/`. Cada overlay lee su perfil de
+`obs.overlayProfiles` y aplica los cambios en vivo mediante `overlays-fx.js`. `scene.html` compone otros overlays
+en iframes. `/app/audio-player.html` reproduce sonidos y voz.
 
-## Session manager (`server/SessionManager`)
+## Aplicación de escritorio
 
-- One session per streamer, held in an `RcMap` (reference-counted, so each streamer has one session).
-- `acquire(username)` is used by a WebSocket subscription. It holds a reference for as long as the
-  subscription lives, and also counts subscribers.
-- `watch(username)` (`--watch`, `PUT /api/sessions/:user`) holds a scope that stays open until
-  `unwatch`.
-- When the last reference is released, the session stays alive for `idleTimeout` (60 s by default)
-  and then stops. Watched sessions don't stop this way.
+El proceso Tauri lanza el servidor como proceso auxiliar en `127.0.0.1:8090`. Gestiona las ventanas `main`,
+`player` y `hud-overlay`, reproduce audio por WASAPI y aloja el módulo `tiktok_rtmp`, independiente del conector de
+lectura.
 
-## HTTP layer (`server/http`)
+## Por qué Effect
 
-Live event, status and action publications are JSON-encoded once and shared by their WebSocket
-subscribers. The cache uses weak publication keys, so it does not retain old messages. Event filters,
-action opt-in and replay handling still run per subscription; snapshots and replay envelopes are
-encoded separately.
+Los ámbitos y las fibras liberan sesiones y sockets, los errores tipados separan fallos permanentes de
+reintentables, los servicios permiten dobles de prueba y los mismos esquemas validan entradas y definen tipos.
 
-Built with `HttpRouter`. Every route except `/api/health` and the static files goes through a `guarded`
-wrapper, which does this in order:
+## Limitaciones conocidas
 
-1. Host allowlist (blocks DNS rebinding)
-2. Origin check
-3. Authorization: the `authorize` hook if given, otherwise the token (constant-time compare)
-
-Static files get security headers and a Content-Security-Policy. Paths are resolved and checked
-to stay inside the static directory.
-
-Note what isn't guarded: static files and `/afklivedesk.js` are served without the token or Host check.
-They contain no session data. The API and WebSocket are the protected surface.
-
-## Server composition (`server/server`)
-
-`Server.layer(options)` takes the `HttpRouter` routes and provides `SessionManager`, `RulesStore`,
-`MediaStore`, `PointsStore` and one `RuleEngine` shared by the sessions and the routes. `SessionManager` needs a
-TikTok connection layer. By default that's `LiveConnection.layer()`, which uses the runtime's global
-`fetch` and `WebSocket`. `ServerOptions.tiktok` replaces it, which is how you add a proxy or a fake in tests.
-
-`Server.layer` doesn't bind a port. It needs an `HttpServer` layer. The bundled ones are in
-`packages/server/src/platform/bun.ts` and `node.ts`. The CLI picks one at runtime by checking for `Bun`.
-
-## Actions (`server/rules`)
-
-Actions are rules like "when someone sends a Rose, play a sound and show a GIF". The server evaluates them,
-and players (`/overlays/actions.html`) only play what they're sent.
-
-- `RulesStore` holds the rules: `<dataDir>/rules.json`, or memory when there's no data directory. Every
-  save replaces the whole list and bumps a revision number. A save based on an older revision fails, so two
-  open editor tabs can't overwrite each other. Writes go to a temporary file and are then renamed. A file
-  that doesn't decode is moved aside and the server starts with no rules.
-- `PointsStore` (`points/PointsStore.ts`) keeps viewer points per streamer, in `<dataDir>/points/<streamer>.json`
-  or memory. `SessionManager` records each event there before the rules run on it, so a rule sees the
-  viewer's new total. Event writes are batched (at most about every 5 seconds, and once more on stop). Settings,
-  adjustments and resets are written before they take effect. Each streamer has its own board lock, so
-  a slow load or dashboard save does not block event recording for other streamers. Disk writes remain
-  serialized and version-checked. Leaderboard queries select the requested rank prefix with a bounded
-  heap instead of sorting every viewer for a small page.
-- `MediaStore` keeps uploads in `<dataDir>/media/` with an `index.json`. `/media/:file` only serves names in
-  the index, so a request can't reach other paths.
-- `SoundSearch` (`rules/SoundSearch.ts`) finds sounds on MyInstants. Browsers can't call the site (no CORS), so the
-  server reads its public search page and caches results for 10 minutes. Imports copy the MP3 into the media
-  library, so overlays never depend on myinstants.com. Downloads are limited to MyInstants sound URLs, and
-  redirects are refused, so the server isn't an open proxy.
-- `RuleEngine` runs `evaluate` (`rules/evaluate.ts`, pure) for each event. It keeps cooldowns and like
-  counters per streamer, in memory. With no rules, it skips the clock and viewer-points lookup while
-  still tracking likes and stream resets. Rules are read on each event, so edits apply immediately.
-  Its optional `fireWithExtras` method resolves template extras lazily; custom engines that only implement
-  `fire` keep working. It also sends the `webhook` steps of the actions it fires (`rules/webhook.ts`
-  builds the requests). These go from the server, not the browser, so they can reach LAN addresses. They run in
-  fibers owned by the layer's scope, at most 4 at once, each with a 5 second timeout and no retries. `SessionManager` passes it to each session when it's in context, and
-  `Session` publishes the results as `Action` messages after the event. Test events from `/simulate` and
-  demo events go through the same path.
-- The WebSocket forwards `Action` messages only to subscriptions with `actions: true`. They skip the
-  `events` filter and are never replayed, so a reconnecting player doesn't play old actions again.
-
-Running the rules once on the server, not in each overlay, keeps cooldowns and like milestones right
-when several players are open.
-
-## Client (`packages/client`)
-
-`AfkLiveDesk` is a plain class over the global `WebSocket`. It has no Effect, because overlays are plain
-browser pages and the client should stay small and dependency-free.
-Its types are imported from contracts and erased at build time. Reconnects use backoff, and every
-reconnect sends the subscription again.
-
-## Errors
-
-Errors are `Schema.TaggedError`s, so they serialize and pattern-match well:
-
-| Error                | Raised by      | Meaning                                                                                                 |
-| -------------------- | -------------- | ------------------------------------------------------------------------------------------------------- |
-| `UserNotFound`       | room lookup    | The account doesn't exist, or is hidden                                                                 |
-| `UserOffline`        | room lookup    | The account exists and isn't live. Internal: the stream turns it into `Disconnected` or a waiting state |
-| `TikTokRequestError` | HTTP calls     | Failed request, unexpected response, or rate limit (`rateLimited`, `status`)                            |
-| `SocketOpenFailed`   | socket         | No WebSocket host accepted the connection. Has `hosts`                                                  |
-| `ReconnectFailed`    | reconnect loop | Dropped and `maxAttempts` retries failed. Has `attempts` and `lastError`                                |
-
-`ConnectError` is the union of the ones a `connect` stream can fail with.
-
-## Why Effect
-
-- **Lifecycle.** Sessions, sockets, reconnect timers and subscriptions all need cleanup when someone
-  leaves. Scopes and fibers handle that, and interrupting a stream closes its socket.
-- **Typed failures.** Each step declares its errors, so the session can tell a permanent failure
-  (`UserNotFound`) from one worth retrying (`TikTokRequestError`, `ReconnectFailed`).
-- **Testability.** TikTok access is behind the `TikTokWeb` and `WebSocketConstructor` services. Tests swap
-  in fakes (`packages/core/src/testing.ts`) and use `TestClock` for timing.
-- **Schemas.** The same `Schema` definitions validate injected events (the simulate endpoint), client
-  messages, and the server's outgoing types.
-
-## Known gaps
-
-These are things the code does that the design doesn't intend, or things that aren't wired up yet:
-
-- **`internal` error code** is in the schema but never sent.
-- **`ServerOptions.port` and `host`** are read only by the platform layers, not by `Server.layer`. Passing
-  them to `Server.layer` does nothing.
-- **`encodeEnterRoom` takes an optional `cursor`**, but nothing sends one. TikTok's socket has no resume
-  cursor in afklivedesk's flow (see Reconnects above).
-- **`packages/core/scripts/record.ts`** is a fixture-recording script that is not part of the package API.
-
-## Native desktop migration
-
-The desktop UI is being migrated incrementally to Rust with **eframe/egui**. The first native
-workspace crate lives in `apps/native-desktop`; it establishes the visual system, navigation
-pattern, and a loopback health monitor without changing the existing Tauri app. Run it with
-`cargo run -p afklivedesk-native-desktop`; check it with `cargo test -p afklivedesk-native-desktop`.
-
-The migration is deliberately additive until feature parity is verified. The current desktop
-remains the production path while views and workflows are ported. The local server, its HTTP/WS
-protocol, and the HTML/CSS/JS OBS overlays remain unchanged. In the target architecture, WebView2
-is reserved for ephemeral TikTok login and browser-only SDK capture; it must not become a hidden
-persistent dashboard. Until cutover, the existing Tauri app still hosts its current dashboard and
-actions player.
-
-Before switching the production entry point, the native app must cover the existing desktop
-workflows (Go Live and login, multichat, rules/actions, soundboard, media, overlays/HUD,
-statistics, settings, diagnostics, updates, global shortcuts, tray behavior, and audio) and pass
-Windows packaging and regression checks. The old UI should only be removed after those checks
-demonstrate parity.
+- El código de error `internal` está declarado pero no se envía.
+- `ServerOptions.port` y `host` solo los leen las capas de plataforma.
+- `packages/core/scripts/record.ts` graba muestras y no forma parte de la API.

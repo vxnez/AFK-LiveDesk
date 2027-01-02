@@ -14,7 +14,25 @@ import type {
   LiveUser,
 } from "@afklivedesk/contracts";
 import type { RawMessage } from "./frames.ts";
-import { decode, type ProtoMessage } from "./wire.ts";
+import { decode, ProtoDecodeError, type ProtoMessage } from "./wire.ts";
+
+/**
+ * Optional details (badges, avatar, follow info, emotes) vary per viewer. When one of them has an
+ * unexpected shape, only that detail is dropped, so the viewer's comments still arrive.
+ */
+function optional<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof ProtoDecodeError) return undefined;
+    throw error;
+  }
+}
+
+const optionalMsg = (m: ProtoMessage | undefined, field: number) => optional(() => m?.msg(field));
+
+const optionalMsgs = (m: ProtoMessage | undefined, field: number): ProtoMessage[] =>
+  optional(() => m?.msgs(field)) ?? [];
 
 /** Common header present as field 1 on every webcast message. */
 function common(m: ProtoMessage): { msgId: string; timestamp: number; displayKey: string } {
@@ -26,7 +44,7 @@ function common(m: ProtoMessage): { msgId: string; timestamp: number; displayKey
     msgId: msgId === "0" ? "" : msgId,
     // createTime is ms on most messages but occasionally seconds.
     timestamp: createTime === 0 ? Date.now() : createTime < 1e12 ? createTime * 1000 : createTime,
-    displayKey: c?.msg(8)?.str(1) ?? "",
+    displayKey: optionalMsg(c, 8)?.str(1) ?? "",
   };
 }
 
@@ -43,24 +61,24 @@ const FOLLOW_STATUS: ReadonlyArray<NonNullable<LiveUser["followStatus"]>> = ["no
  * top-gifter badges don't match the image name, so they're skipped.
  */
 function gifterLevel(u: ProtoMessage | undefined): number | undefined {
-  for (const badge of u?.msgs(64) ?? []) {
-    const image = badge.msg(23)?.msg(2)?.str(2) ?? "";
+  for (const badge of optionalMsgs(u, 64)) {
+    const image = optionalMsg(optionalMsg(badge, 23), 2)?.str(2) ?? "";
     if (!image.includes("grade_badge")) continue;
-    const level = Number.parseInt(badge.msg(12)?.str(5) ?? "", 10);
+    const level = Number.parseInt(optionalMsg(badge, 12)?.str(5) ?? "", 10);
     return Number.isSafeInteger(level) && level > 0 ? level : undefined;
   }
   return undefined;
 }
 
 export function decodeUser(u: ProtoMessage | undefined, identity?: ProtoMessage): LiveUser {
-  const follow = u?.msg(22);
+  const follow = optionalMsg(u, 22);
   const followStatus = follow ? FOLLOW_STATUS[follow.num(3)] : undefined;
   const level = gifterLevel(u);
   return {
     userId: u?.id(1) ?? "",
     uniqueId: u?.str(38) ?? "",
     nickname: u?.str(3) ?? "",
-    profilePictureUrl: imageUrl(u?.msg(9)),
+    profilePictureUrl: imageUrl(optionalMsg(u, 9)),
     ...(level ? { gifterLevel: level } : {}),
     ...(follow ? { followingCount: follow.num(1), followerCount: follow.num(2) } : {}),
     ...(followStatus ? { followStatus } : {}),
@@ -76,7 +94,7 @@ export function decodeUser(u: ProtoMessage | undefined, identity?: ProtoMessage)
 }
 
 function decodeEmote(e: ProtoMessage | undefined): Emote {
-  return { emoteId: e?.str(1) ?? "", imageUrl: imageUrl(e?.msg(2)) };
+  return { emoteId: e?.str(1) ?? "", imageUrl: imageUrl(optionalMsg(e, 2)) };
 }
 
 const BATTLE_STATUS: ReadonlyArray<BattleEvent["status"]> = [
@@ -124,9 +142,9 @@ const decoders: Record<string, Decoder> = {
     return {
       type: "chat",
       ...base(m),
-      user: decodeUser(m.msg(2), m.msg(18)),
+      user: decodeUser(m.msg(2), optionalMsg(m, 18)),
       comment: m.str(3),
-      emotes: m.msgs(13).map((e) => decodeEmote(e.msg(2))),
+      emotes: optionalMsgs(m, 13).map((e) => decodeEmote(optionalMsg(e, 2))),
     };
   },
 
@@ -148,7 +166,7 @@ const decoders: Record<string, Decoder> = {
     return {
       type: "gift",
       ...base(m),
-      user: decodeUser(m.msg(7), m.msg(32)),
+      user: decodeUser(m.msg(7), optionalMsg(m, 32)),
       giftId: m.num(2),
       giftName: gift?.str(16) ?? "",
       giftImageUrl: imageUrl(gift?.msg(1)),
@@ -245,8 +263,8 @@ const decoders: Record<string, Decoder> = {
     return {
       type: "emote",
       ...base(m),
-      user: decodeUser(m.msg(2), m.msg(5)),
-      emotes: m.msgs(3).map(decodeEmote),
+      user: decodeUser(m.msg(2), optionalMsg(m, 5)),
+      emotes: optionalMsgs(m, 3).map(decodeEmote),
     };
   },
 

@@ -62,3 +62,50 @@ describe("normalizeTikTokEvent gift ids", () => {
     expect(event.id).toBe("tiktok:77");
   });
 });
+
+describe("normalizeTikTokEvent chat", () => {
+  it("keeps text and emote fragments together so mixed comments never lose their text", () => {
+    const event = normalizeTikTokEvent({
+      type: "chat",
+      timestamp: TIMESTAMP,
+      user: {
+        ...USER,
+        isModerator: false,
+        isSubscriber: true,
+        isFollower: true,
+      },
+      comment: "hola",
+      emotes: [{ emoteId: "emote-1", imageUrl: "https://example.test/emote.webp" }],
+      msgId: "88",
+    });
+    expect(event).toMatchObject({
+      type: "chat",
+      message: {
+        text: "hola",
+        fragments: [
+          { type: "text", text: "hola" },
+          { type: "emote", text: "emote-1", id: "emote-1", imageUrl: "https://example.test/emote.webp" },
+        ],
+      },
+      user: { isSubscriber: true, isFollower: true },
+    });
+  });
+
+  it("preserves an emote-only comment as an emote fragment", () => {
+    const event = normalizeTikTokEvent({
+      type: "chat",
+      timestamp: TIMESTAMP,
+      user: USER,
+      comment: "",
+      emotes: [{ emoteId: "emote-2", imageUrl: "" }],
+      msgId: "89",
+    });
+    expect(event).toMatchObject({
+      type: "chat",
+      message: {
+        text: "",
+        fragments: [{ type: "emote", text: "emote-2", id: "emote-2", imageUrl: "" }],
+      },
+    });
+  });
+});

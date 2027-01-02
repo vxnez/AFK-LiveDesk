@@ -5,7 +5,7 @@ Protocol details are in [docs/PROTOCOL.md](docs/PROTOCOL.md). Design notes are i
 
 ## What this is
 
-AFK LiveDesk is a standalone multistream desktop application and event server for OBS overlays. It combines a
+AFK Live Desk is a standalone multistream desktop application and event server for OBS overlays. It combines a
 Tauri v2 desktop shell, a loopback server, TikTok LIVE ingestion, Twitch/Kick/YouTube chat connectors and a
 rule engine. The underlying TikTok LIVE connector turns TikTok's LIVE WebSocket into typed JSON events. It's MIT
 licensed.
@@ -32,7 +32,7 @@ apps/tauri-desktop   Tauri v2 desktop shell (Rust + WebView2): server sidecar on
 crates/afklivedesk-native Optional Rust engine (Piper TTS + ZIP) invoked by packages/server through
                      src/native/nativeEngine.ts. The server falls back to pure TypeScript when absent.
 examples/overlays    Multichat dashboard, settings, media/library pages and OBS overlays (plain HTML, no build step)
-docs/                Index in docs/README.md. user/ (using AFK LiveDesk), operations/ (releases),
+docs/                Index in docs/README.md. user/ (using AFK Live Desk), operations/ (releases),
                      PROTOCOL.md, ARCHITECTURE.md
 patches/             Patch to @effect/vitest (see Gotchas)
 .repos/              Gitignored reference repos. Read-only, never committed.
@@ -53,8 +53,8 @@ Bun 1.4.3 (pinned in `package.json` `packageManager`). Use `bun`, not `npm`, `pn
 | `bun run start`                | Same, without watching                                                                      |
 | `bun run tauri:dev`            | Launch the Tauri v2 shell (dev sidecar: the repo server through bun on :8090)               |
 | `bun run tauri:sidecars`       | Build the server + native sidecar binaries into `apps/tauri-desktop/src-tauri/binaries/`    |
-| `bun run tauri:build`          | Bundle the Tauri app (NSIS/MSI under `src-tauri/target/release/bundle/`)                    |
-| `bun run native:build`         | `cargo build --release -p afklivedesk-native` (optional TTS/ZIP accelerator)                    |
+| `bun run tauri:build`          | Bundle the Tauri app (NSIS/MSI under `target/release/bundle/`)                              |
+| `bun run native:build`         | `cargo build --release -p afklivedesk-native` (optional TTS/ZIP accelerator)                |
 | `bun run build`                | Build packages that have a `build` script (currently the client)                            |
 | `bun run test`                 | Tests on the Bun runtime (`bun --bun vp test run`)                                          |
 | `bun run test:node`            | Tests on Node (`vp test run`)                                                               |
@@ -205,10 +205,10 @@ Patterns used here:
    - Verifies `canary` is clean (no uncommitted changes)
    - Runs full validation suite on `canary`
    - Merges `canary` → `main` with `--no-ff` (preserves history)
-   - Pushes `main` + tags to `origin` + `local-audit`
+   - Pushes `main` + the new tag (no other tags) to `origin` + `local-audit`
    - Returns to `canary` for continued development
    - Creates annotated tag in the `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` contract if `--tag`
-     (default update slug: `<package-version>-<short-commit>`; override with `--slug <slug>`)
+     (default update slug: `<package-version>-<short-commit>`; `--slug <slug>` replaces the commit part)
 4. **Publish installers (optional, explicit)** — Add `--release` to build Windows NSIS/MSI and push them to
    GitHub Releases via `gh`. Default sync/promote never upload binaries (installers stay out of Git; Releases
    host them). Requires `gh auth login` on Windows; if `gh` is missing/unauth the branch sync still completes
@@ -221,15 +221,19 @@ Patterns used here:
 
 ### Commands Added
 
-| Command                  | Script                                                      | Description                                                                            |
-| ------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `bun run sync:canary`    | `scripts/release-channel.ts sync:canary`                    | Validate + push current branch to `canary` (GitHub + local-audit)                      |
-| `bun run promote:stable` | `scripts/release-channel.ts promote:stable`                 | Promote `canary` → `main` with verification, tag option, return to `canary`            |
+| Command                  | Script                                                      | Description                                                                                   |
+| ------------------------ | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `bun run sync:canary`    | `scripts/release-channel.ts sync:canary`                    | Validate + push current branch to `canary` (GitHub + local-audit)                             |
+| `bun run promote:stable` | `scripts/release-channel.ts promote:stable`                 | Promote `canary` → `main` with verification, tag option, return to `canary`                   |
 | `bun run release:canary` | `scripts/release-channel.ts sync-canary --release`          | Sync canary + build NSIS/MSI + publish GitHub **Pre-release** (`canary-<date>-<slug>-<time>`) |
-| `bun run release:stable` | `scripts/release-channel.ts promote-stable --tag --release` | Promote + build NSIS/MSI + publish **official** GitHub Release (`--latest`)            |
+| `bun run release:stable` | `scripts/release-channel.ts promote-stable --tag --release` | Promote + build NSIS/MSI + publish **official** GitHub Release (`--latest`)                   |
 
-Release tags use `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` in local time; `--slug <slug>` overrides the default
-`<package-version>-<short-commit>` slug.
+Release tags use `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` in local time; `--slug <slug>` replaces the commit
+part of the default `<package-version>-<short-commit>` slug.
+
+Every run that publishes installers (`--release` or `--tag`) bumps the project version in all manifests through
+`scripts/release-version.ts` and commits it on `canary` (`--bump patch|minor|major|<x.y.z>`, `--dry-run` to
+preview). After a local build only the newest `.exe` + `.msi` remain. See `docs/operations/release.md`.
 
 ### GitHub Actions (`.github/workflows/channels.yml`)
 
@@ -244,9 +248,9 @@ Release tags use `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` in local time; `--s
 
 ### Remotes Configuration
 
-| Remote        | URL                                               | Purpose               |
-| ------------- | ------------------------------------------------- | --------------------- |
-| `origin`      | `https://github.com/vxnez/AFK-LiveDesk`  | Primary GitHub remote |
+| Remote        | URL                                                   | Purpose               |
+| ------------- | ----------------------------------------------------- | --------------------- |
+| `origin`      | `https://github.com/vxnez/AFK-LiveDesk`               | Primary GitHub remote |
 | `local-audit` | `C:\Users\vaan.afk\Documents\LIVE\_audit\afklivedesk` | Local disk backup     |
 
 Both remotes receive pushes from `sync:canary` and `promote:stable`.

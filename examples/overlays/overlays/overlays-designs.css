@@ -1,0 +1,189 @@
+/* Inspector designs for the timer and HUD overlays.
+   Nothing here applies until the user changes a style or content option. */
+
+html[data-ov-styled] {
+  --d-surface: color-mix(in srgb, var(--ov-surface-color) calc(var(--ov-translucent-surface) * 100%), transparent);
+  --d-line: color-mix(in srgb, var(--ov-border-color) calc(var(--ov-border-opacity) * 100%), transparent);
+  --d-mark: var(--ov-text-color);
+  --d-on-mark: var(--ov-surface-color);
+  --d-shadow: 0 10px 30px rgba(0, 0, 0, calc(2.2 * var(--ov-shadow-intensity)));
+  --d-ink: var(--glass-text-shadow, 0 1px 2px rgba(0, 0, 0, 0.65));
+  --d-soft: color-mix(in srgb, var(--ov-text-color) 8%, transparent);
+  opacity: var(--ov-opacity);
+}
+html[data-ov-styled][data-ov-highlight] { --d-mark: var(--ov-accent); --d-on-mark: var(--studio-on-accent, #0e0f13); }
+html[data-ov-styled][data-ov-transparent="false"] { background: var(--ov-root-bg); }
+html[data-ov-weight="regular"] { --d-w: 400; --d-wb: 500; }
+html[data-ov-weight="medium"] { --d-w: 500; --d-wb: 600; }
+html[data-ov-weight="bold"] { --d-w: 700; --d-wb: 800; }
+@keyframes d-fade { from { opacity: 0; } }
+@keyframes d-slide { from { opacity: 0; translate: -28px 0; } }
+@keyframes d-pop { from { opacity: 0; scale: 0.82; } }
+@keyframes d-none { from { opacity: 0.99; } }
+@keyframes d-pulse { 50% { opacity: 0.55; } }
+html[data-ov-anim="fade"] { --d-in: d-fade 0.4s ease-out backwards; }
+html[data-ov-anim="slide"] { --d-in: d-slide 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+html[data-ov-anim="pop"] { --d-in: d-pop 0.45s cubic-bezier(0.22, 1.4, 0.36, 1) backwards; }
+html[data-ov-anim="none"] { --d-in: d-none 1ms; }
+
+/* ---------- Timer ---------- */
+html[data-hide-label] #timer:not(.done) .label { display: none; }
+#timer.warn .clock { color: var(--danger); }
+html[data-opt-pulse="true"] #timer.warn .clock { animation: d-pulse 1s ease-in-out infinite; }
+html[data-opt-caps="false"] #timer .label { text-transform: none; letter-spacing: 0; }
+
+html[data-ov-styled]:has(#timer) {
+  --card: var(--d-surface);
+  --text: var(--ov-text-color);
+  --label: var(--d-mark);
+  --toast: var(--d-mark);
+  --shadow: var(--d-shadow);
+}
+html[data-ov-styled] #timer {
+  box-sizing: border-box;
+  min-width: min(calc(400px * var(--ov-font-scale)), calc(100vw - 32px));
+  max-width: min(var(--ov-max-width), calc(100vw - 32px));
+  padding: calc(14px * var(--ov-density)) calc(26px * var(--ov-density));
+  border: 1px solid var(--d-line);
+  border-radius: var(--ov-border-radius);
+}
+html[data-ov-styled] #timer .label { font-size: calc(24px * var(--ov-font-scale)); font-weight: var(--d-w, 700); text-shadow: var(--d-ink); }
+html[data-ov-styled] #timer .clock { font-size: calc(96px * var(--ov-font-scale)); font-weight: var(--d-wb, 800); text-shadow: var(--d-ink); white-space: nowrap; }
+html[data-ov-styled] #toasts .toast { font-size: calc(26px * var(--ov-font-scale)); border-radius: min(var(--ov-border-radius), 14px); }
+html[data-ov-anim] :is(#timer, #toasts .toast) { animation: var(--d-in); }
+html[data-ov-row] #timer { inset: 16px; margin: auto; width: max-content; height: fit-content; }
+html[data-ov-row="top"] #timer { margin-top: 0; }
+html[data-ov-row="bottom"] #timer { margin-bottom: 0; }
+html[data-ov-col="left"] #timer { margin-left: 0; }
+html[data-ov-col="right"] #timer { margin-right: 0; }
+html[data-ov-row] #toasts, html[data-ov-styled] #toasts { top: var(--d-toast-top, 200px); }
+html[data-ov-row="bottom"] #toasts { top: auto; bottom: var(--d-toast-bottom, 200px); flex-direction: column-reverse; }
+html[data-ov-col="center"] #toasts { left: 50%; translate: -50% 0; align-items: center; }
+html[data-ov-col="right"] #toasts { left: auto; right: 16px; align-items: flex-end; }
+
+html[data-ov-design="digital"] #timer { background: none; border-color: transparent; box-shadow: none; padding: 0; }
+html[data-ov-design="digital"] #timer .label {
+  display: inline-block;
+  margin-bottom: 10px;
+  padding: 4px 16px;
+  border-radius: min(var(--ov-border-radius), 10px);
+  background: var(--d-mark);
+  color: var(--d-on-mark);
+  text-shadow: none;
+}
+html[data-ov-design="digital"][data-hide-label] #timer:not(.done) .label { display: none; }
+html[data-ov-design="digital"] #timer .clock { display: flex; justify-content: center; align-items: center; gap: 6px; }
+html[data-ov-design="digital"] #timer .clock span {
+  padding: 0.08em 0.16em;
+  border: 1px solid var(--d-line);
+  border-radius: var(--ov-border-radius);
+  background: var(--d-surface);
+  box-shadow: inset 0 -4px 0 var(--d-mark), var(--d-shadow);
+}
+html[data-ov-design="digital"] #timer .clock i { font-style: normal; color: var(--d-mark); }
+
+html[data-ov-design="banner"] #timer {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+}
+html[data-ov-design="banner"] #timer .label {
+  display: grid;
+  place-items: center;
+  padding: 0 calc(22px * var(--ov-density));
+  background: var(--d-mark);
+  color: var(--d-on-mark);
+  text-shadow: none;
+}
+html[data-ov-design="banner"][data-hide-label] #timer:not(.done) .label { display: none; }
+html[data-ov-design="banner"] #timer .clock { padding: calc(10px * var(--ov-density)) calc(24px * var(--ov-density)); font-size: calc(60px * var(--ov-font-scale)); }
+
+html[data-ov-design="compact"] #timer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: calc(8px * var(--ov-density)) calc(24px * var(--ov-density));
+  border-radius: 999px;
+}
+html[data-ov-design="compact"] #timer .label { font-size: calc(18px * var(--ov-font-scale)); }
+html[data-ov-design="compact"] #timer .clock { font-size: calc(38px * var(--ov-font-scale)); }
+
+html[data-ov-design="minimal"] #timer { background: none; border-color: transparent; box-shadow: none; }
+html[data-ov-design="minimal"] #timer .clock { font-size: calc(120px * var(--ov-font-scale)); }
+
+/* ---------- HUD ---------- */
+html[data-hud-hide-viewers] #viewerBar,
+html[data-hud-hide-session] #sessionBar,
+html[data-hud-hide-strip] #eventStrip,
+html[data-hud-hide-avatar] :is(.feed-avatar, .feed-avatar-fallback),
+html[data-hud-hide-platform] .feed-platform,
+html[data-hud-hide-badge] .feed-type-badge,
+html[data-hud-hide-time] .feed-time { display: none; }
+html:is([data-hud-hide-viewers], [data-hud-hide-session], [data-hud-hide-strip]) .hud-content {
+  display: flex;
+  flex-direction: column;
+}
+html:is([data-hud-hide-viewers], [data-hud-hide-session], [data-hud-hide-strip]) .hud-content > * { flex: none; }
+html:is([data-hud-hide-viewers], [data-hud-hide-session], [data-hud-hide-strip]) .hud-content > .hud-feed { flex: 1; }
+html[data-opt-fade="false"] .hud-feed { -webkit-mask-image: none; mask-image: none; }
+html[data-opt-inline="true"] .feed-body { display: block; }
+html[data-opt-inline="true"] .feed-header { display: inline-flex; margin-right: 8px; vertical-align: baseline; }
+html[data-opt-inline="true"] .feed-text { display: inline; }
+
+html[data-ov-styled]:has(.hud-panel) {
+  /* The HUD panel's own opacity slider scales the chosen background opacity. */
+  --bg: color-mix(in srgb, var(--ov-surface-color) calc(min(1, var(--ov-translucent-surface) * var(--hud-opacity, 0.86) / 0.86) * 100%), transparent);
+  --surface: color-mix(in srgb, var(--ov-text-color) 10%, var(--ov-surface-color));
+  --line: color-mix(in srgb, var(--ov-text-color) 10%, transparent);
+  --line-strong: var(--d-line);
+  --text: var(--ov-text-color);
+  --muted: var(--ov-muted-text-color);
+  --faint: var(--d-soft);
+  --icon: var(--ov-text-color);
+  --icon-muted: var(--ov-muted-text-color);
+  --accent: var(--d-mark);
+  --accent-soft: color-mix(in srgb, var(--d-mark) 16%, transparent);
+  --tiktok: var(--ov-muted-text-color);
+  --twitch: var(--ov-muted-text-color);
+  --kick: var(--ov-muted-text-color);
+  --youtube: var(--ov-muted-text-color);
+  --radius: var(--ov-border-radius);
+  --radius-sm: min(var(--ov-border-radius), 12px);
+  --shadow: var(--d-shadow);
+  --text-shadow: var(--d-ink);
+}
+html[data-ov-styled] .hud-content { gap: calc(8px * var(--ov-density)); padding: calc(8px * var(--ov-density)); }
+html[data-ov-styled] .feed-list { gap: calc(6px * var(--ov-density)); }
+html[data-ov-styled] .feed-item { padding: calc(7px * var(--ov-density)) calc(10px * var(--ov-density)); }
+html[data-ov-styled] .feed-name { font-size: calc(14px * var(--ov-font-scale)); font-weight: var(--d-wb, 600); color: var(--d-mark); }
+html[data-ov-styled] .feed-text { font-size: calc(14px * var(--ov-font-scale)); font-weight: var(--d-w, 500); }
+html[data-ov-anim] .feed-item { animation: var(--d-in); }
+
+html[data-ov-design="compact"] .feed-list { gap: 0; }
+html[data-ov-design="compact"] .feed-item { padding-block: calc(5px * var(--ov-density)); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+html[data-ov-design="compact"] :is(.feed-avatar, .feed-avatar-fallback) { width: 22px; height: 22px; font-size: 11px; }
+
+html[data-ov-design="stripe"] .hud-panel { border-left: 4px solid var(--d-mark); }
+html[data-ov-design="stripe"] .feed-item { border: 0; border-left: 3px solid var(--d-mark); border-radius: 2px; }
+html[data-ov-design="stripe"] :is(.hud-viewer-bar, .viewer-item, .session-chip, .strip-item, .feed-platform) { border-radius: 2px; }
+
+html[data-ov-design="bubble"] .hud-panel { border-radius: calc(var(--ov-border-radius) + 10px); }
+html[data-ov-design="bubble"] .feed-item { align-self: flex-start; max-width: 100%; border: 0; border-radius: 18px 18px 18px 4px; background: color-mix(in srgb, var(--d-mark) 12%, transparent); }
+html[data-ov-design="bubble"] .hud-viewer-bar { border-radius: 18px; }
+
+html[data-ov-design="cards"] .hud-panel { background: none; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-ov-design="cards"] :is(.hud-drag-handle, .hud-viewer-bar, .feed-item, .session-chip, .strip-item, .feed-empty) {
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+html[data-ov-design="cards"] .hud-content { padding-inline: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ov-anim] :is(#timer, #toasts .toast, .feed-item),
+  html[data-opt-pulse="true"] #timer.warn .clock { animation: none; }
+}

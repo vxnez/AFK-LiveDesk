@@ -24,12 +24,7 @@ const BRIDGE_SCRIPT: &str = r#"
     if (internals && typeof internals.invoke === "function") return Promise.resolve(internals.invoke(command, args));
     return Promise.reject(new Error("Tauri IPC no disponible"));
   };
-  const listen = (event, handler) => {
-    const api = window.__TAURI__ && window.__TAURI__.event;
-    if (api && typeof api.listen === "function") return api.listen(event, handler);
-    return Promise.reject(new Error("Tauri events no disponibles"));
-  };
-  window.__afklivedeskTauri = { invoke, listen, platform: "__AFKLIVEDESK_PLATFORM__" };
+  window.__afklivedeskTauri = { invoke, platform: "__AFKLIVEDESK_PLATFORM__" };
 })();
 "#;
 
@@ -60,7 +55,7 @@ fn normalize_dir(path: &Path) -> String {
 /// arbitrary executables or peeking at unrelated folders):
 /// - the file must exist;
 /// - it must sit directly in the system temp dir;
-/// - its name must contain "afk" (the installer ships as "AFK LiveDesk_..._setup.exe",
+/// - its name must contain "afk" (the installer ships as "AFK Live Desk_..._setup.exe",
 ///   which contains a space, so match on the "afk" prefix alone).
 /// Returns the lowercased file name so callers can branch on the extension.
 fn checked_package_file(path: &Path) -> Result<String, String> {
@@ -73,7 +68,7 @@ fn checked_package_file(path: &Path) -> Result<String, String> {
         .unwrap_or_default()
         .to_ascii_lowercase();
     if !file_name.contains("afk") {
-        return Err("El archivo no parece un instalador de AFK LiveDesk".to_string());
+        return Err("El archivo no parece un instalador de AFK Live Desk".to_string());
     }
     let parent_matches = path
         .parent()
@@ -169,28 +164,6 @@ pub fn install_update_package(app: tauri::AppHandle, path: String) -> Result<Str
     Ok(format!("Instalador iniciado: {}", candidate.display()))
 }
 
-/// Non-Tauri entrypoint used by the native egui desktop shell. Applies the same temp-dir,
-/// filename and extension guards and launches the installer detached and interactive.
-pub fn install_package(path: &str) -> Result<String, String> {
-    let candidate = PathBuf::from(path);
-    let (program, args) = installer_command(&candidate)?;
-    spawn_detached(&program, &args, "el instalador")
-        .map_err(|error| format!("No se pudo iniciar el instalador: {error}"))?;
-    Ok(format!("Instalador iniciado: {}", candidate.display()))
-}
-
-/// Non-Tauri wrapper that reveals a verified installer in the system file manager.
-pub fn reveal_package(path: &str) -> Result<String, String> {
-    let candidate = PathBuf::from(path);
-    let (program, args) = reveal_command(&candidate)?;
-    spawn_detached(&program, &args, "el explorador de archivos")?;
-    let folder = candidate
-        .parent()
-        .map(|parent| parent.display().to_string())
-        .unwrap_or_else(|| std::env::temp_dir().display().to_string());
-    Ok(format!("Carpeta del instalador abierta: {folder}"))
-}
-
 /// Opens the system file manager with the downloaded installer selected. The app keeps
 /// running; nothing is executed.
 #[tauri::command]
@@ -256,7 +229,7 @@ mod tests {
     fn rejects_foreign_names() {
         let path = temp_installer("notourapp-setup.exe");
         let error = installer_command(&path).unwrap_err();
-        assert!(error.contains("AFK LiveDesk"), "{error}");
+        assert!(error.contains("AFK Live Desk"), "{error}");
         let _ = std::fs::remove_file(path);
     }
 
@@ -313,7 +286,7 @@ mod tests {
 
         let foreign = temp_installer("notourapp-reveal.exe");
         let error = reveal_command(&foreign).unwrap_err();
-        assert!(error.contains("AFK LiveDesk"), "{error}");
+        assert!(error.contains("AFK Live Desk"), "{error}");
         let _ = std::fs::remove_file(foreign);
 
         let wrong_extension = temp_installer("afklivedesk-reveal-notes.txt");

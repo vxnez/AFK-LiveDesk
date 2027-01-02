@@ -1,21 +1,20 @@
-# tiktok_rtmp vendor assets
+# Recursos externos de tiktok_rtmp
 
-Place the signing asset here for local development and packaged builds:
+Coloca aquí el recurso de firma para desarrollo y compilaciones empaquetadas:
 
-- `webmssdk.js` — the TikTok webms signing bundle. It is proprietary third-party
-  code and is deliberately gitignored; it must never be committed to this repo.
+- `webmssdk.js`: paquete de firma webms de TikTok. Es código propietario de terceros, está excluido de Git y nunca
+  debe confirmarse en este repositorio.
 
-Resolution order used by `signer.rs`:
+Orden de búsqueda de `signer.rs`:
 
-1. `AFKLIVEDESK_WEBMSSDK_PATH` environment variable (absolute path to the file)
-2. `webmssdk.js` next to the running executable (packaged app)
-3. this `vendor/` directory (development checkout)
+1. Variable `AFKLIVEDESK_WEBMSSDK_PATH` (ruta absoluta).
+2. `webmssdk.js` junto al ejecutable (aplicación empaquetada).
+3. Esta carpeta `vendor/` (desarrollo).
 
-Expected contract (probed by the bridge, first match wins):
+Contrato esperado (se usa la primera coincidencia):
 
-- `window.byted_acrawler.frontierSign(queryString)` -> X-Bogus string (or object)
-- `window.byted_acrawler.generateXGnarly(queryString)` -> X-Gnarly string (or object)
+- `window.byted_acrawler.frontierSign(queryString)` -> cadena u objeto X-Bogus
+- `window.byted_acrawler.generateXGnarly(queryString)` -> cadena u objeto X-Gnarly
 
-The signer fails loudly (JS error, never unsigned traffic) when a dropped-in build
-does not match this contract. Do not log the file contents or its inputs; they can
-embed fingerprint material tied to the account session.
+Si el archivo no cumple el contrato, la firma falla con un error y no se envía tráfico sin firmar. No registres su
+contenido ni sus entradas: pueden incluir datos ligados a la sesión de la cuenta.

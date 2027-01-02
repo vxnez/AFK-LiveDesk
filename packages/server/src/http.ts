@@ -8,7 +8,6 @@ import { TikTokWeb } from "@afklivedesk/core";
 import {
   ClientMessage,
   ConnectTikTokRequest,
-  CreatePollRequest,
   EVENT_CATALOG,
   EVENT_CATALOG_AMOUNT_LABELS,
   EVENT_CATALOG_PARAMETERS,
@@ -35,7 +34,6 @@ import {
   SaveTwitchSettingsRequest,
   SaveUnifiedRulesRequest,
   SaveUpdateChannelRequest,
-  SaveWheelRequest,
   SaveYouTubeSettingsRequest,
   sanitizeTtsMessage,
   SendTwitchMessageRequest,
@@ -67,17 +65,6 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { MultichatService } from "./multichat/MultichatService.ts";
 import { createUpdateService } from "./multichat/updates.ts";
 import { createBackupZip, importBackupZip } from "./multichat/backup.ts";
-import {
-  assembleSource,
-  clearOverride,
-  isOverlayName,
-  overlayNameForPath,
-  parseSource,
-  readFactorySource,
-  readOverride,
-  writeOverride,
-  type OverlayName,
-} from "./multichat/overlayOverrides.ts";
 import { PointsStore } from "./points/PointsStore.ts";
 import { MediaStore } from "./rules/MediaStore.ts";
 import { RuleEngine } from "./rules/RuleEngine.ts";
@@ -85,7 +72,6 @@ import { RulesStore } from "./rules/RulesStore.ts";
 import { cleanQuery, isAllowedSoundUrl, SoundSearch } from "./rules/SoundSearch.ts";
 import { WebMediaSearch } from "./rules/WebMediaSearch.ts";
 import { SessionManager } from "./SessionManager.ts";
-import { makeMultichatEncoder, makeSharedMessage } from "./encodeMultichat.ts";
 import { makePublicationEncoder } from "./encodePublication.ts";
 import { MAX_TTS_TEXT, PiperTts } from "./tts/PiperTts.ts";
 
@@ -111,18 +97,14 @@ export interface HttpOptions {
   readonly allowedOrigins?: ReadonlyArray<string>;
   /** Serve this directory (dashboard, overlays). */
   readonly staticDir?: string;
-  /**
-   * Directory for persistent user data. When set, customized overlays are read from and
-   * written to `<dataDir>/custom-overlays/`, and PUT/DELETE on `/api/overlays/:name/source`
-   * are available. Without it the source endpoints are read-only.
-   */
+  /** Directory for persistent user data. Needed for backups and to report the media folder. */
   readonly dataDir?: string;
   /** Path to the built browser client, served at `/afklivedesk.js`. */
   readonly clientBundle?: string;
   /**
-   * Files held in memory, keyed by URL path (e.g. "/index.html", "/overlays/chat.html", "/afklivedesk.js").
+   * Files held in memory, keyed by URL path (e.g. "/multichat.html", "/overlays/chat.html", "/afklivedesk.js").
    * Used when `staticDir` is not set; `/afklivedesk.js` falls back to it when `clientBundle` is missing.
-   * Directory URLs map to their `index.html`. The filesystem is never read for these.
+   * Directory URLs map to their `index.html`, and `/` falls back to `/multichat.html`. The filesystem is never read for these.
    */
   readonly assets?: ReadonlyMap<string, Uint8Array>;
   /** Max streamers one WebSocket may follow. Default 20. */
@@ -142,9 +124,8 @@ const STATIC_HEADERS = {
   ...SECURITY_HEADERS,
   "cache-control": "no-cache",
   // Overlays are plain HTML with inline scripts/styles; remote images (avatars, gifts) are allowed.
-  // The dashboard's video preview fetches the HLS playlist and segments from TikTok's video CDNs.
   "content-security-policy":
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; media-src * data: blob:; connect-src 'self' ws: wss: https://*.tiktokcdn.com https://*.tiktokcdn-us.com https://*.tiktokcdn-eu.com; frame-ancestors 'self'",
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; media-src * data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'self'",
 };
 
 const MIME: Record<string, string> = {
@@ -177,14 +158,8 @@ const MEDIA_HEADERS = {
 /** Static text types worth compressing when large. Media and already-compressed formats stay untouched. */
 const COMPRESSIBLE_STATIC_EXTENSIONS = new Set([".html", ".css", ".js"]);
 const STATIC_COMPRESS_MIN_BYTES = 1024;
-/** Compressed static representations kept by ETag and encoding. Bounded so a long session cannot grow without limit. */
-const STATIC_COMPRESS_CACHE_MAX_ENTRIES = 64;
-const STATIC_COMPRESS_CACHE_MAX_BYTES = 32 * 1024 * 1024;
-const compressedStaticCache = new Map<string, Uint8Array | null>();
-let compressedStaticCacheBytes = 0;
-/** Stable Last-Modified for responses assembled in memory (embedded assets and edited overlays). */
+/** Stable Last-Modified for responses assembled in memory (embedded assets). */
 const STATIC_MEMORY_LAST_MODIFIED_MS = Date.now();
-const UTF8 = new TextEncoder();
 
 type StaticEncoding = "br" | "gzip";
 
@@ -222,54 +197,6 @@ function compressStaticBytes(bytes: Uint8Array, encoding: StaticEncoding): Uint8
     });
   }
   return gzipSync(bytes, { level: 6 });
-}
-
-function compressedStaticKey(source: string, etag: string, encoding: StaticEncoding): string {
-  return `${source}\0${etag}\0${encoding}`;
-}
-
-function rememberCompressedStatic(key: string, value: Uint8Array | null): void {
-  const previous = compressedStaticCache.get(key);
-  if (previous !== undefined) {
-    compressedStaticCache.delete(key);
-    compressedStaticCacheBytes -= previous?.byteLength ?? 0;
-  }
-  compressedStaticCache.set(key, value);
-  compressedStaticCacheBytes += value?.byteLength ?? 0;
-  while (
-    compressedStaticCache.size > STATIC_COMPRESS_CACHE_MAX_ENTRIES ||
-    compressedStaticCacheBytes > STATIC_COMPRESS_CACHE_MAX_BYTES
-  ) {
-    const oldest = compressedStaticCache.keys().next().value;
-    if (oldest === undefined) break;
-    const evicted = compressedStaticCache.get(oldest);
-    compressedStaticCache.delete(oldest);
-    compressedStaticCacheBytes -= evicted?.byteLength ?? 0;
-  }
-}
-
-/** Returns a smaller compressed representation, reusing a previous result for the same ETag and encoding. */
-function compressedStaticRepresentation(
-  source: string,
-  etag: string,
-  encoding: StaticEncoding,
-  bytes: () => Uint8Array,
-): Uint8Array | undefined {
-  const key = compressedStaticKey(source, etag, encoding);
-  const cached = compressedStaticCache.get(key);
-  if (cached !== undefined) {
-    compressedStaticCache.delete(key);
-    compressedStaticCache.set(key, cached);
-    return cached ?? undefined;
-  }
-  const original = bytes();
-  const encoded = compressStaticBytes(original, encoding);
-  if (encoded.byteLength < original.byteLength) {
-    rememberCompressedStatic(key, encoded);
-    return encoded;
-  }
-  rememberCompressedStatic(key, null);
-  return undefined;
 }
 
 function bytesEtag(bytes: Uint8Array): string {
@@ -334,8 +261,8 @@ function staticBytesResponse(
     const encoding = preferredStaticEncoding(request.headers["accept-encoding"]);
     if (encoding) {
       try {
-        const encoded = compressedStaticRepresentation(`memory:${etag}`, etag, encoding, () => bytes);
-        if (encoded) {
+        const encoded = compressStaticBytes(bytes, encoding);
+        if (encoded.byteLength < bytes.byteLength) {
           return HttpServerResponse.uint8Array(encoded, {
             contentType,
             headers: { ...headers, "content-encoding": encoding },
@@ -368,17 +295,15 @@ function staticFileResponse(
     const vary = compressible && stat.size >= STATIC_COMPRESS_MIN_BYTES;
     const etag = fileEtag(stat.size, stat.mtimeMs);
     const headers = staticRepresentationHeaders(etag, stat.mtimeMs, vary);
-    if (isStaticNotModified(request, etag, stat.mtimeMs)) return Effect.succeed(staticNotModifiedResponse(headers));
+    if (isStaticNotModified(request, etag, stat.mtimeMs))
+      return Effect.succeed(staticNotModifiedResponse(headers));
     if (vary) {
       const encoding = preferredStaticEncoding(request.headers["accept-encoding"]);
       if (encoding) {
         try {
-          let loaded: Uint8Array | undefined;
-          const encoded = compressedStaticRepresentation(path, etag, encoding, () => {
-            loaded ??= readFileSync(path);
-            return loaded;
-          });
-          if (encoded) {
+          const bytes = readFileSync(path);
+          const encoded = compressStaticBytes(bytes, encoding);
+          if (encoded.byteLength < bytes.byteLength) {
             return Effect.succeed(
               HttpServerResponse.uint8Array(encoded, {
                 contentType,
@@ -404,17 +329,6 @@ const MAX_TEST_BODY = 16 * 1024;
 /** Largest JSON body accepted by `POST /api/media/import`. */
 const MAX_IMPORT_BODY = 16 * 1024;
 const MAX_RENAME_BODY = 4 * 1024;
-/** Largest JSON body accepted by `PUT /api/overlays/:name/source`. */
-const MAX_OVERLAY_SOURCE_BODY = 1024 * 1024;
-/** Largest `html`/`js` part of an overlay source (css is smaller). */
-const MAX_OVERLAY_PART = 768 * 1024;
-const MAX_OVERLAY_CSS = 384 * 1024;
-
-const OverlaySourceSave = Schema.Struct({
-  html: Schema.String,
-  css: Schema.String,
-  js: Schema.String,
-});
 /** Largest JSON body accepted by the points settings and adjust endpoints. */
 const MAX_POINTS_BODY = 4 * 1024;
 /** Largest `.zip` accepted by `POST /api/backup/import`. */
@@ -520,28 +434,6 @@ const decodeHeader = (raw: string | undefined, fallback: string) => {
 
 export const routes = (options: HttpOptions = {}) => {
   const encodePublication = makePublicationEncoder();
-  const EMPTY_POLL = {};
-  const encodeMultichat = makeMultichatEncoder();
-  const shareStatusMessage = makeSharedMessage<
-    import("@afklivedesk/contracts").MultichatStatus,
-    MultichatServerMessage
-  >();
-  const shareActionMessage = makeSharedMessage<
-    import("./multichat/MultichatHub.ts").MultichatAction,
-    MultichatServerMessage
-  >();
-  const sharePollMessage = makeSharedMessage<object, MultichatServerMessage>();
-  const shareWheelMessage = makeSharedMessage<object, MultichatServerMessage>();
-  const eventMessages = new WeakMap<ReadonlyArray<unknown>, Map<string, MultichatServerMessage>>();
-  let sharedSettings:
-    | {
-        settings: unknown;
-        appearance: unknown;
-        appearancePresets: unknown;
-        overlayProfiles: unknown;
-        message: MultichatServerMessage;
-      }
-    | undefined;
   const updater = createUpdateService(options.serverVersion ?? pkg.version);
   const maxSubscriptions = options.maxSubscriptionsPerSocket ?? 20;
   const allowedHosts = options.allowedHosts ?? LOOPBACK_HOSTS;
@@ -749,7 +641,7 @@ export const routes = (options: HttpOptions = {}) => {
         if (Option.isNone(session)) {
           return jsonError(
             404,
-            `No session for @${username}. Open the dashboard or the actions player first.`,
+            `No session for @${username}. Open the dashboard or the audio player first.`,
           );
         }
         const params = yield* HttpRouter.params;
@@ -1086,104 +978,6 @@ export const routes = (options: HttpOptions = {}) => {
     ),
   );
 
-  // ---- Live interactivity: poll and wheel ----
-  // State is owned by MultichatService (poll in memory; wheel persisted in
-  // `<dataDir>/multichat/`); every change is broadcast to `/ws/multichat` clients.
-
-  const pollRoute = HttpRouter.add(
-    "*",
-    "/api/poll",
-    guarded((request) =>
-      Effect.gen(function* () {
-        const service = yield* MultichatService;
-        if (request.method === "GET") return json({ poll: yield* service.getPoll });
-        if (request.method === "DELETE") {
-          yield* service.clearPoll;
-          return json({ ok: true });
-        }
-        if (request.method !== "POST") return jsonError(405, "Method not allowed");
-        const parsed = yield* readJson(request, 16 * 1024);
-        if (!parsed.ok) return parsed.response;
-        const body = Schema.decodeUnknownExit(CreatePollRequest)(parsed.value);
-        if (body._tag === "Failure") {
-          const problem = Exit.findErrorOption(body);
-          return jsonError(
-            400,
-            Option.isSome(problem) ? firstProblem(problem.value.message) : "Invalid poll",
-          );
-        }
-        return yield* serviceResult(Effect.map(service.createPoll(body.value), (poll) => ({ poll })));
-      }),
-    ),
-  );
-
-  const pollCloseRoute = HttpRouter.add(
-    "POST",
-    "/api/poll/close",
-    guarded(() =>
-      Effect.gen(function* () {
-        const service = yield* MultichatService;
-        return json({ poll: yield* service.closePoll });
-      }),
-    ),
-  );
-
-  const wheelRoute = HttpRouter.add(
-    "*",
-    "/api/wheel",
-    guarded((request) =>
-      Effect.gen(function* () {
-        const service = yield* MultichatService;
-        if (request.method === "GET") return json({ segments: yield* service.getWheel });
-        if (request.method !== "PUT" && request.method !== "POST")
-          return jsonError(405, "Method not allowed");
-        const parsed = yield* readJson(request, 32 * 1024);
-        if (!parsed.ok) return parsed.response;
-        const body = Schema.decodeUnknownExit(SaveWheelRequest)(parsed.value);
-        if (body._tag === "Failure") {
-          const problem = Exit.findErrorOption(body);
-          return jsonError(
-            400,
-            Option.isSome(problem) ? firstProblem(problem.value.message) : "Invalid wheel",
-          );
-        }
-        return yield* serviceResult(Effect.map(service.saveWheel(body.value), (segments) => ({ segments })));
-      }),
-    ),
-  );
-
-  const wheelSpinRoute = HttpRouter.add(
-    "POST",
-    "/api/wheel/spin",
-    guarded((_request, url) =>
-      Effect.gen(function* () {
-        const service = yield* MultichatService;
-        const rawPlatform = url.searchParams.get("platform");
-        if (rawPlatform !== null && rawPlatform !== "") {
-          if (
-            rawPlatform !== "tiktok" &&
-            rawPlatform !== "twitch" &&
-            rawPlatform !== "kick" &&
-            rawPlatform !== "youtube"
-          ) {
-            return jsonError(400, "Plataforma no válida");
-          }
-        }
-        const platform =
-          rawPlatform === "tiktok" ||
-          rawPlatform === "twitch" ||
-          rawPlatform === "kick" ||
-          rawPlatform === "youtube"
-            ? rawPlatform
-            : undefined;
-        const spin = yield* serviceResult(
-          Effect.map(service.spinWheel(platform), (spin) => ({ spin })),
-        );
-        return spin;
-      }),
-    ),
-  );
-
   // ---- Viewer points ----
   // Points belong to the streamer, not to a running session, so these work whether or not they're live.
 
@@ -1393,7 +1187,8 @@ export const routes = (options: HttpOptions = {}) => {
     "/api/multichat/settings/obs",
     guarded((request) =>
       Effect.gen(function* () {
-        const parsed = yield* readJson(request, 8 * 1024);
+        // Replacing the preset set sends every preset at once (about 2.5 KB each).
+        const parsed = yield* readJson(request, 256 * 1024);
         if (!parsed.ok) return parsed.response;
         const body = Schema.decodeUnknownExit(SaveObsSettingsRequest)(parsed.value);
         if (body._tag === "Failure") return jsonError(400, "Invalid OBS settings");
@@ -1681,17 +1476,6 @@ export const routes = (options: HttpOptions = {}) => {
     ),
   );
 
-  const multichatCountersRoute = HttpRouter.add(
-    "GET",
-    "/api/multichat/counters",
-    guarded(() =>
-      Effect.gen(function* () {
-        const service = yield* MultichatService;
-        return json({ counters: yield* service.getCounters });
-      }),
-    ),
-  );
-
   const multichatHistoryRoute = HttpRouter.add(
     "GET",
     "/api/multichat/history",
@@ -1719,18 +1503,6 @@ export const routes = (options: HttpOptions = {}) => {
         const body = Schema.decodeUnknownExit(SimulateEventRequest)(parsed.value);
         if (body._tag === "Failure") return jsonError(400, "Body must be a valid simulated event");
         return yield* serviceResult(service.simulateEvent(body.value));
-      }),
-    ),
-  );
-
-  const multichatResetRoute = HttpRouter.add(
-    "POST",
-    "/api/multichat/ranking/reset",
-    guarded(() =>
-      Effect.gen(function* () {
-        const service = yield* MultichatService;
-        yield* service.resetRanking;
-        return json({ ok: true });
       }),
     ),
   );
@@ -1824,68 +1596,6 @@ export const routes = (options: HttpOptions = {}) => {
     ),
   );
 
-  // ---- Overlay customization ----
-  // The dashboard's code editor reads, saves and restores user copies of the four OBS
-  // overlays. Overrides live in `<dataDir>/custom-overlays/` and `staticFiles` below serves
-  // them in place of the factory documents.
-
-  const overlaySourceRoute = HttpRouter.add(
-    "*",
-    "/api/overlays/:name/source",
-    guarded((request) =>
-      Effect.gen(function* () {
-        const params = yield* HttpRouter.params;
-        const raw = decodeHeader(params.name, "");
-        if (!isOverlayName(raw)) {
-          return jsonError(404, "Unknown overlay. Use chat, alerts, goal or leaderboard.");
-        }
-        const name: OverlayName = raw;
-        switch (request.method) {
-          case "GET": {
-            const override = dataDir === undefined ? undefined : yield* readOverride(dataDir, name);
-            if (override !== undefined) return json({ name, ...override, customized: true });
-            const factory = yield* readFactorySource(staticRoot, assets, name);
-            if (factory === undefined) return jsonError(404, `No source for overlay ${name}`);
-            return json({ name, ...parseSource(factory), customized: false });
-          }
-          case "PUT": {
-            if (dataDir === undefined) {
-              return jsonError(503, "Overlay customization needs a data directory (--data-dir).");
-            }
-            const parsed = yield* readJson(request, MAX_OVERLAY_SOURCE_BODY);
-            if (!parsed.ok) return parsed.response;
-            const decoded = Schema.decodeUnknownExit(OverlaySourceSave)(parsed.value);
-            if (decoded._tag === "Failure") return jsonError(400, "Body must be {html, css, js} strings");
-            const { html, css, js } = decoded.value;
-            if (html.trim() === "") return jsonError(400, "The HTML must contain the overlay structure");
-            if (
-              html.length > MAX_OVERLAY_PART ||
-              js.length > MAX_OVERLAY_PART ||
-              css.length > MAX_OVERLAY_CSS
-            ) {
-              return jsonError(413, "Overlay source parts are too large");
-            }
-            return yield* writeOverride(dataDir, name, { html, css, js }).pipe(
-              Effect.as(json({ ok: true, name, customized: true })),
-              Effect.catch((error) => Effect.succeed(jsonError(500, error.message))),
-            );
-          }
-          case "DELETE": {
-            if (dataDir === undefined) {
-              return jsonError(503, "Overlay customization needs a data directory (--data-dir).");
-            }
-            return yield* clearOverride(dataDir, name).pipe(
-              Effect.as(json({ ok: true, name, customized: false })),
-              Effect.catch((error) => Effect.succeed(jsonError(500, error.message))),
-            );
-          }
-          default:
-            return jsonError(405, "Method not allowed");
-        }
-      }),
-    ),
-  );
-
   // ---- Sound search (MyInstants) ----
 
   const soundSearchRoute = HttpRouter.add(
@@ -1933,7 +1643,8 @@ export const routes = (options: HttpOptions = {}) => {
         const parsed = yield* readJson(request, MAX_IMPORT_BODY);
         if (!parsed.ok) return parsed.response;
         const body = Schema.decodeUnknownExit(ImportMediaRequest)(parsed.value);
-        if (body._tag === "Failure") return jsonError(400, 'Body must be {"url": "<media link>", "kind"?: "audio"|"image"|"video"}');
+        if (body._tag === "Failure")
+          return jsonError(400, 'Body must be {"url": "<media link>", "kind"?: "audio"|"image"|"video"}');
         const { url, name, kind = "audio" } = body.value;
 
         const media = yield* MediaStore;
@@ -1941,13 +1652,21 @@ export const routes = (options: HttpOptions = {}) => {
           const webMedia = yield* WebMediaSearch;
           const downloaded = yield* webMedia.download(url, kind).pipe(Effect.result);
           if (downloaded._tag === "Failure") return jsonError(502, downloaded.failure.message);
-          const file = decodeHeader(new URL(url).pathname.split("/").pop()?.replace(/\.[A-Za-z0-9]{1,5}$/, ""), kind);
-          return yield* media.add(name ?? file, downloaded.success.contentType, downloaded.success.bytes).pipe(
-            Effect.map((item) => json(item, 201)),
-            Effect.catchTag("MediaError", (error) =>
-              Effect.succeed(jsonError(MEDIA_STATUS[error.reason], error.message)),
-            ),
+          const file = decodeHeader(
+            new URL(url).pathname
+              .split("/")
+              .pop()
+              ?.replace(/\.[A-Za-z0-9]{1,5}$/, ""),
+            kind,
           );
+          return yield* media
+            .add(name ?? file, downloaded.success.contentType, downloaded.success.bytes)
+            .pipe(
+              Effect.map((item) => json(item, 201)),
+              Effect.catchTag("MediaError", (error) =>
+                Effect.succeed(jsonError(MEDIA_STATUS[error.reason], error.message)),
+              ),
+            );
         }
 
         if (!isAllowedSoundUrl(url)) return jsonError(400, "Only MyInstants sound links can be imported");
@@ -2164,7 +1883,7 @@ export const routes = (options: HttpOptions = {}) => {
           const reader = yield* socket.reader;
           const hub = service.hub;
           const send = (message: MultichatServerMessage) =>
-            writer.write(encodeMultichat(message)).pipe(Effect.ignore);
+            writer.write(JSON.stringify(message)).pipe(Effect.ignore);
           const sendAsync = (message: MultichatServerMessage) => {
             void Effect.runFork(send(message));
           };
@@ -2190,41 +1909,22 @@ export const routes = (options: HttpOptions = {}) => {
             const platformSet = platforms && platforms.length > 0 ? new Set(platforms) : undefined;
             const wants = (event: (typeof hub.history)[number]) =>
               (!typeSet || typeSet.has(event.type)) && (!platformSet || platformSet.has(event.platform));
-            let latestStatus: import("@afklivedesk/contracts").MultichatStatus | undefined;
-            const filterKey = `${types?.join(",") ?? ""}\0${platforms?.join(",") ?? ""}`;
             const pushStatus = () => {
               if (statusPending) return;
               statusPending = true;
               statusTimer = setTimeout(() => {
                 statusTimer = undefined;
                 statusPending = false;
-                const status = latestStatus ?? hub.status;
-                sendAsync(shareStatusMessage(status, () => ({ type: "status", status })));
+                sendAsync({ type: "status", status: hub.status });
               }, 200);
             };
             cleanups.push(
               hub.onEvents((events) => {
                 const filtered = events.filter(wants);
-                if (filtered.length === 0) return;
-                let byFilter = eventMessages.get(events);
-                if (!byFilter) {
-                  byFilter = new Map();
-                  eventMessages.set(events, byFilter);
-                }
-                let message = byFilter.get(filterKey);
-                if (!message) {
-                  message = { type: "events", events: filtered };
-                  byFilter.set(filterKey, message);
-                }
-                sendAsync(message);
+                if (filtered.length > 0) sendAsync({ type: "events", events: filtered });
               }),
             );
-            cleanups.push(
-              hub.onStatus((status) => {
-                latestStatus = status;
-                pushStatus();
-              }),
-            );
+            cleanups.push(hub.onStatus(pushStatus));
             cleanups.push(
               hub.onRoomReset((reset) => {
                 sendAsync(reset);
@@ -2233,16 +1933,14 @@ export const routes = (options: HttpOptions = {}) => {
             cleanups.push(
               hub.onAction((action) => {
                 if (platformSet && !platformSet.has(action.source)) return;
-                sendAsync(
-                  shareActionMessage(action, () => ({
-                    type: "action",
-                    source: action.source,
-                    ruleId: action.ruleId,
-                    ruleName: action.ruleName,
-                    eventId: action.eventId,
-                    steps: [...action.steps],
-                  })),
-                );
+                sendAsync({
+                  type: "action",
+                  source: action.source,
+                  ruleId: action.ruleId,
+                  ruleName: action.ruleName,
+                  eventId: action.eventId,
+                  steps: [...action.steps],
+                });
               }),
             );
             if (replay) {
@@ -2266,33 +1964,14 @@ export const routes = (options: HttpOptions = {}) => {
           // or not, so an OBS alerts source reacts without an event subscription.
           const controlCleanup = hub.onOverlayControl(sendAsync);
           const soundboardCleanup = hub.onSoundboard(sendAsync);
-          const pollCleanup = hub.onPoll((poll) => {
-            const key = poll ?? EMPTY_POLL;
-            sendAsync(sharePollMessage(key, () => ({ type: "poll.update", poll })));
-          });
-          const wheelCleanup = hub.onWheel((spin) => {
-            sendAsync(shareWheelMessage(spin, () => ({ type: "wheel.spin", spin })));
-          });
           const settingsCleanup = hub.onSettingsChange(
             (settings, appearance, appearancePresets, overlayProfiles) => {
-              if (
-                sharedSettings &&
-                sharedSettings.settings === settings &&
-                sharedSettings.appearance === appearance &&
-                sharedSettings.appearancePresets === appearancePresets &&
-                sharedSettings.overlayProfiles === overlayProfiles
-              ) {
-                sendAsync(sharedSettings.message);
-                return;
-              }
               const msg: Record<string, unknown> = { type: "settings.update" };
               if (settings) msg.settings = settings;
               if (appearance) msg.appearance = appearance;
               if (appearancePresets) msg.appearancePresets = appearancePresets;
               if (overlayProfiles) msg.overlayProfiles = overlayProfiles;
-              const message = msg as MultichatServerMessage;
-              sharedSettings = { settings, appearance, appearancePresets, overlayProfiles, message };
-              sendAsync(message);
+              sendAsync(msg as MultichatServerMessage);
             },
           );
 
@@ -2338,8 +2017,6 @@ export const routes = (options: HttpOptions = {}) => {
             Effect.sync(() => {
               controlCleanup();
               soundboardCleanup();
-              pollCleanup();
-              wheelCleanup();
               settingsCleanup();
               clearSubscription();
             }),
@@ -2396,21 +2073,17 @@ export const routes = (options: HttpOptions = {}) => {
   ): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
     if (!assets) return Effect.succeed(jsonError(404, "Not found"));
     const dirIndex = `${pathname.endsWith("/") ? pathname : pathname + "/"}index.html`;
-    const key = [pathname, dirIndex].find((candidate) => assets.has(candidate));
+    const candidates = pathname === "/" ? [pathname, dirIndex, "/multichat.html"] : [pathname, dirIndex];
+    const key = candidates.find((candidate) => assets.has(candidate));
     const bytes = key === undefined ? undefined : assets.get(key);
     if (key === undefined || !bytes) return Effect.succeed(jsonError(404, "Not found"));
     const extension = extname(key);
     return Effect.succeed(
-      staticBytesResponse(
-        bytes,
-        extension,
-        MIME[extension] ?? "application/octet-stream",
-        request,
-      ),
+      staticBytesResponse(bytes, extension, MIME[extension] ?? "application/octet-stream", request),
     );
   };
 
-  /** The factory static handling: in-memory assets, or the static directory. */
+  /** Static handling: in-memory assets, or the static directory. */
   const serveStatic = (pathname: string, request: HttpServerRequest.HttpServerRequest) => {
     if (!staticRoot) return assetFile(pathname, request);
     let path: string;
@@ -2422,7 +2095,10 @@ export const routes = (options: HttpOptions = {}) => {
     if (path !== staticRoot && !path.startsWith(staticRoot + sep))
       return Effect.succeed(jsonError(403, "Forbidden"));
     try {
-      if (statSync(path).isDirectory()) path = join(path, "index.html");
+      if (statSync(path).isDirectory()) {
+        const index = join(path, "index.html");
+        path = path === staticRoot && !existsSync(index) ? join(path, "multichat.html") : index;
+      }
     } catch {
       return Effect.succeed(jsonError(404, "Not found"));
     }
@@ -2439,24 +2115,7 @@ export const routes = (options: HttpOptions = {}) => {
     } catch {
       return Effect.succeed(jsonError(400, "Bad path"));
     }
-    // A customized overlay wins over the factory file; an unreadable or missing override
-    // falls back to the original transparently. Query params (?limit=, ?token=…) still work.
-    const overlay = dataDir === undefined ? undefined : overlayNameForPath(pathname);
-    if (overlay === undefined || dataDir === undefined) return serveStatic(pathname, request);
-    return readOverride(dataDir, overlay).pipe(
-      Effect.flatMap((override) =>
-        override === undefined
-          ? serveStatic(pathname, request)
-          : Effect.succeed(
-              staticBytesResponse(
-                UTF8.encode(assembleSource(override)),
-                ".html",
-                MIME[".html"]!,
-                request,
-              ),
-            ),
-      ),
-    );
+    return serveStatic(pathname, request);
   });
 
   return Layer.mergeAll(
@@ -2492,16 +2151,13 @@ export const routes = (options: HttpOptions = {}) => {
     obsRoute,
     obsScenesRoute,
     multichatRulesRoute,
-    multichatCountersRoute,
     multichatHistoryRoute,
     multichatSimulateRoute,
-    multichatResetRoute,
     updatesCheckRoute,
     updatesChannelRoute,
     updatesInstallRoute,
     updatesStatusRoute,
     overlayAlertControlRoute,
-    overlaySourceRoute,
     soundSearchRoute,
     mediaSearchRoute,
     importRoute,
@@ -2517,10 +2173,6 @@ export const routes = (options: HttpOptions = {}) => {
     soundboardRoute,
     soundboardItemRoute,
     soundboardPlayRoute,
-    pollRoute,
-    pollCloseRoute,
-    wheelRoute,
-    wheelSpinRoute,
     clientBundle,
     staticFiles,
   );

@@ -102,7 +102,7 @@ pub fn install() {
         // fatal() logs again and exits; the process must not limp on after a panic that
         // happened before the window exists.
         fatal(&format!(
-            "AFK LiveDesk encontró un error interno y no puede continuar.\n\n{payload}\n\n\
+            "AFK Live Desk encontró un error interno y no puede continuar.\n\n{payload}\n\n\
              Ubicación: {location}\nRegistro: {}",
             log_path().display()
         ));
@@ -114,7 +114,7 @@ pub fn fatal(message: &str) -> ! {
     log(&format!("FATAL: {message}"));
     eprintln!("afklivedesk: {message}");
     #[cfg(windows)]
-    show_message_box("AFK LiveDesk no pudo iniciar", message);
+    show_message_box("AFK Live Desk no pudo iniciar", message);
     std::process::exit(1);
 }
 
@@ -282,7 +282,7 @@ pub fn check_prerequisites() -> Result<(), String> {
         if !missing.is_empty() {
             return Err(format!(
                 "Faltan componentes necesarios para abrir la interfaz:\n\n{}\n\n\
-                 Tras instalarlos, vuelve a abrir AFK LiveDesk. Registro: {}",
+                 Tras instalarlos, vuelve a abrir AFK Live Desk. Registro: {}",
                 missing.join("\n\n"),
                 log_path().display()
             ));

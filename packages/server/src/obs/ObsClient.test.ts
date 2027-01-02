@@ -228,4 +228,55 @@ describe("ObsClient", () => {
     await expect(missing).rejects.toThrow("no existe en la escena «Live»");
     client.dispose();
   });
+
+  it("forwards StreamStateChanged events with active state and output status", async () => {
+    const socket = new FakeSocket();
+    const events: Array<{ outputActive: boolean; outputState: string }> = [];
+    const client = new ObsClient({
+      url: "ws://127.0.0.1:4455",
+      password: "",
+      socketFactory: () => socket,
+      onStatus: () => undefined,
+      onStreamState: (event) => events.push(event),
+    });
+    client.connect();
+    socket.receive({ op: 0, d: { rpcVersion: 1 } });
+    socket.receive({ op: 2, d: { negotiatedRpcVersion: 1 } });
+    const list = socket.sent.filter((message) => message.op === 6).at(-1);
+    socket.receive({
+      op: 7,
+      d: {
+        requestId: (list?.d as { requestId?: string } | undefined)?.requestId,
+        requestStatus: { result: true },
+        responseData: { currentProgramSceneName: "Live", scenes: [{ sceneName: "Live" }] },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    socket.receive({
+      op: 5,
+      d: {
+        eventType: "StreamStateChanged",
+        eventData: { outputActive: true, outputState: "OBS_WEBSOCKET_OUTPUT_STARTED" },
+      },
+    });
+    socket.receive({
+      op: 5,
+      d: {
+        eventType: "StreamStateChanged",
+        eventData: { outputActive: false, outputState: "OBS_WEBSOCKET_OUTPUT_STOPPED" },
+      },
+    });
+    // Malformed payloads still emit a stable shape instead of throwing.
+    socket.receive({
+      op: 5,
+      d: { eventType: "StreamStateChanged", eventData: { outputState: 5 } },
+    });
+    expect(events).toEqual([
+      { outputActive: true, outputState: "OBS_WEBSOCKET_OUTPUT_STARTED" },
+      { outputActive: false, outputState: "OBS_WEBSOCKET_OUTPUT_STOPPED" },
+      { outputActive: false, outputState: "" },
+    ]);
+    client.dispose();
+  });
 });

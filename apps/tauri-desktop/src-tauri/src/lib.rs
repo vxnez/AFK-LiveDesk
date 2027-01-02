@@ -14,6 +14,7 @@ pub mod updates;
 use crate::server::ServerBootState;
 use crate::tiktok_rtmp::TikTokLiveState;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Mutex;
 
@@ -145,18 +146,6 @@ pub struct HudSettings {
     /// Last used position preset (for UI).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub position_preset: Option<HudPositionPreset>,
-    /// Counters-only panel. Missing in older configs, so it stays off.
-    #[serde(default)]
-    pub compact: bool,
-    /// One network hidden from the header. Empty shows every connected network.
-    #[serde(default)]
-    pub hidden_network: String,
-    /// Keep the last gift on the micro-strip. Missing in older configs, so it stays off.
-    #[serde(default)]
-    pub pin_last_gift: bool,
-    /// Show the live overlay goal. Missing in older configs, so it stays off.
-    #[serde(default)]
-    pub show_goal: bool,
 }
 
 impl Default for HudSettings {
@@ -176,10 +165,6 @@ impl Default for HudSettings {
             custom_css: String::new(),
             custom_js: String::new(),
             position_preset: None,
-            compact: false,
-            hidden_network: String::new(),
-            pin_last_gift: false,
-            show_goal: false,
         }
     }
 }
@@ -355,7 +340,6 @@ pub fn run() {
             // holds the system default, so this only swaps the stream when the user had
             // picked another device (a CABLE Input, for example).
             let audio_state = app.state::<audio::NativeAudio>();
-            audio_state.attach_app(handle.clone());
             audio::restore_device(&handle, &audio_state);
 
             // Restore the HUD settings saved in the previous session. The HUD window itself
@@ -452,7 +436,7 @@ pub fn run() {
     let app = match built {
         Ok(app) => app,
         Err(error) => startup::fatal(&format!(
-            "No se pudo crear la interfaz de AFK LiveDesk: {error}.\n\n\
+            "No se pudo crear la interfaz de AFK Live Desk: {error}.\n\n\
              Si menciona WebView2, instala el runtime desde \
              https://developer.microsoft.com/microsoft-edge/webview2/ y vuelve a abrir la app.\n\
              Registro de arranque: {}",
@@ -513,11 +497,29 @@ fn spawn_boot(app: tauri::AppHandle, port: u16) -> bool {
     true
 }
 
-fn boot(app: tauri::AppHandle, port: u16) {
-    let data_dir = app
-        .path()
+/// Resolves the per-user data directory. `AFKLIVEDESK_DATA_DIR` is an explicit
+/// isolation override for tests and portable runs; production keeps Tauri's default.
+pub(crate) fn resolve_app_data_dir(app: &tauri::AppHandle) -> PathBuf {
+    if let Some(explicit) = std::env::var_os("AFKLIVEDESK_DATA_DIR") {
+        return PathBuf::from(explicit);
+    }
+    app.path()
         .app_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("afklivedesk-desktop"));
+        .unwrap_or_else(|_| std::env::temp_dir().join("afklivedesk-desktop"))
+}
+
+/// Resolves the per-user config directory, honoring `AFKLIVEDESK_CONFIG_DIR`.
+pub(crate) fn resolve_app_config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    if let Some(explicit) = std::env::var_os("AFKLIVEDESK_CONFIG_DIR") {
+        return Ok(PathBuf::from(explicit));
+    }
+    app.path()
+        .app_config_dir()
+        .map_err(|error| format!("Failed to get config dir: {error}"))
+}
+
+fn boot(app: tauri::AppHandle, port: u16) {
+    let data_dir = resolve_app_data_dir(&app);
     let _ = std::fs::create_dir_all(&data_dir);
 
     let state = app.state::<DesktopState>();
@@ -579,7 +581,7 @@ fn boot(app: tauri::AppHandle, port: u16) {
     // webview that actually turns rule speech and sounds into audio, so it must exist
     // for chat TTS to be heard in the installed app.
     let player_url = format!(
-        "http://127.0.0.1:{actual_port}/overlays/actions.html?app=1&visuals=0&obs=0&sounds=1&speech=1"
+        "http://127.0.0.1:{actual_port}/app/audio-player.html"
     );
     if let Err(error) = open_player(&app, &player_url) {
         eprintln!("afklivedesk: could not open the audio player window: {error}");
@@ -613,7 +615,7 @@ fn build_tray(app: &tauri::AppHandle) {
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("AFK LiveDesk")
+        .tooltip("AFK Live Desk")
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -666,7 +668,7 @@ fn show_dashboard(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
     }
     // The window was closed to the tray: rebuild it against the running sidecar.
     WebviewWindowBuilder::new(app, "main", WebviewUrl::External(target))
-        .title("AFK LiveDesk")
+        .title("AFK Live Desk")
         .inner_size(1280.0, 860.0)
         .min_inner_size(720.0, 480.0)
         .visible(true)
@@ -676,10 +678,10 @@ fn show_dashboard(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
         .map_err(|e| format!("could not open the dashboard window: {e}"))
 }
 
-/// Hidden webview that runs the actions player (rule speech, sounds and soundboard pads).
+/// Hidden webview that runs the audio player (rule speech, sounds and soundboard pads).
 /// It is never focused or shown, but it must stay alive: closing it silences the app.
 /// The injected bridge points its playback at the Rust WASAPI worker, so the audio
-/// session belongs to `AFK LiveDesk.exe` instead of `msedgewebview2.exe`.
+/// session belongs to `AFK Live Desk.exe` instead of `msedgewebview2.exe`.
 fn open_player(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
     let target: tauri::Url = url.parse().map_err(|e| format!("invalid player url: {e}"))?;
     if let Some(window) = app.get_webview_window("player") {
@@ -689,7 +691,7 @@ fn open_player(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
         return Ok(());
     }
     WebviewWindowBuilder::new(app, "player", WebviewUrl::External(target))
-        .title("AFK LiveDesk audio")
+        .title("AFK Live Desk audio")
         .visible(false)
         .skip_taskbar(true)
         .initialization_script(&updates::bridge_script())

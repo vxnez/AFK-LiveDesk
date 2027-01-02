@@ -80,7 +80,9 @@ const kickFetch = (
     if (url.includes("/realtime/connection"))
       return (
         opts.connection ??
-        jsonResponse({ data: { connections: [{ provider: "centrifugo", credentials: { url: CENTRIFUGO_URL } }] } })
+        jsonResponse({
+          data: { connections: [{ provider: "centrifugo", credentials: { url: CENTRIFUGO_URL } }] },
+        })
       );
     if (url.includes("/realtime/auth/connection"))
       return opts.auth ?? jsonResponse({ data: { token: "jwt-guest" } });
@@ -403,11 +405,7 @@ describe("KickConnector", () => {
       const parsed = JSON.parse(raw) as { subscribe?: { channel?: string } };
       return parsed.subscribe?.channel;
     });
-    expect(subs).toEqual([
-      "chatrooms.1234.v2",
-      "chatroom_1234",
-      "channel_5",
-    ]);
+    expect(subs).toEqual(["chatrooms.1234.v2", "chatroom_1234", "channel_5"]);
 
     // Empty frames are pings and must be answered with empty pongs.
     socket.message("{}");

@@ -3,7 +3,7 @@
  *
  * The export is a plain `.zip` (STORE/DEFLATE, standard headers) containing every
  * persisted file under the data directory: multichat settings/rules/counters,
- * soundboard, wheel, rewards, points boards, uploaded media and custom overlays,
+ * soundboard, points boards and uploaded media,
  * plus a `manifest.json` describing the snapshot. Import validates the manifest,
  * rejects path-traversal ("zip slip") and unknown files, snapshots the current
  * state to `<dataDir>/.backup-pre-import/` and writes atomically, rolling back
@@ -14,7 +14,6 @@ import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promise
 import { join } from "node:path";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { MEDIA_TYPES } from "@afklivedesk/contracts";
-import { isOverlayName } from "./overlayOverrides.ts";
 import {
   decodeBundle,
   encodeBundle,
@@ -235,19 +234,12 @@ const MULTICHAT_FILES = new Set([
   "rules.json",
   "counters.json",
   "soundboard.json",
-  "wheel.json",
-  "rewards.json",
 ]);
 
 const MEDIA_EXTENSIONS = new Set<string>([
   ".json",
   ...Object.values(MEDIA_TYPES).map((type) => type.ext),
-  ".html",
-  ".css",
-  ".js",
 ]);
-
-const overlayFileNames = new Set(["template.html", "style.css", "script.js"]);
 
 const extensionOf = (path: string): string => {
   const dot = path.lastIndexOf(".");
@@ -268,14 +260,6 @@ export const isAllowedBackupPath = (path: string): boolean => {
   if (path.startsWith("points/")) {
     const rest = path.slice("points/".length);
     return !rest.includes("/") && extensionOf(rest) === ".json";
-  }
-  if (path.startsWith("custom-overlays/")) {
-    const rest = path.slice("custom-overlays/".length);
-    const slash = rest.indexOf("/");
-    if (slash < 0) return false;
-    const overlay = rest.slice(0, slash);
-    const file = rest.slice(slash + 1);
-    return isOverlayName(overlay) && !file.includes("/") && overlayFileNames.has(file);
   }
   return false;
 };
@@ -329,19 +313,6 @@ export const collectBackupEntries = async (dataDir: string): Promise<ZipEntryInp
     }
   } catch {
     // no points directory
-  }
-
-  try {
-    const overlaysDir = join(dataDir, "custom-overlays");
-    for (const overlay of await readdir(overlaysDir)) {
-      if (!isOverlayName(overlay)) continue;
-      for (const file of overlayFileNames) {
-        const bytes = await readIfExists(join(overlaysDir, overlay, file));
-        if (bytes) entries.push({ name: `custom-overlays/${overlay}/${file}`, data: bytes });
-      }
-    }
-  } catch {
-    // no custom overlays
   }
   return entries;
 };
@@ -468,7 +439,9 @@ const parseManifest = (bytes: Uint8Array | undefined): BackupManifest => {
     throw new Error("El respaldo tiene una versión de esquema no válida.");
   }
   if (manifest.schemaVersion > BACKUP_SCHEMA_VERSION) {
-    throw new Error(`El respaldo usa una versión más nueva (${manifest.schemaVersion}). Actualiza afklivedesk.`);
+    throw new Error(
+      `El respaldo usa una versión más nueva (${manifest.schemaVersion}). Actualiza afklivedesk.`,
+    );
   }
   if (manifest.app !== "afklivedesk") throw new Error("El archivo no es un respaldo de afklivedesk.");
   const counts = manifest.counts;
@@ -525,6 +498,8 @@ export const importBackupZip = async (
   const files: Array<{ path: string; data: Uint8Array }> = [];
   for (const [path, data] of entries) {
     if (path === "manifest.json") continue;
+    // Files of removed features in older backups are skipped.
+    if (path.startsWith("custom-overlays/") || path === "multichat/rewards.json") continue;
     if (!isAllowedBackupPath(path)) throw new Error(`Ruta no permitida en el respaldo: ${path}`);
     if (data.length > MAX_BACKUP_ENTRY_BYTES) throw new Error(`Archivo demasiado grande: ${path}`);
     files.push({ path, data });

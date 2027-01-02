@@ -414,7 +414,7 @@ describe("evaluate: template variables in steps", () => {
           {
             steps: [
               say("{nickname} dice: {comment}"),
-              { kind: "media", url: "/media/x.png", text: "{nickname}" },
+              { kind: "webhook", url: "http://localhost/hook", body: "{nickname}" },
             ],
           },
         ),
@@ -424,7 +424,7 @@ describe("evaluate: template variables in steps", () => {
       NOW,
     );
     expect(firings[0]?.steps[0]).toEqual(say("Ana dice: hola"));
-    expect(firings[0]?.steps[1]).toMatchObject({ text: "★A_na🔥★" });
+    expect(firings[0]?.steps[1]).toMatchObject({ body: "★A_na🔥★" });
     expect(firings[0]?.vars.nickname).toBe("★A_na🔥★");
   });
 
@@ -475,29 +475,6 @@ describe("evaluate: template variables in steps", () => {
       NOW,
     );
     expect(texts(firings)).toEqual([["Viewer said: hello"]]);
-  });
-
-  it("renders media captions, and leaves a media step without text alone", () => {
-    const firings = evaluate(
-      [
-        rule(
-          "m",
-          { type: "follow" },
-          {
-            steps: [
-              { kind: "media", url: "/media/x.png", text: "Welcome {nickname}!" },
-              { kind: "media", url: "/media/y.png" },
-            ],
-          },
-        ),
-      ],
-      emptyState(),
-      plain("follow"),
-      NOW,
-    );
-    expect(firings[0]?.steps[0]).toEqual({ kind: "media", url: "/media/x.png", text: "Welcome Viewer!" });
-    expect(firings[0]?.steps[1]).toEqual({ kind: "media", url: "/media/y.png" });
-    expect(firings[0]?.steps[1]).not.toHaveProperty("text");
   });
 
   it("drops blank speak steps and keeps the rest", () => {

@@ -73,6 +73,17 @@ const writeFileAtomic = (file: string, contents: string) =>
     catch: (cause) => cause,
   });
 
+/** Drops the retired `media` steps from saved rules so the rest of the file still loads. */
+export const dropRetiredSteps = (raw: unknown): unknown => {
+  if (typeof raw !== "object" || raw === null || !("rules" in raw) || !Array.isArray(raw.rules)) return raw;
+  const rules = (raw.rules as Array<{ steps?: unknown } | null>).map((rule) =>
+    Array.isArray(rule?.steps)
+      ? { ...rule, steps: rule.steps.filter((step: { kind?: unknown } | null) => step?.kind !== "media") }
+      : rule,
+  );
+  return { ...raw, rules };
+};
+
 /**
  * Reads `rules.json`. A missing file means no rules yet. An unreadable or invalid one
  * is moved aside (`rules.json.broken-<time>`) and the server starts empty. Never fails.
@@ -92,7 +103,7 @@ const loadRules = (dir: string): Effect.Effect<RuleSet> =>
 
     const decoded = yield* Effect.result(
       Effect.try({ try: () => JSON.parse(read.success) as unknown, catch: (cause) => cause }).pipe(
-        Effect.flatMap((json) => Schema.decodeUnknownEffect(RuleSet)(json)),
+        Effect.flatMap((json) => Schema.decodeUnknownEffect(RuleSet)(dropRetiredSteps(json))),
       ),
     );
     if (decoded._tag === "Success") return decoded.success;
