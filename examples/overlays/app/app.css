@@ -27,7 +27,7 @@
 }
 
 :root {
-  --font-sans: "Rubik", system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-sans: "Rubik", system-ui, "Segoe UI", Roboto, "Noto Sans", "Nirmala UI", "Leelawadee UI", "Ebrima", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic", "Segoe UI Emoji", "Segoe UI Symbol", Arial, sans-serif;
   --font-display: var(--font-sans);
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 
@@ -1537,31 +1537,6 @@ textarea:disabled {
   object-fit: cover;
 }
 
-.toast {
-  position: fixed;
-  bottom: 20px;
-  left: 50%;
-  z-index: 60;
-  max-width: min(480px, calc(100vw - 32px));
-  padding: 10px 16px;
-  transform: translateX(-50%);
-  background: var(--surface-glass-strong);
-  border: 1px solid var(--border-glass);
-  border-radius: var(--radius-md);
-  box-shadow: var(--color-shadow);
-  font-size: var(--text-base);
-  animation: toast-in 0.15s ease-out;
-}
-.toast.error {
-  color: var(--button-danger-fg);
-}
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 6px);
-  }
-}
-
 /* Theme change: crossfade only color channels, transiently. multichat.js adds
    .theme-anim to <html> while data-theme switches and removes it after; no
    reload happens, so view state (streams, forms, scroll) is preserved. */
@@ -1628,37 +1603,6 @@ textarea:disabled {
 }
 .confirm-actions .btn {
   min-width: 104px;
-}
-.toast {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  text-align: left;
-}
-.toast .toast-message {
-  flex: 1 1 auto;
-}
-.toast .toast-close {
-  flex: 0 0 auto;
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: inherit;
-  font-size: var(--text-xl);
-  line-height: 1;
-  cursor: pointer;
-}
-.toast .toast-close:hover {
-  background: var(--color-hover);
-}
-.toast .toast-close:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 1px;
 }
 @media (prefers-reduced-transparency: reduce) {
   .confirm-dialog {

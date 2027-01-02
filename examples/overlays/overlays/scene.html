@@ -94,6 +94,7 @@
         const tall = isTall();
         const slot = (tall ? TALL : ARRANGEMENTS)[look.design]?.[part.key];
         let sheet = doc.getElementById("scene-slot");
+        root.toggleAttribute("data-scene-slot", Boolean(slot));
         if (!slot) {
           sheet?.remove();
           return;

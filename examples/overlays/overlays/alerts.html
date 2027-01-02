@@ -1222,6 +1222,7 @@
         }
       }
     </style>
+    <link rel="stylesheet" href="/overlays/overlays-classic.css" />
   </head>
   <body>
     <div id="stage" role="status" aria-atomic="true"></div>
@@ -1237,6 +1238,7 @@
         loadOverlayContent,
         onOverlayContentChange,
       } from "/overlays/overlays-fx.js";
+      import { decorateClassicAlert, layoutClassicAlert, classicDetail, replayClassicBurst } from "/overlays/overlays-classic.js";
 
       let params = await loadOverlayContent();
       // Optional layout override: ?layout=vertical|horizontal (auto-detects otherwise).
@@ -1699,6 +1701,7 @@
           sub.textContent = `${total.toLocaleString()} monedas`;
         }
         if (count > 1) comboBadge(el, count);
+        replayClassicBurst(el);
         // Restart the border countdown so it stays synced with a full duration.
         const progress = el.querySelector(".timer-progress");
         if (progress) {
@@ -1761,8 +1764,18 @@
         }
 
         decorateAlert(el, spec);
+        if (!customTitle(a.type, a.name, a.giftName)) el.dataset.clSplit = "";
+        decorateClassicAlert(el, {
+          kind: a.kind ?? a.type,
+          kicker: spec.kicker,
+          thanks: spec.thanks,
+          genericArt: !safeUrl(a.image) && giftArt(a.giftName || "Regalo").src === giftArt("").src,
+        });
         stage.replaceChildren(el);
         currentEl = el;
+        if (a.clSub) classicDetail(el, a.clSub);
+        layoutClassicAlert(el);
+        document.fonts?.ready.then(() => layoutClassicAlert(el));
         sizeTimer(el);
         timerResize?.disconnect();
         timerResize?.observe(el);
@@ -1927,6 +1940,8 @@
             const month = Math.max(0, finiteNumber(e.subMonth, 0));
             enqueue({
               type: "subscribe",
+              kind: event.type,
+              clSub: event.type === "giftSubscribe" && month > 1 ? `${month} suscripciones` : "",
               name,
               image: e.user?.profilePictureUrl,
               title: [bold(name), " se suscribió"],
@@ -2050,6 +2065,7 @@
             const month = Math.max(0, finiteNumber(event.months ?? event.count, 0));
             enqueue({
               type: "subscribe",
+              kind: event.type,
               name,
               image: event.user?.avatarUrl || event.user?.profilePictureUrl,
               title: [

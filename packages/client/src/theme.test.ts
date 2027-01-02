@@ -477,7 +477,7 @@ describe("Shared overlay theme and standalone overlays", () => {
     expect(goal).toContain('const color = done ? "var(--glass-green)" : "var(--glass-red)";');
     expect(goal).toContain("color-mix(in srgb, ${barColor} 40%, transparent)");
     expect(goal).toContain("platformEffectColors");
-    expect(goal).toContain("spawnBubbles");
+    expect(goal).toContain("goalMotion(goalEl, metric)");
 
     const chat = await readRepoFile("examples/overlays/overlays/chat.html");
     expect(chat).toContain(
@@ -502,7 +502,7 @@ describe("Shared overlay theme and standalone overlays", () => {
     expect(hud).toContain("--bg: rgba(15, 17, 21, var(--hud-opacity, 0.86));");
     expect(hud).toContain("--surface: rgba(30, 37, 48, 0.94);");
     expect(hud).toContain(
-      "background: var(--surface);\n        color: var(--text);\n        border: 1px solid var(--line-strong);",
+      "background: var(--surface);\n        color: var(--text);\n        border: 1px solid color-mix(in srgb, var(--tone) 60%, var(--line-strong));",
     );
     expect(hud).toContain("background: var(--faint);");
     expect(hud).toContain("background: var(--bg);");
@@ -592,7 +592,7 @@ describe("2026 glass UI upgrade", () => {
       expect(html).not.toContain(`data-config-panel="${stub}"`);
     }
     const tabs = [...html.matchAll(/data-config-tab="([^"]+)"/g)].map((match) => match[1]);
-    expect(tabs).toEqual(["cuentas", "interfaz", "audio", "datos"]);
+    expect(tabs).toEqual(["cuentas", "interfaz", "audio", "moderacion", "datos"]);
     const panels = [...html.matchAll(/data-config-panel="([^"]+)"/g)].map((match) => match[1]);
     expect(panels).toEqual(tabs);
     expect(html).not.toContain("data-open-classic-rules");

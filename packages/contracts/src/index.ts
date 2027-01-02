@@ -1,4 +1,5 @@
 export * from "./events.ts";
+export * from "./moderation.ts";
 export * from "./multichat.ts";
 export * from "./points.ts";
 export * from "./protocol.ts";

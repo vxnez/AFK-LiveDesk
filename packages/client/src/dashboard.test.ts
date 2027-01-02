@@ -8,7 +8,7 @@ const readRepoFile = async (relative: string): Promise<string> => {
   return (await fs.readFile(new URL(`../../../${relative}`, import.meta.url), "utf8")).replace(/\r\n/g, "\n");
 };
 
-const CONFIG_TABS = ["cuentas", "interfaz", "audio", "datos"];
+const CONFIG_TABS = ["cuentas", "interfaz", "audio", "moderacion", "datos"];
 
 describe("Dashboard navigation, accessible settings tabs and shared states", () => {
   it("deep-links views through the hash and keeps the header/title in sync", async () => {

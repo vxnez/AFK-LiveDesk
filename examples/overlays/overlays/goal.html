@@ -142,25 +142,6 @@
         background: var(--studio-surface-soft);
         box-shadow: inset 0 0 0 1px var(--studio-border-soft);
       }
-      .bubbles {
-        position: absolute;
-        inset: -18px 0 0;
-        z-index: 3;
-        pointer-events: none;
-        overflow: visible;
-      }
-      .bubble {
-        position: absolute;
-        bottom: 2px;
-        width: var(--bubble-size, 7px);
-        height: var(--bubble-size, 7px);
-        margin-left: calc(var(--bubble-size, 6px) / -2);
-        border-radius: 50%;
-        border: 1px solid color-mix(in srgb, #ffffff 70%, var(--goal-color));
-        background: color-mix(in srgb, #ffffff 42%, var(--goal-color));
-        opacity: 0;
-        animation: tl-goal-bubble var(--bubble-dur, 0.9s) var(--ease-out) forwards;
-      }
       .track::after {
         content: "";
         position: absolute;
@@ -190,18 +171,6 @@
         border-color: transparent;
         box-shadow: var(--glass-shadow);
       }
-      .goal.just-done {
-        animation: tl-goal-complete 0.5s var(--ease-out);
-      }
-      .goal.follow-pulse {
-        animation: tl-goal-follow-pulse 0.7s var(--ease-out);
-      }
-      .goal.viewers-pulse {
-        animation: tl-goal-viewers-pulse 0.7s var(--ease-out);
-      }
-      #count.pulse {
-        animation: tl-count-pulse 0.5s var(--ease-out);
-      }
       @keyframes tl-goal-in {
         from {
           opacity: 0;
@@ -225,82 +194,19 @@
       .goal.leave {
         animation: tl-goal-out 0.32s var(--ease-soft) forwards;
       }
-      @keyframes tl-goal-complete {
-        0%,
-        100% {
-          transform: translateX(-50%) scale(1);
-        }
-        42% {
-          transform: translateX(-50%) scale(1.012);
-        }
-      }
-      @keyframes tl-goal-follow-pulse {
-        0% {
-          box-shadow:
-            var(--glass-shadow),
-            0 0 0 0 color-mix(in srgb, var(--glass-cyan) 28%, transparent);
-        }
-        100% {
-          box-shadow:
-            var(--glass-shadow),
-            0 0 0 10px transparent;
-        }
-      }
-      @keyframes tl-goal-viewers-pulse {
-        0% {
-          box-shadow:
-            var(--glass-shadow),
-            0 0 0 0 color-mix(in srgb, var(--glass-cyan) 24%, transparent);
-        }
-        100% {
-          box-shadow:
-            var(--glass-shadow),
-            0 0 0 9px transparent;
-        }
-      }
-      @keyframes tl-goal-bubble {
-        0% {
-          opacity: 0;
-          transform: translateY(6px) scale(0.4);
-        }
-        22% {
-          opacity: 0.95;
-        }
-        100% {
-          opacity: 0;
-          transform: translateY(-14px) scale(1.2);
-        }
-      }
-      @keyframes tl-count-pulse {
-        0% {
-          transform: scale(1);
-          color: var(--studio-text);
-        }
-        40% {
-          transform: scale(1.06);
-          color: var(--studio-text);
-        }
-        100% {
-          transform: scale(1);
-          color: var(--studio-text);
-        }
-      }
       @media (prefers-reduced-motion: reduce) {
         .goal,
         .goal * {
           transition: none !important;
         }
         .goal,
-        .goal.leave,
-        .goal.just-done,
-        .goal.follow-pulse,
-        .goal.viewers-pulse,
-        #count.pulse,
-        .bubble {
+        .goal.leave {
           animation: none !important;
         }
       }
     </style>
+    <link rel="stylesheet" href="/overlays/overlays-classic.css" />
+    <link rel="stylesheet" href="/overlays/overlays-goal-motion.css" />
   </head>
   <body>
     <div class="goal glass-surface" id="goal" data-metric="likes">
@@ -327,13 +233,11 @@
         <svg class="ring" viewBox="0 0 132 132" aria-hidden="true" hidden>
           <circle cx="66" cy="66" r="58" pathLength="100" />
         </svg>
-        <div class="bubbles" id="bubbles" aria-hidden="true"></div>
       </div>
     </div>
     <script type="module">
       import { AfkLiveDesk } from "/afklivedesk.js";
       import {
-        ParticleField,
         finiteNumber,
         platformEffectColors,
         parseOverlayAppearanceFromUrl,
@@ -343,6 +247,7 @@
         loadOverlayContent,
         onOverlayContentChange,
       } from "/overlays/overlays-fx.js";
+      import { goalMotion } from "/overlays/overlays-classic.js";
 
       let params = await loadOverlayContent();
       // Optional layout override: ?layout=vertical|horizontal (auto-detects otherwise).
@@ -392,13 +297,6 @@
         viewers:
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M1.8 12S5.6 5.2 12 5.2 22.2 12 22.2 12 18.4 18.8 12 18.8 1.8 12 1.8 12z"/><circle cx="12" cy="12" r="3.1" fill="currentColor"/></svg>',
       };
-      const FX_KIND = {
-        likes: "likes",
-        diamonds: "coins",
-        follows: "follows",
-        shares: "shares",
-        viewers: "viewers",
-      };
       const metric = Object.hasOwn(METRICS, params.get("metric")) ? params.get("metric") : "likes";
       let target = Math.max(1, Number(params.get("target")) || 1000);
       let lastPlatform = "";
@@ -423,76 +321,12 @@
       const fillEl = document.getElementById("fill");
       const pctEl = document.getElementById("pct");
       const trackEl = document.getElementById("track");
-      const bubblesEl = document.getElementById("bubbles");
       goalEl.dataset.metric = metric;
       document.getElementById("metric-icon").innerHTML = METRIC_ICONS[metric] ?? METRIC_ICONS.likes;
 
-      const reduceMotionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-      const field = new ParticleField({ max: 90, reducedMotion: Boolean(reduceMotionQuery?.matches) });
-      if (reduceMotionQuery?.addEventListener) {
-        reduceMotionQuery.addEventListener("change", (event) => {
-          field.reducedMotion = event.matches;
-          if (event.matches) field.clear();
-        });
-      }
-      window.addEventListener("pagehide", () => field.clear(), { once: true });
-
-      const prefersReducedMotion = () => Boolean(reduceMotionQuery?.matches);
-
+      const celebrate = goalMotion(goalEl, metric);
       let lastValue = 0;
       let initialized = false;
-      let pendingBurst = 0;
-      let pendingPlatform = "";
-      let burstTimer = 0;
-      let pulseTimer = 0;
-
-      // Coalesce event bursts (replay snapshots, like trains) into one wave.
-      function queueBurst(delta, platform = "") {
-        pendingBurst += Math.max(1, delta);
-        if (platform) pendingPlatform = platform;
-        if (burstTimer) return;
-        burstTimer = window.setTimeout(() => {
-          burstTimer = 0;
-          const amount = pendingBurst;
-          pendingBurst = 0;
-          field.burst(FX_KIND[metric], { amount, platform: pendingPlatform });
-          pendingPlatform = "";
-        }, 80);
-      }
-
-      function restartClass(el, className) {
-        el.classList.remove(className);
-        void el.offsetWidth;
-        el.classList.add(className);
-      }
-
-      function pulseGoal(kind) {
-        if (prefersReducedMotion()) return;
-        restartClass(goalEl, kind === "viewers" ? "viewers-pulse" : "follow-pulse");
-      }
-
-      function pulseCounter() {
-        if (prefersReducedMotion()) return;
-        window.clearTimeout(pulseTimer);
-        restartClass(countEl, "pulse");
-        pulseTimer = window.setTimeout(() => countEl.classList.remove("pulse"), 750);
-      }
-
-      function spawnBubbles(pct) {
-        if (!bubblesEl || prefersReducedMotion()) return;
-        const count = 5 + Math.floor(Math.random() * 4);
-        for (let i = 0; i < count; i++) {
-          const bubble = document.createElement("span");
-          bubble.className = "bubble";
-          const size = 7 + Math.random() * 8;
-          bubble.style.setProperty("--bubble-size", `${size.toFixed(1)}px`);
-          bubble.style.setProperty("--bubble-dur", `${(0.7 + Math.random() * 0.5).toFixed(2)}s`);
-          bubble.style.left = `${Math.max(4, Math.min(96, pct - 2 + Math.random() * 6)).toFixed(1)}%`;
-          bubblesEl.append(bubble);
-          bubble.addEventListener("animationend", () => bubble.remove(), { once: true });
-        }
-        while (bubblesEl.children.length > 28) bubblesEl.firstElementChild?.remove();
-      }
 
       function likeBarColor(platform, done) {
         if (done) return "var(--glass-green)";
@@ -500,12 +334,6 @@
         const colors = platformEffectColors(platform);
         return colors?.[0] || "var(--glass-red)";
       }
-
-      countEl.addEventListener("animationend", () => countEl.classList.remove("pulse"));
-      goalEl.addEventListener("animationend", (event) => {
-        if (event.target !== goalEl) return;
-        goalEl.classList.remove("just-done", "follow-pulse", "viewers-pulse");
-      });
 
       let lastCountText = "";
       let lastWidth = "";
@@ -574,18 +402,7 @@
 
         const wasDone = goalEl.classList.contains("done");
         goalEl.classList.toggle("done", done);
-        if (done && !wasDone && initialized && !prefersReducedMotion()) restartClass(goalEl, "just-done");
-
-        if (initialized && safe > lastValue) {
-          queueBurst(safe - lastValue, platform);
-          spawnBubbles(pct);
-          if (metric === "viewers") {
-            pulseCounter();
-            pulseGoal("viewers");
-          } else if (metric === "follows") {
-            pulseGoal("follow");
-          }
-        }
+        if (initialized && safe > lastValue) celebrate(safe - lastValue, done && !wasDone);
         lastValue = safe;
         initialized = true;
       }

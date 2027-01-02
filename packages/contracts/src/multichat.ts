@@ -6,6 +6,7 @@
  * `source`, so no information is lost when it is converted.
  */
 import * as Schema from "effect/Schema";
+import { ModerationStatus } from "./moderation.ts";
 import { MediaUrl, RuleStep, SoundStep } from "./rules.ts";
 
 export const Platform = Schema.Literals(["tiktok", "twitch", "kick", "youtube"]);
@@ -494,6 +495,8 @@ export const MultichatStatus = Schema.Struct({
   obs: ObsStatus,
   /** Absent while no TTS queue state has been reported yet. */
   tts: Schema.optionalKey(TtsQueueState),
+  /** Absent until moderation acts on something. Carries no content. */
+  moderation: Schema.optionalKey(ModerationStatus),
   serverTime: Count,
 });
 export type MultichatStatus = typeof MultichatStatus.Type;

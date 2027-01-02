@@ -48,7 +48,7 @@ que una fuente ignore el contenido guardado.
 
 La pestaña **Estilo** afecta solo al overlay seleccionado y es independiente del tema de la aplicación.
 
-- **Diseño**: cuatro diseños por overlay. **Volver al clásico** recupera el original.
+- **Diseño**: cuatro diseños por overlay. **Volver al clásico** recupera el diseño predeterminado.
 - **Texto**: tipografía, grosor, tamaño y legibilidad.
 - **Color y forma**: colores, opacidad del fondo y esquinas.
 - **Posición**: una cuadrícula de 3×3 y la animación de entrada.
@@ -65,6 +65,19 @@ Cada control modificado se puede restablecer por separado, y **Restablecer estil
 | Ranking | Podio, Tarjetas, Tabla, Limpio | Ancho, forma del avatar, líder destacado, mayúsculas |
 | Temporizador | Digital, Cinta, Píldora, Limpio | Mayúsculas, aviso parpadeante |
 | HUD | Lista, Franja, Burbuja, Tarjetas | Mensajes en una línea, borde difuminado |
+
+En el diseño clásico de **Alertas**, cada tipo de evento tiene su propio color, icono y animación, iguales en
+todas las plataformas: seguidor, regalo, compartido, suscripción, renovación, suscripciones regaladas, bits y
+raid. Un color de resaltado propio sustituye los colores por evento, y una animación de entrada elegida a mano
+sustituye la entrada de la tarjeta. El diseño clásico de **Ranking** destaca al líder y marca los tres primeros
+puestos.
+El diseño clásico de **Objetivo** usa un solo tono gris azulado para todas las métricas y plataformas. Al
+completarse, el icono cambia a una marca de verificación.
+
+Todos los diseños de **Objetivo** comparten las mismas animaciones. Cada avance mueve la barra y deja caer una
+lluvia ligera de partículas por toda la pantalla, con la figura de la métrica (corazones para los likes) y el
+color de la barra. Las ráfagas se agrupan para limitar la cantidad. **Partículas** apaga la lluvia, y el
+movimiento reducido desactiva todas las animaciones.
 
 ### Presets
 

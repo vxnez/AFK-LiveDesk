@@ -32,6 +32,7 @@ y guarda tus ajustes y archivos en tu carpeta de usuario.
   mensajes a Twitch.
 - **Overlays para OBS.** Chat, alertas, objetivo, ranking, temporizador, HUD y una escena completa. Los cambios de
   contenido y estilo llegan a OBS al instante, sin copiar otra URL.
+- **Moderación.** Filtra insultos, contenido sexual, amenazas y spam en comentarios, nombres, emojis y voz.
 - **Reglas y voz.** Automatiza sonidos, lectura en voz alta, cambios de escena, contadores y webhooks. Incluye una
   voz local en español de México y filtros contra spam.
 - **Soundboard y biblioteca.** Lanza efectos con atajos globales, graba sonidos y busca archivos en fuentes externas.
@@ -108,6 +109,7 @@ Arrastra la ventana a su lugar, elige qué muestra y decide si aparece al minimi
 | [Aplicación de escritorio](docs/user/desktop.md) | Instalación, actualizaciones, HUD y transmisión RTMP |
 | [Panel y multichat](docs/user/multichat.md) | Conexiones, chat, audio en OBS y ajustes |
 | [Overlays](docs/user/overlays.md) | Configuración en OBS, estilo y parámetros |
+| [Moderación](docs/user/moderation.md) | Filtro de comentarios, nombres y emojis |
 | [Reglas, voz y biblioteca](docs/user/actions.md) | Automatizaciones, TTS, soundboard y archivos |
 | [Puntos](docs/user/points.md) | Cómo se ganan y cómo administrarlos |
 | [Servidor](docs/user/server.md) y [biblioteca de código](docs/user/library.md) | Uso desde la terminal y desde tu propio código |

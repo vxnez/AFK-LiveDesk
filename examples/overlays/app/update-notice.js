@@ -97,7 +97,10 @@
     const badge = document.createElement("span");
     badge.className = "update-notice-badge";
     badge.textContent = channelLabel(state.channel);
-    head.append(badge);
+    const icon = document.createElement("span");
+    icon.className = "toast-icon";
+    if (window.afkToast) icon.append(window.afkToast.icon(["M12 15V3", "m7 10 5 5 5-5", "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"], 18));
+    head.append(icon, badge);
 
     const title = document.createElement("h2");
     title.className = "update-notice-title";
@@ -161,7 +164,8 @@
 
     function dismiss() {
       markDismissed();
-      root.remove();
+      if (window.afkToast) window.afkToast.leave(root);
+      else root.remove();
       card = null;
     }
 
@@ -263,7 +267,10 @@
       const state = await updates.check();
       if (isDismissed() || !state || state.status !== "available" || !state.availableVersion) return;
       const notice = createNotice(state, updates, options.onDetails);
-      document.body.append(notice);
+      const stack = document.getElementById("toasts");
+      if (stack) stack.prepend(notice);
+      else document.body.append(notice);
+      window.afkToast?.place();
       notice.focus({ preventScroll: true });
     } catch {
       /* Updates are optional at startup: stay quiet on any check failure. */

@@ -227,6 +227,28 @@ Los puntos y contadores no se reinician.
 `stats.platforms` contiene contadores reales por plataforma, sin eventos simulados. `peakViewers` es `null` hasta
 recibir un dato. `PlatformStatus.live` solo es verdadero si la plataforma informó que el canal está en directo.
 
+## Moderación
+
+El servidor modera todos los eventos antes de publicarlos. Un comentario bloqueado no se emite, uno censurado
+llega con `***` y los nombres llegan normalizados o sustituidos. Cuando un evento unificado cambia, `source`
+puede sustituirse por `{ "moderated": true }`. Los esquemas están en `packages/contracts/src/moderation.ts`.
+
+| Método y ruta                  | Descripción                                                                 |
+| ------------------------------ | --------------------------------------------------------------------------- |
+| `GET /api/moderation`          | `ModerationState`: ajustes, versión, diccionario y registro.                |
+| `PUT /api/moderation`          | Guarda `ModerationSettings` y devuelve el nuevo estado.                     |
+| `POST /api/moderation/check`   | `{ text, contentType? }` → `ModerationVerdict`, sin registrar.              |
+| `GET /api/moderation/export`   | Expresiones propias y excepciones.                                          |
+| `POST /api/moderation/import`  | `{ entries, allowedWords? }`. Combina con lo existente.                     |
+| `POST /api/moderation/undo`    | `{ id }` → `{ ok }`.                                                        |
+| `POST /api/moderation/reload`  | Relee el archivo de ajustes.                                                |
+| `DELETE /api/moderation/log`   | Vacía el registro.                                                          |
+
+`MultichatStatus.moderation` (`{ total, lastAlert? }`) aparece tras la primera intervención y no incluye
+contenido. `GET /api/tts/speak` responde `422` si el texto está bloqueado. `POST /api/sessions/:username/simulate`
+responde `{ ok: true, moderated: true }` cuando descarta el evento, y `POST /api/multichat/simulate` devuelve un
+evento `system` con `originalType: "moderated"`.
+
 ## Actualizaciones
 
 Consultan los releases de `vxnez/AFK-LiveDesk`, con `gh` como respaldo.

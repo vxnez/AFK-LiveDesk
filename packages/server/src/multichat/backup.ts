@@ -234,6 +234,7 @@ const MULTICHAT_FILES = new Set([
   "rules.json",
   "counters.json",
   "soundboard.json",
+  "moderation.json",
 ]);
 
 const MEDIA_EXTENSIONS = new Set<string>([

@@ -42,6 +42,6 @@
 }
 
 :root {
-  --font-ui: "Rubik", system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-ui: "Rubik", system-ui, "Segoe UI", Roboto, "Noto Sans", "Nirmala UI", "Leelawadee UI", "Ebrima", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic", "Segoe UI Emoji", "Segoe UI Symbol", Arial, sans-serif;
   --font-numeric: var(--font-ui);
 }

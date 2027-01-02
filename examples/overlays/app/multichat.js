@@ -305,14 +305,105 @@
   const formatNumber = (value) => numberFormat.format(Number.isFinite(Number(value)) ? Number(value) : 0);
 
   const activeToasts = new Map();
-  const MAX_VISIBLE_TOASTS = 6;
+  const MAX_VISIBLE_TOASTS = 5;
+  const TOAST_KINDS = {
+    info: { title: "Información", ms: 5200, icon: ["M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0", "M12 16v-4", "M12 8h.01"] },
+    ok: { title: "Listo", ms: 5200, icon: ["M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0", "m8.5 12 2.5 2.5 4.5-5"] },
+    warn: {
+      title: "Atención",
+      ms: 7000,
+      icon: ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01"],
+    },
+    error: {
+      title: "Error",
+      ms: 8000,
+      icon: ["M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0", "m15 9-6 6", "m9 9 6 6"],
+    },
+    moderation: {
+      title: "Alerta de moderación",
+      ms: 12000,
+      icon: [
+        "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+        "M12 8v4",
+        "M12 16h.01",
+      ],
+    },
+  };
+  const toastStill = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function toastIcon(paths, size) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    for (const [name, value] of Object.entries({
+      viewBox: "0 0 24 24",
+      width: size,
+      height: size,
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 1.85,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    })) svg.setAttribute(name, String(value));
+    for (const d of paths) {
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", d);
+      svg.appendChild(path);
+    }
+    return svg;
+  }
+
+  // Keeps the stack clear of the controls anchored at the bottom of the current view.
+  function placeToasts() {
+    const container = $("toasts");
+    if (!container || !container.children.length) return;
+    const box = container.getBoundingClientRect();
+    let lift = 16;
+    for (const bar of document.querySelectorAll("#composer, .rd-player, .rd-wizard-foot, .rule-form-actions")) {
+      const rect = bar.getBoundingClientRect();
+      if (!rect.height || rect.right < box.left || rect.left > box.right) continue;
+      const offset = innerHeight - rect.top + 12;
+      if (rect.bottom > innerHeight - 80 && offset < innerHeight / 2) lift = Math.max(lift, offset);
+    }
+    container.style.setProperty("--toast-bottom", `${Math.round(lift)}px`);
+  }
+  window.addEventListener("resize", placeToasts);
+  document.addEventListener("click", () => requestAnimationFrame(placeToasts));
+
+  function leaveToast(node) {
+    if (node.classList.contains("is-leaving")) return;
+    if (toastStill()) {
+      node.remove();
+      return;
+    }
+    node.classList.add("is-leaving");
+    node.inert = true;
+    setTimeout(() => node.remove(), 180);
+  }
 
   function dismissToast(key) {
     const entry = activeToasts.get(key);
     if (!entry) return;
     clearTimeout(entry.timer);
     activeToasts.delete(key);
-    entry.node.remove();
+    leaveToast(entry.node);
+  }
+
+  function armToast(key, entry) {
+    clearTimeout(entry.timer);
+    if (entry.node.matches(":hover") || entry.node.contains(document.activeElement)) return;
+    entry.timer = setTimeout(() => dismissToast(key), entry.ms);
+  }
+
+  function setToastAction(key, entry, label, action) {
+    entry.node.querySelector(".toast-action")?.remove();
+    const button = el("button", "btn btn-small toast-action", label);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      dismissToast(key);
+      action();
+    });
+    entry.node.querySelector(".toast-body").appendChild(button);
   }
 
   // Deduplicates repeated notifications (same kind + message) while a toast is visible,
@@ -325,51 +416,72 @@
     if (existing) {
       clearTimeout(existing.timer);
       const messageNode = existing.node.querySelector(".toast-message");
-      if (messageNode) messageNode.textContent = message;
-      else existing.node.textContent = message;
-      existing.timer = setTimeout(() => dismissToast(key), 5200);
+      if (messageNode.textContent === String(message)) {
+        existing.count += 1;
+        const count = existing.node.querySelector(".toast-count");
+        count.textContent = `×${existing.count}`;
+        count.hidden = false;
+      } else messageNode.textContent = message;
+      if (!toastStill())
+        existing.node.animate([{ transform: "scale(1.02)" }, { transform: "none" }], { duration: 220 });
+      armToast(key, existing);
       return;
     }
-    const node = el("div", `toast ${kind}`.trim());
-    node.setAttribute("role", kind === "error" ? "alert" : "status");
-    node.appendChild(el("span", "toast-message", message));
-    const close = el("button", "toast-close", spriteIcon("mod-close", 12));
+    const severity = Object.prototype.hasOwnProperty.call(TOAST_KINDS, kind) ? kind : "info";
+    const meta = TOAST_KINDS[severity];
+    const node = el("div", `toast ${severity}`);
+    node.setAttribute("role", severity === "error" || severity === "moderation" ? "alert" : "status");
+    const count = el("span", "toast-count");
+    count.hidden = true;
+    const close = el("button", "toast-close", toastIcon(["M18 6 6 18", "m6 6 12 12"], 16));
     close.type = "button";
     close.setAttribute("aria-label", "Cerrar notificación");
+    close.title = "Cerrar";
     close.addEventListener("click", () => dismissToast(key));
-    node.appendChild(close);
-    const entry = { node, timer: 0 };
+    node.append(
+      el("span", "toast-icon", toastIcon(meta.icon, 18)),
+      el(
+        "div",
+        "toast-body",
+        el("div", "toast-head", el("strong", "toast-title", meta.title), count),
+        el("span", "toast-message", message),
+      ),
+      close,
+    );
+    const entry = { node, timer: 0, ms: meta.ms, count: 1 };
     activeToasts.set(key, entry);
-    while (container.children.length >= MAX_VISIBLE_TOASTS) {
-      const oldest = container.firstElementChild;
-      for (const [oldKey, oldEntry] of activeToasts) {
-        if (oldEntry.node === oldest) {
-          clearTimeout(oldEntry.timer);
-          activeToasts.delete(oldKey);
-          break;
-        }
-      }
-      oldest?.remove();
+    node.addEventListener("mouseenter", () => clearTimeout(entry.timer));
+    node.addEventListener("focusin", () => clearTimeout(entry.timer));
+    const resume = () => setTimeout(() => activeToasts.get(key) === entry && armToast(key, entry));
+    node.addEventListener("mouseleave", resume);
+    node.addEventListener("focusout", resume);
+    node.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      dismissToast(key);
+    });
+    while (activeToasts.size > MAX_VISIBLE_TOASTS) {
+      // Ordinary notices give way before moderation alerts.
+      const keys = [...activeToasts.keys()];
+      const oldKey = keys.find((item) => !item.startsWith("moderation\u0000")) ?? keys[0];
+      const old = activeToasts.get(oldKey);
+      clearTimeout(old.timer);
+      activeToasts.delete(oldKey);
+      old.node.remove();
     }
     container.appendChild(node);
-    entry.timer = setTimeout(() => dismissToast(key), 5200);
+    placeToasts();
+    armToast(key, entry);
   }
 
-  function toastAction(message, label, action) {
-    const key = `action:${message}`;
-    toast(message, "ok", key);
-    const entry = activeToasts.get(`ok\u0000${key}`);
+  function toastAction(message, label, action, kind = "ok", dedupeKey = `action:${message}`) {
+    toast(message, kind, dedupeKey);
+    const key = `${kind}\u0000${dedupeKey}`;
+    const entry = activeToasts.get(key);
     if (!entry) return;
-    const button = el("button", "btn btn-small toast-action", label);
-    button.type = "button";
-    button.addEventListener("click", () => {
-      dismissToast(`ok\u0000${key}`);
-      action();
-    });
-    entry.node.querySelector(".toast-action")?.remove();
-    entry.node.querySelector(".toast-close").before(button);
-    clearTimeout(entry.timer);
-    entry.timer = setTimeout(() => dismissToast(`ok\u0000${key}`), 10000);
+    setToastAction(key, entry, label, action);
+    entry.ms = Math.max(entry.ms, 10000);
+    armToast(key, entry);
   }
 
   function errorMessage(error) {
@@ -397,6 +509,21 @@
     url.searchParams.set("token", TOKEN);
     return url.pathname + url.search;
   }
+
+  window.afkModerationHost = { api: (path, options) => api(path, options), toast: (m, k) => toast(m, k),
+    alert: (message) =>
+      toastAction(
+        message,
+        "Ver moderación",
+        () => {
+          showView("config");
+          $("config-tab-moderacion")?.click();
+        },
+        "moderation",
+        "moderation-alert",
+      ),
+  };
+  window.afkToast = { toast, leave: leaveToast, place: placeToasts, icon: toastIcon };
 
   async function api(path, options = {}) {
     const response = await fetch(withToken(path), {
@@ -498,7 +625,7 @@
     golive: ["RTMP TikTok", "Directo de TikTok con RTMP local."],
     media: ["Biblioteca", "Sonidos, imágenes y clips."],
     obs: ["OBS Studio", "Overlays, apariencia y URLs."],
-    config: ["Configuración", "Cuentas, interfaz, audio y datos."],
+    config: ["Configuración", "Cuentas, interfaz, audio, moderación y datos."],
     updates: ["Actualizaciones", "Actualizaciones de la app."],
   };
 
@@ -705,6 +832,7 @@
     if (options.focus) target.focus();
     if (name === "interfaz") renderChatHistoryStatus();
     if (name === "datos") void refreshStorageSummary();
+    if (name === "moderacion") void window.afkModeration?.load();
     if (name === "audio") void refreshAudioDevices();
   }
   document.querySelectorAll("#config-tabs [data-config-tab]").forEach((button) => {
@@ -793,6 +921,7 @@
     const status = state.status;
     if (!status) return;
     renderTtsPanel(status);
+    window.afkModeration?.status(status.moderation);
     renderAccountIdentity();
     renderChatHistoryStatus();
     const tiktok = status.tiktok || {};
@@ -2234,6 +2363,7 @@
       let message = "No se pudo reproducir la voz Piper. Revisa que el modelo esté instalado.";
       try {
         const response = await fetch(url, { cache: "no-store" });
+        if (response.status === 422) return;
         if (!response.ok) {
           const body = await response.text();
           try {
@@ -4184,17 +4314,30 @@
   }
 
   let voicePreviewAudio;
-  function previewRuleVoice() {
+  async function previewRuleVoice() {
     const status = $("rule-preview-status");
     if (voicePreviewAudio) {
       voicePreviewAudio.pause();
       voicePreviewAudio = undefined;
     }
     if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
-    const text = sampleTemplate($("rule-step-value").value.trim() || "Hola, esta es una prueba de voz.")
-      .split(" ")
-      .filter((token) => token && !isRestrictedSpeechToken(token))
-      .join(" ");
+    const draft = sampleTemplate($("rule-step-value").value.trim() || "Hola, esta es una prueba de voz.");
+    let text = "";
+    try {
+      const verdict = await api("/api/moderation/check", { method: "POST", body: { text: draft.slice(0, 2000), contentType: "tts" } });
+      if (!verdict.allowed) {
+        status.textContent = `La moderación bloqueó esta vista previa. ${verdict.reason}`;
+        return;
+      }
+      text = verdict.tts;
+    } catch {
+      status.textContent = "No se pudo revisar el texto, así que no se leyó.";
+      return;
+    }
+    if (!text) {
+      status.textContent = "No hay nada que leer en este texto.";
+      return;
+    }
     const rate = Number($("rule-rate").value);
     const pitch = Number($("rule-pitch").value);
     const volume = Number($("rule-volume").value);

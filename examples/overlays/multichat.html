@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/app/multichat.css" />
     <link rel="stylesheet" href="/app/redesign.css" />
     <link rel="stylesheet" href="/app/inspector.css" />
+    <link rel="stylesheet" href="/app/moderation.css" />
     <script>
       /* Theme init — runs before CSS to avoid flash.
        * 12 themes: family-variant (porcelain-light, graphite-dark, etc.).
@@ -2477,6 +2478,17 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-volume"></use></svg>Audio
                 </button>
                 <button
+                  data-config-tab="moderacion"
+                  type="button"
+                  role="tab"
+                  id="config-tab-moderacion"
+                  aria-selected="false"
+                  aria-controls="config-panel-moderacion"
+                  tabindex="-1"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mod-shield-check"></use></svg>Moderación
+                </button>
+                <button
                   data-config-tab="datos"
                   type="button"
                   role="tab"
@@ -2774,6 +2786,21 @@
                 </article>
                 <article
                   class="config-panel cfg-panel"
+                  data-config-panel="moderacion"
+                  role="tabpanel"
+                  id="config-panel-moderacion"
+                  aria-labelledby="config-tab-moderacion"
+                >
+                  <header class="cfg-head">
+                    <div>
+                      <h2>Moderación</h2>
+                      <p>Filtra comentarios, nombres y emojis antes de que lleguen al chat, los overlays o la voz.</p>
+                    </div>
+                  </header>
+                  <div id="moderation-root"></div>
+                </article>
+                <article
+                  class="config-panel cfg-panel"
                   data-config-panel="datos"
                   role="tabpanel"
                   id="config-panel-datos"
@@ -2889,6 +2916,7 @@
     <script src="/app/icons.js" defer></script>
     <script src="/app/inspector.js" defer></script>
     <script src="/app/multichat.js" defer></script>
+    <script src="/app/moderation.js" defer></script>
     <script type="module" src="/app/library.js"></script>
   </body>
 </html>

@@ -7,6 +7,7 @@ http://127.0.0.1:8080/.
 
 - `multichat.html`: el panel, servido también en `/`.
 - `app/multichat.js`, `app/shell.js`, `app/redesign.js`: lógica y estructura del panel.
+- `app/moderation.js`, `app/moderation.css`: ajustes de moderación.
 - `app/inspector.js`, `app/inspector.css`: editor de overlays.
 - `app/library.js`, `app/media.js`, `app/record.js`: biblioteca y grabación.
 - `app/icons.js`, `app/update-notice.js`: iconos y aviso de actualización.

@@ -17,7 +17,6 @@ import {
   SaveTtsSettingsRequest,
   SaveTwitchSettingsRequest,
   SaveYouTubeSettingsRequest,
-  sanitizeTtsMessage,
   sanitizeTtsNickname,
   SendTwitchMessageRequest,
   SimulateEventRequest,
@@ -44,6 +43,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import { Moderator } from "../moderation/Moderator.ts";
 import { ObsClient, type ObsSocketFactory } from "../obs/ObsClient.ts";
 import { SessionManager } from "../SessionManager.ts";
 import { TtsQueue } from "../tts/TtsQueue.ts";
@@ -79,12 +79,15 @@ export interface MultichatOptions {
    * `<dataDir>/multichat/counters.json` (in memory when there is no data directory).
    */
   readonly counters?: CounterStore;
+  /** Shared moderation layer. Defaults to one backed by `<dataDir>/multichat/moderation.json`. */
+  readonly moderator?: Moderator;
   /** Test seam: creates the OBS WebSocket. Defaults to the platform `WebSocket`. */
   readonly obsSocketFactory?: ObsSocketFactory;
 }
 
 export interface MultichatServiceShape {
   readonly hub: MultichatHub;
+  readonly moderator: Moderator;
   readonly getSettings: Effect.Effect<MultichatSettings>;
   readonly saveTwitchSettings: (
     request: SaveTwitchSettingsRequest,
@@ -287,7 +290,12 @@ const executeObsStep = async (client: ObsClient, step: ObsStep): Promise<void> =
   await client.setSceneItemVisible(step.sceneName, step.sourceName, visible);
 };
 
-const renderRule = (rule: UnifiedRule, event: UnifiedEvent, counters?: CounterDriver): MultichatAction => {
+const renderRule = (
+  rule: UnifiedRule,
+  event: UnifiedEvent,
+  moderator: Moderator,
+  counters?: CounterDriver,
+): MultichatAction => {
   const values: Record<string, string> = templates(event);
   const command = rule.trigger.command?.trim();
   if (command !== undefined && command !== "") {
@@ -331,19 +339,19 @@ const renderRule = (rule: UnifiedRule, event: UnifiedEvent, counters?: CounterDr
         });
         break;
       case "speak": {
-        // Only the spoken nickname is cleaned. Other steps keep the viewer's name as typed.
-        const spoken = {
-          ...values,
-          nickname: sanitizeTtsNickname(values.nickname ?? "", values.username),
-        };
-        const text = sanitizeTtsMessage(fill(step.text, spoken));
-        if (text !== "") steps.push({ ...step, text });
+        const text = moderator.speak(
+          { template: step.text, values },
+          (safe) => fill(step.text, { ...safe, nickname: sanitizeTtsNickname(safe.nickname ?? "", safe.username) }),
+          event,
+        );
+        if (text) steps.push({ ...step, text });
         break;
       }
       case "obsScene":
         steps.push({ ...step, scene: fill(step.scene, values) });
         break;
       case "webhook":
+        if (!moderator.canSend(`${step.url} ${step.body ?? ""}`, values)) break;
         steps.push({
           ...step,
           url: fill(step.url, values),
@@ -432,10 +440,17 @@ export const make = (options: MultichatOptions = {}) =>
       overlayProfiles: settings.obs.overlayProfiles,
     });
     const soundboardStore = yield* attempt(() => SoundboardStore.load(options.dataDir));
+    const moderator =
+      options.moderator ??
+      new Moderator({
+        ...(options.dataDir ? { dataDir: options.dataDir } : {}),
+        ...(options.now ? { now: options.now } : {}),
+      });
     // Speak steps run through this queue instead of emitting straight to the overlays.
     const ttsQueue = new TtsQueue({
       settings: () => settings.tts,
-      dispatch: (item) =>
+      dispatch: (item) => {
+        if (!moderator.canSpeak(item.text, true)) return;
         hub.emitAction({
           source: item.context.source,
           ruleId: item.context.ruleId,
@@ -443,12 +458,21 @@ export const make = (options: MultichatOptions = {}) =>
           eventId: item.context.eventId,
           steps: [item.step],
           timestamp: options.now?.() ?? Date.now(),
-        }),
+        });
+      },
       control: (action) => hub.emitOverlayControl({ type: "overlay.control", target: "tts", action }),
       onState: (state) => hub.setTtsState(state),
       ...(options.now ? { now: options.now } : {}),
     });
     hub.setTtsState(ttsQueue.state);
+    if (moderator.status.total > 0) hub.setModeration(moderator.status);
+    const stopStatus = moderator.onStatus((status) => hub.setModeration(status));
+    const stopChanges = moderator.onChange(() => {
+      ttsQueue.recheck((text) => moderator.canSpeak(text, true));
+      hub.refilter((event) =>
+        event.metadata.generatedBy === "rule-engine" ? event : moderator.moderate(event, { recheck: true }),
+      );
+    });
     let obsPassword = (yield* attempt(() => secrets.get(OBS_PASSWORD_KEY))) ?? "";
     let obs: ObsClient | undefined;
     let twitch: TwitchClient | undefined;
@@ -662,6 +686,7 @@ export const make = (options: MultichatOptions = {}) =>
         const rendered = renderRule(
           rule,
           event,
+          moderator,
           simulate ? scratchDriver(counters.all()).driver : counters.driver,
         );
         // Never replay the same audio URL twice for one event when several rules overlap.
@@ -749,20 +774,20 @@ export const make = (options: MultichatOptions = {}) =>
       }
     };
 
-    const twitchEventHandler = (event: UnifiedEvent) => {
-      const localized = localizeEvent(event);
-      const added = hub.add(localized);
-      deliverEvent("twitch", localized, added);
+    /** The only way into history, sockets and rules. */
+    const ingest = (platform: Platform, event: UnifiedEvent): void => {
+      const safe = moderator.moderate(event, { release: (released) => void hub.add(released) });
+      if (!safe) return;
+      deliverEvent(platform, safe, hub.add(safe));
     };
+
+    const twitchEventHandler = (event: UnifiedEvent) => ingest("twitch", localizeEvent(event));
 
     /** Routes events from the lightweight Kick/YouTube connectors through the same pipeline. */
     const connectorEventHandler =
       (platform: Platform) =>
-      (event: UnifiedEvent): void => {
-        const localized = localizeEvent(event);
-        const added = hub.add(localized);
-        deliverEvent(platform, localized, added);
-      };
+      (event: UnifiedEvent): void =>
+        ingest(platform, localizeEvent(event));
 
     const rebuildObs = async (): Promise<void> => {
       const previous = obs;
@@ -1033,11 +1058,11 @@ export const make = (options: MultichatOptions = {}) =>
               hub.patchPlatform("tiktok", stateFromSession(message.status));
             } else if (message._tag === "Event") {
               const normalized = localizeEvent(normalizeTikTokEvent(message.event));
-              const added = hub.add(normalized);
+              moderator.link(message.event, normalized);
               // Consumers (rules/alerts/TTS, platform status) always receive the event,
               // even when hub.add rejected it as a duplicate. The hub's history/dedupe is independent
               // from consumer delivery so legitimate comments are never silently dropped.
-              deliverEvent("tiktok", normalized, added);
+              ingest("tiktok", normalized);
             }
           }
         }).pipe(
@@ -1195,7 +1220,6 @@ export const make = (options: MultichatOptions = {}) =>
         default:
           throw new Error(`Tipo de evento de prueba no compatible: ${String(request.type)}`);
       }
-      const localized = localizeEvent(event);
       // `live` (the default) pushes the event through the same pipeline as a connector event:
       // hub history + `/ws/multichat` broadcast, rules with their real side effects (sounds,
       // Piper TTS, OBS, webhooks), persisted counters, cooldowns and points.
@@ -1203,6 +1227,21 @@ export const make = (options: MultichatOptions = {}) =>
       const preview = request.live === false || request.ruleId !== undefined;
       const conflicts = giftRuleOverlaps(rulesStore.value.rules);
       const conflictField = conflicts.length > 0 ? { conflicts: [...conflicts] } : {};
+      const localized = moderator.moderate(localizeEvent(event), { preview });
+      if (!localized) {
+        const held: UnifiedEvent = {
+          type: "system",
+          id: base.id,
+          platform: base.platform,
+          timestamp,
+          source: { moderated: true },
+          metadata: { moderated: true },
+          simulated: true,
+          originalType: "moderated",
+          text: "Mensaje oculto por moderación",
+        };
+        return { event: held, actions: [], matched: 0, ...conflictField };
+      }
       if (preview) {
         const previewActions = evaluateRules(localized, {
           simulate: true,
@@ -1227,6 +1266,7 @@ export const make = (options: MultichatOptions = {}) =>
 
     const service: MultichatServiceShape = {
       hub,
+      moderator,
       getSettings: Effect.sync(() => settings),
       saveTwitchSettings: (request) =>
         Effect.gen(function* () {
@@ -1389,6 +1429,8 @@ export const make = (options: MultichatOptions = {}) =>
       sendTwitchMessage: (request) =>
         attempt(async () => {
           if (!twitch) throw new Error("Twitch está deshabilitado");
+          if (moderator.check(request.message).action !== "allow")
+            throw new Error("La moderación bloqueó este mensaje.");
           return twitch.sendMessage(request.message);
         }),
       saveKickSettings: (request) =>
@@ -1485,6 +1527,7 @@ export const make = (options: MultichatOptions = {}) =>
         await rulesStore.reload();
         await counters.reload();
         await soundboardStore.reload();
+        moderator.reload();
       }),
       get status() {
         return hub.status;
@@ -1498,6 +1541,8 @@ export const make = (options: MultichatOptions = {}) =>
 
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
+        stopStatus();
+        stopChanges();
         twitchIrc?.dispose();
         twitch?.dispose();
         kick?.dispose();

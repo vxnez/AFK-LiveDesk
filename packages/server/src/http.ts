@@ -6,6 +6,9 @@
 import pkg from "../package.json" with { type: "json" };
 import { TikTokWeb } from "@afklivedesk/core";
 import {
+  ModerationCheckRequest,
+  ModerationImport,
+  ModerationSettings,
   ClientMessage,
   ConnectTikTokRequest,
   EVENT_CATALOG,
@@ -35,7 +38,6 @@ import {
   SaveUnifiedRulesRequest,
   SaveUpdateChannelRequest,
   SaveYouTubeSettingsRequest,
-  sanitizeTtsMessage,
   SendTwitchMessageRequest,
   SimulateEventRequest,
   TtsControlRequest,
@@ -575,7 +577,9 @@ export const routes = (options: HttpOptions = {}) => {
           );
         }
         yield* session.value.inject(decoded.value);
-        return json({ ok: true, event: decoded.value });
+        const { moderator } = yield* MultichatService;
+        const safe = moderator.moderateLive(decoded.value, { simulated: true });
+        return safe ? json({ ok: true, event: safe }) : json({ ok: true, moderated: true });
       }),
     ),
   );
@@ -840,7 +844,9 @@ export const routes = (options: HttpOptions = {}) => {
         }
         // Last line of defence before Piper: even a direct caller can't make it read emoji,
         // code points or decorative symbols. The queue already sends sanitized text.
-        const spoken = sanitizeTtsMessage(text);
+        const { moderator } = yield* MultichatService;
+        const spoken = moderator.voice(text);
+        if (spoken === undefined) return jsonError(422, "Texto bloqueado por moderación");
         if (!spoken) return jsonError(400, "Missing text");
         return yield* tts.synthesize(voice, spoken, 1 / rate).pipe(
           Effect.map((wav) =>
@@ -853,6 +859,81 @@ export const routes = (options: HttpOptions = {}) => {
             Effect.succeed(jsonError(TTS_STATUS[error.reason], error.message)),
           ),
         );
+      }),
+    ),
+  );
+
+  // ---- Moderation ----
+
+  const moderationResult = (run: () => unknown) => {
+    try {
+      return json(run());
+    } catch (cause) {
+      return jsonError(400, cause instanceof Error ? cause.message : "Invalid moderation request");
+    }
+  };
+
+  const moderationRoute = HttpRouter.add(
+    "*",
+    "/api/moderation",
+    guarded((request) =>
+      Effect.gen(function* () {
+        const { moderator } = yield* MultichatService;
+        if (request.method === "GET") return json(moderator.state());
+        if (request.method !== "PUT") return jsonError(405, "Method not allowed");
+        const parsed = yield* readJson(request, 512 * 1024);
+        if (!parsed.ok) return parsed.response;
+        const body = Schema.decodeUnknownExit(ModerationSettings)(parsed.value);
+        if (body._tag === "Failure") {
+          const problem = Exit.findErrorOption(body);
+          return jsonError(400, Option.isSome(problem) ? firstProblem(problem.value.message) : "Invalid settings");
+        }
+        return moderationResult(() => {
+          moderator.save(body.value);
+          return moderator.state();
+        });
+      }),
+    ),
+  );
+
+  const moderationActionRoute = HttpRouter.add(
+    "*",
+    "/api/moderation/:action",
+    guarded((request) =>
+      Effect.gen(function* () {
+        const { moderator } = yield* MultichatService;
+        const action = (yield* HttpRouter.params).action;
+        if (request.method === "GET" && action === "export") return json(moderator.exportDictionary());
+        if (request.method === "DELETE" && action === "log") {
+          moderator.clearLog();
+          return json({ ok: true });
+        }
+        if (request.method !== "POST") return jsonError(405, "Method not allowed");
+        if (action === "reload") return json({ ok: moderator.reload() });
+        const parsed = yield* readJson(request, 512 * 1024);
+        if (!parsed.ok) return parsed.response;
+        switch (action) {
+          case "check": {
+            const body = Schema.decodeUnknownExit(ModerationCheckRequest)(parsed.value);
+            if (body._tag === "Failure") return jsonError(400, "Invalid check request");
+            return json(moderator.check(body.value.text, body.value.contentType));
+          }
+          case "import": {
+            const body = Schema.decodeUnknownExit(ModerationImport)(parsed.value);
+            if (body._tag === "Failure") return jsonError(400, "El archivo no es un diccionario válido.");
+            return moderationResult(() => {
+              moderator.importDictionary(body.value);
+              return moderator.state();
+            });
+          }
+          case "undo": {
+            const id = (parsed.value as { id?: unknown } | null)?.id;
+            if (typeof id !== "string") return jsonError(400, "Missing id");
+            return moderationResult(() => ({ ok: moderator.undo(id) }));
+          }
+          default:
+            return jsonError(404, "Not found");
+        }
       }),
     ),
   );
@@ -1015,7 +1096,8 @@ export const routes = (options: HttpOptions = {}) => {
             const page: import("./points/PointsStore.ts").LeaderboardPage = platform
               ? { limit, offset, query, platform }
               : { limit, offset, query };
-            return json(yield* points.leaderboard(username, page));
+            const { moderator } = yield* MultichatService;
+            return json(moderator.scrubNames(yield* points.leaderboard(username, page)));
           }
           case "DELETE":
             return yield* points.reset(username, platform ?? undefined).pipe(
@@ -1073,12 +1155,13 @@ export const routes = (options: HttpOptions = {}) => {
           return jsonError(400, "Invalid platform. Must be one of: tiktok, twitch, kick, youtube");
         }
         const points = yield* PointsStore;
+        const { moderator } = yield* MultichatService;
         const platformParam = platform ?? "tiktok";
         switch (request.method) {
           case "GET": {
             const viewer = yield* points.get(username, userId, platformParam);
             return Option.isSome(viewer)
-              ? json(viewer.value)
+              ? json(moderator.scrubNames(viewer.value))
               : jsonError(404, `No points for viewer ${userId} on @${username} (${platformParam})`);
           }
           case "PATCH": {
@@ -1093,7 +1176,7 @@ export const routes = (options: HttpOptions = {}) => {
             return yield* points.adjust(username, userId, change, platformParam).pipe(
               Effect.map((viewer) =>
                 Option.isSome(viewer)
-                  ? json(viewer.value)
+                  ? json(moderator.scrubNames(viewer.value))
                   : jsonError(404, `No points for viewer ${userId} on @${username} (${platformParam})`),
               ),
               Effect.catchTag("PointsWriteError", (error) => Effect.succeed(jsonError(500, error.message))),
@@ -2168,6 +2251,8 @@ export const routes = (options: HttpOptions = {}) => {
     ttsVoicesRoute,
     ttsSpeakRoute,
     ttsControlRoute,
+    moderationRoute,
+    moderationActionRoute,
     ttsSettingsRoute,
     alertSettingsRoute,
     soundboardRoute,

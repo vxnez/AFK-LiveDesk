@@ -1,0 +1,35 @@
+/* Motion shared by every goal design. Designs only change the look. */
+
+html #goal { z-index: 1; }
+html #goal .fill { transition: width 0.7s var(--ease-out), background-color 0.4s var(--ease-soft); }
+html #goal .ring circle { transition: stroke-dasharray 0.7s var(--ease-out); }
+html #goal #count { transform-origin: 50% 50%; }
+html #goal .fill::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 80px; background: rgba(255, 255, 255, 0.28); transform: translateX(-120px) skewX(-20deg); }
+html #goal.goal-hit .fill::after { animation: goal-sweep 0.8s var(--ease-soft); }
+html #goal.goal-hit .goal-icon { animation: goal-beat 0.5s var(--ease-out); }
+html #goal.goal-hit #count { animation: goal-count 0.45s var(--ease-out); }
+html #goal.goal-hit .ring { animation: goal-glow 0.6s var(--ease-out); }
+html #goal.goal-won { animation: goal-won 0.9s var(--ease-out); }
+@keyframes goal-sweep { to { left: 100%; transform: translateX(0) skewX(-20deg); } }
+@keyframes goal-beat { 35% { scale: 1.14; } }
+@keyframes goal-count { 35% { scale: 1.06; } }
+@keyframes goal-glow { 35% { filter: brightness(1.5); } }
+@keyframes goal-won { 30% { scale: 1.015; filter: brightness(1.25); } }
+
+/* Light rain across the whole canvas, behind the goal itself. */
+.goal-rain { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; contain: strict; }
+.goal-drop { position: absolute; top: 0; left: var(--x); width: var(--s); height: var(--s); margin-left: calc(var(--s) / -2); opacity: 0; will-change: transform, opacity; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.3)); animation: goal-fall var(--t) linear var(--d) both; }
+.goal-drop svg { display: block; width: 100%; height: 100%; animation: goal-sway 1.6s ease-in-out var(--d) infinite alternate; }
+@keyframes goal-fall {
+  0% { opacity: 0; transform: translate3d(0, -8vh, 0); }
+  12%, 80% { opacity: var(--a); }
+  100% { opacity: 0; transform: translate3d(var(--dx), 104vh, 0); }
+}
+@keyframes goal-sway { from { transform: translateX(-8px) rotate(-14deg); } to { transform: translateX(8px) rotate(14deg); } }
+
+html:is([data-opt-effects="false"], [data-ov-anim="none"]) .goal-rain { display: none; }
+html[data-ov-anim="none"] #goal, html[data-ov-anim="none"] #goal *, html[data-ov-anim="none"] #goal *::after { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .goal-rain { display: none; }
+  html #goal, html #goal *, html #goal *::after { animation: none !important; transition: none !important; }
+}

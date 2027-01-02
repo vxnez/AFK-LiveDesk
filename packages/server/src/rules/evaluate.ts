@@ -3,6 +3,7 @@
  * one event, decide which rules fire and with which steps. No Effect and no
  * clock (the caller passes `now`). RuleEngine.ts adds state, ids and time.
  */
+import type { Moderator } from "../moderation/Moderator.ts";
 import {
   type ChatAudience,
   type ChatTrigger,
@@ -220,9 +221,18 @@ export const templateVars = (event: LiveEvent, extra: Vars = {}): TemplateValues
   return { ...vars, ...extra };
 };
 
-const renderStep = (step: RuleStep, vars: Vars): RuleStep | undefined => {
+const renderStep = (step: RuleStep, vars: Vars, moderator?: Moderator, origin?: object): RuleStep | undefined => {
   switch (step.kind) {
     case "speak": {
+      if (moderator) {
+        const text = moderator.speak(
+          { template: step.text, values: vars },
+          (values) =>
+            renderTemplate(step.text, { ...values, nickname: sanitizeTtsNickname(values.nickname ?? "", values.username) }),
+          origin,
+        );
+        return text ? { ...step, text } : undefined;
+      }
       // Only the spoken nickname is cleaned. Other steps keep the viewer's name as typed.
       const spoken = {
         ...vars,
@@ -234,6 +244,7 @@ const renderStep = (step: RuleStep, vars: Vars): RuleStep | undefined => {
       return text.trim() ? { ...step, text } : undefined;
     }
     case "webhook": {
+      if (moderator && !moderator.canSend(`${step.url} ${step.body ?? ""}`, vars)) return undefined;
       // Values go into the URL percent-encoded, so they can't add a path segment, query or fragment.
       const url = fill(step.url, vars, encodeURIComponent);
       if (step.body === undefined) return { ...step, url };
@@ -294,6 +305,7 @@ export const renderRule = (
   event: LiveEvent,
   extra: Vars = {},
   counters?: CounterDriver,
+  moderator?: Moderator,
 ): { readonly steps: ReadonlyArray<RuleStep>; readonly vars: TemplateValues } => {
   const vars: Vars = { ...templateVars(event, extra) };
   const own = ruleCounterKey(rule);
@@ -312,7 +324,7 @@ export const renderRule = (
       steps.push(step);
       continue;
     }
-    const rendered = renderStep(step, vars);
+    const rendered = renderStep(step, vars, moderator, event);
     if (rendered !== undefined) steps.push(rendered);
   }
   return { steps, vars: vars as TemplateValues };
@@ -431,6 +443,7 @@ const likeFirings = (
   now: number,
   extra: Vars,
   counters?: CounterDriver,
+  moderator?: Moderator,
 ): Array<Firing> => {
   const key = `${rule.id}:${every}`;
   const reached = Math.floor(state.likeTotal / every);
@@ -439,7 +452,7 @@ const likeFirings = (
   // Advance even when cooling down, so missed milestones don't pile up later.
   state.likeMilestones.set(key, reached);
   if (coolingDown(rule, event.user, state, now)) return [];
-  const rendered = renderRule(rule, event, { ...extra, likes: String(reached * every) }, counters);
+  const rendered = renderRule(rule, event, { ...extra, likes: String(reached * every) }, counters, moderator);
   if (rendered.steps.length === 0) return [];
   recordFired(rule, event.user, state, now);
   const count = Math.min(reached - prev, MAX_MILESTONES);
@@ -477,6 +490,7 @@ export const evaluate = (
   extra: Vars = {},
   /** Optional persistent counters. `counter` steps are applied to it in order. */
   counters?: CounterDriver,
+  moderator?: Moderator,
 ): ReadonlyArray<Firing> => {
   if (event.type === "streamEnd") {
     state.likeTotal = 0;
@@ -493,7 +507,7 @@ export const evaluate = (
 
     if (trigger.type === "likes") {
       if (event.type === "like")
-        firings.push(...likeFirings(rule, trigger.every, event, state, now, extra, counters));
+        firings.push(...likeFirings(rule, trigger.every, event, state, now, extra, counters, moderator));
       continue;
     }
 
@@ -501,7 +515,7 @@ export const evaluate = (
     const user = userOf(event);
     if (joinedAlready(rule, trigger, user, state)) continue;
     if (coolingDown(rule, user, state, now)) continue;
-    const rendered = renderRule(rule, event, extra, counters);
+    const rendered = renderRule(rule, event, extra, counters, moderator);
     if (rendered.steps.length === 0) continue;
 
     // perGift: one firing per gift in the combo (at most 10), with the cooldown checked once.

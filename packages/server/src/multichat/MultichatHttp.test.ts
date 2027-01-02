@@ -1204,7 +1204,7 @@ describe("local event simulator", () => {
       expect(await json(invalid)).toEqual({ error: "Body must be a valid simulated event" });
     }),
   );
-  it.live("sanitizes only the nickname spoken by TTS", () =>
+  it.live("cleans the nickname for speech and for display", () =>
     serve({ dataDir: dataDir() }, async (base) => {
       const rule = {
         id: "tts-nickname",
@@ -1228,7 +1228,7 @@ describe("local event simulator", () => {
         }),
       );
       expect(result.actions[0].steps[0].text).toBe("Ana dice:");
-      expect(result.actions[0].steps[1].scene).toBe("★A_na🔥★");
+      expect(result.actions[0].steps[1].scene).toBe("A_na");
     }),
   );
   it.live("prepends the optional intro sound before rule steps", () =>

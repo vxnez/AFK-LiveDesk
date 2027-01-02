@@ -299,7 +299,6 @@
 .rd-global { display: contents; }
 .rd-global .rd-scrim { z-index: 95; }
 .rd .rd-global .rd-drawer { z-index: 96; }
-.rd:has(.rd-global .rd-drawer:not([hidden])) .toast-stack { z-index: 100; }
 .rd .rd-card-more {
   align-self: flex-start;
   font-size: 13px;

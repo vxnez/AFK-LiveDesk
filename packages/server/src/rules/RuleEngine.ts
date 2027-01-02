@@ -24,6 +24,7 @@ import {
   userOf,
   type Vars,
 } from "./evaluate.ts";
+import type { Moderator } from "../moderation/Moderator.ts";
 import { RulesStore } from "./RulesStore.ts";
 import { CounterStore, scratchDriver } from "./counters.ts";
 import {
@@ -80,6 +81,7 @@ const WEBHOOK_MAX_PENDING = 100;
  */
 const makeLayer = (
   counters: CounterStore,
+  moderator?: Moderator,
 ): Layer.Layer<RuleEngine, never, RulesStore | HttpClient.HttpClient> =>
   Layer.effect(
     RuleEngine,
@@ -188,7 +190,7 @@ const makeLayer = (
           const vars = yield* extra();
           const now = yield* Clock.currentTimeMillis;
           const firings = yield* Effect.try({
-            try: () => evaluate(rules, stateFor(username, roomId), event, now, vars, counters.driver),
+            try: () => evaluate(rules, stateFor(username, roomId), event, now, vars, counters.driver, moderator),
             catch: (cause) => cause,
           }).pipe(
             Effect.catch((cause) =>
@@ -228,7 +230,7 @@ const makeLayer = (
           };
           const user = userOf(event);
           // Test button previews counters without persisting: a scratch copy of the live values.
-          const rendered = renderRule(rule, event, extra, scratchDriver(counters.all()).driver);
+          const rendered = renderRule(rule, event, extra, scratchDriver(counters.all()).driver, moderator);
           const action: FiredAction = {
             id: nextId(now),
             ruleId: rule.id,
@@ -257,4 +259,5 @@ export const layer: Layer.Layer<RuleEngine, never, RulesStore | HttpClient.HttpC
 /** A layer backed by a shared persistent `CounterStore`. */
 export const layerWith = (
   counters: CounterStore,
-): Layer.Layer<RuleEngine, never, RulesStore | HttpClient.HttpClient> => makeLayer(counters);
+  moderator?: Moderator,
+): Layer.Layer<RuleEngine, never, RulesStore | HttpClient.HttpClient> => makeLayer(counters, moderator);

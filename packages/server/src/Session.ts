@@ -16,6 +16,7 @@ import * as PubSub from "effect/PubSub";
 import type * as Scope from "effect/Scope";
 import type * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
+import type { Moderator } from "./moderation/Moderator.ts";
 
 export const DEMO_USERNAME = "demo";
 
@@ -56,6 +57,8 @@ export interface SessionOptions {
   readonly subscriberBuffer?: number;
   readonly connection?: LiveConnection.ConnectOptions;
   /** Runs after each event is published; each returned action is published as an `Action` message. */
+  /** Filters every event before it is stored, published or acted on. */
+  readonly moderator?: Moderator;
   readonly actions?: (event: LiveEvent, roomId?: string) => Effect.Effect<ReadonlyArray<FiredAction>>;
 }
 
@@ -99,7 +102,11 @@ export const make = (
       username,
       state,
       ...(roomId ? { roomId } : {}),
-      ...(room ? { title: room.title, owner: room.owner } : {}),
+      ...(room
+        ? options.moderator
+          ? { title: options.moderator.check(room.title, "event").display, owner: options.moderator.scrubNames(room.owner) }
+          : { title: room.title, owner: room.owner }
+        : {}),
       ...(liveSince ? { liveSince } : {}),
       ...(streamStartedAt ? { streamStartedAt } : {}),
       ...(room?.coverUrl ? { coverUrl: room.coverUrl } : {}),
@@ -119,7 +126,16 @@ export const make = (
         return publishStatus;
       });
 
-    const handleEvent = (event: LiveEvent) =>
+    const moderator = options.moderator;
+    const handleEvent = (event: LiveEvent, simulated = false): Effect.Effect<void> => {
+      if (!moderator) return accept(event);
+      return Effect.suspend(() => {
+        const safe = moderator.moderateLive(event, { simulated: simulated || username === DEMO_USERNAME });
+        return safe ? accept(safe) : Effect.void;
+      });
+    };
+
+    const accept = (event: LiveEvent) =>
       Effect.sync(() => {
         const seq = ++lastSeq;
         switch (event.type) {
@@ -158,7 +174,15 @@ export const make = (
       }).pipe(Effect.andThen(runActions(event)));
 
     const publishAction = (action: FiredAction) =>
-      Effect.asVoid(PubSub.publish(pubsub, { _tag: "Action", action }));
+      Effect.suspend(() => {
+        const safe = moderator
+          ? {
+              ...moderator.scrubNames(action),
+              steps: action.steps.filter((step) => step.kind !== "speak" || moderator.canSpeak(step.text)),
+            }
+          : action;
+        return Effect.asVoid(PubSub.publish(pubsub, { _tag: "Action", action: safe }));
+      });
 
     // Actions aren't added to `history`: replays never re-run or re-show them.
     const actions = options.actions;
@@ -234,7 +258,7 @@ export const make = (
     }
     const runDemo = Effect.gen(function* () {
       yield* setState("live");
-      yield* Stream.runForEach(demoEvents, handleEvent);
+      yield* Stream.runForEach(demoEvents, (event) => handleEvent(event));
     });
 
     yield* (username === DEMO_USERNAME ? runDemo : runLive).pipe(Effect.forkScoped);
@@ -256,7 +280,7 @@ export const make = (
         lastSeq,
       })),
       subscribe: PubSub.subscribe(pubsub),
-      inject: (event) => Effect.asVoid(handleEvent(event)),
+      inject: (event) => Effect.asVoid(handleEvent(event, true)),
       emitAction: publishAction,
     } satisfies Session;
   });

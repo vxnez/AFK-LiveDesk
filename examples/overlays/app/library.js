@@ -54,11 +54,7 @@ if (shell) {
   }
 
   function toast(message, kind) {
-    const stack = $("toasts");
-    if (!stack) return;
-    const node = el("div", kind ? `toast ${kind}` : "toast", message);
-    stack.appendChild(node);
-    setTimeout(() => node.remove(), 5200);
+    window.afkToast?.toast(message, kind);
   }
 
   async function api(path, options) {

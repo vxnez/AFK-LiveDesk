@@ -2801,105 +2801,180 @@ html[data-compact="1"] .chat-line {
    backdrop) fully unmounts from the layout and stops blocking clicks. */
 .toast-stack {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  right: 16px;
+  bottom: var(--toast-bottom, 16px);
+  z-index: 100;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  z-index: 50;
+  width: min(380px, calc(100vw - 32px));
+  pointer-events: none;
+  font-family: var(--font-sans);
+}
+.toast,
+.update-notice {
+  --tone: var(--color-status-info);
+  position: relative;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--tone) 45%, var(--color-border-strong));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tone) 7%, var(--color-surface-overlay));
+  box-shadow:
+    inset 4px 0 0 var(--tone),
+    var(--color-shadow);
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  pointer-events: auto;
+  animation: toast-in 300ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 .toast {
-  background: var(--surface-glass-strong);
-  border: 1px solid var(--border-glass);
-  border-radius: var(--radius-md);
-  padding: 10px 13px;
-  font-size: var(--text-sm);
-  box-shadow: var(--color-shadow);
-  max-width: 340px;
-  animation: toast-in 0.18s ease;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 28px;
+  align-items: start;
+  gap: 12px;
+  padding: 12px 8px 12px 16px;
 }
-.toast.error {
-  border-color: color-mix(in srgb, var(--color-status-danger) 40%, transparent);
-  color: var(--color-status-danger-ink);
+.toast.ok { --tone: var(--color-status-success); }
+.toast.warn { --tone: var(--color-status-warning); }
+.toast.error { --tone: var(--color-status-danger); }
+.toast.moderation {
+  --tone: var(--color-status-alert);
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, var(--color-surface-overlay));
 }
-.toast.ok {
-  border-color: color-mix(in srgb, var(--color-status-success) 40%, transparent);
+.toast-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--tone);
+  color: #ffffff;
+}
+.toast-stack .toast-icon svg,
+.toast-stack .toast-close svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  color: inherit;
+}
+.toast-body {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}
+.toast-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.toast-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.toast-count {
+  padding: 0 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-text) 10%, transparent);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.toast-count[hidden] { display: none; }
+.toast-message {
+  max-height: 9em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.toast .toast-action { margin-top: 4px; }
+.toast .toast-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  margin: -4px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.toast .toast-close:hover {
+  background: color-mix(in srgb, var(--color-text) 10%, transparent);
+  color: var(--color-text);
+}
+.toast :focus-visible,
+.update-notice :focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+.toast.is-leaving,
+.update-notice.is-leaving {
+  pointer-events: none;
+  animation: toast-out 180ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateX(24px) scale(0.98);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateX(24px) scale(0.98);
   }
 }
 
 /* ---------- Startup update notice ---------- */
 .update-notice {
-  position: fixed;
-  left: 50%;
-  bottom: 18px;
-  z-index: 60;
+  --tone: color-mix(in srgb, var(--color-accent) 50%, var(--color-text));
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  box-sizing: border-box;
-  width: min(400px, calc(100vw - 32px));
-  padding: 15px 16px 14px;
-  color: var(--text);
-  background-color: var(--surface-glass-strong);
-  border: 1px solid var(--border-glass);
-  border-radius: var(--radius);
-  box-shadow:
-    0 18px 48px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 color-mix(in srgb, var(--color-text) 6%, transparent);
-  transform: translateX(-50%);
-  animation: update-notice-in 0.22s ease;
+  gap: 12px;
+  padding: 16px 16px 16px 20px;
 }
+.update-notice .toast-icon { color: var(--color-surface-overlay); }
 .update-notice:focus {
   outline: none;
-}
-.update-notice :focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
-@keyframes update-notice-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 10px);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
 }
 .update-notice-head {
   display: flex;
   align-items: center;
-  padding-right: 30px;
+  gap: 12px;
+  padding-right: 32px;
 }
 .update-notice-badge {
   display: inline-flex;
   align-items: center;
-  padding: 3px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  font-size: var(--text-sm);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: var(--tracking-normal);
-  text-transform: uppercase;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 6px;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 500;
 }
 .update-notice-title {
   margin: 0;
-  font-size: var(--text-xl);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.25;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
 }
 .update-notice-summary {
   display: flex;
   align-items: flex-end;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
 }
 .update-notice-version {
   display: flex;
@@ -2908,28 +2983,24 @@ html[data-compact="1"] .chat-line {
   min-width: 0;
 }
 .update-notice-label {
-  color: var(--subtle);
-  font-size: var(--text-sm);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: var(--tracking-normal);
-  text-transform: uppercase;
+  color: var(--color-text-muted);
+  font-size: 12px;
 }
 .update-notice-version strong {
-  font-size: 15px;
-  font-weight: var(--font-weight-medium);
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .update-notice-version-new strong {
-  color: var(--accent-strong);
+  color: var(--tone);
 }
 .update-notice-arrow {
   display: inline-flex;
   align-items: center;
   padding-bottom: 1px;
-  color: var(--subtle);
-  font-size: var(--text-lg);
+  color: var(--color-text-muted);
 }
 .update-notice-arrow svg {
   display: block;
@@ -2941,8 +3012,11 @@ html[data-compact="1"] .chat-line {
 }
 .update-notice-error {
   margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--color-status-danger-container);
   color: var(--color-status-danger-ink);
-  font-size: var(--text-sm);
+  font-size: 12px;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -2959,21 +3033,21 @@ html[data-compact="1"] .chat-line {
   margin-left: auto;
   border-color: transparent;
   background: transparent;
-  color: var(--muted);
+  color: var(--color-text-muted);
 }
 .update-notice-later:hover {
   border-color: transparent;
   background: transparent;
-  color: var(--text);
+  color: var(--color-text);
 }
 .update-notice-close {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 12px;
+  right: 12px;
   border-color: transparent;
 }
 .update-notice-close:hover {
-  border-color: var(--border-strong);
+  border-color: var(--color-border-strong);
 }
 /* Theme crossfade (applied briefly by multichat.js on theme switch) */
 @media (prefers-reduced-motion: no-preference) {
@@ -2989,8 +3063,11 @@ html[data-compact="1"] .chat-line {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .update-notice {
+  .toast,
+  .update-notice,
+  .toast .toast-close {
     animation: none;
+    transition: none;
   }
 }
 

@@ -67,6 +67,7 @@ export class MultichatHub {
   #settingsListeners = new Set<SettingsListener>();
   #roomResetListeners = new Set<RoomResetListener>();
   #tts: TtsQueueState | undefined;
+  #moderation: import("@afklivedesk/contracts").ModerationStatus | undefined;
   #pending: Array<UnifiedEvent> = [];
   #flushTimer: ReturnType<typeof setTimeout> | undefined;
   #now: () => number;
@@ -84,6 +85,7 @@ export class MultichatHub {
       youtube: this.#platform("youtube"),
       obs: this.#obs,
       ...(this.#tts !== undefined ? { tts: this.#tts } : {}),
+      ...(this.#moderation !== undefined ? { moderation: this.#moderation } : {}),
       serverTime: this.#now(),
     };
   }
@@ -276,6 +278,18 @@ export class MultichatHub {
   setTtsState(state: TtsQueueState | undefined): void {
     this.#tts = state;
     this.#statusChanged();
+  }
+
+  setModeration(status: import("@afklivedesk/contracts").ModerationStatus): void {
+    this.#moderation = status;
+    this.#statusChanged();
+  }
+
+  /** Rechecks retained events after moderation rules change. */
+  refilter(check: (event: UnifiedEvent) => UnifiedEvent | undefined): void {
+    const apply = (events: Array<UnifiedEvent>) => events.flatMap((event) => check(event) ?? []);
+    this.#events = apply(this.#events);
+    this.#pending = apply(this.#pending);
   }
 
   emitAction(action: MultichatAction): void {

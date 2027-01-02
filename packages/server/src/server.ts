@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import { type HttpOptions, routes } from "./http.ts";
+import { Moderator } from "./moderation/Moderator.ts";
 import { layer as multichatLayer } from "./multichat/MultichatService.ts";
 import type { SecretStorage } from "./multichat/secrets.ts";
 import * as PointsStore from "./points/PointsStore.ts";
@@ -64,16 +65,18 @@ export const layer = (
   const points = options.dataDir ? PointsStore.layerFile(options.dataDir) : PointsStore.layerMemory;
   // One counter store shared by the TikTok rule engine and the unified multichat rules.
   const counters = CounterStore.shared(options.dataDir);
+  // One moderation layer shared by sessions, rules, multichat and speech.
+  const moderator = new Moderator(options.dataDir ? { dataDir: options.dataDir } : {});
   const tts = PiperTts.layer({
     ...(options.piperDir ? { piperDir: options.piperDir } : {}),
     ...(options.voicesDirs ? { voicesDirs: options.voicesDirs } : {}),
   });
   // One engine instance, shared by the sessions and the router (layers are memoized by identity).
   // The engine sends webhook steps with the global fetch.
-  const engine = RuleEngine.layerWith(counters).pipe(
+  const engine = RuleEngine.layerWith(counters, moderator).pipe(
     Layer.provide(Layer.mergeAll(rules, FetchHttpClient.layer)),
   );
-  const sessionsBase = SessionManager.layer(options.sessions).pipe(
+  const sessionsBase = SessionManager.layer({ ...options.sessions, session: { ...options.sessions?.session, moderator } }).pipe(
     Layer.provide(Layer.mergeAll(tiktok, engine, points)),
   );
   // Multichat observes the existing SessionManager; it never creates a second
@@ -84,6 +87,7 @@ export const layer = (
     ...(options.twitchClientId ? { twitchClientId: options.twitchClientId } : {}),
     ...(options.obsSocketFactory ? { obsSocketFactory: options.obsSocketFactory } : {}),
     counters,
+    moderator,
   }).pipe(Layer.provideMerge(Layer.mergeAll(sessionsBase, points)));
 
   return HttpRouter.serve(routes(options), { disableLogger: !options.logRequests }).pipe(

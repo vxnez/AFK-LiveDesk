@@ -85,6 +85,15 @@ cola en vivo.
 - `secrets.ts` define `SecretStorage`. La implementación por defecto es en memoria.
 - `soundboard.ts`, `backup.ts` y `updates.ts` cubren el soundboard, los respaldos y las actualizaciones.
 
+## Moderación (`server/moderation`)
+
+`server.ts` crea un único `Moderator` y lo comparte con las sesiones, el motor de reglas y el multichat. Cada
+evento pasa por él antes de llegar al historial, los sockets, las reglas y la voz. `emoji.ts` reconoce y
+clasifica emojis sobre el texto original, `normalize.ts` genera las representaciones (NFC, NFKC, texto de
+análisis, esqueleto de confusables, texto visible y texto hablado) y `engine.ts` evalúa todas. `phrases.ts` y `compounds.ts` reconocen frases sexuales, conjugaciones y compuestos,
+con o sin espacios. Si algo falla,
+el contenido se bloquea. Los ajustes viven en `<dataDir>/multichat/moderation.json`; el registro, en memoria.
+
 ## Reglas, puntos, medios y voz
 
 - Las reglas unificadas (`/api/multichat/rules`) son las que edita el panel. `RulesStore` y `RuleEngine`

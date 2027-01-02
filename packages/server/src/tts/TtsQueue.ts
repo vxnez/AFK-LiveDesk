@@ -174,6 +174,16 @@ export class TtsQueue {
     }
   }
 
+  /** Drops every reading that no longer passes `keep`, interrupting the current one if needed. */
+  recheck(keep: (text: string) => boolean): void {
+    const before = this.#pending.length;
+    this.#pending = this.#pending.filter((item) => keep(item.text));
+    if (this.#current !== undefined && !keep(this.#current.text)) {
+      this.#interruptCurrent("skip");
+      this.#pump();
+    } else if (this.#pending.length !== before) this.#notify();
+  }
+
   /** Empty the queue and interrupt whatever is speaking. */
   clear(): void {
     const hadCurrent = this.#current !== undefined;

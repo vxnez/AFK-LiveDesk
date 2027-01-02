@@ -230,6 +230,7 @@
               let message = "Piper TTS could not play this voice. Check that the model is installed.";
               try {
                 const response = await fetch(src, { cache: "no-store" });
+                if (response.status === 422) return;
                 if (!response.ok) {
                   const body = await response.text();
                   try {

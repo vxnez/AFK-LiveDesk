@@ -74,8 +74,8 @@ La pestaña **Voz** reúne estos ajustes:
 Guarda con **Guardar ajustes TTS**. La barra **Cola de lectura** permite **Saltar**, **Vaciar cola** y
 **Silenciar**.
 
-La voz lee un emoji aislado y omite rachas de emojis, patrones repetidos y palabras restringidas. Los nombres con
-letras decorativas se normalizan. El chat siempre muestra el mensaje original.
+La voz lee los emojis permitidos, resume las repeticiones y omite el contenido bloqueado. Los nombres con letras
+decorativas se normalizan en la voz y en el chat. Consulta [Moderación](./moderation.md).
 
 Para usar otras voces Piper, apunta la variable `AFKLIVEDESK_VOICES_DIR` a una carpeta con sus archivos `.onnx` y
 `.onnx.json`, reinicia y pulsa **Actualizar voces** en el editor.
