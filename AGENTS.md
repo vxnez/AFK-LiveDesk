@@ -205,7 +205,7 @@ Patterns used here:
    - Verifies `canary` is clean (no uncommitted changes)
    - Runs full validation suite on `canary`
    - Merges `canary` → `main` with `--no-ff` (preserves history)
-   - Pushes `main` + tags to `origin` + `local-audit`
+   - Pushes `main` + the new tag (no other tags) to `origin` + `local-audit`
    - Returns to `canary` for continued development
    - Creates annotated tag in the `<channel>-<YYYYMMDD>-<update-slug>-<HHMM>` contract if `--tag`
      (default update slug: `<package-version>-<short-commit>`; `--slug <slug>` replaces the commit part)

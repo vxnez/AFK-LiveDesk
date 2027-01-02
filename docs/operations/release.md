@@ -42,7 +42,8 @@ bun run release:stable --message "Notas de la versión"
 1. Comprueba que `canary` no tenga cambios pendientes y que `main` local incluya todo lo de `origin/main`.
 2. Ejecuta la validación.
 3. Confirma la nueva versión en `canary` y la sube.
-4. Fusiona en `main`, crea la etiqueta y sube ambas.
+4. Fusiona en `main`, crea la etiqueta y sube la rama junto con esa única etiqueta. Las demás etiquetas locales
+   no se suben.
 5. Incrusta la etiqueta en el servidor, compila los instaladores y borra los anteriores.
 6. Publica los instaladores y `SHA256SUMS.txt` en GitHub Releases.
 7. Vuelve a `canary`.

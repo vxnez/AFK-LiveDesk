@@ -123,12 +123,13 @@ async function runValidation(): Promise<void> {
   console.log("All validations passed");
 }
 
-async function pushToRemotes(branch: string, tags = false): Promise<void> {
+/** Pushes the branch and, when given, only that tag. Other local tags may be stale or conflict. */
+async function pushToRemotes(branch: string, tag?: string): Promise<void> {
   const remotes = [REMOTE_GITHUB, REMOTE_LOCAL];
   for (const remote of remotes) {
-    console.log(`Pushing ${branch} to ${remote}...`);
-    const args = ["push", remote, branch];
-    if (tags) args.push("--tags");
+    console.log(`Pushing ${branch}${tag ? ` and ${tag}` : ""} to ${remote}...`);
+    const args = ["push", "--no-follow-tags", remote, branch];
+    if (tag) args.push(`refs/tags/${tag}`);
     // A failed push stops the run before anything is built or published.
     await runGitVisible(...args);
   }
@@ -453,7 +454,7 @@ async function promoteStable(
     console.log(`Tag ${tagName} created`);
   }
 
-  await pushToRemotes(BRANCH_MAIN, tag);
+  await pushToRemotes(BRANCH_MAIN, tag ? tagName : undefined);
 
   // Publish stable installers while still checked out on main.
   if (release && version !== undefined) {
