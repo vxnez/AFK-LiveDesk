@@ -135,6 +135,10 @@ TikTok; su valor por defecto es `demo`, salvo en alertas.
 
 `/overlays/goal.html`. En metas de likes, la barra toma el color de la plataforma del último like.
 
+Con el chat unificado (`multichat=1`), la meta de likes conserva el mayor valor entre la suma de las ráfagas
+recibidas y el total de la sala que informa TikTok. Así no se queda atrás si se abre a mitad del directo o se
+pierde alguna ráfaga.
+
 | Parámetro | Por defecto | Significado |
 | --- | --- | --- |
 | `metric` | `likes` | `likes`, `diamonds` (monedas), `follows`, `shares` o `viewers` |
