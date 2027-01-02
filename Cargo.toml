@@ -2,14 +2,10 @@
 # workspace (packages/*, apps/*) so neither toolchain interferes with the other.
 [workspace]
 resolver = "2"
-members = [
-    "crates/afklivedesk-native",
-    "apps/tauri-desktop/src-tauri",
-    "apps/native-desktop",
-]
+members = ["crates/afklivedesk-native", "apps/tauri-desktop/src-tauri"]
 
 [workspace.package]
-version = "0.1.0"
+version = "2.1.1"
 edition = "2021"
 license = "MIT"
 
