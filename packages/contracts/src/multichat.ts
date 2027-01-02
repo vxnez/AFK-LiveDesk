@@ -344,24 +344,14 @@ export const PlatformStatus = Schema.Struct({
 });
 export type PlatformStatus = typeof PlatformStatus.Type;
 
-/**
- * Legacy overlay base theme. Accepted so saved settings and older clients still decode, but
- * overlays and the floating HUD always render with a fixed neutral glass surface and ignore it.
- */
-export const OverlayBaseTheme = Schema.Literals(["light", "dark", "auto"]);
-export type OverlayBaseTheme = typeof OverlayBaseTheme.Type;
-
-export const OverlayKey = Schema.Literals(["chat", "alerts", "goal", "leaderboard", "poll", "wheel", "social"]);
+export const OverlayKey = Schema.Literals(["chat", "alerts", "goal", "leaderboard", "timer", "hud", "scene"]);
 export type OverlayKey = typeof OverlayKey.Type;
-
 
 /**
  * Parametric overlay appearance configuration.
  * All numeric fields are clamped to their valid ranges by the normalization helper.
  */
 export const OverlayAppearance = Schema.Struct({
-  /** Deprecated and ignored by overlays (kept for saved-settings compatibility). */
-  baseTheme: Schema.optionalKey(OverlayBaseTheme),
   /** Overall opacity of the overlay canvas (0-1). Applied to the root element. */
   opacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
   /** Card/panel surface alpha (0-1). Controls translucency of glass surfaces. */
@@ -393,7 +383,9 @@ export const OverlayAppearance = Schema.Struct({
   /** Glass border color (hex). */
   borderColor: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
   /** Background transparency (0-1), independent from the transparent-canvas switch. */
-  backgroundTransparency: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  backgroundTransparency: Schema.optionalKey(
+    Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  ),
   /** Optional overlay-specific canvas width in pixels; null restores the default size. */
   maxWidth: Schema.optionalKey(
     Schema.NullOr(Schema.Finite.check(Schema.isBetween({ minimum: 200, maximum: 2000 }))),
@@ -401,6 +393,53 @@ export const OverlayAppearance = Schema.Struct({
   /** Optional overlay-specific canvas height in pixels; null restores the default size. */
   maxHeight: Schema.optionalKey(
     Schema.NullOr(Schema.Finite.check(Schema.isBetween({ minimum: 160, maximum: 2000 }))),
+  ),
+  /** Card design. "classic" keeps the original look; the later values belong to specific overlays. */
+  design: Schema.optionalKey(Schema.Literals(["classic", "solid", "outline", "bubble", "stripe", "minimal", "poster", "banner", "compact", "segments", "ring", "podium", "cards", "digital", "spread", "mirror", "column"])),
+  /** Bundled typeface. */
+  fontFamily: Schema.optionalKey(
+    Schema.Literals(["rubik", "inter", "alata", "instrument-sans", "spline-mono"]),
+  ),
+  /** Text weight; "auto" keeps each overlay's own weights. */
+  fontWeight: Schema.optionalKey(Schema.Literals(["auto", "regular", "medium", "bold"])),
+  /** Text legibility treatment. */
+  textEffect: Schema.optionalKey(Schema.Literals(["none", "shadow", "outline"])),
+  /** Highlight color chosen in the inspector; null keeps the original colors. */
+  highlightColor: Schema.optionalKey(
+    Schema.NullOr(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
+  ),
+  /** Position on a 3x3 grid; "auto" keeps the overlay's default slot. */
+  anchor: Schema.optionalKey(
+    Schema.Literals([
+      "auto",
+      "top-left",
+      "top-center",
+      "top-right",
+      "middle-left",
+      "middle-center",
+      "middle-right",
+      "bottom-left",
+      "bottom-center",
+      "bottom-right",
+    ]),
+  ),
+  /** Direction in which chat messages stack. */
+  direction: Schema.optionalKey(Schema.Literals(["up", "down"])),
+  /** Entrance animation. */
+  animation: Schema.optionalKey(Schema.Literals(["auto", "none", "fade", "slide", "pop"])),
+  /** Live content options. Each key overrides the query parameter of the same name. */
+  content: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Union([Schema.Boolean, Schema.Finite, Schema.String.check(Schema.isMaxLength(200))]),
+    ),
+  ),
+  /** Style options specific to one overlay. Presets keep them. */
+  options: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Union([Schema.Boolean, Schema.Finite, Schema.String.check(Schema.isMaxLength(200))]),
+    ),
   ),
 });
 export type OverlayAppearance = typeof OverlayAppearance.Type;
@@ -410,9 +449,9 @@ export const OverlayAppearanceProfiles = Schema.Struct({
   alerts: Schema.optionalKey(OverlayAppearance),
   goal: Schema.optionalKey(OverlayAppearance),
   leaderboard: Schema.optionalKey(OverlayAppearance),
-  poll: Schema.optionalKey(OverlayAppearance),
-  wheel: Schema.optionalKey(OverlayAppearance),
-  social: Schema.optionalKey(OverlayAppearance),
+  timer: Schema.optionalKey(OverlayAppearance),
+  hud: Schema.optionalKey(OverlayAppearance),
+  scene: Schema.optionalKey(OverlayAppearance),
 });
 export type OverlayAppearanceProfiles = typeof OverlayAppearanceProfiles.Type;
 
@@ -447,35 +486,6 @@ export const TtsQueueState = Schema.Struct({
 });
 export type TtsQueueState = typeof TtsQueueState.Type;
 
-/** Real counters for one platform during the current server session. */
-export const PlatformSessionStats = Schema.Struct({
-  platform: Platform,
-  /** True once the platform was live at least once in this session. */
-  live: Schema.Boolean,
-  events: Count,
-  chat: Count,
-  gifts: Count,
-  coins: Count,
-  likes: Count,
-  follows: Count,
-  shares: Count,
-  joins: Count,
-  subs: Count,
-  giftSubs: Count,
-  bits: Count,
-  raids: Count,
-  raidViewers: Count,
-  questions: Count,
-  /** Null until the platform reports a viewer count. */
-  peakViewers: Schema.NullOr(Count),
-});
-export type PlatformSessionStats = typeof PlatformSessionStats.Type;
-
-export const MultichatSessionStats = Schema.Struct({
-  platforms: Schema.Array(PlatformSessionStats),
-});
-export type MultichatSessionStats = typeof MultichatSessionStats.Type;
-
 export const MultichatStatus = Schema.Struct({
   tiktok: PlatformStatus,
   twitch: PlatformStatus,
@@ -484,8 +494,6 @@ export const MultichatStatus = Schema.Struct({
   obs: ObsStatus,
   /** Absent while no TTS queue state has been reported yet. */
   tts: Schema.optionalKey(TtsQueueState),
-  /** Session counters. Absent on older servers. */
-  stats: Schema.optionalKey(MultichatSessionStats),
   serverTime: Count,
 });
 export type MultichatStatus = typeof MultichatStatus.Type;
@@ -537,7 +545,7 @@ export const MultichatRoomReset = Schema.Struct({
   type: Schema.tag("room.reset"),
   platform: Platform,
   roomId: Schema.String,
-  reason: Schema.Literals(["room-opened", "room-reconnected", "manual"]),
+  reason: Schema.Literals(["room-opened", "room-reconnected"]),
 });
 export type MultichatRoomReset = typeof MultichatRoomReset.Type;
 export const MultichatActionMessage = Schema.Struct({
@@ -556,7 +564,7 @@ export const MultichatErrorMessage = Schema.Struct({
 /** Real-time control for an overlay page (e.g. skip or clear the alerts queue). */
 export const MultichatOverlayControl = Schema.Struct({
   type: Schema.tag("overlay.control"),
-  /** `alerts` is the alerts overlay; `tts` is the speak pipeline in the actions overlay. */
+  /** `alerts` is the alerts overlay; `tts` is the speak pipeline in the audio player. */
   target: Schema.Literals(["alerts", "tts"]),
   action: Schema.Literals(["skip", "clear", "mute", "unmute"]),
 });
@@ -580,84 +588,6 @@ export const MultichatSoundboardPlay = Schema.Struct({
   volume: Count,
 });
 export type MultichatSoundboardPlay = typeof MultichatSoundboardPlay.Type;
-
-// ---- live interactivity: poll + wheel wire messages ----
-
-/** One option of a chat poll, with its running vote count. */
-export const PollOption = Schema.Struct({
-  /** Vote key: "1".."6" or a short keyword. Chat votes match it case-insensitively. */
-  key: Schema.String,
-  label: Schema.String,
-  votes: Count,
-});
-export type PollOption = typeof PollOption.Type;
-
-/** State of the current (or last closed) poll. `poll.update` with `null` clears the overlay. */
-export const PollState = Schema.Struct({
-  id: Schema.String,
-  question: Schema.String,
-  options: Schema.Array(PollOption),
-  status: Schema.Literals(["open", "closed"]),
-  /** Epoch ms when the poll started. */
-  startedAt: Schema.Number,
-  /** Epoch ms of the scheduled auto-close, when one was requested. */
-  endsAt: Schema.optionalKey(Schema.Number),
-  /** Winning option key once closed (first option wins ties). */
-  winnerKey: Schema.optionalKey(Schema.String),
-  /** One vote per user, so this equals the number of voters. */
-  totalVotes: Count,
-});
-export type PollState = typeof PollState.Type;
-
-/** Broadcast on every poll change (votes are throttled server-side). */
-export const MultichatPollUpdate = Schema.Struct({
-  type: Schema.tag("poll.update"),
-  poll: Schema.NullOr(PollState),
-});
-export type MultichatPollUpdate = typeof MultichatPollUpdate.Type;
-
-/** One slice of the prize wheel, persisted in `<dataDir>/multichat/wheel.json`. */
-export const WheelSegment = Schema.Struct({
-  id: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/)),
-  label: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40)),
-  /** Relative integer weight; the server picks winners proportionally. */
-  weight: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })),
-  /** Slice color as `#rrggbb`. */
-  color: Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/)),
-  /** Unified rule fired when the slice wins. */
-  ruleId: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/))),
-  /** Sentence spoken through the TTS pipeline when the slice wins. */
-  tts: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
-});
-export type WheelSegment = typeof WheelSegment.Type;
-
-/** A server-decided wheel result. `angleDeg` is deterministic so every overlay instance
- *  stops with the same slice under the pointer (pointer at 12 o'clock, clockwise rotation). */
-export const WheelSpin = Schema.Struct({
-  spinId: Schema.String,
-  /** Winning segment id. */
-  winnerId: Schema.String,
-  /** Winner index into `segments`. */
-  winnerIndex: Count,
-  /** Final rest rotation in degrees, 0-360: rotate the wheel clockwise by this so the
-   *  winner's slice center sits under the top pointer. */
-  angleDeg: Schema.Number,
-  /** Suggested animation duration in ms; the server runs the slice's action after it. */
-  durationMs: Schema.Number,
-  startedAt: Schema.Number,
-  /** Platform the spin belongs to. The resulting activity event is logged there. */
-  platform: Schema.optionalKey(Platform),
-  /** Segment snapshot at spin time, so late joiners render the same wheel. */
-  segments: Schema.Array(WheelSegment),
-});
-export type WheelSpin = typeof WheelSpin.Type;
-
-/** Broadcast when `POST /api/wheel/spin` runs; overlays animate, then show the winner. */
-export const MultichatWheelSpin = Schema.Struct({
-  type: Schema.tag("wheel.spin"),
-  spin: WheelSpin,
-});
-export type MultichatWheelSpin = typeof MultichatWheelSpin.Type;
 
 // ---- settings ----
 
@@ -715,23 +645,9 @@ export const ObsSettings = Schema.Struct({
   /** Per-overlay appearance profiles; omitted legacy values hydrate as defaults for every key. */
   overlayProfiles: Schema.optionalKey(OverlayAppearanceProfiles),
   /** Saved overlay appearance presets. Key = preset name, value = OverlayAppearance object. */
-  appearancePresets: Schema.optionalKey(
-    Schema.Record(Schema.String, OverlayAppearancePreset),
-  ),
+  appearancePresets: Schema.optionalKey(Schema.Record(Schema.String, OverlayAppearancePreset)),
 });
 export type ObsSettings = typeof ObsSettings.Type;
-
-/** Template for automatic Discord stream-start notifications. */
-export const DEFAULT_DISCORD_MESSAGE_TEMPLATE = "🔴 {streamer} está en vivo: {title}\n{url}";
-
-export const DiscordSettings = Schema.Struct({
-  enabled: Schema.Boolean,
-  /** The webhook URL is stored outside settings in the secret store; only its presence is exposed. */
-  hasWebhookUrl: Schema.Boolean,
-  messageTemplate: Schema.String.check(Schema.isMaxLength(500)),
-  cooldownMs: Schema.Int.check(Schema.isBetween({ minimum: 60_000, maximum: 43_200_000 })),
-});
-export type DiscordSettings = typeof DiscordSettings.Type;
 
 // ---- TTS queue policy and per-platform voice profiles ----
 
@@ -804,7 +720,6 @@ export const MultichatSettings = Schema.Struct({
   youtube: YouTubeSettings,
   chat: ChatSettings,
   obs: ObsSettings,
-  discord: DiscordSettings,
   tts: TtsSettings,
 });
 export type MultichatSettings = typeof MultichatSettings.Type;
@@ -832,8 +747,6 @@ export const DEFAULT_MULTICHAT_SETTINGS: MultichatSettings = {
     hasPassword: false,
     autoConnect: false,
     appearance: {
-      // Legacy field kept in defaults so existing persisted settings stay compatible; ignored by overlays.
-      baseTheme: "auto",
       opacity: 1,
       translucentSurface: 0.86,
       transparentBackground: true,
@@ -853,12 +766,6 @@ export const DEFAULT_MULTICHAT_SETTINGS: MultichatSettings = {
     },
     overlayProfiles: {},
     appearancePresets: {},
-  },
-  discord: {
-    enabled: false,
-    hasWebhookUrl: false,
-    messageTemplate: DEFAULT_DISCORD_MESSAGE_TEMPLATE,
-    cooldownMs: 20 * 60_000,
   },
   tts: {
     enabled: true,
@@ -926,8 +833,6 @@ export const MultichatServerMessage = Schema.Union([
   MultichatActionMessage,
   MultichatOverlayControl,
   MultichatSoundboardPlay,
-  MultichatPollUpdate,
-  MultichatWheelSpin,
   MultichatSettingsUpdate,
   MultichatErrorMessage,
 ]).pipe(Schema.toTaggedUnion("type"));
@@ -956,31 +861,10 @@ export const SaveObsSettingsRequest = Schema.Struct({
   overlayProfiles: Schema.optionalKey(OverlayAppearanceProfiles),
   /** Presets of full overlay appearance configurations. Key = preset name, value = OverlayAppearance object. */
   appearancePresets: Schema.optionalKey(Schema.Record(Schema.String, OverlayAppearancePreset)),
+  /** When true, `appearancePresets` replaces the saved set, so omitted presets are deleted. */
+  replaceAppearancePresets: Schema.optionalKey(Schema.Boolean),
 });
 export type SaveObsSettingsRequest = typeof SaveObsSettingsRequest.Type;
-
-export const SaveDiscordSettingsRequest = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  /** New Discord webhook URL. Omit to keep the saved one; only https URLs are accepted. */
-  webhookUrl: Schema.optionalKey(
-    Schema.String.check(
-      Schema.isMaxLength(512),
-      Schema.isPattern(/^https:\/\/[^\s]+$/i, { expected: "an https:// URL" }),
-    ),
-  ),
-  clearWebhookUrl: Schema.optionalKey(Schema.Boolean),
-  messageTemplate: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500))),
-  cooldownMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 60_000, maximum: 43_200_000 }))),
-});
-export type SaveDiscordSettingsRequest = typeof SaveDiscordSettingsRequest.Type;
-
-export const DiscordTestResult = Schema.Struct({
-  ok: Schema.Boolean,
-  delivered: Schema.Boolean,
-  attempts: Schema.Int,
-  error: Schema.optionalKey(Schema.String),
-});
-export type DiscordTestResult = typeof DiscordTestResult.Type;
 
 export const ConnectTikTokRequest = Schema.Struct({
   username: Schema.String.check(
@@ -1079,38 +963,6 @@ export type SaveSoundboardPadRequest = typeof SaveSoundboardPadRequest.Type;
 
 export const SoundboardState = Schema.Struct({ pads: Schema.Array(SoundboardPad) });
 export type SoundboardState = typeof SoundboardState.Type;
-
-// ---- live interactivity: HTTP request/response schemas ----
-
-/** Vote keyword: short, no spaces (letters/digits/underscore/dash). */
-const PollVoteKey = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9_-]{1,16}$/, { expected: "a short vote key without spaces" }),
-);
-
-/** Body of `POST /api/poll`. Vote keys may be omitted; the server assigns "1".."n". */
-export const CreatePollRequest = Schema.Struct({
-  question: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
-  options: Schema.Array(
-    Schema.Struct({
-      key: Schema.optionalKey(PollVoteKey),
-      label: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
-    }),
-  ).check(Schema.isMinLength(2), Schema.isMaxLength(6)),
-  /** Auto-close after this many seconds; 0 or omitted keeps the poll open. */
-  durationSec: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3600 }))),
-});
-export type CreatePollRequest = typeof CreatePollRequest.Type;
-
-/** Body of `PUT /api/wheel`. The whole segment list is replaced; 0-24 slices. */
-export const SaveWheelRequest = Schema.Struct({
-  segments: Schema.Array(
-    Schema.Struct({
-      ...WheelSegment.fields,
-      id: Schema.optionalKey(WheelSegment.fields.id),
-    }),
-  ).check(Schema.isMaxLength(24)),
-});
-export type SaveWheelRequest = typeof SaveWheelRequest.Type;
 
 // ---- unified rules (TikTok + Twitch, server-side OBS actions) ----
 
@@ -1258,7 +1110,7 @@ export const SimulateEventRequest = Schema.Struct({
   /**
    * Live simulation mode. Default true: the event goes through the real pipeline
    * (hub history + `/ws/multichat` broadcast, rule side effects like sounds, TTS, OBS and
-   * webhooks, poll votes and points). Set false for an isolated preview that only returns
+   * webhooks and points). Set false for an isolated preview that only returns
    * the rendered actions. Always isolated when `ruleId` is present.
    */
   live: Schema.optionalKey(Schema.Boolean),
@@ -1313,7 +1165,7 @@ export type EventCatalogParameterId =
   | "giftId"
   | "moderatorsOnly";
 
-export type EventCatalogActionKind = "sound" | "speak" | "media" | "obsScene" | "obs" | "counter" | "webhook";
+export type EventCatalogActionKind = "sound" | "speak" | "obsScene" | "obs" | "counter" | "webhook";
 
 export interface EventCatalogParameter {
   readonly id: EventCatalogParameterId;
@@ -1360,7 +1212,6 @@ const CHAT_PARAMETERS: ReadonlyArray<EventCatalogParameterId> = [
 const TEXT_ACTIONS: ReadonlyArray<EventCatalogActionKind> = [
   "sound",
   "speak",
-  "media",
   "obsScene",
   "obs",
   "counter",
@@ -1368,7 +1219,6 @@ const TEXT_ACTIONS: ReadonlyArray<EventCatalogActionKind> = [
 ];
 const EVENT_ACTIONS: ReadonlyArray<EventCatalogActionKind> = [
   "sound",
-  "media",
   "obsScene",
   "obs",
   "counter",

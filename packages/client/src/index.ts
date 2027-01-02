@@ -30,7 +30,7 @@ import type {
 } from "@afklivedesk/contracts";
 
 /** Wire protocol version this client speaks. Must match the server's `PROTOCOL_VERSION`. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /**
  * Shared configuration contract for the floating HUD overlay.

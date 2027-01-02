@@ -68,7 +68,10 @@ describe("nativeEngine binary lookup", () => {
       expect(nativeBinaryPath()).toBeUndefined();
     });
     await withEnv(
-      { AFKLIVEDESK_NATIVE_DISABLED: undefined, AFKLIVEDESK_NATIVE_BIN: join(tmpdir(), "definitely-missing-xyz") },
+      {
+        AFKLIVEDESK_NATIVE_DISABLED: undefined,
+        AFKLIVEDESK_NATIVE_BIN: join(tmpdir(), "definitely-missing-xyz"),
+      },
       () => {
         expect(nativeBinaryPath()).toBeUndefined();
       },

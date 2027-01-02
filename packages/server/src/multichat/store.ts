@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { dropRetiredSteps } from "../rules/RulesStore.ts";
 
 const decodeSettings = Schema.decodeUnknownSync(MultichatSettings);
 const decodeRules = Schema.decodeUnknownSync(UnifiedRuleSet);
@@ -58,11 +59,16 @@ function mergeObs(raw: unknown): unknown {
   const profilesRaw = isObject(raw.overlayProfiles) ? raw.overlayProfiles : {};
   const legacy = { ...defaults.appearance, ...appearanceRaw };
   const overlayProfiles: Record<string, unknown> = {};
-  for (const key of ["chat", "alerts", "goal", "leaderboard", "poll", "wheel", "social"]) {
+  for (const key of ["chat", "alerts", "goal", "leaderboard"]) {
     overlayProfiles[key] = {
       ...legacy,
       ...(isObject(profilesRaw[key]) ? profilesRaw[key] : {}),
     };
+  }
+  // Later overlays never inherited the shared appearance, so they start from the defaults.
+  const laterKeys = ["timer", "hud", "scene"];
+  for (const key of laterKeys) {
+    if (isObject(profilesRaw[key])) overlayProfiles[key] = { ...defaults.appearance, ...profilesRaw[key] };
   }
   const presetsRaw = isObject(raw.appearancePresets) ? raw.appearancePresets : {};
   const appearancePresets: Record<string, unknown> = {};
@@ -70,17 +76,23 @@ function mergeObs(raw: unknown): unknown {
     if (!isObject(preset)) continue;
     if (isObject(preset.overlays)) {
       const overlays: Record<string, unknown> = {};
-      for (const key of ["chat", "alerts", "goal", "leaderboard", "poll", "wheel", "social"]) {
+      for (const key of ["chat", "alerts", "goal", "leaderboard"]) {
         overlays[key] = isObject(preset.overlays[key])
           ? { ...legacy, ...preset.overlays[key] }
           : { ...legacy };
+      }
+      for (const key of laterKeys) {
+        if (isObject(preset.overlays[key])) overlays[key] = { ...defaults.appearance, ...preset.overlays[key] };
       }
       appearancePresets[name] = { overlays };
     } else {
       const flat = { ...legacy, ...preset };
       appearancePresets[name] = {
         overlays: Object.fromEntries(
-          ["chat", "alerts", "goal", "leaderboard", "poll", "wheel", "social"].map((key) => [key, { ...flat }]),
+          ["chat", "alerts", "goal", "leaderboard"].map((key) => [
+            key,
+            { ...flat },
+          ]),
         ),
       };
     }
@@ -112,7 +124,6 @@ function mergeSettings(raw: unknown): unknown {
     youtube: merge("youtube", defaults.youtube),
     chat: merge("chat", defaults.chat),
     obs: mergeObs(raw.obs),
-    discord: merge("discord", defaults.discord),
     // The policy is merged field by field: partial older files keep the other defaults.
     tts:
       ttsRaw === undefined
@@ -184,10 +195,12 @@ export class MultichatSettingsStore {
 
   async save(settings: MultichatSettings): Promise<MultichatSettings> {
     const normalized = decodeSettings({ ...settings, obs: mergeObs(settings.obs) });
-    const write = this.#write.catch(() => undefined).then(async () => {
-      if (this.#path) await writeJson(this.#path, normalized);
-      this.#value = normalized;
-    });
+    const write = this.#write
+      .catch(() => undefined)
+      .then(async () => {
+        if (this.#path) await writeJson(this.#path, normalized);
+        this.#value = normalized;
+      });
     this.#write = write;
     try {
       await write;
@@ -240,7 +253,7 @@ export class UnifiedRulesStore {
       if (isObject(raw) && typeof raw.version === "number" && raw.version > 1) {
         throw new Error(`Unsupported rules version ${raw.version}`);
       }
-      const parsed = decodeRules(raw);
+      const parsed = decodeRules(dropRetiredSteps(raw));
       const migrated = migrateRules(parsed);
       if (migrated.changed) {
         const next: UnifiedRuleSet = { ...migrated.set, revision: parsed.revision + 1 };
@@ -264,15 +277,17 @@ export class UnifiedRulesStore {
   }
 
   async replace(revision: number, rules: UnifiedRuleSet["rules"]): Promise<UnifiedRuleSet> {
-    const write = this.#write.catch(() => undefined).then(async () => {
-      if (revision !== this.#value.revision) {
-        throw new Error(`Rules changed elsewhere (current revision ${this.#value.revision}).`);
-      }
-      const next: UnifiedRuleSet = { revision: this.#value.revision + 1, rules };
-      if (this.#path) await writeJson(this.#path, next);
-      this.#value = next;
-      return next;
-    });
+    const write = this.#write
+      .catch(() => undefined)
+      .then(async () => {
+        if (revision !== this.#value.revision) {
+          throw new Error(`Rules changed elsewhere (current revision ${this.#value.revision}).`);
+        }
+        const next: UnifiedRuleSet = { revision: this.#value.revision + 1, rules };
+        if (this.#path) await writeJson(this.#path, next);
+        this.#value = next;
+        return next;
+      });
     this.#write = write.then(
       () => undefined,
       () => undefined,
@@ -282,24 +297,28 @@ export class UnifiedRulesStore {
 
   /** Points rule steps and intro sounds that used `from` at `to`. */
   async rewriteMediaUrl(from: string, to: string): Promise<void> {
-    const write = this.#write.catch(() => undefined).then(async () => {
-      let changed = false;
-      const rules = this.#value.rules.map((rule) => {
-        const steps = rule.steps.map((step) => {
-          if (!("url" in step) || step.url !== from) return step;
-          changed = true;
-          return { ...step, url: to };
+    const write = this.#write
+      .catch(() => undefined)
+      .then(async () => {
+        let changed = false;
+        const rules = this.#value.rules.map((rule) => {
+          const steps = rule.steps.map((step) => {
+            if (!("url" in step) || step.url !== from) return step;
+            changed = true;
+            return { ...step, url: to };
+          });
+          const intro =
+            rule.introSound && rule.introSound.url === from
+              ? { ...rule.introSound, url: to }
+              : rule.introSound;
+          if (intro !== rule.introSound) changed = true;
+          return { ...rule, steps, ...(intro ? { introSound: intro } : {}) };
         });
-        const intro =
-          rule.introSound && rule.introSound.url === from ? { ...rule.introSound, url: to } : rule.introSound;
-        if (intro !== rule.introSound) changed = true;
-        return { ...rule, steps, ...(intro ? { introSound: intro } : {}) };
+        if (!changed) return;
+        const next: UnifiedRuleSet = { revision: this.#value.revision + 1, rules };
+        if (this.#path) await writeJson(this.#path, next);
+        this.#value = next;
       });
-      if (!changed) return;
-      const next: UnifiedRuleSet = { revision: this.#value.revision + 1, rules };
-      if (this.#path) await writeJson(this.#path, next);
-      this.#value = next;
-    });
     this.#write = write.then(
       () => undefined,
       () => undefined,
@@ -312,7 +331,7 @@ export class UnifiedRulesStore {
     if (this.#path === undefined) return this.#value;
     const raw = await readJson(this.#path);
     if (raw === undefined) return this.#value;
-    const parsed = decodeRules(raw);
+    const parsed = decodeRules(dropRetiredSteps(raw));
     this.#value = migrateRules(parsed).set;
     return this.#value;
   }

@@ -105,7 +105,8 @@ export const parseCommons = (data: unknown): ReadonlyArray<MediaSearchResult> =>
     const url = nonEmptyString(info.url);
     if (!url || !url.startsWith("https://")) continue;
     const mime = nonEmptyString(info.mime)?.toLowerCase();
-    const playable = mime === "video/webm" || mime === "video/mp4" || (!mime && /\.(webm|mp4)(\?|$)/i.test(url));
+    const playable =
+      mime === "video/webm" || mime === "video/mp4" || (!mime && /\.(webm|mp4)(\?|$)/i.test(url));
     if (!playable) continue;
     const rawTitle = nonEmptyString(row.title) ?? "";
     results.push({
@@ -131,9 +132,11 @@ export const isSafeMediaUrl = (raw: string): boolean => {
   } catch {
     return false;
   }
-  if (url.protocol !== "https:" || url.username !== "" || url.password !== "" || url.port !== "") return false;
+  if (url.protocol !== "https:" || url.username !== "" || url.password !== "" || url.port !== "")
+    return false;
   const host = url.hostname.toLowerCase();
-  if (host === "localhost" || host === "" || host.endsWith(".localhost") || host.endsWith(".local")) return false;
+  if (host === "localhost" || host === "" || host.endsWith(".localhost") || host.endsWith(".local"))
+    return false;
   if (host.startsWith("[") || host.includes(":")) {
     const literal = host.replace(/^\[|\]$/g, "");
     return !(literal === "::1" || literal === "" || /^(f[cd]|fe[89ab])/i.test(literal));
@@ -182,7 +185,7 @@ const make = (fetchFn: Fetch) => {
               "Openverse",
               `${OPENVERSE_URL}?${new URLSearchParams({ q: query, page: String(pageNumber), page_size: String(PAGE_SIZE) })}`,
             ]
-          : [
+          : ([
               "Wikimedia Commons",
               `${COMMONS_URL}?${new URLSearchParams({
                 action: "query",
@@ -196,7 +199,7 @@ const make = (fetchFn: Fetch) => {
                 iiprop: "url|mime",
                 iiurlwidth: "320",
               })}`,
-            ] as const;
+            ] as const);
 
       const data = yield* Effect.tryPromise({
         try: (signal) => fetchJson(url, label, signal),
@@ -250,7 +253,9 @@ const make = (fetchFn: Fetch) => {
       throw failure(`That link isn't a ${kind} file`);
     }
     if (!(contentType in MEDIA_TYPES)) {
-      throw failure("That file format isn't supported by the library (png, jpg, gif, webp, mp4, webm, or audio)");
+      throw failure(
+        "That file format isn't supported by the library (png, jpg, gif, webp, mp4, webm, or audio)",
+      );
     }
     const declared = res.headers.get("content-length");
     if (declared !== null && Number(declared) > MAX_MEDIA_BYTES) throw failure("File is over 25 MB");
@@ -287,7 +292,8 @@ const make = (fetchFn: Fetch) => {
       }
       return yield* Effect.tryPromise({
         try: (signal) => readMedia(url, kind, signal),
-        catch: (cause) => (cause instanceof WebMediaSearchError ? cause : failure("Couldn't download that media file")),
+        catch: (cause) =>
+          cause instanceof WebMediaSearchError ? cause : failure("Couldn't download that media file"),
       }).pipe(
         Effect.timeoutOrElse({
           duration: DOWNLOAD_TIMEOUT,

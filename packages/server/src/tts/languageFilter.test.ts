@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { isMostlySpanish, shouldReadAloud } from "./languageFilter.ts";
+import { isMostlySpanish } from "./languageFilter.ts";
 
 describe("isMostlySpanish", () => {
   it("reads plain Spanish", () => {
@@ -18,6 +18,29 @@ describe("isMostlySpanish", () => {
     expect(isMostlySpanish("hello")).toBe(false);
   });
 
+  it("reads Spanish that uses words spelled like English ones", () => {
+    expect(isMostlySpanish("he llegado tarde")).toBe(true);
+    expect(isMostlySpanish("has ganado otra vez")).toBe(true);
+    expect(isMostlySpanish("has visto eso")).toBe(true);
+    expect(isMostlySpanish("has estado jugando")).toBe(true);
+  });
+
+  it("reads Spanish chat that borrows stream vocabulary", () => {
+    expect(isMostlySpanish("chat ayuda")).toBe(true);
+    expect(isMostlySpanish("denle like")).toBe(true);
+    expect(isMostlySpanish("tremendo stream")).toBe(true);
+    expect(isMostlySpanish("hey saludame")).toBe(true);
+    expect(isMostlySpanish("yo quiero ver the office")).toBe(true);
+    expect(isMostlySpanish("si llegas first")).toBe(true);
+  });
+
+  it("still skips English that mixes borrowed and clearly English words", () => {
+    expect(isMostlySpanish("I love this stream")).toBe(false);
+    expect(isMostlySpanish("he is so good")).toBe(false);
+    expect(isMostlySpanish("nice chat, how are you")).toBe(false);
+    expect(isMostlySpanish("thanks for the stream")).toBe(false);
+  });
+
   it("keeps neutral messages: mentions, numbers and short names", () => {
     expect(isMostlySpanish("@usuario_123")).toBe(true);
     expect(isMostlySpanish("12345")).toBe(true);
@@ -28,9 +51,5 @@ describe("isMostlySpanish", () => {
   it("ignores mentions and URLs when scoring", () => {
     expect(isMostlySpanish("@someone mira https://example.com/rose")).toBe(true);
     expect(isMostlySpanish("@someone https://example.com/the-best-stream")).toBe(true);
-  });
-
-  it("exposes the service alias", () => {
-    expect(shouldReadAloud).toBe(isMostlySpanish);
   });
 });

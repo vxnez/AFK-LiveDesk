@@ -7,9 +7,7 @@ import {
   GiftInfo,
   MultichatOverlayControl,
   MultichatServerMessage,
-  MultichatStatus,
   OverlayAppearance,
-  OverlayBaseTheme,
   ObsSettings,
   PointsAdjustRequest,
   PointsSettings,
@@ -139,7 +137,6 @@ describe("contracts", () => {
       ...status,
       streamStartedAt: 1791770120000,
       coverUrl: "https://img.example/c.webp",
-      hlsUrl: "https://cdn.example/live.m3u8",
     };
     expect(decode(detailed)).toEqual(detailed);
     expect(() => decode({ ...status, streamStartedAt: "yesterday" })).toThrow();
@@ -203,7 +200,6 @@ describe("actions", () => {
 
     const steps = [
       { kind: "sound", url: "/media/abc123.mp3", volume: 0.5 },
-      { kind: "media", url: "https://img.example/a.gif", duration: 3, text: "Hi {nickname}", volume: 1 },
       { kind: "speak", text: "{nickname} says {comment}", voice: "Samantha", rate: 1.2, volume: 0.8 },
       { kind: "obsScene", scene: "Dance", revertAfter: 30 },
       { kind: "webhook", url: "http://192.168.1.20:8080/hook/{nickname}", method: "PUT", body: "{}" },
@@ -480,65 +476,6 @@ describe("multichat tts queue and soundboard", () => {
     expect(() => decode({ type: "overlay.control", target: "chat", action: "skip" })).toThrow();
   });
 
-  it("session stats stay optional on multichat status", () => {
-    const status = {
-      tiktok: {
-        platform: "tiktok",
-        state: "disconnected",
-        scopes: [],
-        subscriptions: [],
-        warnings: [],
-      },
-      twitch: {
-        platform: "twitch",
-        state: "disconnected",
-        scopes: [],
-        subscriptions: [],
-        warnings: [],
-      },
-      kick: {
-        platform: "kick",
-        state: "disconnected",
-        scopes: [],
-        subscriptions: [],
-        warnings: [],
-      },
-      youtube: {
-        platform: "youtube",
-        state: "disconnected",
-        scopes: [],
-        subscriptions: [],
-        warnings: [],
-      },
-      obs: { state: "disconnected", scenes: [] },
-      serverTime: 1,
-      stats: {
-        platforms: [
-          {
-            platform: "tiktok",
-            live: true,
-            events: 2,
-            chat: 1,
-            gifts: 0,
-            coins: 0,
-            likes: 12,
-            follows: 0,
-            shares: 0,
-            joins: 0,
-            subs: 0,
-            giftSubs: 0,
-            bits: 0,
-            raids: 0,
-            raidViewers: 0,
-            questions: 0,
-            peakViewers: 40,
-          },
-        ],
-      },
-    };
-    expect(Schema.decodeUnknownSync(MultichatStatus)(status).stats?.platforms[0]?.likes).toBe(12);
-  });
-
   it("room reset messages identify the fresh live room", () => {
     const reset = {
       type: "room.reset",
@@ -578,17 +515,8 @@ describe("multichat tts queue and soundboard", () => {
 });
 
 describe("overlay appearance", () => {
-  it("accepts valid base themes", () => {
-    for (const theme of ["light", "dark", "auto"] as const) {
-      expect(Schema.is(OverlayBaseTheme)(theme)).toBe(true);
-    }
-    expect(Schema.is(OverlayBaseTheme)("system")).toBe(false);
-    expect(Schema.is(OverlayBaseTheme)("")).toBe(false);
-  });
-
   it("validates all numeric ranges in OverlayAppearance", () => {
     const valid = {
-      baseTheme: "auto" as const,
       opacity: 0.8,
       translucentSurface: 0.86,
       transparentBackground: true,
@@ -614,11 +542,30 @@ describe("overlay appearance", () => {
     expect(Schema.is(OverlayAppearance)({ ...valid, density: 0.3 })).toBe(false);
     expect(Schema.is(OverlayAppearance)({ ...valid, fontScale: 2 })).toBe(false);
     expect(Schema.is(OverlayAppearance)({ ...valid, fontScale: 0.5 })).toBe(false);
+
+    const styled = {
+      ...valid,
+      design: "stripe",
+      fontFamily: "inter",
+      fontWeight: "bold",
+      textEffect: "outline",
+      highlightColor: "#f59e0b",
+      anchor: "top-left",
+      direction: "down",
+      animation: "slide",
+      content: { max: 8, gifts: true, platforms: "tiktok,kick" },
+    };
+    expect(Schema.is(OverlayAppearance)(styled)).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ highlightColor: null })).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ design: "neon" })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ design: "podium", options: { width: 900, caps: true } })).toBe(true);
+    expect(Schema.is(OverlayAppearance)({ options: { width: [1] } })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ anchor: "somewhere" })).toBe(false);
+    expect(Schema.is(OverlayAppearance)({ content: { label: "x".repeat(201) } })).toBe(false);
   });
 
   it("validates accentTone hex format", () => {
     const valid = {
-      baseTheme: "auto" as const,
       opacity: 1,
       translucentSurface: 0.86,
       transparentBackground: true,
@@ -639,7 +586,6 @@ describe("overlay appearance", () => {
 
   it("accepts partial OverlayAppearance (all fields optional)", () => {
     expect(Schema.is(OverlayAppearance)({})).toBe(true);
-    expect(Schema.is(OverlayAppearance)({ baseTheme: "dark" })).toBe(true);
     expect(Schema.is(OverlayAppearance)({ opacity: 0.5 })).toBe(true);
   });
 
@@ -650,7 +596,6 @@ describe("overlay appearance", () => {
       hasPassword: false,
       autoConnect: false,
       appearance: {
-        baseTheme: "auto",
         opacity: 1,
         translucentSurface: 0.86,
         transparentBackground: true,
@@ -666,7 +611,14 @@ describe("overlay appearance", () => {
     expect(Schema.is(ObsSettings)(valid)).toBe(true);
 
     // Without appearance should also work (backwards compatibility)
-    expect(Schema.is(ObsSettings)({ enabled: false, url: "ws://127.0.0.1:4455", hasPassword: false, autoConnect: false })).toBe(true);
+    expect(
+      Schema.is(ObsSettings)({
+        enabled: false,
+        url: "ws://127.0.0.1:4455",
+        hasPassword: false,
+        autoConnect: false,
+      }),
+    ).toBe(true);
   });
 
   it("SaveObsSettingsRequest accepts optional appearance fields", () => {
@@ -677,14 +629,15 @@ describe("overlay appearance", () => {
       clearPassword: false,
       autoConnect: true,
       appearance: {
-        baseTheme: "dark",
         opacity: 0.9,
       },
     };
     expect(Schema.is(SaveObsSettingsRequest)(valid)).toBe(true);
 
     // Without appearance should work
-    expect(Schema.is(SaveObsSettingsRequest)({ enabled: true, url: "ws://127.0.0.1:4455", autoConnect: true })).toBe(true);
+    expect(
+      Schema.is(SaveObsSettingsRequest)({ enabled: true, url: "ws://127.0.0.1:4455", autoConnect: true }),
+    ).toBe(true);
   });
 
   it("accepts partial SaveObsSettingsRequest patches for appearance and OBS fields", () => {
@@ -705,7 +658,6 @@ describe("overlay appearance", () => {
   it("DEFAULT_MULTICHAT_SETTINGS has appearance defaults", () => {
     const obs = DEFAULT_MULTICHAT_SETTINGS.obs;
     expect(obs.appearance).toBeDefined();
-    expect(obs.appearance?.baseTheme).toBe("auto");
     expect(obs.appearance?.opacity).toBe(1);
     expect(obs.appearance?.translucentSurface).toBe(0.86);
     expect(obs.appearance?.transparentBackground).toBe(true);

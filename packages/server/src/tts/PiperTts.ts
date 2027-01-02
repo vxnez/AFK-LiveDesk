@@ -296,7 +296,9 @@ const make = (options: PiperOptions) => {
   const piperDir = options.piperDir ?? process.env.AFKLIVEDESK_PIPER_DIR?.trim() ?? DEFAULT_PIPER_DIR;
   const voicesDirs =
     options.voicesDirs ??
-    (process.env.AFKLIVEDESK_VOICES_DIR?.trim() ? [process.env.AFKLIVEDESK_VOICES_DIR.trim()] : [DEFAULT_VOICES_DIR]);
+    (process.env.AFKLIVEDESK_VOICES_DIR?.trim()
+      ? [process.env.AFKLIVEDESK_VOICES_DIR.trim()]
+      : [DEFAULT_VOICES_DIR]);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const binary = join(piperDir, process.platform === "win32" ? "piper.exe" : "piper");
   const espeakData = join(piperDir, "espeak-ng-data");

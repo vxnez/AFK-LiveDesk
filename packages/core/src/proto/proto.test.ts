@@ -565,3 +565,48 @@ describe("gifter level", () => {
     expect(fanOnly && "user" in fanOnly && "gifterLevel" in fanOnly.user).toBe(false);
   });
 });
+
+describe("unexpected optional fields", () => {
+  // Field number 0 is invalid protobuf, as in a nested field that isn't the message we expect.
+  const unreadable = Uint8Array.of(0x00, 0x01);
+  const decodeChat = (payload: Uint8Array) =>
+    decodeLiveEvent({ method: "WebcastChatMessage", payload, msgId: "100", isHistory: false });
+
+  it("keeps a comment when a badge, follow info, identity or emote can't be read", () => {
+    const payload = new ProtoWriter()
+      .message(1, common("100", 1791744000123).bytes(8, unreadable))
+      .message(2, user("1", "alice", "Alice").bytes(22, unreadable).bytes(64, unreadable))
+      .string(3, "hola a todos")
+      .bytes(13, unreadable)
+      .bytes(18, unreadable)
+      .finish();
+    expect(decodeChat(payload)).toMatchObject({
+      type: "chat",
+      msgId: "100",
+      comment: "hola a todos",
+      emotes: [],
+      user: { uniqueId: "alice", nickname: "Alice", profilePictureUrl: "https://img/alice.webp" },
+    });
+  });
+
+  it("still finds the gifter level after a badge with an unexpected shape", () => {
+    const odd = new ProtoWriter().message(23, new ProtoWriter().bytes(2, unreadable));
+    const grade = new ProtoWriter()
+      .message(23, new ProtoWriter().message(2, new ProtoWriter().string(2, "grade_badge_12.png")))
+      .message(12, new ProtoWriter().string(5, "12"));
+    const payload = new ProtoWriter()
+      .message(1, common("100", 1791744000123))
+      .message(2, user("1", "alice", "Alice").bytes(9, unreadable).message(64, odd).message(64, grade))
+      .string(3, "hola")
+      .finish();
+    expect(decodeChat(payload)).toMatchObject({
+      comment: "hola",
+      user: { gifterLevel: 12, profilePictureUrl: "" },
+    });
+  });
+
+  it("still rejects a message whose body is truncated", () => {
+    const payload = new ProtoWriter().string(3, "hola a todos").finish();
+    expect(() => decodeChat(payload.subarray(0, 5))).toThrow();
+  });
+});

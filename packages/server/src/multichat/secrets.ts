@@ -23,7 +23,6 @@ export class MemorySecretStorage implements SecretStorage {
 
 export const TWITCH_TOKENS_KEY = "twitch-tokens";
 export const OBS_PASSWORD_KEY = "obs-password";
-export const DISCORD_WEBHOOK_KEY = "discord-webhook-url";
 
 const parseAccount = (value: unknown): PlatformAccount | undefined => {
   if (value === null || typeof value !== "object") return undefined;

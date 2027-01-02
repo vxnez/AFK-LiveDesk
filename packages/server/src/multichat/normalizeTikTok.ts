@@ -16,9 +16,12 @@ function badgesOf(user: LiveUser): ReadonlyArray<UnifiedBadge> {
 }
 
 export function userFromTikTok(user: LiveUser): UnifiedUser {
+  // `userId` is optional in the TikTok payload. When absent, fall back to `uniqueId` so the
+  // identity is never an empty string, which would break dedupe and filters downstream.
+  const resolvedId = user.userId && user.userId.trim().length > 0 ? user.userId : user.uniqueId;
   return {
     platform: "tiktok",
-    id: user.userId,
+    id: resolvedId,
     username: user.uniqueId,
     displayName: user.nickname,
     avatarUrl: user.profilePictureUrl,

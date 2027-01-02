@@ -148,7 +148,6 @@ const run = (
     const reconnect = options.reconnect === false ? undefined : (options.reconnect ?? {});
     const maxAttempts = reconnect?.maxAttempts ?? 10;
     const maxDelay = Duration.toMillis(Duration.fromInputUnsafe(reconnect?.maxDelay ?? "30 seconds"));
-    const seen = new RecentIds(5000);
     const emit = (event: ConnectionEvent) => Queue.offer(queue, event);
 
     let explicitRoomId = options.roomId;
@@ -209,7 +208,6 @@ const run = (
               for (const message of result.messages) {
                 if (options.includeRaw) yield* emit({ _tag: "Raw", message });
                 if (message.isHistory && !options.includeHistory) continue;
-                if (seen.has(message.msgId)) continue;
                 let event: LiveEvent | undefined;
                 try {
                   event = decodeLiveEvent(message);
@@ -384,25 +382,6 @@ function describeSocketError(error: Socket.SocketError): string {
   if (reason._tag === "SocketCloseError")
     return `closed with code ${reason.code}${reason.closeReason ? `: ${reason.closeReason}` : ""}`;
   return reason.message;
-}
-
-/** Bounded set of recently seen message IDs; TikTok can redeliver messages after reconnects. */
-class RecentIds {
-  readonly #ids = new Set<string>();
-  readonly #max: number;
-  constructor(max: number) {
-    this.#max = max;
-  }
-  has(id: string): boolean {
-    if (!id || id === "0") return false;
-    if (this.#ids.has(id)) return true;
-    this.#ids.add(id);
-    if (this.#ids.size > this.#max) {
-      const oldest = this.#ids.values().next().value;
-      if (oldest !== undefined) this.#ids.delete(oldest);
-    }
-    return false;
-  }
 }
 
 export { UserNotFound };

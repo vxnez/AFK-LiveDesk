@@ -10,8 +10,10 @@
 <html lang="es-MX">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" type="image/svg+xml" href="/app/brand/afk-icon-32.svg" />
     <title>AFK Live Desk · timer</title>
+    <link rel="stylesheet" href="/overlays/overlays-fonts.css" />
+    <link rel="stylesheet" href="/overlays/overlays-designs.css" />
     <style>
       :root {
         color-scheme: dark;
@@ -26,11 +28,7 @@
       body {
         margin: 0;
         background: transparent;
-        font-family:
-          system-ui,
-          -apple-system,
-          "Segoe UI",
-          sans-serif;
+        font-family: var(--font-ui);
         color: var(--text);
       }
       .timer {
@@ -46,8 +44,8 @@
       }
       .label {
         font-size: 24px;
-        font-weight: 800;
-        letter-spacing: 0.12em;
+        font-weight: 700;
+        letter-spacing: 0.08em;
         text-transform: uppercase;
         color: var(--label);
         text-shadow: none;
@@ -124,21 +122,29 @@
     <div class="sr-only" id="status" role="status"></div>
     <script type="module">
       import { AfkLiveDesk } from "/afklivedesk.js";
+      import { bindOverlayAppearance, loadOverlayContent, onOverlayContentChange } from "/overlays/overlays-fx.js";
 
-      const params = new URLSearchParams(location.search);
+      let params = await loadOverlayContent();
       // A number param with a default. Missing, non-numeric or below `min` values fall back to `def`.
       const num = (k, def, min = 0) => {
         const n = Number(params.get(k));
         return params.has(k) && params.get(k) !== "" && Number.isFinite(n) && n >= min ? n : def;
       };
       const SEC = 1000;
-      const startMs = num("start", 60) * 60 * SEC;
-      const perCoin = num("perCoin", 10) * SEC;
-      const perFollow = num("perFollow", 30) * SEC;
-      const perSub = num("perSub", 300) * SEC;
-      const perShare = num("perShare", 0) * SEC;
-      const capMs = num("max", 0) > 0 ? num("max", 0) * 60 * SEC : Infinity;
-      const label = params.get("label")?.trim().slice(0, 60) || "Subathon";
+      let startMs, perCoin, perFollow, perSub, perShare, capMs, label, doneText, warnMs;
+      function readOptions() {
+        startMs = num("start", 60) * 60 * SEC;
+        perCoin = num("perCoin", 10) * SEC;
+        perFollow = num("perFollow", 30) * SEC;
+        perSub = num("perSub", 300) * SEC;
+        perShare = num("perShare", 0) * SEC;
+        capMs = num("max", 0) > 0 ? num("max", 0) * 60 * SEC : Infinity;
+        label = params.get("label")?.trim().slice(0, 60) || "Subathon";
+        doneText = params.get("doneText")?.trim().slice(0, 60) || "¡Se acabó el tiempo!";
+        warnMs = num("warn", 0) * 60 * SEC;
+        document.documentElement.toggleAttribute("data-hide-label", params.get("showLabel") === "0");
+      }
+      readOptions();
       const id = (params.get("id") || "default").replace(/[^\w-]/g, "_").slice(0, 40);
       const reset = params.get("reset") === "1";
 
@@ -148,8 +154,9 @@
       const statusEl = document.getElementById("status");
       const toasts = document.getElementById("toasts");
 
-      const live = new AfkLiveDesk({ events: ["gift", "follow", "subscribe", "share"] });
-      const storeKey = `afklivedesk.timer.${live.username}.${id}`;
+      const multichat = params.get("multichat") === "1";
+      const live = multichat ? null : new AfkLiveDesk({ events: ["gift", "follow", "subscribe", "share"] });
+      const storeKey = `afklivedesk.timer.${live ? live.username : "multichat"}.${id}`;
 
       // Saved state is { end } (unix ms). Storage can be unavailable (private windows), so it's optional.
       function load() {
@@ -168,12 +175,32 @@
         }
       }
 
+      // The dashboard restarts every open copy by saving a new `restartAt`. A changed start
+      // time also restarts, because otherwise the edit would have no visible effect.
+      const markKey = `${storeKey}.mark`;
+      const mark = () => `${params.get("restartAt") || ""}|${startMs}`;
+      let staleMark = false;
+      try {
+        const savedMark = localStorage.getItem(markKey);
+        staleMark = savedMark === null ? Boolean(params.get("restartAt")) : savedMark !== mark();
+      } catch {
+        // Without storage the countdown starts fresh anyway.
+      }
+      function saveMark() {
+        try {
+          localStorage.setItem(markKey, mark());
+        } catch {
+          // Storage is unavailable.
+        }
+      }
+
       // reset=1 ignores the saved end time, so every load starts the countdown again.
-      let end = reset ? null : load();
+      let end = reset || staleMark ? null : load();
       if (end === null) {
         end = Date.now() + startMs;
         save();
       }
+      saveMark();
 
       // Formats a duration as m:ss, or h:mm:ss from one hour up.
       function fmtShort(ms) {
@@ -187,6 +214,9 @@
       const fmtClock = (ms) => {
         const total = Math.floor(ms / SEC);
         const pad = (n) => String(n).padStart(2, "0");
+        const format = params.get("format");
+        if (format === "minutes") return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+        if (format === "auto" && total < 3600) return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
         return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
       };
 
@@ -213,7 +243,9 @@
         end += added;
         save();
         render();
-        showToast(`+${fmtShort(added)} · ${user?.nickname || user?.uniqueId || ""}`);
+        if (params.get("toasts") === "0") return;
+        const who = params.get("toastName") === "0" ? "" : user?.nickname || user?.uniqueId || "";
+        showToast(params.get("toastName") === "0" ? `+${fmtShort(added)}` : `+${fmtShort(added)} · ${who}`);
       }
 
       function showToast(text) {
@@ -240,33 +272,111 @@
         const rem = remaining();
         const clock = fmtClock(rem);
         if (clock !== lastClock) {
-          clockEl.textContent = clock;
+          if (document.documentElement.dataset.ovDesign === "digital") {
+            clockEl.replaceChildren(
+              ...clock.split(":").flatMap((part, i) => {
+                const cell = document.createElement("span");
+                cell.textContent = part;
+                if (!i) return [cell];
+                const sep = document.createElement("i");
+                sep.textContent = ":";
+                return [sep, cell];
+              }),
+            );
+          } else clockEl.textContent = clock;
           lastClock = clock;
         }
         const done = rem === 0;
+        timerEl.classList.toggle("warn", !done && warnMs > 0 && rem <= warnMs);
         if (done) stopTimer();
         if (done === lastDone) return;
         lastDone = done;
         timerEl.classList.toggle("done", done);
-        labelEl.textContent = done ? "¡Se acabó el tiempo!" : label;
-        if (done) statusEl.textContent = "¡Se acabó el tiempo!";
+        labelEl.textContent = done ? doneText : label;
+        if (done) statusEl.textContent = doneText;
       }
       render();
       if (!lastDone) timerId = setInterval(render, 250);
       addEventListener("pagehide", stopTimer, { once: true });
 
-      live.on("gift", (e, meta) => {
+      let lastMark = mark();
+      onOverlayContentChange((next) => {
+        params = next;
+        readOptions();
+        if (mark() !== lastMark) {
+          lastMark = mark();
+          end = Date.now() + startMs;
+          save();
+          saveMark();
+          if (!timerId) timerId = setInterval(render, 250);
+        }
+        lastClock = "";
+        lastDone = null;
+        render();
+      });
+      // Keeps the time-added notices next to the clock at any size or position.
+      const placeToasts = () => {
+        const box = timerEl.getBoundingClientRect();
+        document.documentElement.style.setProperty("--d-toast-top", `${box.bottom + 10}px`);
+        document.documentElement.style.setProperty("--d-toast-bottom", `${innerHeight - box.top + 10}px`);
+      };
+      new ResizeObserver(placeToasts).observe(timerEl);
+      addEventListener("resize", placeToasts);
+      let lastDesign = "";
+      bindOverlayAppearance((appearance) => {
+        requestAnimationFrame(placeToasts);
+        if (appearance.design === lastDesign) return;
+        lastDesign = appearance.design;
+        lastClock = "";
+        render();
+      });
+
+      if (multichat) {
+        const token = params.get("token");
+        const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+        const wsUrl = `${scheme}//${location.host}/ws/multichat?subscribe=1&replay=0&types=gift,follow,subscribe,resubscribe,share${
+          token ? `&token=${encodeURIComponent(token)}` : ""
+        }`;
+        const handle = (event) => {
+          if (!event || event.gift?.streaking || !fresh(event.id)) return;
+          const user = { nickname: event.user?.displayName || event.user?.username || "" };
+          if (event.type === "gift") addTime(Math.max(0, Number(event.gift?.totalCoins) || 0) * perCoin, user);
+          else if (event.type === "follow") addTime(perFollow, user);
+          else if (event.type === "subscribe" || event.type === "resubscribe") addTime(perSub, user);
+          else if (event.type === "share") addTime(perShare, user);
+        };
+        (function connect() {
+          let socket;
+          try {
+            socket = new WebSocket(wsUrl);
+          } catch {
+            return;
+          }
+          socket.addEventListener("message", (messageEvent) => {
+            try {
+              const message = JSON.parse(messageEvent.data);
+              if (message.type === "events") (message.events ?? []).forEach(handle);
+            } catch {
+              // Ignore malformed frames.
+            }
+          });
+          socket.addEventListener("error", () => socket.close());
+          socket.addEventListener("close", () => setTimeout(connect, 3000));
+        })();
+      }
+
+      live?.on("gift", (e, meta) => {
         // Streakable gifts repeat while the combo runs. Only the final event carries the combo total.
         if (meta.replay || e.streaking || !fresh(e.msgId)) return;
         addTime(Math.max(0, Number(e.totalDiamonds) || 0) * perCoin, e.user);
       });
-      live.on("follow", (e, meta) => {
+      live?.on("follow", (e, meta) => {
         if (!meta.replay && fresh(e.msgId)) addTime(perFollow, e.user);
       });
-      live.on("subscribe", (e, meta) => {
+      live?.on("subscribe", (e, meta) => {
         if (!meta.replay && fresh(e.msgId)) addTime(perSub, e.user);
       });
-      live.on("share", (e, meta) => {
+      live?.on("share", (e, meta) => {
         if (!meta.replay && fresh(e.msgId)) addTime(perShare, e.user);
       });
     </script>

@@ -219,14 +219,7 @@ export function hudFeedAllowed(filters: HudFilters, type: string): boolean {
 }
 
 /** Quick chat audience filters offered inside the floating HUD. */
-export const HUD_CHAT_FILTERS = [
-  "all",
-  "followers",
-  "subscribers",
-  "moderators",
-  "gifters",
-  "off",
-] as const;
+export const HUD_CHAT_FILTERS = ["all", "followers", "subscribers", "moderators", "gifters", "off"] as const;
 
 /** A single floating-HUD chat audience filter. */
 export type HudChatFilter = (typeof HUD_CHAT_FILTERS)[number];
@@ -314,14 +307,7 @@ export function hudChatFilterAllows(filter: HudChatFilter, event: unknown): bool
   }
 }
 
-const DISPLAY_NAME_FIELDS = [
-  "nickname",
-  "displayName",
-  "username",
-  "uniqueId",
-  "name",
-  "userName",
-] as const;
+const DISPLAY_NAME_FIELDS = ["nickname", "displayName", "username", "uniqueId", "name", "userName"] as const;
 
 /**
  * Pick the most readable name from a user payload. Empty and whitespace-only fields are

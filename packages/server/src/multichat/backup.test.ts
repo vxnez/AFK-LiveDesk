@@ -112,15 +112,10 @@ describe("isAllowedBackupPath", () => {
       "multichat/rules.json",
       "multichat/counters.json",
       "multichat/soundboard.json",
-      "multichat/wheel.json",
-      "multichat/rewards.json",
       "media/index.json",
       "media/pillido.mp3",
       "media/clip.png",
       "points/global.json",
-      "custom-overlays/chat/template.html",
-      "custom-overlays/poll/style.css",
-      "custom-overlays/alerts/script.js",
     ]) {
       expect(isAllowedBackupPath(path)).toBe(true);
     }
@@ -133,7 +128,9 @@ describe("isAllowedBackupPath", () => {
       "media/malicioso.exe",
       "media/sub/anidada.mp3",
       "points/tabla.sqlite",
-      "custom-overlays/inventado/template.html",
+      "multichat/rewards.json",
+      "media/pagina.html",
+      "custom-overlays/chat/template.html",
       "custom-overlays/chat/malicioso.php",
       "secreto.env",
       "node_modules/paquete.js",
@@ -164,12 +161,11 @@ describe("createBackupZip", () => {
     expect(result.fileName).toBe("afklivedesk-backup-2026-12-07.zip");
     expect(backupFileName(new Date(Date.UTC(2026, 11, 7)))).toBe(result.fileName);
     expect(result.manifest.schemaVersion).toBe(1);
-    expect(result.manifest.counts.files).toBe(7);
+    expect(result.manifest.counts.files).toBe(6);
 
     const entries = decodeZip(result.bytes);
     expect([...entries.keys()].sort()).toEqual(
       [
-        "custom-overlays/chat/template.html",
         "manifest.json",
         "media/audio.mp3",
         "media/index.json",

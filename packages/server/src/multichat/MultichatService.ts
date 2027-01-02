@@ -6,20 +6,16 @@
  * platform cannot interrupt the other.
  */
 import {
-  CreatePollRequest,
-  DEFAULT_DISCORD_MESSAGE_TEMPLATE,
   EVENT_CATALOG,
   MultichatSettings,
   normalizeUsername,
   SaveAlertSettingsRequest,
   SaveChatSettingsRequest,
-  SaveDiscordSettingsRequest,
   SaveKickSettingsRequest,
   SaveObsSettingsRequest,
   SaveSoundboardPadRequest,
   SaveTtsSettingsRequest,
   SaveTwitchSettingsRequest,
-  SaveWheelRequest,
   SaveYouTubeSettingsRequest,
   sanitizeTtsMessage,
   sanitizeTtsNickname,
@@ -30,10 +26,8 @@ import {
   UnifiedRule,
   Username,
   type DeviceAuthStart,
-  type DiscordTestResult,
   type ObsStep,
   type Platform,
-  type PollState,
   type RuleGiftOverlap,
   type RuleStep,
   type SoundboardPad,
@@ -41,8 +35,6 @@ import {
   type TtsControlAction,
   type TtsQueueState,
   type UpdateChannel,
-  type WheelSegment,
-  type WheelSpin,
 } from "@afklivedesk/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -52,8 +44,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
-import { DiscordNotifier, type DiscordFetch, type DiscordStreamInfo } from "../discord/DiscordNotifier.ts";
-import { ObsClient, type ObsSocketFactory, type ObsStreamStateEvent } from "../obs/ObsClient.ts";
+import { ObsClient, type ObsSocketFactory } from "../obs/ObsClient.ts";
 import { SessionManager } from "../SessionManager.ts";
 import { TtsQueue } from "../tts/TtsQueue.ts";
 import { isMostlySpanish } from "../tts/languageFilter.ts";
@@ -62,11 +53,8 @@ import { PointsStore } from "../points/PointsStore.ts";
 import type { CounterDriver } from "../rules/evaluate.ts";
 import { MultichatHub, type MultichatAction } from "./MultichatHub.ts";
 import { normalizeTikTokEvent } from "./normalizeTikTok.ts";
-import { PollManager } from "./poll.ts";
 import { SoundboardStore } from "./soundboard.ts";
-import { WheelManager, WheelStore } from "./wheel.ts";
 import {
-  DISCORD_WEBHOOK_KEY,
   MemorySecretStorage,
   OBS_PASSWORD_KEY,
   makeTwitchSecretStore,
@@ -93,14 +81,6 @@ export interface MultichatOptions {
   readonly counters?: CounterStore;
   /** Test seam: creates the OBS WebSocket. Defaults to the platform `WebSocket`. */
   readonly obsSocketFactory?: ObsSocketFactory;
-  /** Optional local/env Discord webhook URL fallback when none is saved in secret storage. */
-  readonly discordWebhookUrl?: string;
-  /** Test seams for the Discord notifier. */
-  readonly discordFetch?: DiscordFetch;
-  readonly discordSleep?: (ms: number) => Promise<void>;
-  readonly discordNow?: () => number;
-  /** How long a non-live session status must persist before clearing the live lock. Default 15 s. */
-  readonly streamEndGraceMs?: number;
 }
 
 export interface MultichatServiceShape {
@@ -113,11 +93,6 @@ export interface MultichatServiceShape {
   readonly saveObsSettings: (request: SaveObsSettingsRequest) => Effect.Effect<MultichatSettings, Error>;
   readonly saveTtsSettings: (request: SaveTtsSettingsRequest) => Effect.Effect<MultichatSettings, Error>;
   readonly saveAlertSettings: (request: SaveAlertSettingsRequest) => Effect.Effect<MultichatSettings, Error>;
-  readonly saveDiscordSettings: (
-    request: SaveDiscordSettingsRequest,
-  ) => Effect.Effect<MultichatSettings, Error>;
-  /** Sends an internal test notification without using the live lock or cooldown. */
-  readonly testDiscordNotification: Effect.Effect<DiscordTestResult, Error>;
   /** Persists the updater release channel (Configuración → Actualizaciones). */
   readonly saveUpdateChannel: (channel: UpdateChannel) => Effect.Effect<MultichatSettings, Error>;
   /** Applies a real-time queue control and returns the new state. */
@@ -128,24 +103,10 @@ export interface MultichatServiceShape {
   readonly removeSoundboardPad: (id: string) => Effect.Effect<boolean, Error>;
   /** Updates unified rules and soundboard pads after a library file URL changed. */
   readonly rewriteMediaUrl: (from: string, to: string) => Effect.Effect<void, Error>;
-  /** Current poll state (open or last closed), or null when cleared. */
-  readonly getPoll: Effect.Effect<PollState | null>;
-  /** Creates and opens a poll, replacing any running one. Auto-closes after durationSec when set. */
-  readonly createPoll: (request: CreatePollRequest) => Effect.Effect<PollState, Error>;
-  /** Closes the open poll, picks the winner and announces it. Idempotent. */
-  readonly closePoll: Effect.Effect<PollState | null>;
-  /** Removes the poll and clears every overlay. */
-  readonly clearPoll: Effect.Effect<void>;
-  readonly getWheel: Effect.Effect<ReadonlyArray<WheelSegment>>;
-  readonly saveWheel: (request: SaveWheelRequest) => Effect.Effect<ReadonlyArray<WheelSegment>, Error>;
-  /** Draws a weighted winner, broadcasts the spin and runs the winning action afterwards. */
-  readonly spinWheel: (platform?: Platform) => Effect.Effect<WheelSpin, Error>;
   readonly connectTikTok: (
     input: string,
   ) => Effect.Effect<import("@afklivedesk/contracts").MultichatStatus, Error>;
   readonly disconnectTikTok: Effect.Effect<void>;
-  /** Clears live ranking buffers and broadcasts a room reset to overlays. */
-  readonly resetRanking: Effect.Effect<void>;
   readonly connectTwitch: Effect.Effect<unknown, Error>;
   readonly disconnectTwitch: Effect.Effect<void>;
   readonly saveKickSettings: (request: SaveKickSettingsRequest) => Effect.Effect<MultichatSettings, Error>;
@@ -169,8 +130,6 @@ export interface MultichatServiceShape {
   readonly refreshObsScenes: Effect.Effect<ReadonlyArray<string>, Error>;
   readonly setObsScene: (scene: string) => Effect.Effect<void, Error>;
   readonly getRules: Effect.Effect<import("@afklivedesk/contracts").UnifiedRuleSet>;
-  /** Current values of the persistent named counters (`{count:clave}`). */
-  readonly getCounters: Effect.Effect<import("../rules/counters.ts").CounterValues>;
   readonly saveRules: (
     revision: number,
     rules: ReadonlyArray<UnifiedRule>,
@@ -371,9 +330,6 @@ const renderRule = (rule: UnifiedRule, event: UnifiedEvent, counters?: CounterDr
           ...(step.sourceName !== undefined ? { sourceName: fill(step.sourceName, values) } : {}),
         });
         break;
-      case "media":
-        steps.push({ ...step, ...(step.text ? { text: fill(step.text, values) } : {}) });
-        break;
       case "speak": {
         // Only the spoken nickname is cleaned. Other steps keep the viewer's name as typed.
         const spoken = {
@@ -468,21 +424,6 @@ export const make = (options: MultichatOptions = {}) =>
       settings = { ...settings, twitch: { ...settings.twitch, clientId: envClientId } };
     }
     const secrets = options.secrets ?? new MemorySecretStorage();
-    const fallbackDiscordWebhookUrl = (
-      options.discordWebhookUrl ??
-      process.env.AFKLIVEDESK_DISCORD_WEBHOOK_URL ??
-      process.env.DISCORD_WEBHOOK_URL ??
-      ""
-    ).trim();
-    let storedDiscordWebhookUrl = (
-      (yield* attempt(() => secrets.get(DISCORD_WEBHOOK_KEY))) ?? ""
-    ).trim();
-    const discordWebhookUrlNow = (): string => storedDiscordWebhookUrl || fallbackDiscordWebhookUrl;
-    const withDiscordPresence = (next: MultichatSettings): MultichatSettings => ({
-      ...next,
-      discord: { ...next.discord, hasWebhookUrl: discordWebhookUrlNow().length > 0 },
-    });
-    settings = withDiscordPresence(settings);
     const rulesStore = yield* attempt(() => UnifiedRulesStore.load(options.dataDir));
     const maxHistory = settings.chat.historyLimit;
     const hub = new MultichatHub({ maxHistory, ...(options.now ? { now: options.now } : {}) });
@@ -523,115 +464,7 @@ export const make = (options: MultichatOptions = {}) =>
     let tiktokBroadcasterId: string | undefined;
     let evalTick = 0;
     let warnSeq = 0;
-
-    const notifierNow = options.discordNow ?? options.now;
-    const discordNotifier = new DiscordNotifier({
-      getConfig: () => ({
-        enabled: settings.discord.enabled,
-        webhookUrl: discordWebhookUrlNow(),
-        messageTemplate: settings.discord.messageTemplate,
-        cooldownMs: settings.discord.cooldownMs,
-      }),
-      ...(notifierNow ? { now: notifierNow } : {}),
-      ...(options.discordFetch ? { fetch: options.discordFetch } : {}),
-      ...(options.discordSleep ? { sleep: options.discordSleep } : {}),
-    });
-
-    const streamEndGraceMs = Math.max(0, options.streamEndGraceMs ?? 15_000);
-    let sessionEndTimer: ReturnType<typeof setTimeout> | undefined;
-    let obsEndTimer: ReturnType<typeof setTimeout> | undefined;
-    let sessionLive = false;
-    let obsLive = false;
-    let obsConnected = false;
     let obsGeneration = 0;
-
-    const cleanHandle = (value: string | undefined): string =>
-      (value ?? "").trim().replace(/^@+/, "");
-    const tiktokLiveUrl = (handle: string): string =>
-      handle ? `https://www.tiktok.com/@${handle}/live` : "";
-
-    const sessionStreamInfo = (
-      status?: import("@afklivedesk/contracts").SessionStatus,
-    ): DiscordStreamInfo => {
-      const handle = cleanHandle(status?.username || tiktokUsername || settings.tiktok.username);
-      const display = status?.owner?.nickname?.trim() || handle || "TikTok";
-      const title = status?.title?.trim() || (handle ? `En vivo en TikTok (@${handle})` : "En vivo en TikTok");
-      return { streamer: display, title, url: tiktokLiveUrl(handle) };
-    };
-
-    const obsStreamInfo = (): DiscordStreamInfo => {
-      const handle = cleanHandle(tiktokUsername || settings.tiktok.username);
-      return {
-        streamer: handle || "AFK Live Desk",
-        title: handle ? `Transmisión en vivo de @${handle}` : "Transmisión en vivo",
-        url: tiktokLiveUrl(handle),
-      };
-    };
-
-    const clearSessionEndTimer = (): void => {
-      if (sessionEndTimer !== undefined) clearTimeout(sessionEndTimer);
-      sessionEndTimer = undefined;
-    };
-
-    const clearObsEndTimer = (): void => {
-      if (obsEndTimer !== undefined) clearTimeout(obsEndTimer);
-      obsEndTimer = undefined;
-    };
-
-    const endSessionStream = (): void => {
-      clearSessionEndTimer();
-      if (!sessionLive) return;
-      sessionLive = false;
-      discordNotifier.onStreamEnded("session");
-    };
-
-    const endObsStream = (): void => {
-      clearObsEndTimer();
-      if (!obsLive) return;
-      obsLive = false;
-      discordNotifier.onStreamEnded("obs");
-    };
-
-    const observeSessionStatus = (
-      status: import("@afklivedesk/contracts").SessionStatus,
-    ): void => {
-      const handle = cleanHandle(status.username || tiktokUsername);
-      if (handle === "demo") return;
-      if (status.state === "live") {
-        clearSessionEndTimer();
-        if (!sessionLive) {
-          sessionLive = true;
-          void discordNotifier.onStreamStarted("session", sessionStreamInfo(status));
-        }
-        return;
-      }
-      if (!sessionLive || sessionEndTimer !== undefined) return;
-      // Transient reconnects keep the live lock; only a sustained disconnect clears it.
-      sessionEndTimer = setTimeout(() => {
-        sessionEndTimer = undefined;
-        if (!sessionLive) return;
-        sessionLive = false;
-        discordNotifier.onStreamEnded("session");
-      }, streamEndGraceMs);
-    };
-
-    const observeObsStreamState = (event: ObsStreamStateEvent): void => {
-      const started =
-        event.outputState === "OBS_WEBSOCKET_OUTPUT_STARTED" ||
-        (event.outputActive && event.outputState !== "OBS_WEBSOCKET_OUTPUT_STOPPING");
-      if (started) {
-        clearObsEndTimer();
-        if (!obsLive) {
-          obsLive = true;
-          void discordNotifier.onStreamStarted("obs", obsStreamInfo());
-        }
-        return;
-      }
-      const stopped =
-        event.outputState === "OBS_WEBSOCKET_OUTPUT_STOPPED" ||
-        (event.outputActive === false && event.outputState !== "OBS_WEBSOCKET_OUTPUT_STOPPING");
-      if (stopped) endObsStream();
-    };
 
     /** Non-blocking activity-log warning for a rule whose server-side action failed. */
     const ruleWarning = (rule: UnifiedRule, event: UnifiedEvent, message: string): void => {
@@ -680,91 +513,7 @@ export const make = (options: MultichatOptions = {}) =>
       for (const step of speakSteps) ttsQueue.submit({ platform: event.platform, userKey, step, context });
     };
 
-    // ---- live interactivity: chat polls and prize wheel ----
-    const wheelStore = yield* attempt(() => WheelStore.load(options.dataDir));
     const pointsOption = yield* Effect.serviceOption(PointsStore);
-
-    /** Adds a system event to the activity log and returns it, so announcements can reuse it. */
-    const addSystemEvent = (
-      id: string,
-      platform: Platform,
-      originalType: string,
-      text: string,
-      ruleId: string,
-      ruleName: string,
-    ): UnifiedEvent => {
-      const event: UnifiedEvent = {
-        type: "system",
-        id,
-        platform,
-        timestamp: options.now?.() ?? Date.now(),
-        source: { ruleId, ruleName },
-        metadata: { generatedBy: ruleId },
-        originalType,
-        text,
-      };
-      hub.add(event);
-      return event;
-    };
-
-    /** Speaks a line through the normal TTS pipeline (queue when enabled). */
-    const speakNow = (step: SpeakStep, event: UnifiedEvent): void => {
-      // Poll and wheel lines don't go through the rule renderer, so they get the same
-      // mention/symbol cleanup here before reaching the queue.
-      const text = sanitizeTtsMessage(step.text);
-      if (text === "") return;
-      const spoken: SpeakStep = { ...step, text };
-      emitVisible(
-        {
-          source: event.platform,
-          ruleId: "interactivity",
-          ruleName: "Interacción en vivo",
-          eventId: event.id,
-          steps: [spoken],
-          timestamp: event.timestamp,
-        },
-        [spoken],
-        event,
-      );
-    };
-
-    const pollManager = new PollManager({
-      ...(options.now ? { now: options.now } : {}),
-      broadcast: (poll) => hub.emitPoll(poll),
-      announce: (text, platform) => {
-        const stamp = options.now?.() ?? Date.now();
-        const event = addSystemEvent(`poll:${stamp}`, platform, "poll-result", text, "poll", "Encuestas");
-        speakNow({ kind: "speak", text: text.slice(0, 300) }, event);
-      },
-    });
-
-    const wheelManager = new WheelManager({
-      store: wheelStore,
-      ...(options.now ? { now: options.now } : {}),
-      broadcast: (spin) => hub.emitWheel(spin),
-      onAction: (segment, spin) => {
-        const platform: Platform = spin.platform ?? "tiktok";
-        const event = addSystemEvent(
-          `wheel:${spin.spinId}`,
-          platform,
-          "wheel-result",
-          `Ruleta: ${segment.label}`,
-          "wheel",
-          "Ruleta",
-        );
-        if (segment.tts !== undefined) speakNow({ kind: "speak", text: segment.tts.slice(0, 300) }, event);
-        if (segment.ruleId !== undefined) evaluateRules(event, { ruleId: segment.ruleId });
-      },
-    });
-
-    /** Chat hooks: poll votes on any platform. */
-    const handleInteractivity = (event: UnifiedEvent): void => {
-      if (event.type !== "chat") return;
-      const user = event.user;
-      const userId = user.id ?? user.username.toLowerCase();
-      if (userId === "") return;
-      pollManager.handleEvent(event);
-    };
 
     const evaluateRules = (
       event: UnifiedEvent,
@@ -802,11 +551,7 @@ export const make = (options: MultichatOptions = {}) =>
       const firstWord = (textWords[0] ?? "").toLowerCase().replace(/^!/, "");
       const amount = amountOf(event);
       const count =
-        event.type === "gift"
-          ? event.gift.count
-          : event.type === "giftSubscribe"
-            ? event.count
-            : undefined;
+        event.type === "gift" ? event.gift.count : event.type === "giftSubscribe" ? event.count : undefined;
       const candidates: Array<{ rule: UnifiedRule; order: number; specificity: number }> = [];
       for (const [order, rule] of rules.entries()) {
         if (evaluation.ruleId && rule.id !== evaluation.ruleId) continue;
@@ -983,13 +728,31 @@ export const make = (options: MultichatOptions = {}) =>
       return name === event.gift.name ? event : { ...event, gift: { ...event.gift, name } };
     };
 
+    /** True for intermediate frames of a TikTok gift combo. They carry the running total and
+     * share the canonical combo id with the closing frame, so they must never trigger rules,
+     * points or overlay consumers. Only the closing frame (`streaking: false`)
+     * is processed once. */
+    const isStreakingGift = (event: UnifiedEvent): boolean =>
+      event.type === "gift" && event.gift.streaking === true;
+
+    /** Delivers an event to every consumer: history, pending broadcast, rules,
+     * platform status and (when rejected by dedup) WS listeners via notifyConsumers. Streaking
+     * gift frames are excluded from consumer delivery entirely. */
+    const deliverEvent = (platform: Platform, localized: UnifiedEvent, added: boolean): void => {
+      hub.patchPlatform(platform, { lastEventAt: localized.timestamp });
+      if (added) {
+        evaluateRules(localized);
+      } else if (!isStreakingGift(localized)) {
+        // Rejected by history dedup but still legitimate: WS consumers (HUD, overlays,
+        // dashboard) must see it without re-running rules or side effects.
+        hub.notifyConsumers(localized);
+      }
+    };
+
     const twitchEventHandler = (event: UnifiedEvent) => {
       const localized = localizeEvent(event);
-      if (hub.add(localized)) {
-        hub.patchPlatform("twitch", { lastEventAt: localized.timestamp });
-        evaluateRules(localized);
-        handleInteractivity(localized);
-      }
+      const added = hub.add(localized);
+      deliverEvent("twitch", localized, added);
     };
 
     /** Routes events from the lightweight Kick/YouTube connectors through the same pipeline. */
@@ -997,16 +760,11 @@ export const make = (options: MultichatOptions = {}) =>
       (platform: Platform) =>
       (event: UnifiedEvent): void => {
         const localized = localizeEvent(event);
-        if (hub.add(localized)) {
-          hub.patchPlatform(platform, { lastEventAt: localized.timestamp });
-          evaluateRules(localized);
-          handleInteractivity(localized);
-        }
+        const added = hub.add(localized);
+        deliverEvent(platform, localized, added);
       };
 
     const rebuildObs = async (): Promise<void> => {
-      endObsStream();
-      obsConnected = false;
       const previous = obs;
       obs = undefined;
       previous?.dispose();
@@ -1021,17 +779,6 @@ export const make = (options: MultichatOptions = {}) =>
         onStatus: (status) => {
           if (generation !== obsGeneration) return;
           hub.patchObs(status);
-          if (status.state === "connected") {
-            obsConnected = true;
-            return;
-          }
-          obsConnected = false;
-          // A lost or still-opening transport cannot confirm the previous live state.
-          endObsStream();
-        },
-        onStreamState: (event) => {
-          if (generation !== obsGeneration || !obsConnected) return;
-          observeObsStreamState(event);
         },
         ...(options.obsSocketFactory ? { socketFactory: options.obsSocketFactory } : {}),
       });
@@ -1167,9 +914,13 @@ export const make = (options: MultichatOptions = {}) =>
         hub.setMaxHistory(saved.chat.historyLimit);
 
         // Emit settings change for multi-device sync
-        const appearanceChanged = JSON.stringify(prevSettings.obs?.appearance) !== JSON.stringify(saved.obs?.appearance);
-        const presetsChanged = JSON.stringify(prevSettings.obs?.appearancePresets) !== JSON.stringify(saved.obs?.appearancePresets);
-        const profilesChanged = JSON.stringify(prevSettings.obs?.overlayProfiles) !== JSON.stringify(saved.obs?.overlayProfiles);
+        const appearanceChanged =
+          JSON.stringify(prevSettings.obs?.appearance) !== JSON.stringify(saved.obs?.appearance);
+        const presetsChanged =
+          JSON.stringify(prevSettings.obs?.appearancePresets) !==
+          JSON.stringify(saved.obs?.appearancePresets);
+        const profilesChanged =
+          JSON.stringify(prevSettings.obs?.overlayProfiles) !== JSON.stringify(saved.obs?.overlayProfiles);
         if (appearanceChanged || profilesChanged) {
           hub.patchObs({
             ...(appearanceChanged ? { appearance: saved.obs.appearance } : {}),
@@ -1190,7 +941,6 @@ export const make = (options: MultichatOptions = {}) =>
       });
 
     const stopTikTok = Effect.gen(function* () {
-      endSessionStream();
       const fiber = tiktokFiber;
       tiktokFiber = undefined;
       tiktokRoomId = undefined;
@@ -1212,7 +962,9 @@ export const make = (options: MultichatOptions = {}) =>
       });
     });
 
-    const stateFromSession = (status: import("@afklivedesk/contracts").SessionStatus): PlatformStatusPatch => ({
+    const stateFromSession = (
+      status: import("@afklivedesk/contracts").SessionStatus,
+    ): PlatformStatusPatch => ({
       state:
         status.state === "live"
           ? "connected"
@@ -1271,7 +1023,6 @@ export const make = (options: MultichatOptions = {}) =>
           const status = yield* session.status;
           observeTikTokRoom(status);
           if (status.owner) tiktokBroadcasterId = status.owner.userId;
-          observeSessionStatus(status);
           hub.patchPlatform("tiktok", stateFromSession(status));
           const messages = yield* session.subscribe;
           while (true) {
@@ -1279,15 +1030,14 @@ export const make = (options: MultichatOptions = {}) =>
             if (message._tag === "Status") {
               observeTikTokRoom(message.status);
               if (message.status.owner) tiktokBroadcasterId = message.status.owner.userId;
-              observeSessionStatus(message.status);
               hub.patchPlatform("tiktok", stateFromSession(message.status));
             } else if (message._tag === "Event") {
               const normalized = localizeEvent(normalizeTikTokEvent(message.event));
-              if (hub.add(normalized)) {
-                evaluateRules(normalized);
-                handleInteractivity(normalized);
-                hub.patchPlatform("tiktok", { lastEventAt: normalized.timestamp });
-              }
+              const added = hub.add(normalized);
+              // Consumers (rules/alerts/TTS, platform status) always receive the event,
+              // even when hub.add rejected it as a duplicate. The hub's history/dedupe is independent
+              // from consumer delivery so legitimate comments are never silently dropped.
+              deliverEvent("tiktok", normalized, added);
             }
           }
         }).pipe(
@@ -1448,7 +1198,7 @@ export const make = (options: MultichatOptions = {}) =>
       const localized = localizeEvent(event);
       // `live` (the default) pushes the event through the same pipeline as a connector event:
       // hub history + `/ws/multichat` broadcast, rules with their real side effects (sounds,
-      // Piper TTS, OBS, webhooks), persisted counters and cooldowns, poll votes and points.
+      // Piper TTS, OBS, webhooks), persisted counters, cooldowns and points.
       // The per-rule Test button and `live: false` stay isolated previews.
       const preview = request.live === false || request.ruleId !== undefined;
       const conflicts = giftRuleOverlaps(rulesStore.value.rules);
@@ -1465,13 +1215,13 @@ export const make = (options: MultichatOptions = {}) =>
           ...conflictField,
         };
       }
-      if (hub.add(localized)) {
-        handleInteractivity(localized);
+      const added = hub.add(localized);
+      if (added) {
         if (Option.isSome(pointsOption) && settings.tiktok.username !== "") {
           Effect.runFork(pointsOption.value.recordUnified(settings.tiktok.username, localized));
         }
       }
-      const actions = evaluateRules(localized);
+      const actions = added ? evaluateRules(localized) : [];
       return { event: localized, actions: [...actions], matched: actions.length, ...conflictField };
     };
 
@@ -1549,10 +1299,10 @@ export const make = (options: MultichatOptions = {}) =>
                   ]),
                 ),
               },
-              appearancePresets: {
-                ...settings.obs.appearancePresets,
-                ...appearancePresets,
-              },
+              appearancePresets:
+                request.replaceAppearancePresets === true
+                  ? { ...appearancePresets }
+                  : { ...settings.obs.appearancePresets, ...appearancePresets },
             },
           });
           const connectionChanged =
@@ -1582,50 +1332,6 @@ export const make = (options: MultichatOptions = {}) =>
           settings = yield* updateSettings({ ...settings, ...request });
           return settings;
         }),
-      saveDiscordSettings: (request) =>
-        Effect.gen(function* () {
-          if (request.webhookUrl !== undefined) {
-            const nextUrl = request.webhookUrl.trim();
-            storedDiscordWebhookUrl = nextUrl;
-            yield* attempt(() => secrets.set(DISCORD_WEBHOOK_KEY, nextUrl));
-          } else if (request.clearWebhookUrl === true) {
-            storedDiscordWebhookUrl = "";
-            yield* attempt(() => secrets.delete(DISCORD_WEBHOOK_KEY));
-          }
-          const nextTemplate =
-            request.messageTemplate === undefined
-              ? settings.discord.messageTemplate
-              : request.messageTemplate.trim() || DEFAULT_DISCORD_MESSAGE_TEMPLATE;
-          settings = yield* updateSettings({
-            ...settings,
-            discord: {
-              enabled: request.enabled ?? settings.discord.enabled,
-              hasWebhookUrl: discordWebhookUrlNow().length > 0,
-              messageTemplate: nextTemplate,
-              cooldownMs: request.cooldownMs ?? settings.discord.cooldownMs,
-            },
-          });
-          settings = withDiscordPresence(settings);
-          return settings;
-        }),
-      testDiscordNotification: Effect.gen(function* () {
-        if (!discordWebhookUrlNow()) {
-          return yield* Effect.fail(new Error("Configura un webhook de Discord primero."));
-        }
-        const handle = cleanHandle(tiktokUsername || settings.tiktok.username);
-        const info: DiscordStreamInfo = {
-          streamer: handle || "AFK Live Desk",
-          title: "Notificación de prueba",
-          url: tiktokLiveUrl(handle),
-        };
-        const result = yield* attempt(() => discordNotifier.testNotification(info));
-        return {
-          ok: result.delivered,
-          delivered: result.delivered,
-          attempts: result.attempts,
-          ...(result.error ? { error: result.error } : {}),
-        } satisfies DiscordTestResult;
-      }),
       saveUpdateChannel: (channel) =>
         Effect.gen(function* () {
           settings = yield* updateSettings({ ...settings, updateChannel: channel });
@@ -1660,18 +1366,8 @@ export const make = (options: MultichatOptions = {}) =>
           await rulesStore.rewriteMediaUrl(from, to);
           await soundboardStore.rewriteUrl(from, to);
         }),
-      getPoll: Effect.sync(() => pollManager.state),
-      createPoll: (request) => attemptSync(() => pollManager.create(request)),
-      closePoll: Effect.sync(() => pollManager.close()),
-      clearPoll: Effect.sync(() => pollManager.clear()),
-      getWheel: Effect.sync(() => wheelManager.segments),
-      saveWheel: (request) => attempt(() => wheelManager.save(request)),
-      spinWheel: (platform) => attemptSync(() => wheelManager.spin(platform)),
       connectTikTok,
       disconnectTikTok: stopTikTok,
-      resetRanking: Effect.sync(() => {
-        hub.resetRanking("tiktok", tiktokRoomId ?? "manual", "manual");
-      }),
       connectTwitch: attempt(async () => {
         if (!twitch) throw new Error("Twitch está deshabilitado en Configuración");
         return twitch.connect();
@@ -1761,7 +1457,6 @@ export const make = (options: MultichatOptions = {}) =>
         obs.connect();
       }),
       disconnectObs: Effect.sync(() => {
-        endObsStream();
         obs?.disconnect();
       }),
       refreshObsScenes: attempt(async () => {
@@ -1774,7 +1469,6 @@ export const make = (options: MultichatOptions = {}) =>
           await obs.setScene(scene);
         }),
       getRules: Effect.sync(() => rulesStore.value),
-      getCounters: Effect.sync(() => counters.all()),
       saveRules: (revision, rules) =>
         attempt(async () => {
           const saved = await rulesStore.replace(revision, rules);
@@ -1782,7 +1476,7 @@ export const make = (options: MultichatOptions = {}) =>
         }),
       simulateEvent: (request) => Effect.sync(() => simulateEvent(request)),
       reloadFromDisk: attempt(async () => {
-        settings = withDiscordPresence(await settingsStore.reload());
+        settings = await settingsStore.reload();
         hub.setMaxHistory(settings.chat.historyLimit);
         hub.patchObs({
           appearance: settings.obs.appearance,
@@ -1791,7 +1485,6 @@ export const make = (options: MultichatOptions = {}) =>
         await rulesStore.reload();
         await counters.reload();
         await soundboardStore.reload();
-        await wheelStore.reload();
       }),
       get status() {
         return hub.status;
@@ -1805,16 +1498,11 @@ export const make = (options: MultichatOptions = {}) =>
 
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
-        clearSessionEndTimer();
-        clearObsEndTimer();
-        discordNotifier.dispose();
         twitchIrc?.dispose();
         twitch?.dispose();
         kick?.dispose();
         youtube?.dispose();
         obs?.dispose();
-        pollManager.dispose();
-        wheelManager.dispose();
         ttsQueue.dispose();
         hub.dispose();
         void counters.flush();

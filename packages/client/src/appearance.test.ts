@@ -40,9 +40,6 @@ const OVERLAY_APPEARANCE_PAGES = [
   "examples/overlays/overlays/goal.html",
   "examples/overlays/overlays/hud.html",
   "examples/overlays/overlays/leaderboard.html",
-  "examples/overlays/overlays/poll.html",
-  "examples/overlays/overlays/wheel.html",
-  "examples/overlays/overlays/social.html",
 ];
 
 describe("OverlayAppearance end-to-end wiring", () => {
@@ -53,7 +50,6 @@ describe("OverlayAppearance end-to-end wiring", () => {
     expect(fx).toContain('"afklivedesk:appearance"');
     expect(fx).toContain("export function listenForAppearancePostMessage");
     expect(fx).toContain("export function applyOverlayAppearance");
-    expect(fx).toContain("export function buildOverlayAppearanceQuery");
     expect(fx).toContain("export function parseOverlayAppearanceFromUrl");
     // Dynamic Light/Dark adaptation was removed from overlays; legacy baseTheme is ignored.
     expect(fx).not.toContain("ov_theme");
@@ -110,22 +106,16 @@ describe("OverlayAppearance end-to-end wiring", () => {
     expect(overlayQuery).toContain('if (TOKEN) params.set("token", TOKEN);');
     expect(overlayQuery).toContain("params.set(field.key");
 
-    const openStart = js.indexOf("function openOverlayPreviewWithAppearance");
-    const copyStart = js.indexOf("function copySelectedOverlayUrl");
-    expect(openStart).toBeGreaterThan(-1);
-    expect(copyStart).toBeGreaterThan(openStart);
-    const openPreview = js.slice(openStart, copyStart);
-    expect(openPreview).not.toContain("ov_");
-    expect(openPreview).not.toContain("state.overlayAppearance");
-    expect(openPreview).toContain('if (TOKEN) params.set("token", TOKEN);');
-
     // URLs shown, opened and copied in the OBS panel all go through overlayUrl().
     expect(js).toContain("const url = overlayUrl(def.id);");
     expect(js).toContain("const url = overlayUrl(id);");
   });
 
-  it("dashboard exposes all 10 controls as cards with numeric steppers and resets", async () => {
+  it("dashboard hosts the inspector with its style controls, resets and preset bar", async () => {
     const html = await readRepoFile("examples/overlays/multichat.html");
+    for (const id of ["overlay-params", "ov-preset-bar", "ov-style"]) expect(html).toContain(`id="${id}"`);
+    expect(html).toContain("inspector.js");
+    const inspector = await readRepoFile("examples/overlays/app/inspector.js");
     for (const id of [
       "ov-opacity",
       "ov-translucent",
@@ -136,40 +126,21 @@ describe("OverlayAppearance end-to-end wiring", () => {
       "ov-shadow",
       "ov-density",
       "ov-font-scale",
-      "ov-accent",
-      "ov-accent-text",
-      "ov-opacity-num",
-      "ov-translucent-num",
-      "ov-blur-num",
-      "ov-radius-num",
-      "ov-border-opacity-num",
-      "ov-shadow-num",
-      "ov-density-num",
-      "ov-font-scale-num",
-      "ov-reset-opacity",
-      "ov-reset-translucent",
-      "ov-reset-transparent",
-      "ov-reset-blur",
-      "ov-reset-radius",
-      "ov-reset-border-opacity",
-      "ov-reset-shadow",
-      "ov-reset-density",
-      "ov-reset-font-scale",
-      "ov-reset-accent",
+      "ov-highlight-color",
+      "ov-font",
+      "ov-animation",
       "ov-reset-all",
-      "ov-preset-select",
-      "ov-preset-apply",
+      "ov-preset-trigger",
       "ov-preset-save",
-      "ov-preset-delete",
-      "ov-preset-export",
-      "ov-preset-import",
-      "ov-appearance-export",
-      "ov-appearance-import",
+      "ov-preset-discard",
+      "ov-preset-import-file",
     ]) {
-      expect(html).toContain(`id="${id}"`);
+      expect(inspector).toContain(`"${id}"`);
     }
-    expect(html).toContain('class="ov-dashboard"');
-    expect(html).toContain("data-ov-prop=");
+    expect(inspector).toContain("Restablecer: ");
+    for (const action of ["Renombrar", "Duplicar", "Aplicar a todos", "Exportar", "Eliminar"]) {
+      expect(inspector).toContain(action);
+    }
     // No dynamic overlay base theme controls remain in the dashboard.
     expect(html).not.toContain('id="ov-theme"');
     expect(html).not.toContain('id="ov-reset-theme"');
@@ -210,7 +181,7 @@ describe("OverlayAppearance end-to-end wiring", () => {
     expect(js).toContain('const id = state.obsPreviewOverlay || "chat";');
   });
 
-  it("dashboard script handles live sync, debounce, presets, drag order and full URL copy", async () => {
+  it("dashboard script handles live sync, debounce, presets and full URL copy", async () => {
     const js = await readRepoFile("examples/overlays/app/multichat.js");
     expect(js).toContain('payload.type === "settings.update"');
     expect(js).toContain("appearanceBroadcastDebounce");
@@ -218,18 +189,21 @@ describe("OverlayAppearance end-to-end wiring", () => {
     expect(js).toContain("function broadcastAppearanceUpdate");
     expect(js).toContain("function saveOverlayPreset");
     expect(js).toContain("function applyOverlayPreset");
-    expect(js).toContain("function exportOverlayAppearance");
-    expect(js).toContain("function importOverlayAppearance");
+    expect(js).toContain("replaceAppearancePresets: true");
+    const inspector = await readRepoFile("examples/overlays/app/inspector.js");
+    expect(inspector).toContain("function exportPresets");
+    // Appearance files exported by older versions can still be imported.
+    expect(inspector).toContain('data?.type === "appearance"');
     expect(js).toContain("function copySelectedOverlayUrl");
-    expect(js).toContain("multichat.overlayOrder");
   });
 
-  it("appearance resets restore the canonical defaults, per card and globally", async () => {
+  it("appearance resets restore the canonical defaults, per control and globally", async () => {
     const js = await readRepoFile("examples/overlays/app/multichat.js");
     expect(js).toContain("const DEFAULT_OVERLAY_APPEARANCE = {");
-    expect(js).toContain("function resetOverlayAppearanceProperty");
-    expect(js).toContain("function resetOverlayAppearanceAll");
-    expect(js).toContain('$("ov-reset-all")?.addEventListener("click", resetOverlayAppearanceAll)');
+    expect(js).toContain("defaults: DEFAULT_OVERLAY_APPEARANCE");
+    const inspector = await readRepoFile("examples/overlays/app/inspector.js");
+    expect(inspector).toContain("reset: () => setStyle({ [key]: D[key] })");
+    expect(inspector).toContain("setStyle({ ...D });");
     // Defaults match the contract defaults the server persists.
     for (const [key, value] of [
       ["opacity", "1"],
@@ -241,7 +215,6 @@ describe("OverlayAppearance end-to-end wiring", () => {
       ["shadowIntensity", "0.12"],
       ["density", "1"],
       ["fontScale", "1"],
-      ["accentTone", '"#334155"'],
     ] as const) {
       const contracts = await readRepoFile("packages/contracts/src/multichat.ts");
       expect(contracts, `contracts default for ${key}`).toContain(key);
@@ -261,6 +234,30 @@ describe("OverlayAppearance end-to-end wiring", () => {
     // broadcastAppearanceUpdate no longer rewrites any iframe src.
     const broadcast = js.slice(js.indexOf("function broadcastAppearanceUpdate"));
     expect(broadcast.slice(0, broadcast.indexOf("function loadOverlayPresets"))).not.toContain(".src =");
+  });
+
+  it("applies saved content live while keeping URL options and source identity", async () => {
+    for (const page of OVERLAY_APPEARANCE_PAGES.filter((name) => !name.endsWith("hud.html"))) {
+      const html = await readRepoFile(page);
+      expect(html, page).toContain("loadOverlayContent");
+      expect(html, page).toContain("onOverlayContentChange");
+    }
+    const fx = await readRepoFile("examples/overlays/overlays/overlays-fx.js");
+    expect(fx).toContain('params.get("live") === "0"');
+    expect(fx).toContain('["username", "token", "multichat", "id", "reset", "demo", "layout", "live"]');
+  });
+
+  it("gives every overlay its own designs and combines four of them in one scene", async () => {
+    const inspector = await readRepoFile("examples/overlays/app/inspector.js");
+    const fx = await readRepoFile("examples/overlays/overlays/overlays-fx.js");
+    const scene = await readRepoFile("examples/overlays/overlays/scene.html");
+    for (const key of ["alerts", "goal", "leaderboard", "timer", "hud", "scene"]) {
+      expect(inspector).toContain(`${key}: [`);
+    }
+    for (const key of ["chat", "alerts", "goal", "leaderboard"]) expect(scene).toContain(`key: "${key}"`);
+    const designs = [...inspector.matchAll(/\["(\w+)", "[^"]+", (?:look\(|\{\})/g)].map((match) => match[1]);
+    expect(designs.length).toBeGreaterThan(20);
+    for (const design of designs) expect(fx).toContain(`"${design}"`);
   });
 
   it("user docs document all 10 appearance params, presets and the fixed neutral surface", async () => {
@@ -300,9 +297,6 @@ describe("OverlayAppearance end-to-end wiring", () => {
 
   it("never broadcasts unsaved appearance values when persistence fails", async () => {
     const js = await readRepoFile("examples/overlays/app/multichat.js");
-    expect(js).toContain("const ok = await saveOverlayAppearance(appearancePatch);");
-    expect(js).toContain("const ok = await saveOverlayAppearance({ accentTone: value });");
-    expect(js).toContain("const ok = await saveOverlayAppearance({ transparentBackground: next });");
     expect(js).not.toContain('toast("Error al guardar en servidor.", "error");');
     const saveStart = js.indexOf("async function saveOverlayAppearance");
     const saveEnd = js.indexOf("async function saveOverlayProfiles", saveStart);
@@ -310,40 +304,32 @@ describe("OverlayAppearance end-to-end wiring", () => {
     expect(saveFunction.indexOf("if (!res.ok)")).toBeLessThan(
       saveFunction.indexOf("state.overlayProfiles = hydrateOverlayProfiles"),
     );
-    const sliderStart = js.indexOf("const saveAndApply = debounce");
-    const sliderEnd = js.indexOf("for (const config of APPEARANCE_RANGE_CONFIG) initRange", sliderStart);
-    const sliderSave = js.slice(sliderStart, sliderEnd);
-    expect(sliderSave.indexOf("const ok = await saveOverlayAppearance(appearancePatch);")).toBeLessThan(
-      sliderSave.indexOf("applyAppearancePatch(appearancePatch);"),
+    expect(saveFunction.indexOf("if (!res.ok)")).toBeLessThan(
+      saveFunction.indexOf("broadcastAppearanceUpdate("),
     );
-    expect(js).toContain('toast(`Error al guardar en servidor: ${message}`, "error", "overlay-appearance-save");');
+    expect(saveFunction.indexOf("if (!res.ok)")).toBeLessThan(saveFunction.indexOf("postAppearanceToPreview("));
+    expect(js).toContain(
+      'toast(`Error al guardar en servidor: ${message}`, "error", "overlay-appearance-save");',
+    );
     expect(js).toContain('el("code", "", url)');
 
-    // Accent, colors and the transparent switch only apply/broadcast after a successful save.
-    const accentStart = js.indexOf("const saveAccent = debounce");
-    const accentEnd = js.indexOf("if (!appearanceListenersBound)", accentStart);
-    const accentSave = js.slice(accentStart, accentEnd);
-    expect(accentSave.indexOf("const ok = await saveOverlayAppearance({ accentTone: value });")).toBeLessThan(
-      accentSave.indexOf("applyAppearancePatch({ accentTone: value });"),
-    );
-    expect(accentSave).toContain('broadcastAppearanceUpdate({ accentTone: value });');
-    const transparentStart = js.indexOf("// Transparent background switch");
-    const transparentEnd = js.indexOf('ovAccent.addEventListener("input"', transparentStart);
-    const transparentSave = js.slice(transparentStart, transparentEnd);
-    expect(
-      transparentSave.indexOf("const ok = await saveOverlayAppearance({ transparentBackground: next });"),
-    ).toBeLessThan(transparentSave.indexOf("applyAppearancePatch({ transparentBackground: next });"));
-    expect(transparentSave).toContain('broadcastAppearanceUpdate({ transparentBackground: next });');
-    // Failed switches roll back instead of leaving an unsaved control flipped.
-    expect(transparentSave).toContain('ovTransparent.setAttribute("aria-checked", String(!next));');
-    expect(transparentSave).toContain("renderOverlayAppearanceControls();");
+    expect(js).not.toContain("ovAccent");
+    // The inspector drops its draft after each save, so a failed save rolls the control back.
+    const inspector = await readRepoFile("examples/overlays/app/inspector.js");
+    expect(inspector).toContain("if (pending[key] === patch[key]) delete pending[key];");
+    expect(inspector).toContain("if (!busy && !timer) syncAll();");
     // The OBS form waits for the PUT before replacing settings and surfaces failures as form + toast errors.
     const obsSubmitStart = js.indexOf('$("obs-form").addEventListener("submit"');
     expect(obsSubmitStart).toBeGreaterThan(-1);
-    const obsSubmit = js.slice(obsSubmitStart, js.indexOf('$("twitch-authorize").addEventListener', obsSubmitStart));
-    expect(obsSubmit).toContain('state.settings = await api("/api/multichat/settings/obs", { method: "PUT", body });');
+    const obsSubmit = js.slice(
+      obsSubmitStart,
+      js.indexOf('$("twitch-authorize").addEventListener', obsSubmitStart),
+    );
+    expect(obsSubmit).toContain(
+      'state.settings = await api("/api/multichat/settings/obs", { method: "PUT", body });',
+    );
     expect(obsSubmit.indexOf('state.settings = await api("/api/multichat/settings/obs"')).toBeGreaterThan(
-      obsSubmit.indexOf('const body = {'),
+      obsSubmit.indexOf("const body = {"),
     );
     expect(obsSubmit).toContain('setFormState(form, "error", error.message);');
     expect(obsSubmit).toContain('toast(error.message, "error");');

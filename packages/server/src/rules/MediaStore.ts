@@ -275,7 +275,9 @@ export const layerFile = (dir: string): Layer.Layer<MediaStore> => {
             const display = cleanName(name);
             const currentFile = fileOf(item.url);
             if (!currentFile) {
-              return yield* Effect.fail(new MediaError({ reason: "io", message: "Could not rename the file." }));
+              return yield* Effect.fail(
+                new MediaError({ reason: "io", message: "Could not rename the file." }),
+              );
             }
             const taken = new Set(
               current.flatMap((candidate) => {
@@ -283,7 +285,12 @@ export const layerFile = (dir: string): Layer.Layer<MediaStore> => {
                 return file && candidate.id !== id ? [file.toLowerCase()] : [];
               }),
             );
-            const nextFile = uniqueFileName(mediaFileStem(display), extensionOf(currentFile), taken, currentFile);
+            const nextFile = uniqueFileName(
+              mediaFileStem(display),
+              extensionOf(currentFile),
+              taken,
+              currentFile,
+            );
             const from = join(mediaDir, currentFile);
             const to = join(mediaDir, nextFile);
             if (nextFile !== currentFile) {
@@ -293,7 +300,10 @@ export const layerFile = (dir: string): Layer.Layer<MediaStore> => {
               }).pipe(
                 Effect.mapError(
                   (cause) =>
-                    new MediaError({ reason: "io", message: `Could not rename the file: ${describe(cause)}` }),
+                    new MediaError({
+                      reason: "io",
+                      message: `Could not rename the file: ${describe(cause)}`,
+                    }),
                 ),
               );
             }

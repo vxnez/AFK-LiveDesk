@@ -14,7 +14,7 @@
 <html lang="es-MX">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" type="image/svg+xml" href="/app/brand/afk-icon-32.svg" />
     <title>AFK Live Desk · alerts</title>
     <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
@@ -271,7 +271,7 @@
         padding: 2px 8px;
         color: var(--studio-text);
         font-size: calc(14px * var(--ov-font-scale));
-        font-weight: 800;
+        font-weight: 700;
         line-height: 1.2;
         letter-spacing: 0.01em;
         white-space: nowrap;
@@ -385,10 +385,10 @@
         background: transparent;
         color: var(--studio-alert-accent);
         font-family: var(--font-ui);
-        font-size: calc(10px * var(--ov-font-scale));
-        font-weight: 700;
+        font-size: calc(13px * var(--ov-font-scale));
+        font-weight: 600;
         line-height: 1.3;
-        letter-spacing: 0.12em;
+        letter-spacing: 0.04em;
         text-transform: uppercase;
         white-space: nowrap;
         overflow: hidden;
@@ -406,7 +406,7 @@
         width: auto;
         margin: 0;
         color: var(--studio-text);
-        font-size: calc(clamp(15px, 1.4vw, 17px) * var(--ov-font-scale));
+        font-size: calc(clamp(17px, 1.6vw, 20px) * var(--ov-font-scale));
         font-weight: 700;
         line-height: 1.25;
         letter-spacing: 0;
@@ -425,7 +425,7 @@
         max-width: min(120px, 28vw);
         color: var(--studio-muted);
         font-family: var(--font-numeric);
-        font-size: calc(12.5px * var(--ov-font-scale));
+        font-size: calc(13px * var(--ov-font-scale));
         font-weight: 600;
         line-height: 1.2;
         font-variant-numeric: tabular-nums;
@@ -448,7 +448,7 @@
         color: var(--studio-text);
         font-family: var(--font-numeric);
         font-size: calc(14px * var(--ov-font-scale));
-        font-weight: 800;
+        font-weight: 700;
         line-height: 1.25;
         letter-spacing: 0.02em;
         font-variant-numeric: tabular-nums;
@@ -1226,13 +1226,25 @@
   <body>
     <div id="stage" role="status" aria-atomic="true"></div>
     <script type="module">
-      import { safeHttpUrl, giftArt, finiteNumber, parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from "/overlays/overlays-fx.js";
+      import {
+        safeHttpUrl,
+        giftArt,
+        finiteNumber,
+        parseOverlayAppearanceFromUrl,
+        applyOverlayAppearance,
+        syncOverlayAppearanceFromServer,
+        listenForAppearancePostMessage,
+        loadOverlayContent,
+        onOverlayContentChange,
+      } from "/overlays/overlays-fx.js";
 
-      const params = new URLSearchParams(location.search);
+      let params = await loadOverlayContent();
       // Optional layout override: ?layout=vertical|horizontal (auto-detects otherwise).
       const layout = params.get("layout");
-      if (layout === "vertical" || layout === "portrait") document.documentElement.classList.add("is-portrait");
-      else if (layout === "horizontal" || layout === "landscape") document.documentElement.classList.add("is-landscape");
+      if (layout === "vertical" || layout === "portrait")
+        document.documentElement.classList.add("is-portrait");
+      else if (layout === "horizontal" || layout === "landscape")
+        document.documentElement.classList.add("is-landscape");
 
       // Parse and apply parametric overlay appearance from URL params.
       const appearance = parseOverlayAppearanceFromUrl(params);
@@ -1242,19 +1254,23 @@
       // Listen for live appearance updates from the dashboard (via /ws/multichat).
       const cleanupAppearanceSync = syncOverlayAppearanceFromServer((newAppearance) => {
         applyOverlayAppearance(document.documentElement, newAppearance);
-        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground
+          ? "true"
+          : "false";
       });
 
       // Listen for live appearance updates from the dashboard via postMessage (preview iframe).
       const cleanupPostMessageSync = listenForAppearancePostMessage((newAppearance) => {
         applyOverlayAppearance(document.documentElement, newAppearance);
-        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground
+          ? "true"
+          : "false";
       });
 
       // Numeric option with a default; a missing or non-numeric value falls back to `def`.
       const numParam = (k, def) =>
         params.has(k) && Number.isFinite(Number(params.get(k))) ? Number(params.get(k)) : def;
-      const minCoins = numParam("min", 1);
+      let minCoins = numParam("min", 1);
 
       // Alert texts default to Spanish (Mexico); gift names from the TikTok
       // protocol arrive in English and are translated here for consistency.
@@ -1286,7 +1302,31 @@
         const key = original.trim().toLowerCase().replace(/\s+/g, " ");
         return GIFT_NAMES_ES[key] ?? original;
       }
-      const duration = Math.max(0, numParam("duration", 5)) * 1000;
+      let duration = Math.max(0, numParam("duration", 5)) * 1000;
+      const readOptions = () => {
+        minCoins = numParam("min", 1);
+        duration = Math.max(0, numParam("duration", 5)) * 1000;
+        const root = document.documentElement;
+        root.toggleAttribute("data-hide-gift", params.get("giftImage") === "0");
+        root.toggleAttribute("data-hide-kicker", params.get("kicker") === "0");
+        root.toggleAttribute("data-hide-detail", params.get("detail") === "0");
+        root.toggleAttribute("data-hide-thanks", params.get("thanks") === "0");
+      };
+      readOptions();
+      onOverlayContentChange((next) => {
+        params = next;
+        readOptions();
+      });
+      const TEXT_KEYS = { gift: "textGift", follow: "textFollow", subscribe: "textSub", share: "textShare" };
+      // Custom text for one alert type. Without {usuario} the name goes first.
+      const customTitle = (type, name, gift = "") => {
+        const template = (params.get(TEXT_KEYS[type] ?? "") || "").trim();
+        if (!template) return null;
+        const parts = (template.includes("{usuario}") ? template : `{usuario} ${template}`).split(/(\{usuario\}|\{regalo\})/);
+        return parts
+          .filter(Boolean)
+          .map((part) => (part === "{usuario}" ? bold(name) : part === "{regalo}" ? gift : part));
+      };
       const enabled = (k) => params.get(k) !== "0";
       const stage = document.getElementById("stage");
       const token = params.get("token") || "";
@@ -1308,7 +1348,8 @@
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.2l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.2l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>',
         bits: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.5 1.8L4.6 13.2h5.3L9 22.2l10.4-12.6h-6.2z"/></svg>',
         raid: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.4" fill="currentColor"/><circle cx="16.6" cy="9.2" r="2.5" fill="currentColor" opacity=".72"/><path d="M2 19.4c.6-3.3 3.3-5.5 7-5.5s6.4 2.2 7 5.5z" fill="currentColor"/><path d="M15.5 14.1c3.3-.7 5.8 1 6.5 4.1h-4.6c-.3-1.6-1-3-1.9-4.1z" fill="currentColor" opacity=".72"/></svg>',
-        alert: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.4l2.1 4.8 5.2.6-3.9 3.5 1.1 5.1L12 13.9l-4.5 2.5 1.1-5.1L4.7 7.8l5.2-.6z"/></svg>',
+        alert:
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.4l2.1 4.8 5.2.6-3.9 3.5 1.1 5.1L12 13.9l-4.5 2.5 1.1-5.1L4.7 7.8l5.2-.6z"/></svg>',
       };
 
       // Four clearly distinct event skins (accent, emblem, kicker, entrance).
@@ -1426,6 +1467,8 @@
           mergeCombo(currentEl, alert);
           return;
         }
+        if (alert.type === "gift" && !enabled("gifts")) return;
+        if ((alert.type === "bits" || alert.type === "raid") && !enabled("specials")) return;
         queue.push(alert);
         reportQueue();
         if (!showing) next();
@@ -1639,7 +1682,12 @@
         if (a.cumulative === true) el._comboCumulative = true;
         const title = el.querySelector(".title");
         if (title && el._comboName && el._comboGift) {
-          title.replaceChildren(bold(el._comboName), ` envió ${count > 1 ? `${count}× ` : ""}${el._comboGift}`);
+          title.replaceChildren(
+            ...(customTitle("gift", el._comboName, el._comboGift) ?? [
+              bold(el._comboName),
+              ` envió ${count > 1 ? `${count}× ` : ""}${el._comboGift}`,
+            ]),
+          );
         }
         if (total > 0) {
           let sub = el.querySelector(".sub");
@@ -1685,7 +1733,11 @@
           '<div class="alert-content"></div>';
         const content = el.querySelector(".alert-content");
 
-        content.append(spec.cls === "gift" && a.type !== "bits" && a.type !== "raid" ? giftArtNode(a, spec) : avatarArt(a, spec));
+        content.append(
+          spec.cls === "gift" && a.type !== "bits" && a.type !== "raid"
+            ? giftArtNode(a, spec)
+            : avatarArt(a, spec),
+        );
 
         const kicker = document.createElement("div");
         kicker.className = "alert-kicker";
@@ -1699,7 +1751,7 @@
 
         const title = document.createElement("div");
         title.className = "title";
-        title.append(...(Array.isArray(a.title) ? a.title : []));
+        title.append(...(customTitle(a.type, a.name, a.giftName) ?? (Array.isArray(a.title) ? a.title : [])));
         content.append(title);
         if (a.sub) {
           const sub = document.createElement("div");
@@ -1859,9 +1911,8 @@
             sub: `${total.toLocaleString()} monedas`,
           });
         });
-        if (enabled("follows"))
           live.on("follow", (e) => {
-            if (!e) return;
+            if (!e || !enabled("follows")) return;
             const name = nameOf(e.user);
             enqueue({
               type: "follow",
@@ -1870,9 +1921,8 @@
               title: [bold(name), " te siguió"],
             });
           });
-        if (enabled("subs"))
           live.on("subscribe", (e) => {
-            if (!e) return;
+            if (!e || !enabled("subs")) return;
             const name = nameOf(e.user);
             const month = Math.max(0, finiteNumber(e.subMonth, 0));
             enqueue({
@@ -1883,9 +1933,8 @@
               sub: month > 1 ? `${month} meses` : "",
             });
           });
-        if (enabled("shares"))
           live.on("share", (e) => {
-            if (!e) return;
+            if (!e || !enabled("shares")) return;
             const name = nameOf(e.user);
             enqueue({
               type: "share",

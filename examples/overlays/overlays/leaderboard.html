@@ -13,7 +13,7 @@
 <html lang="es-MX">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" type="image/svg+xml" href="/app/brand/afk-icon-32.svg" />
     <title>AFK Live Desk · leaderboard</title>
     <link rel="stylesheet" href="/overlays/overlays-theme.css" />
     <style>
@@ -80,9 +80,9 @@
       }
       .board-kicker {
         color: var(--studio-muted);
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.12em;
+        font-size: calc(13px * var(--ov-font-scale));
+        font-weight: 600;
+        letter-spacing: 0.04em;
         text-transform: uppercase;
         white-space: nowrap;
       }
@@ -109,10 +109,10 @@
         margin: 0 3px 6px;
         color: var(--col-accent);
         font-family: var(--font-ui);
-        font-size: 11px;
-        font-weight: 700;
+        font-size: calc(13px * var(--ov-font-scale));
+        font-weight: 600;
         line-height: 1.2;
-        letter-spacing: 0.1em;
+        letter-spacing: 0.04em;
         text-transform: uppercase;
       }
       .column h2::before {
@@ -149,8 +149,14 @@
         background: transparent;
         box-sizing: border-box;
       }
-      .row .rank { grid-column: 1; grid-row: 1 / span 2; }
-      .row .avatar { grid-column: 2; grid-row: 1 / span 2; }
+      .row .rank {
+        grid-column: 1;
+        grid-row: 1 / span 2;
+      }
+      .row .avatar {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+      }
       .row .meta {
         grid-column: 3;
         grid-row: 1;
@@ -187,15 +193,15 @@
       }
       .row .unit {
         color: var(--studio-muted);
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
+        font-size: calc(13px * var(--ov-font-scale));
+        font-weight: 600;
+        letter-spacing: 0.04em;
         text-transform: uppercase;
       }
       .row .share {
         color: var(--studio-faint);
         font-family: var(--font-numeric);
-        font-size: 11px;
+        font-size: calc(13px * var(--ov-font-scale));
         font-weight: 600;
         font-variant-numeric: tabular-nums;
       }
@@ -267,7 +273,7 @@
         min-width: 2.2ch;
         color: var(--col-accent, var(--glass-gold));
         font-family: var(--font-numeric);
-        font-size: clamp(15px, 1.15vw, 18px);
+        font-size: calc(clamp(16px, 1.2vw, 18px) * var(--ov-font-scale));
         font-weight: 700;
         font-variant-numeric: tabular-nums;
         line-height: 1.1;
@@ -345,7 +351,7 @@
       .board[data-cols="2"] .rank-1 .avatar {
         width: 26px;
         height: 26px;
-        font-size: 11px;
+        font-size: 12px;
       }
       .board[data-cols="2"] .name {
         font-size: 13px;
@@ -355,7 +361,7 @@
       }
       .board[data-cols="2"] .share,
       .board[data-cols="2"] .unit {
-        font-size: 9px;
+        font-size: 11px;
       }
       @keyframes tl-lb-board-in {
         from {
@@ -418,13 +424,26 @@
     </div>
     <script type="module">
       import { AfkLiveDesk } from "/afklivedesk.js";
-      import { userColor, safeHttpUrl, finiteNumber, platformEffectColors, parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } from "/overlays/overlays-fx.js";
+      import {
+        userColor,
+        safeHttpUrl,
+        finiteNumber,
+        platformEffectColors,
+        parseOverlayAppearanceFromUrl,
+        applyOverlayAppearance,
+        syncOverlayAppearanceFromServer,
+        listenForAppearancePostMessage,
+        loadOverlayContent,
+        onOverlayContentChange,
+      } from "/overlays/overlays-fx.js";
 
-      const params = new URLSearchParams(location.search);
+      let params = await loadOverlayContent();
       // Optional layout override: ?layout=vertical|horizontal (auto-detects otherwise).
       const layout = params.get("layout");
-      if (layout === "vertical" || layout === "portrait") document.documentElement.classList.add("is-portrait");
-      else if (layout === "horizontal" || layout === "landscape") document.documentElement.classList.add("is-landscape");
+      if (layout === "vertical" || layout === "portrait")
+        document.documentElement.classList.add("is-portrait");
+      else if (layout === "horizontal" || layout === "landscape")
+        document.documentElement.classList.add("is-landscape");
 
       // Parse and apply parametric overlay appearance from URL params.
       const appearance = parseOverlayAppearanceFromUrl(params);
@@ -434,13 +453,17 @@
       // Listen for live appearance updates from the dashboard (via /ws/multichat).
       const cleanupAppearanceSync = syncOverlayAppearanceFromServer((newAppearance) => {
         applyOverlayAppearance(document.documentElement, newAppearance);
-        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground
+          ? "true"
+          : "false";
       });
 
       // Listen for live appearance updates from the dashboard via postMessage (preview iframe).
       const cleanupPostMessageSync = listenForAppearancePostMessage((newAppearance) => {
         applyOverlayAppearance(document.documentElement, newAppearance);
-        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground
+          ? "true"
+          : "false";
       });
 
       const METRICS = {
@@ -451,12 +474,26 @@
       };
       const metric = Object.hasOwn(METRICS, params.get("metric")) ? params.get("metric") : "gifts";
       const pointsMode = metric === "points";
-      let limitParam = Number(params.get("limit")) || 5;
-      if (!Number.isFinite(limitParam)) limitParam = limitParam > 0 ? 10 : 5;
-      const limit = Math.min(10, Math.max(1, Math.floor(limitParam)));
+      const readLimit = () => {
+        let limitParam = Number(params.get("limit")) || 5;
+        if (!Number.isFinite(limitParam)) limitParam = limitParam > 0 ? 10 : 5;
+        return Math.min(10, Math.max(1, Math.floor(limitParam)));
+      };
+      let limit = readLimit();
       const id = (params.get("id") || "default").replace(/[^\w-]/g, "_").slice(0, 40);
       const reset = params.get("reset") === "1";
-      const title = params.get("title")?.trim().slice(0, 60) || METRICS[metric];
+      const readTitle = () => params.get("title")?.trim().slice(0, 60) || METRICS[metric];
+      const readOptions = () => {
+        const root = document.documentElement;
+        root.toggleAttribute("data-hide-avatar", params.get("avatar") === "0");
+        root.toggleAttribute("data-hide-score", params.get("score") === "0");
+        root.toggleAttribute("data-medals", params.get("medals") === "1");
+        for (const key of ["header", "share", "unit", "meter"]) {
+          root.toggleAttribute(`data-hide-${key}`, params.get(key) === "0");
+        }
+        root.toggleAttribute("data-hide-empty", params.get("hideEmpty") === "1");
+        document.getElementById("title").textContent = readTitle();
+      };
 
       // One column per tally. `field` is the tally this column ranks by.
       const COLUMNS = {
@@ -465,6 +502,7 @@
         points: { heading: "Puntos", field: "points", css: "points" },
       };
       const EMPTY = { coins: "Aún no hay regalos", likes: "Aún no hay likes", points: "Aún no hay puntos" };
+      const emptyText = (field) => params.get("emptyText")?.trim().slice(0, 60) || EMPTY[field];
       const UNIT = { coins: "monedas", likes: "likes", points: "pts" };
       const columnKeys =
         metric === "both"
@@ -476,7 +514,7 @@
       const boardEl = document.getElementById("board");
       boardEl.dataset.metric = metric;
       boardEl.dataset.cols = String(columnKeys.length);
-      document.getElementById("title").textContent = title;
+      readOptions();
       const columnsEl = document.getElementById("columns");
       const boards = columnKeys.map((key) => {
         const col = COLUMNS[key];
@@ -792,7 +830,7 @@
         const field = col.field;
         const valueOf = (entry) => finiteNumber(entry?.[field], 0);
         const ranked = [...users.values()]
-          .filter((u) => u && valueOf(u) > 0)
+          .filter((u) => u && valueOf(u) > 0 && valueOf(u) >= (Number(params.get("minScore")) || 0))
           .sort((a, b) => valueOf(b) - valueOf(a) || finiteNumber(a.seq, 0) - finiteNumber(b.seq, 0))
           .slice(0, limit);
 
@@ -832,10 +870,10 @@
           if (!oldEmpty) {
             const empty = document.createElement("li");
             empty.className = motion ? "empty enter" : "empty";
-            empty.textContent = EMPTY[field];
+            empty.textContent = emptyText(field);
             list.append(empty);
-          } else if (oldEmpty.textContent !== EMPTY[field]) {
-            oldEmpty.textContent = EMPTY[field];
+          } else if (oldEmpty.textContent !== emptyText(field)) {
+            oldEmpty.textContent = emptyText(field);
           }
         } else {
           oldEmpty?.remove();
@@ -856,6 +894,7 @@
 
       function render() {
         for (const board of boards) renderBoard(board);
+        boardEl.toggleAttribute("data-empty", boards.every((board) => board.rows.size === 0));
       }
 
       // Status carries the stream's start. streamStartedAt doesn't change on reconnect, so it's the
@@ -888,7 +927,9 @@
         switchStream("multichat:pending");
         render();
         const multichatUser = (user) => ({
-          userId: user ? `${user.platform}:${user.id ?? String(user.username ?? "").toLowerCase()}` : "unknown",
+          userId: user
+            ? `${user.platform}:${user.id ?? String(user.username ?? "").toLowerCase()}`
+            : "unknown",
           nickname: user?.displayName || user?.username || "",
           uniqueId: user?.username || "",
           profilePictureUrl: user?.avatarUrl || "",
@@ -989,6 +1030,16 @@
         addEventListener("pagehide", () => clearInterval(pollId), { once: true });
       }
       render();
+      onOverlayContentChange(
+        (next) => {
+          params = next;
+          limit = readLimit();
+          readOptions();
+          if (pointsMode) pollPoints();
+          render();
+        },
+        ["metric"],
+      );
     </script>
   </body>
 </html>

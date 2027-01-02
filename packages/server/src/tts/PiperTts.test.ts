@@ -88,7 +88,9 @@ describe("PiperTts", () => {
         yield* Effect.promise(() => mkdir(piperDir));
         yield* Effect.promise(() => mkdir(join(piperDir, "espeak-ng-data")));
         yield* Effect.promise(() => mkdir(voicesDir));
-        yield* Effect.promise(() => writeFile(join(piperDir, process.platform === "win32" ? "piper.exe" : "piper"), ""));
+        yield* Effect.promise(() =>
+          writeFile(join(piperDir, process.platform === "win32" ? "piper.exe" : "piper"), ""),
+        );
         yield* Effect.promise(() => writeFile(join(voicesDir, "voice.onnx"), ""));
         yield* Effect.promise(() => writeFile(join(voicesDir, "voice.onnx.json"), voiceConfig("voice")));
 

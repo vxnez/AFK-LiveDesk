@@ -150,7 +150,10 @@ describe("isNewerTag", () => {
 describe("selectRelease / pickInstaller", () => {
   const releases: ReadonlyArray<GithubRelease> = [
     release("canary-20261202-0800", true, [asset("afklivedesk-canary-setup.exe")]),
-    release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 2048), asset("afklivedesk-0.7.0.msi", 2000)]),
+    release("v0.7.0", false, [
+      asset("afklivedesk-0.7.0-setup.exe", 2048),
+      asset("afklivedesk-0.7.0.msi", 2000),
+    ]),
     release("v0.6.0", false, [asset("afklivedesk-0.6.0.msi")]),
   ];
 
@@ -169,12 +172,8 @@ describe("selectRelease / pickInstaller", () => {
       release("canary-20261223-1-2-1-c315985-1100", true, [asset("canary-setup.exe")]),
       release("v0.7.0", false, [asset("legacy-setup.exe")]),
     ];
-    expect(selectRelease(contractReleases, "stable")?.tag_name).toBe(
-      "stable-20261223-1-2-0-c315985-1045",
-    );
-    expect(selectRelease(contractReleases, "canary")?.tag_name).toBe(
-      "canary-20261223-1-2-1-c315985-1100",
-    );
+    expect(selectRelease(contractReleases, "stable")?.tag_name).toBe("stable-20261223-1-2-0-c315985-1045");
+    expect(selectRelease(contractReleases, "canary")?.tag_name).toBe("canary-20261223-1-2-1-c315985-1100");
   });
 
   it("prefers *-setup.exe, then .msi, then any .exe", () => {
@@ -416,12 +415,7 @@ describe("UpdateService.install", () => {
         currentVersion: "0.6.0",
         listReleases: async () => [
           release("v0.7.0", false, [
-            asset(
-              "afklivedesk-0.7.0-setup.exe",
-              3,
-              "https://download.invalid/",
-              `sha256:${expectedSha256}`,
-            ),
+            asset("afklivedesk-0.7.0-setup.exe", 3, "https://download.invalid/", `sha256:${expectedSha256}`),
           ]),
         ],
         tmpDir,
@@ -445,12 +439,7 @@ describe("UpdateService.install", () => {
         currentVersion: "0.6.0",
         listReleases: async () => [
           release("v0.7.0", false, [
-            asset(
-              "afklivedesk-0.7.0-setup.exe",
-              3,
-              "https://download.invalid/",
-              `sha256:${"0".repeat(64)}`,
-            ),
+            asset("afklivedesk-0.7.0-setup.exe", 3, "https://download.invalid/", `sha256:${"0".repeat(64)}`),
           ]),
         ],
         tmpDir,
@@ -464,7 +453,9 @@ describe("UpdateService.install", () => {
       expect(final.status).toBe("error");
       if (final.status !== "error") throw new Error("unreachable");
       expect(final.message).toContain("SHA-256");
-      expect(await readFile(path.join(tmpDir, "afklivedesk-0.7.0-setup.exe")).catch(() => undefined)).toBeUndefined();
+      expect(
+        await readFile(path.join(tmpDir, "afklivedesk-0.7.0-setup.exe")).catch(() => undefined),
+      ).toBeUndefined();
     });
   });
 
@@ -652,7 +643,9 @@ describe("UpdateService.install", () => {
       const stale = await service.check("stable");
       expect(stale.available).toBe(false);
       // A newer release appears; install must re-check (no usable cache) and download it.
-      current = () => [release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 9, "https://download.invalid/")])];
+      current = () => [
+        release("v0.7.0", false, [asset("afklivedesk-0.7.0-setup.exe", 9, "https://download.invalid/")]),
+      ];
       const final = await service.install("stable");
       expect(final.status).toBe("downloaded");
       if (final.status !== "downloaded") throw new Error("unreachable");

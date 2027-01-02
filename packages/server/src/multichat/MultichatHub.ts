@@ -11,13 +11,10 @@ import type {
   OverlayAppearance,
   Platform,
   PlatformStatus,
-  PollState,
   RuleStep,
   TtsQueueState,
   UnifiedEvent,
-  WheelSpin,
 } from "@afklivedesk/contracts";
-import { SessionStats } from "./sessionStats.ts";
 
 export interface MultichatAction {
   readonly source: Platform;
@@ -33,8 +30,6 @@ type StatusListener = (status: MultichatStatus) => void;
 type ActionListener = (action: MultichatAction) => void;
 type OverlayControlListener = (control: MultichatOverlayControl) => void;
 type SoundboardListener = (play: MultichatSoundboardPlay) => void;
-type PollListener = (poll: PollState | null) => void;
-type WheelListener = (spin: WheelSpin) => void;
 type SettingsListener = (
   settings: MultichatSettings,
   appearance?: OverlayAppearance,
@@ -60,6 +55,8 @@ export class MultichatHub {
   #idQueue: Array<string> = [];
   #maxHistory: number;
   #maxIds = 10_000;
+  /** Motivo → cantidad de eventos rechazados por `add()`. Solo diagnóstico, nunca credenciales. */
+  #rejections = new Map<string, number>();
   #platforms = new Map<Platform, PlatformStatus>(PLATFORM_ORDER.map((p) => [p, initialPlatform(p)]));
   #obs: ObsStatus = { state: "disconnected", scenes: [] };
   #eventListeners = new Set<EventListener>();
@@ -67,15 +64,12 @@ export class MultichatHub {
   #actionListeners = new Set<ActionListener>();
   #overlayControlListeners = new Set<OverlayControlListener>();
   #soundboardListeners = new Set<SoundboardListener>();
-  #pollListeners = new Set<PollListener>();
-  #wheelListeners = new Set<WheelListener>();
   #settingsListeners = new Set<SettingsListener>();
   #roomResetListeners = new Set<RoomResetListener>();
   #tts: TtsQueueState | undefined;
   #pending: Array<UnifiedEvent> = [];
   #flushTimer: ReturnType<typeof setTimeout> | undefined;
   #now: () => number;
-  #stats = new SessionStats();
 
   constructor(options: { maxHistory?: number; now?: () => number } = {}) {
     this.#maxHistory = Math.max(50, Math.min(5_000, options.maxHistory ?? 1_000));
@@ -90,7 +84,6 @@ export class MultichatHub {
       youtube: this.#platform("youtube"),
       obs: this.#obs,
       ...(this.#tts !== undefined ? { tts: this.#tts } : {}),
-      stats: this.#stats.snapshot(),
       serverTime: this.#now(),
     };
   }
@@ -114,10 +107,16 @@ export class MultichatHub {
     // share the canonical combo id with the closing frame. Rules and points already count only the
     // final frame, so the feed drops the chunks here too: each gift shows exactly once in multichat
     // and the HUD, and a redelivered closing frame dedupes by id.
-    if (event.type === "gift" && event.gift.streaking === true) return false;
-    if (this.#eventIds.has(event.id)) return false;
-    // Reject events more than five minutes late; they would reorder the visible chat unpredictably.
-    if (event.timestamp < this.#now() - 5 * 60_000) return false;
+    if (event.type === "gift" && event.gift.streaking === true) {
+      this.#noteRejection("giftStreaking");
+      return false;
+    }
+    if (this.#eventIds.has(event.id)) {
+      this.#noteRejection("duplicate");
+      return false;
+    }
+    // Events are never rejected for being older than five minutes. A reconnection may replay
+    // TikTok events whose timestamp predates the reconnect; they are legitimate and must be kept.
     this.#eventIds.add(event.id);
     this.#idQueue.push(event.id);
     while (this.#idQueue.length > this.#maxIds) {
@@ -134,13 +133,37 @@ export class MultichatHub {
     }
     if (this.#events.length > this.#maxHistory)
       this.#events.splice(0, this.#events.length - this.#maxHistory);
-    this.#pending.push(event);
-    if (this.#pending.length > MultichatHub.#MAX_PENDING_EVENTS) {
-      this.#pending.splice(0, this.#pending.length - MultichatHub.#MAX_PENDING_EVENTS);
-    }
-    this.#stats.record(event);
-    this.#scheduleFlush();
+    this.#enqueue(event);
     return true;
+  }
+
+  /** Counts a rejected event by reason, for diagnostics only. */
+  #noteRejection(reason: string): void {
+    const current = this.#rejections.get(reason) ?? 0;
+    this.#rejections.set(reason, current + 1);
+  }
+
+  /** Returns rejection counts by reason. Keys are internal reason strings, never user data. */
+  getRejectionStats(): ReadonlyMap<string, number> {
+    return new Map(this.#rejections);
+  }
+
+  /** Pushes an event directly to event listeners, bypassing dedup and history.
+   * Used when `add()` rejected the event but consumers (WS/HUD/TTS/rules) still need it.
+   * Gift `streaking` frames are intentionally not routed here. */
+  notifyConsumers(event: UnifiedEvent): void {
+    this.#enqueue(event);
+  }
+
+  /** A full batch goes out early, so a burst never drops events that history already accepted. */
+  #enqueue(event: UnifiedEvent): void {
+    this.#pending.push(event);
+    if (this.#pending.length < MultichatHub.#MAX_PENDING_EVENTS) {
+      this.#scheduleFlush();
+      return;
+    }
+    if (this.#flushTimer) clearTimeout(this.#flushTimer);
+    this.#flush();
   }
 
   /** Applies a partial status to one platform. Undefined values remove the field. */
@@ -156,14 +179,6 @@ export class MultichatHub {
     }
     const status = next as unknown as PlatformStatus;
     this.#platforms.set(platform, status);
-    if (status.live === true || (platform === "tiktok" && (status.state === "connected" || status.roomId))) {
-      this.#stats.markLive(platform);
-    }
-    if (platform === "youtube" && status.state === "connected") this.#stats.markLive(platform);
-    const listed = this.#stats.snapshot().platforms.find((row) => row.platform === platform);
-    if (listed?.live === true && typeof status.viewerCount === "number") {
-      this.#stats.noteViewers(platform, status.viewerCount);
-    }
     this.#statusChanged();
   }
 
@@ -257,36 +272,6 @@ export class MultichatHub {
     }
   }
 
-  onPoll(listener: PollListener): () => void {
-    this.#pollListeners.add(listener);
-    return () => this.#pollListeners.delete(listener);
-  }
-
-  emitPoll(poll: PollState | null): void {
-    for (const listener of this.#pollListeners) {
-      try {
-        listener(poll);
-      } catch {
-        // A broken overlay must not stop the poll pipeline.
-      }
-    }
-  }
-
-  onWheel(listener: WheelListener): () => void {
-    this.#wheelListeners.add(listener);
-    return () => this.#wheelListeners.delete(listener);
-  }
-
-  emitWheel(spin: WheelSpin): void {
-    for (const listener of this.#wheelListeners) {
-      try {
-        listener(spin);
-      } catch {
-        // A broken overlay must not stop the wheel pipeline.
-      }
-    }
-  }
-
   /** Publishes the TTS queue state into `status` so dashboards and overlays see it live. */
   setTtsState(state: TtsQueueState | undefined): void {
     this.#tts = state;
@@ -316,8 +301,6 @@ export class MultichatHub {
     this.#actionListeners.clear();
     this.#overlayControlListeners.clear();
     this.#soundboardListeners.clear();
-    this.#pollListeners.clear();
-    this.#wheelListeners.clear();
     this.#settingsListeners.clear();
     this.#roomResetListeners.clear();
   }

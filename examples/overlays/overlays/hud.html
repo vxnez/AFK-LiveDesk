@@ -17,7 +17,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>AFK Live Desk HUD</title>
-    <link rel="icon" href="data:," />
+    <link rel="icon" type="image/svg+xml" href="/app/brand/afk-icon-32.svg" />
+    <link rel="stylesheet" href="/overlays/overlays-fonts.css" />
+    <link rel="stylesheet" href="/overlays/overlays-designs.css" />
     <style>
       :root {
         /* Fixed neutral glass tokens — the HUD never follows the app Light/Dark theme. */
@@ -25,8 +27,8 @@
         --bg: rgba(15, 17, 21, var(--hud-opacity, 0.86));
         --bg-hover: rgba(30, 37, 48, var(--hud-opacity, 0.88));
         --surface: rgba(30, 37, 48, 0.94);
-        --line: rgba(226, 232, 240, 0.10);
-        --line-strong: rgba(226, 232, 240, 0.20);
+        --line: rgba(226, 232, 240, 0.1);
+        --line-strong: rgba(226, 232, 240, 0.2);
         --text: #e5e9f0;
         --muted: #94a3b8;
         --faint: rgba(226, 232, 240, 0.06);
@@ -41,8 +43,8 @@
         --radius-sm: 8px;
         --shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
         --text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
-        --font: system-ui, -apple-system, "Segoe UI", sans-serif;
-        --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --font: var(--font-ui);
+        --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
         /* Platform identity colors: neutral, fixed for any stream background. */
         --tiktok: #cbd5e1;
         --twitch: #94a3b8;
@@ -126,13 +128,16 @@
         font-weight: 600;
         color: var(--muted);
         text-transform: uppercase;
-        letter-spacing: 0.5px;
+        letter-spacing: 0;
       }
 
-      .hud-drag-title svg {
-        width: 14px;
+      .hud-drag-title .hud-brand {
+        flex: none;
+        width: 22px;
         height: 14px;
-        stroke: var(--icon);
+        color: var(--text);
+        fill: currentColor;
+        pointer-events: none;
       }
 
       .hud-drag-controls {
@@ -170,13 +175,13 @@
 
       .hud-chat-filter {
         height: 24px;
-        max-width: 118px;
+        max-width: 124px;
         border: 1px solid var(--line);
         border-radius: 6px;
         background: var(--surface);
         color: var(--text);
         font: inherit;
-        font-size: 10.5px;
+        font-size: 12px;
         font-weight: 600;
         padding: 0 4px;
         cursor: pointer;
@@ -286,7 +291,7 @@
         background: var(--faint);
         border: 1px solid var(--line);
         color: var(--muted);
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 600;
         white-space: nowrap;
         flex: 0 0 auto;
@@ -339,6 +344,7 @@
         gap: 8px;
         color: var(--muted);
         font-size: 12px;
+        font-weight: 500;
         white-space: nowrap;
         min-width: 0;
         max-width: 100%;
@@ -378,11 +384,11 @@
         border-radius: 999px;
         background: var(--faint);
         border: 1px solid var(--line);
-        font-size: 11.5px;
+        font-size: 12px;
         font-weight: 500;
         color: var(--text);
         min-width: 0;
-        max-width: 45%;
+        max-width: 100%;
         overflow: hidden;
       }
 
@@ -392,9 +398,9 @@
 
       .strip-item .strip-kind {
         text-transform: uppercase;
-        letter-spacing: 0.4px;
-        font-size: 9.5px;
-        font-weight: 700;
+        letter-spacing: 0;
+        font-size: 12px;
+        font-weight: 600;
         color: var(--muted);
         flex: none;
       }
@@ -434,7 +440,8 @@
         overscroll-behavior: contain;
         padding: 4px;
         margin: 0 -4px;
-        font-size: 14.5px;
+        font-size: 14px;
+        font-weight: 500;
         line-height: 1.38;
         text-shadow: var(--text-shadow);
         /* Upper fade so messages dissolve as they leave the top edge. */
@@ -513,7 +520,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        font-weight: 700;
+        font-weight: 600;
         font-size: 13px;
         flex-shrink: 0;
       }
@@ -535,7 +542,7 @@
 
       .feed-name {
         font-weight: 600;
-        font-size: 13.5px;
+        font-size: 14px;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -547,10 +554,10 @@
         gap: 3px;
         padding: 1px 6px;
         border-radius: 999px;
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 600;
         text-transform: uppercase;
-        letter-spacing: 0.3px;
+        letter-spacing: 0;
         white-space: nowrap;
         color: var(--plat-color, var(--muted));
         background: color-mix(in srgb, var(--plat-color, var(--accent)) 16%, transparent);
@@ -578,10 +585,10 @@
       .feed-type-badge {
         padding: 1px 5px;
         border-radius: 4px;
-        font-size: 9.5px;
+        font-size: 12px;
         font-weight: 600;
         text-transform: uppercase;
-        letter-spacing: 0.3px;
+        letter-spacing: 0;
         white-space: nowrap;
       }
 
@@ -619,7 +626,7 @@
       }
 
       .feed-text {
-        font-size: 14.5px;
+        font-size: 14px;
         line-height: 1.38;
         color: var(--text);
         overflow-wrap: anywhere;
@@ -637,7 +644,8 @@
       }
 
       .feed-time {
-        font-size: 10.5px;
+        font-size: 12px;
+        font-weight: 500;
         color: var(--muted);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
@@ -670,6 +678,7 @@
       .feed-empty p {
         margin: 0;
         font-size: 13px;
+        font-weight: 500;
       }
 
       .feed-jump {
@@ -694,8 +703,9 @@
       }
 
       .hud-link {
+        white-space: nowrap;
         color: var(--muted);
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 600;
         letter-spacing: 0;
         text-transform: none;
@@ -745,6 +755,7 @@
         color: var(--text);
         border: 1px solid var(--line-strong);
         font-size: 12px;
+        font-weight: 500;
         max-width: 90%;
         text-align: center;
         pointer-events: none;
@@ -785,7 +796,13 @@
   </head>
   <body>
     <!-- Shared platform glyphs: referenced by <use> in header chips and feed badges. -->
-    <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position: absolute" aria-hidden="true">
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="0"
+      height="0"
+      style="position: absolute"
+      aria-hidden="true"
+    >
       <defs>
         <symbol id="icon-tiktok" viewBox="0 0 24 24">
           <path
@@ -828,29 +845,15 @@
     <div class="hud-panel">
       <div class="hud-drag-handle" id="dragHandle">
         <div class="hud-drag-title">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.85"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-            <path d="M3 3v5h5" />
-            <path d="M12 7v5l4 2" />
+          <svg class="hud-brand" viewBox="36 116.65 432 278.7" width="22" height="14" fill="currentColor" aria-hidden="true" focusable="false">
+            <path class="brand-af" d="M128.9 116.65 72.39 286.19 36 395.35H89.42L125.81 286.19H180V395.35H228.77V286.19H299.56L285.19 265.29L299.56 244.39H228.77V158.45H358.65L387.39 116.65ZM168.39 158.45H180V244.39H139.74Z" />
+            <path class="brand-k" d="M409.94 116.65 307.74 265.29 397.16 395.35H455.23L365.81 265.29L468 116.65Z" />
           </svg>
           <span>AFK Live Desk HUD</span>
           <span class="hud-link" id="hudLink" data-state="down">Conectando</span>
         </div>
         <div class="hud-drag-controls">
-          <select
-            class="hud-chat-filter"
-            id="chatFilter"
-            aria-label="Filtro de chat"
-            title="Filtro de chat"
-          >
+          <select class="hud-chat-filter" id="chatFilter" aria-label="Filtro de chat" title="Filtro de chat">
             <option value="all">Todo el chat</option>
             <option value="followers">Seguidores</option>
             <option value="subscribers">Suscriptores</option>
@@ -968,10 +971,8 @@
           displayName: typeof mod.hudDisplayName === "function" ? mod.hudDisplayName : null,
           normalizeChatFilter:
             typeof mod.normalizeHudChatFilter === "function" ? mod.normalizeHudChatFilter : null,
-          chatFilterAllows:
-            typeof mod.hudChatFilterAllows === "function" ? mod.hudChatFilterAllows : null,
-          followerState:
-            typeof mod.hudChatFollowerState === "function" ? mod.hudChatFollowerState : null,
+          chatFilterAllows: typeof mod.hudChatFilterAllows === "function" ? mod.hudChatFilterAllows : null,
+          followerState: typeof mod.hudChatFollowerState === "function" ? mod.hudChatFollowerState : null,
         }))
         .catch(() => ({
           normalize: null,
@@ -1027,24 +1028,30 @@
       }
 
       // ---- Overlay Appearance (parametric) ----
-      const { parseOverlayAppearanceFromUrl, applyOverlayAppearance, syncOverlayAppearanceFromServer, listenForAppearancePostMessage } =
-        await import("/overlays/overlays-fx.js").catch(() => ({
-          parseOverlayAppearanceFromUrl: () => ({
-            opacity: 1,
-            translucentSurface: 0.86,
-            transparentBackground: true,
-            glassBlur: 20,
-            borderRadius: 16,
-            borderOpacity: 0.14,
-            shadowIntensity: 0.12,
-            density: 1,
-            fontScale: 1,
-            accentTone: "#334155",
-          }),
-          applyOverlayAppearance: () => {},
-          syncOverlayAppearanceFromServer: () => () => {},
-          listenForAppearancePostMessage: () => () => {},
-        }));
+      const {
+        parseOverlayAppearanceFromUrl,
+        applyOverlayAppearance,
+        syncOverlayAppearanceFromServer,
+        listenForAppearancePostMessage,
+        loadOverlayContent,
+        onOverlayContentChange,
+      } = await import("/overlays/overlays-fx.js").catch(() => ({
+        parseOverlayAppearanceFromUrl: () => ({
+          opacity: 1,
+          translucentSurface: 0.86,
+          transparentBackground: true,
+          glassBlur: 20,
+          borderRadius: 16,
+          borderOpacity: 0.14,
+          shadowIntensity: 0.12,
+          density: 1,
+          fontScale: 1,
+          accentTone: "#334155",
+        }),
+        applyOverlayAppearance: () => {},
+        syncOverlayAppearanceFromServer: () => () => {},
+        listenForAppearancePostMessage: () => () => {},
+      }));
 
       const params = new URLSearchParams(location.search);
       const appearance = parseOverlayAppearanceFromUrl(params);
@@ -1054,14 +1061,34 @@
       // Listen for live appearance updates from the dashboard (via /ws/multichat).
       const cleanupAppearanceSync = syncOverlayAppearanceFromServer((newAppearance) => {
         applyOverlayAppearance(document.documentElement, newAppearance);
-        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground
+          ? "true"
+          : "false";
       });
 
       // Listen for live appearance updates from the dashboard via postMessage (preview iframe).
       const cleanupPostMessageSync = listenForAppearancePostMessage((newAppearance) => {
         applyOverlayAppearance(document.documentElement, newAppearance);
-        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground ? "true" : "false";
+        document.documentElement.dataset.ovTransparent = newAppearance.transparentBackground
+          ? "true"
+          : "false";
       });
+
+      // ---- Sections chosen in the OBS Studio inspector ----
+      const applyHudSections = (options) => {
+        const root = document.documentElement;
+        for (const key of ["viewers", "session", "strip", "avatar", "platform", "badge", "time"]) {
+          root.toggleAttribute(`data-hud-hide-${key}`, options.get(key) === "0");
+        }
+        const title = document.querySelector(".hud-drag-title .hud-brand + span");
+        if (title) title.textContent = (options.get("title") || "").trim().slice(0, 40) || "AFK Live Desk HUD";
+      };
+      if (loadOverlayContent) {
+        void loadOverlayContent().then((options) => {
+          applyHudSections(options);
+          onOverlayContentChange(applyHudSections);
+        });
+      }
 
       // ---- Config & State ----
       const token = params.get("token") || "";
@@ -1069,7 +1096,6 @@
       const withToken = (path) =>
         token ? `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}` : path;
 
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
       const state = {
         viewers: { tiktok: 0, twitch: 0, kick: 0, youtube: 0, total: 0 },
@@ -1421,7 +1447,10 @@
         setChipCount(viewerBar.querySelector("#likeTotal"), state.likes.total);
         if (shown.viewers) {
           for (const platform of active) {
-            setChipCount(viewerBar.querySelector(`[data-platform="${platform}"]`), state.viewers[platform] || 0);
+            setChipCount(
+              viewerBar.querySelector(`[data-platform="${platform}"]`),
+              state.viewers[platform] || 0,
+            );
           }
         }
       }
@@ -1447,7 +1476,8 @@
         if (!state.connected[platform]) return;
         const total = Number(event.total ?? event.totalLikeCount);
         const batch = Number(event.count ?? event.likeCount) || 0;
-        state.likes[platform] = Number.isFinite(total) && total >= 0 ? total : (state.likes[platform] || 0) + batch;
+        state.likes[platform] =
+          Number.isFinite(total) && total >= 0 ? total : (state.likes[platform] || 0) + batch;
         state.likeSeen[platform] = true;
         scheduleViewerBar();
       }
@@ -1660,7 +1690,8 @@
                 textEl.appendChild(document.createTextNode(fragment.text || ""));
               }
             }
-            if (!textEl.textContent && text) textEl.textContent = text;
+            // Emote images have no text, so only an empty row falls back to the plain message.
+            if (!textEl.textContent && !textEl.querySelector("img") && text) textEl.textContent = text;
             break;
           }
           case "gift": {
@@ -1791,7 +1822,7 @@
       feedContainer.addEventListener(
         "scroll",
         () => {
-            feedPinned = isFeedAtBottom();
+          feedPinned = isFeedAtBottom();
           if (feedPinned) clearUnread();
         },
         { passive: true },
@@ -1902,7 +1933,11 @@
           rememberGifter(event, giftCoinsOf(event));
         } else if (event.type === "follow") session.follows += 1;
         else if (event.type === "share") session.shares += 1;
-        else if (event.type === "subscribe" || event.type === "resubscribe" || event.type === "giftSubscribe") {
+        else if (
+          event.type === "subscribe" ||
+          event.type === "resubscribe" ||
+          event.type === "giftSubscribe"
+        ) {
           session.subs += 1;
         } else return;
         renderSession();
@@ -1935,7 +1970,9 @@
       function giftComboKey(event) {
         if (!event || event.type !== "gift") return "";
         const gift = event.gift || {};
-        const giftName = String(gift.name || event.giftName || "Regalo").trim().toLowerCase();
+        const giftName = String(gift.name || event.giftName || "Regalo")
+          .trim()
+          .toLowerCase();
         const user = event.user?.username || event.user?.uniqueId || nameOf(event.user);
         return `${event.platform || ""}:${user}:${giftName}`;
       }
@@ -1962,7 +1999,12 @@
         const previous = giftCountOf(last);
         const cumulative = event.gift?.streaking === true || event.platform === "tiktok" || incoming > 1;
         const count = cumulative ? Math.max(previous, incoming) : previous + incoming;
-        last.gift = { ...(last.gift || {}), ...(event.gift || {}), count, name: last.gift?.name || event.gift?.name || event.giftName };
+        last.gift = {
+          ...(last.gift || {}),
+          ...(event.gift || {}),
+          count,
+          name: last.gift?.name || event.gift?.name || event.giftName,
+        };
         last.giftCount = count;
         last.repeatCount = count;
         const coins = Math.max(giftCoinsOf(last), giftCoinsOf(event));
@@ -1997,27 +2039,46 @@
         else noteUnread();
       }
 
-      function addFeedItems(events) {
-        for (const event of events) {
-          pushFeedEvent(event);
+      // Keeps the event in memory so the feed can be re-rendered when the filters change.
+      // Viewer-count events only drive the header counters: they never enter the feed.
+      // TikTok sends emote-only messages as their own event. On screen they are chat.
+      function asChatEvent(event) {
+        if (!event || event.type !== "system" || event.originalType !== "emote") return event;
+        const emotes = Array.isArray(event.source?.emotes) ? event.source.emotes : [];
+        const fragments = emotes
+          .filter((emote) => emote && (emote.imageUrl || emote.emoteId))
+          .map((emote) => ({
+            type: "emote",
+            text: "[emote]",
+            id: String(emote.emoteId || ""),
+            imageUrl: emote.imageUrl || "",
+          }));
+        if (fragments.length === 0) fragments.push({ type: "text", text: "[emote]" });
+        return { ...event, type: "chat", message: { text: "", fragments } };
+      }
+
+      // Drops the oldest hidden event first, so filtered-out traffic can't push chat out of memory.
+      function trimFeed() {
+        while (state.feed.length > state.maxFeedItems) {
+          const hidden = state.feed.findIndex((item) => !eventAllowed(item.type, item));
+          state.feed.splice(hidden < 0 ? 0 : hidden, 1);
         }
       }
 
-      // Keeps the event in memory so the feed can be re-rendered when the filters change.
-      // Viewer-count events only drive the header counters: they never enter the feed.
-      function pushFeedEvent(event) {
+      function pushFeedEvent(incoming) {
+        const event = asChatEvent(incoming);
         if (isViewerCountType(event.type) || event.type === "like") {
           notifyCustomHandlers(event);
           return;
         }
         if (event.type === "gift" && mergeGiftRow(event)) return;
         state.feed.push(event);
-        while (state.feed.length > state.maxFeedItems) state.feed.shift();
+        trimFeed();
         if (event.type === "chat") updateChatFilterState();
         if (eventAllowed(event.type, event)) addFeedItem(event);
         pushStripEvent(event);
         noteSession(event);
-        notifyCustomHandlers(event);
+        notifyCustomHandlers(incoming);
       }
 
       function renderFeed() {
@@ -2040,9 +2101,7 @@
         chatFilterSelect.value = filter;
         const unknownFollowers =
           filter === "followers" &&
-          state.feed.some(
-            (event) => event.type === "chat" && followerStateOf(event.user) === "unknown",
-          );
+          state.feed.some((event) => event.type === "chat" && followerStateOf(event.user) === "unknown");
         const followersOption = chatFilterSelect.querySelector('option[value="followers"]');
         if (followersOption) {
           followersOption.textContent = unknownFollowers ? "Seguidores (sin dato)" : "Seguidores";
@@ -2356,7 +2415,7 @@
       }
 
       function scheduleReconnect() {
-        if (state.wsAttempts >= 10) return; // Max 10 attempts
+        // Keep retrying: the HUD stays open for the whole stream and must recover on its own.
         state.wsAttempts += 1;
         const delay = Math.min(15000, 700 * 2 ** Math.min(state.wsAttempts, 5));
         const release = trackTimeout(connectWS, delay);

@@ -170,7 +170,8 @@ describe("layer with a fake fetch", () => {
       expect(urls).toHaveLength(1);
       expect(urls[0]).toContain("api.openverse.org");
       expect(urls[0]).toContain("q=cat");
-    }));
+    }),
+  );
 
   it.effect("routes video searches to Wikimedia Commons", () =>
     Effect.gen(function* () {
@@ -193,7 +194,8 @@ describe("layer with a fake fetch", () => {
       expect(urls[0]).toContain("commons.wikimedia.org");
       expect(urls[0]).toContain("filetype%3Avideo+city");
       expect(urls[0]).toContain("gsroffset=20");
-    }));
+    }),
+  );
 
   it.effect("surfaces a Commons search error instead of an empty cached page", () =>
     Effect.gen(function* () {
@@ -205,7 +207,9 @@ describe("layer with a fake fetch", () => {
           layer({
             fetch: fakeFetch(() =>
               Promise.resolve(
-                jsonResponse({ error: { code: "cirrussearch-too-busy-error", info: "Search is currently too busy." } }),
+                jsonResponse({
+                  error: { code: "cirrussearch-too-busy-error", info: "Search is currently too busy." },
+                }),
               ),
             ),
           }),
@@ -214,7 +218,8 @@ describe("layer with a fake fetch", () => {
       );
       expect(result._tag).toBe("Failure");
       if (result._tag === "Failure") expect(result.failure.message).toBe("Search is currently too busy.");
-    }));
+    }),
+  );
 
   it.effect("refuses a private download target without fetching", () =>
     Effect.gen(function* () {
@@ -235,7 +240,8 @@ describe("layer with a fake fetch", () => {
       );
       expect(result._tag).toBe("Failure");
       expect(fetched).toBe(false);
-    }));
+    }),
+  );
 
   it.effect("rejects wrong media type and unsupported formats, accepts png", () =>
     Effect.gen(function* () {
@@ -258,7 +264,8 @@ describe("layer with a fake fetch", () => {
       expect((yield* downloadWith("video/mp4"))._tag).toBe("Failure");
       expect((yield* downloadWith("image/tiff"))._tag).toBe("Failure");
       expect((yield* downloadWith("image/png"))._tag).toBe("Success");
-    }));
+    }),
+  );
 
   it.effect("caps the download at 25 MB", () =>
     Effect.gen(function* () {
@@ -283,5 +290,6 @@ describe("layer with a fake fetch", () => {
         Effect.result,
       );
       expect(result._tag).toBe("Failure");
-    }));
+    }),
+  );
 });

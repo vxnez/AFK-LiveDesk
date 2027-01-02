@@ -149,8 +149,7 @@ const SPOKEN_EMOJI: Readonly<Record<string, string>> = {
   "🤝": "saludo",
 };
 
-const emojiKey = (sequence: string): string =>
-  sequence.replace(/[\uFE0E\uFE0F]|\p{Emoji_Modifier}/gu, "");
+const emojiKey = (sequence: string): string => sequence.replace(/[\uFE0E\uFE0F]|\p{Emoji_Modifier}/gu, "");
 
 const spokenEmoji = (sequence: string): string =>
   SPOKEN_EMOJI[sequence] ?? SPOKEN_EMOJI[emojiKey(sequence)] ?? "";
@@ -317,6 +316,17 @@ export const sanitizeTtsMentions = (text: string): string => {
 };
 
 /**
+ * Keeps words apart across line breaks and tabs, and folds Latin accents Spanish doesn't use
+ * (`è`, `ç`, `ã`) to their base letter. `MESSAGE_CHARS` would otherwise delete both.
+ */
+const foldMessageChars = (text: string): string =>
+  text
+    .replace(/\s+/gu, " ")
+    .replace(/(?![ÁÉÍÓÚÜÑáéíóúüñ])\p{Script=Latin}/gu, (char) =>
+      char.normalize("NFD").replace(/\p{M}+/gu, ""),
+    );
+
+/**
  * The text of a speak step. Applies the nickname/mention normalization to the whole sentence,
  * drops emoji and decorative symbols, keeps basic punctuation and collapses repeated marks
  * (`!!!` → `!`) and letter spam (`holaaaaaaa` → `holaa`). The result is deterministic so a rule's
@@ -325,7 +335,7 @@ export const sanitizeTtsMentions = (text: string): string => {
 export const sanitizeTtsMessage = (text: string): string => {
   if (isTtsSpeechSpam(text)) return "";
   // Mentions first, then a normal emoji becomes a spoken word. Spam never reaches this point.
-  const prepared = normalizeSpoken(replaceSpokenEmoji(replaceMentions(text)));
+  const prepared = foldMessageChars(normalizeSpoken(replaceSpokenEmoji(replaceMentions(text))));
   return stripRestrictedSpeech(
     collapse((prepared.replace(DECORATIVE_ASCII, " ").match(MESSAGE_CHARS) ?? []).join(""))
       .replace(LETTER_SPAM, "$1$1")

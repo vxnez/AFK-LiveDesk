@@ -209,14 +209,7 @@ describe("HUD chat audience filters", () => {
   });
 
   it("offers all, audience roles and hide chat with labels", () => {
-    expect(HUD_CHAT_FILTERS).toEqual([
-      "all",
-      "followers",
-      "subscribers",
-      "moderators",
-      "gifters",
-      "off",
-    ]);
+    expect(HUD_CHAT_FILTERS).toEqual(["all", "followers", "subscribers", "moderators", "gifters", "off"]);
     for (const filter of HUD_CHAT_FILTERS) {
       expect(HUD_CHAT_FILTER_LABELS[filter].length).toBeGreaterThan(0);
     }
@@ -332,7 +325,7 @@ describe("HUD contract with the overlay pages", () => {
     }
   });
 
-  it("groups the sidebar in accordion categories with Actualizaciones under Ajustes", async () => {
+  it("lists the sidebar sections directly with Actualizaciones at the bottom", async () => {
     const html = await readRepoFile("examples/overlays/multichat.html");
     const inicio = html.indexOf('data-view="inicio"');
     const chat = html.indexOf('data-view="chat"');
@@ -344,9 +337,10 @@ describe("HUD contract with the overlay pages", () => {
     expect(hud).toBeGreaterThan(chat);
     expect(config).toBeGreaterThan(hud);
     expect(updatesNav).toBeGreaterThan(config);
-    // Inicio is a standalone top-level entry; Actualizaciones lives inside Ajustes, after Configuración.
-    expect(html).toContain('class="nav-item nav-item-standalone is-active"');
-    expect(html).toContain('data-cat="estudio"');
+    // Inicio is a standalone top-level entry; Actualizaciones follows Configuración at the bottom.
+    expect(html).toContain('class="nav-item is-active"');
+    expect(html).toContain('data-group="directo"');
+    expect(html).not.toContain("nav-cat-toggle");
     expect(html).toContain('data-panel="updates"');
     expect(html).toContain("HUD Flotante");
     expect(html).toContain('data-panel="hud"');

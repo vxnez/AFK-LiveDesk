@@ -374,7 +374,3 @@ export function normalizeTwitchNotification(
     }
   }
 }
-
-export function twitchAccountFromUser(account: PlatformAccount): PlatformAccount {
-  return account;
-}

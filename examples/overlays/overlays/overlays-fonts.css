@@ -1,0 +1,47 @@
+/* Shared overlay and HUD typeface. Kept outside each page's <style> so saved custom CSS still gets it. */
+/* Rubik (OFL 1.1, vendored locally). */
+@font-face {
+  font-family: "Rubik";
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("/vendor/fonts/rubik-latin.woff2") format("woff2");
+}
+
+/* Optional typefaces, downloaded only when an overlay uses them. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/vendor/fonts/inter-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Alata";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/vendor/fonts/alata-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/vendor/fonts/instrumentsans-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Spline Sans Mono";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("/vendor/fonts/splinesansmono-latin.woff2") format("woff2");
+}
+
+:root {
+  --font-ui: "Rubik", system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-numeric: var(--font-ui);
+}

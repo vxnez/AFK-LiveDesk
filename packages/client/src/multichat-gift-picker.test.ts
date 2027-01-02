@@ -33,7 +33,10 @@ describe("Multichat multi-gift rule picker", () => {
   it("keeps filtering client-side over the cached /api/gifts catalog", async () => {
     const js = await readRepoFile("examples/overlays/app/multichat.js");
     expect(js).toContain('api("/api/gifts")');
-    const picker = js.slice(js.indexOf("function setupGiftPicker"), js.indexOf("async function loadEventCatalog"));
+    const picker = js.slice(
+      js.indexOf("function setupGiftPicker"),
+      js.indexOf("async function loadEventCatalog"),
+    );
     expect(picker).toContain("const searchMatches = () =>");
     expect(picker).toContain("normalizeGiftSearch(search.value)");
     expect(picker).toContain("selectedOnly.checked ? items.filter((item) => selected.has(item.id)) : items");
@@ -46,7 +49,10 @@ describe("Multichat multi-gift rule picker", () => {
     expect(js).toContain("giftPickerControllers.set(wrapper, {");
     expect(js).toContain("selectedIds: () => [...selected],");
     expect(js).toContain("selectedTier: () => selectedTier(),");
-    const read = js.slice(js.indexOf("function readRuleConditions"), js.indexOf("function renderRuleActions"));
+    const read = js.slice(
+      js.indexOf("function readRuleConditions"),
+      js.indexOf("function renderRuleActions"),
+    );
     expect(read).toContain("giftPickerControllers.get(giftPicker)");
     expect(read).toContain("controller.selectedIds()");
     expect(read).toContain("if (ids.length) values.giftIds = ids;");
@@ -64,8 +70,8 @@ describe("Multichat multi-gift rule picker", () => {
       "Seleccionar tier",
       "Quitar tier",
       "const tierMatches = (item) =>",
-      "if (tierFilter.mode === \"exact\") return item.diamonds === tierFilter.exact;",
-      "tierFilter.mode === \"range\"",
+      'if (tierFilter.mode === "exact") return item.diamonds === tierFilter.exact;',
+      'tierFilter.mode === "range"',
     ]) {
       expect(js).toContain(marker);
     }
